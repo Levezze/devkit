@@ -1,0 +1,4 @@
+interface:
+  display_name: "Delegate Build"
+  short_description: "Manager-and-coder implementation loop."
+  default_prompt: "Use the /delegate-build skill: Manager-and-coder implementation loop."
