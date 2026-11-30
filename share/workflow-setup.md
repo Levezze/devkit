@@ -10,7 +10,7 @@ The resolver's parser is strict, and a file that breaks these rules is read wron
 - Inside a section, structure with `###` subheads, lists and fenced code. A `##` line outside a code fence ends the section.
 - A section is replaced whole, never merged with a lower layer. Write each one complete.
 - To switch a section off, write `none` as its whole body. That stops the fall-through to lower layers, and the skills reading it skip that step. An empty body is ignored, so it falls through instead.
-- To fall through to a lower layer, leave the section out.
+- Leave a section out to fall through to the next layer that sets it, in the resolver's order: this checkout's personal file, the main checkout's personal file (from a linked worktree), the committed project file, the user file, then the skill's built-in default.
 - Anything before the first `##` heading is a preamble the resolver ignores. Keep the one that is there.
 - A personal, never-committed file has this exact first line, em dash included:
 
@@ -48,7 +48,22 @@ Tracking is where work items are managed; it is separate from publishing (D-8).
 
 ### review-peers: which external reviewer CLIs review a PR
 
-Usually machine-wide, since it depends on what this machine has installed. Write it in this shape:
+Usually machine-wide, since it depends on what this machine has installed. `pr-review` runs each invocation as written after filling in its placeholders, so use these and no others:
+
+| placeholder | `pr-review` fills in |
+|---|---|
+| `<worktree-abs-path>` | absolute path of the checkout under review |
+| `<rubric>` | absolute path of the adversarial-reviewer rubric |
+| `<intent>` | the intent-source paths, comma-separated |
+| `<pr#>`, `<TS>` | PR number and run timestamp, for the output file |
+
+Rules for an invocation:
+
+- It writes to `/tmp/pr-review-<pr#>-<TS>-<peer>.md`, where `<peer>` is the peer's name. A branch name has slashes and breaks the redirect.
+- It hands the peer `<rubric>` and `<intent>` in a way that CLI accepts. Where its review mode takes a prompt, put them in the prompt. `codex review --base` refuses a prompt, so codex takes them as `-c developer_instructions="..."`, placed before `review`.
+- Its liveness check greps only the tail of the output file (`tail -50`). A live review can quote an error marker from the diff it read.
+
+Write the section in this shape:
 
 ````markdown
 ## review-peers
@@ -62,11 +77,20 @@ Peers in fallback order:
 
 ### codex
 - Model: CLI default
-- Invocation: `cd <worktree> && codex -C <worktree> review --base origin/main > /tmp/codex-review-<branch>.md 2>&1`
-- Alive when: the output ends with a verdict sentence, has no `"status":4xx` line, and the run took more than a few seconds.
+- Invocation:
+  ```bash
+  cd <worktree-abs-path> && codex -C <worktree-abs-path> \
+    -c developer_instructions="Review per the rubric in <rubric>. Intent sources: <intent>. Before your verdict, give the rubric's Intent conformance and Questions blocks. Write no files." \
+    review --base origin/main \
+    > /tmp/pr-review-<pr#>-<TS>-codex.md 2>&1
+  ```
+- Alive when: the run took tens of seconds or more, the output names files in the PR diff and ends with a verdict sentence, and this prints nothing:
+  ```bash
+  tail -50 /tmp/pr-review-<pr#>-<TS>-codex.md | grep -E -e '"status":4[0-9][0-9]' -e 'Specify --uncommitted'
+  ```
 ````
 
-The user may raise standard to 2. Each peer needs all four parts: CLI, model, invocation, liveness check. A dead run often exits 0, so the liveness check reads the output, never the exit code.
+The user may raise standard to 2. Each peer needs all four parts: CLI, model, invocation, liveness check. A dead run often exits 0, so the liveness check reads the output, never the exit code. Write one `-e` per alternative in a liveness grep: an escaped `\|` in an ERE matches a literal pipe.
 
 ### review-rules: project review rules
 
@@ -84,7 +108,7 @@ Re-running a setup skill edits the file section by section:
 
 1. Compose the whole file and show it to the user in full.
 2. Write only after the user says yes. A change of mind after that is a new edit pass.
-3. Run `~/.config/devkit/bin/devkit-config --doctor` from the directory the file is for, and show its output verbatim.
+3. Run `~/.config/devkit/bin/devkit-config --doctor` from the directory the skill names, and show its output verbatim.
    - Exit 0: done.
-   - Exit 1: show the `Problems:` lines and offer the fix each one names.
-   - Exit 2, or the resolver is missing: stop and show the error. A missing resolver means devkit's installer has not run (`node install.js` in a devkit checkout).
+   - Exit 1: a git-ignore problem, such as a personal file git would commit. Show the `Problems:` lines and offer the fix each one names.
+   - Exit 2, or the resolver is missing: stop and show the error. A missing resolver means devkit's installer has not run with its skills: `node install.js` in a devkit checkout, choosing Full, or Categories with Skills selected.

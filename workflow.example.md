@@ -51,8 +51,17 @@ Peers in fallback order:
 
 ### codex
 - Model: CLI default
-- Invocation: `cd <worktree> && codex -C <worktree> review --base origin/main > /tmp/codex-review-<branch>.md 2>&1`
-- Alive when: the output ends with a verdict sentence and has no `"status":4xx` line.
+- Invocation:
+  ```bash
+  cd <worktree-abs-path> && codex -C <worktree-abs-path> \
+    -c developer_instructions="Review per the rubric in <rubric>. Intent sources: <intent>. Before your verdict, give the rubric's Intent conformance and Questions blocks. Write no files." \
+    review --base origin/main \
+    > /tmp/pr-review-<pr#>-<TS>-codex.md 2>&1
+  ```
+- Alive when: the run took tens of seconds or more, the output names files in the PR diff and ends with a verdict sentence, and this prints nothing:
+  ```bash
+  tail -50 /tmp/pr-review-<pr#>-<TS>-codex.md | grep -E -e '"status":4[0-9][0-9]' -e 'Specify --uncommitted'
+  ```
 
 ## review-rules
 

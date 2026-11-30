@@ -8,12 +8,12 @@ disable-model-invocation: true
 
 Writes the **project layer** of the devkit workflow config for the current repo: `.devkit/workflow.md` (committed, shared) or `.devkit/workflow.local.md` (personal, never committed). Either one replaces the user-level file section by section. Machine-wide defaults belong to `/setup-devkit`.
 
-Read `~/.config/devkit/share/workflow-setup.md` before step 1; if it is missing, stop and ask the user to re-run devkit's installer (`node install.js` in the devkit checkout), since it installs that file. It is the reference for the file format, the shape of each section, editing an existing file, and the write-and-verify finish.
+Read `~/.config/devkit/share/workflow-setup.md` before step 1; if it is missing, stop and ask the user to re-run devkit's installer (`node install.js` in the devkit checkout, choosing Full, or Categories with Skills selected), since it installs that file. It is the reference for the file format, the shape of each section, editing an existing file, and the write-and-verify finish.
 
 ## 1. Locate the repo
 
-1. `git rev-parse --show-toplevel` gives the checkout root. Outside a git repo, tell the user: only a shared `.devkit/workflow.md` makes sense there, and no ignore checks run. Ask before going on.
-2. Linked worktree? Compare `git rev-parse --path-format=absolute --git-dir` with `--git-common-dir`. When they differ and the common dir ends in `/.git`, its parent is the **main checkout**.
+1. `git rev-parse --show-toplevel` gives the checkout root. Outside a git repo, tell the user: only a shared `.devkit/workflow.md` makes sense there, and every git command in steps 4–5 is skipped. Ask before going on.
+2. Linked worktree? Compare `git rev-parse --path-format=absolute --git-dir` with `--git-common-dir`. When they differ, the common dir ends in `/.git`, and `git config --file <common dir>/config --bool core.bare` is not `true`, the common dir's parent is the **main checkout**. A bare repo has none.
 3. Run `~/.config/devkit/bin/devkit-config --doctor` from the checkout root. It lists every layer, which exist, and where each section resolves from now. Exit 2, or a missing resolver: stop and show the error.
 
 Done when you know the checkout root, the main checkout if any, and the current layers.
@@ -35,35 +35,38 @@ Go section by section: `docs`, `tracking`, `publish`, `review-rules`, then `revi
 
 1. Run `~/.config/devkit/bin/devkit-config <section>` and tell the user what it resolves to today and from which file.
 2. Offer the shapes from the reference, then take the user's own words.
-3. The answer is one of: a value; `none`, switching the section off for this project even when the user file sets it; or left out, falling through to the user file.
+3. The answer is one of: a value; `none`, switching the section off for this project even when a lower layer sets it; or left out, falling through to the next layer that sets it, in the reference's order. Name that layer from the doctor output: for a personal file it may be the committed project file, not the user file.
 
 Done when each of the five sections has one of those three answers.
 
-## 4. Ignore what is never committed
+## 4. Plan the ignores
 
-Both cases below append a pattern to an ignore file. Append it only when absent, and end the file with a newline first:
+Nothing is written in this step: the ignore lines are part of what the user approves in step 5. Outside a git repo, skip it.
 
-```bash
-add_ignore() {  # add_ignore <file> <pattern>
-  mkdir -p "$(dirname "$1")"
-  grep -qxF -- "$2" "$1" 2>/dev/null && return
-  [ -s "$1" ] && [ -n "$(tail -c1 "$1")" ] && echo >> "$1"
-  printf '%s\n' "$2" >> "$1"
-}
-```
+- **Personal file.** `.devkit/workflow.local.md` goes in the exclude file of the checkout that will hold it: `$(git rev-parse --path-format=absolute --git-path info/exclude)`, run there. That path is correct in worktrees too.
+- **Context maps.** When the plan folder from `docs` is inside this repo (the built-in default is `docs/plans/`), offer to ignore its context maps: `<plan root>/**/*.map.md`, for example `docs/plans/**/*.map.md`. Shared config: in `.gitignore` at the checkout root, so the whole team ignores them. Personal config: in the exclude file. When the plan folder lives outside this repo, skip this and say why.
 
-The exclude file is `$(git rev-parse --path-format=absolute --git-path info/exclude)`, run in the checkout that holds the file; it is correct in worktrees too.
+Done when you know each pattern and the file it goes in.
 
-- **Personal file.** Before writing it, add `.devkit/workflow.local.md` to the exclude file, so the file is never unignored.
-- **Context maps.** When the plan folder from `docs` is inside this repo (the built-in default is `docs/plans/`), offer to ignore its context maps: `<plan root>/**/*.map.md`, for example `docs/plans/**/*.map.md`. Shared config: append it to `.gitignore` at the checkout root, so the whole team ignores them. Personal config: append it to the exclude file. When the plan folder lives outside this repo, skip this and say why.
+## 5. Approve, ignore, write, verify
 
-Verify each pattern with `git check-ignore -v <path>`, using a path that need not exist, such as `docs/plans/probe/x.map.md`. It prints the matching rule; no output means the pattern does not match, so fix it before going on. Done when each pattern you added is matched.
+1. Show the whole workflow file, per the reference, and each planned ignore line with the file it goes in. Go on only after the user says yes.
+2. **Ignore first**, so the personal file is never on disk unignored. Append each planned line only when absent, ending the file with a newline first:
 
-## 5. Write and verify
+   ```bash
+   add_ignore() {  # add_ignore <file> <pattern>
+     mkdir -p "$(dirname "$1")"
+     grep -qxF -- "$2" "$1" 2>/dev/null && return
+     [ -s "$1" ] && [ -n "$(tail -c1 "$1")" ] && echo >> "$1"
+     printf '%s\n' "$2" >> "$1"
+   }
+   ```
 
-Follow the reference's "Write and verify": show the whole file, write it on a yes, then run `--doctor` from the checkout root and show its output.
+3. **Prove each pattern ignores**, in the checkout that holds the file. `git check-ignore -q -- <path>` must exit 0, for `.devkit/workflow.local.md` and for a context-map path that need not exist, such as `docs/plans/probe/x.map.md`. On a non-zero exit, stop before writing:
+   - `git ls-files --error-unmatch -- <path>` succeeds: the path is already in git's index, and `check-ignore` never ignores a tracked file. Tell the user to run `git rm --cached <path>` and commit that.
+   - Otherwise run `git check-ignore -v -- <path>` to diagnose. It also prints a negating `!` rule, so its output is never proof that a path is ignored. Show the rule that wins and ask how to fix it.
+4. **Write the file.** A personal file starts with the marker line from the reference, as its first line.
+5. **Verify.** Run `~/.config/devkit/bin/devkit-config --doctor` from the checkout root, and handle its exit code per the reference.
+6. A shared file, and any `.gitignore` change, still need committing. Say so, and leave the commit to the user.
 
-- A personal file starts with the marker line from the reference, as its first line.
-- A shared file, and any `.gitignore` change, still need committing. Say so, and leave the commit to the user.
-
-Done when the doctor lists the file as `found`, reports no problem with it, and its output is shown.
+Done when every planned pattern passes `check-ignore -q`, the doctor lists the file as `found` and reports no problem with it, and its output is shown.
