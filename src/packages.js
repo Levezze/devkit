@@ -150,30 +150,43 @@ export const packages = {
 };
 
 // Manual mode installs exactly the picked items, so a picked skill brings what it cannot run
-// without: the setup skills need the resolver and their shared reference (and setup-project the
-// section writer), the review skills
-// need the resolver, pr-review copies the adversarial-reviewer rubric from its sibling, and
-// merge-pr's gate needs a pr-review run, fix-pr-review commits through git-commit, and
-// afk-merge runs pr, merge-pr and fix-pr-review. implement hands its coding to tdd or
-// delegate-build, opens the PR with pr, hands an AFK run to afk-merge, and reads the plan layout
-// from plan-implementation, the questions format from fix-pr-review and the blocker definition
-// from adversarial-reviewer. plan-implementation runs the resolver and reads write-a-prd,
-// prd-to-issues, pseudocode and setup-project; plan-feature reads its shared procedure from
-// plan-implementation and also runs grilling. A retired skill's stub names its replacements, so
-// picking the stub brings them.
+// without:
+// - the setup skills need the resolver and their shared reference, and setup-project the
+//   section writer;
+// - the review skills need the resolver, and pr-review copies the adversarial-reviewer rubric
+//   from its sibling;
+// - merge-pr's gate needs a pr-review run, and its close reads plan-implementation's views.md;
+//   fix-pr-review commits through git-commit; afk-merge runs pr, merge-pr and fix-pr-review;
+// - implement hands its coding to tdd or delegate-build, opens the PR with pr, hands an AFK run
+//   to afk-merge, and reads the plan layout from plan-implementation, the questions format from
+//   fix-pr-review and the blocker definition from adversarial-reviewer;
+// - plan-implementation runs the resolver and reads write-a-prd, prd-to-issues, pseudocode and
+//   setup-project; plan-feature reads its shared procedure from plan-implementation and also
+//   runs grilling. write-a-prd, prd-to-issues and pseudocode read plan-implementation's shared
+//   files back: a cycle, which the walk ends by adding each file once;
+// - a retired skill's stub names its replacements, so picking the stub brings them, and
+//   grill-with-docs reads grilling and domain-modeling;
+// - a skill can also need an agent: git-commit dispatches git-master, and pr-review's audit runs
+//   code-reviewer. The agent comes only where the environment has an agent target (Claude Code,
+//   Cursor); elsewhere git-commit commits directly and pr-review audits on its own.
 // Prerequisites are followed transitively.
 export const SETUP_PREREQUISITE_SRCS = ['bin/devkit-config.mjs', 'share/workflow-setup.md'];
 const PREREQUISITES = {
   'skills/setup-devkit': SETUP_PREREQUISITE_SRCS,
   'skills/setup-project': [...SETUP_PREREQUISITE_SRCS, 'bin/devkit-section.mjs'],
-  'skills/pr-review': ['bin/devkit-config.mjs', 'skills/adversarial-reviewer'],
+  'skills/pr-review': ['bin/devkit-config.mjs', 'skills/adversarial-reviewer', 'claude/agents/code-reviewer.md'],
+  'skills/git-commit': ['claude/agents/git-master.md'],
   'skills/fix-pr-review': ['bin/devkit-config.mjs', 'skills/git-commit'],
   'skills/adversarial-reviewer': ['bin/devkit-config.mjs'],
-  'skills/merge-pr': ['skills/pr-review'],
+  'skills/merge-pr': ['skills/pr-review', 'skills/plan-implementation'],
   'skills/afk-merge': ['skills/pr', 'skills/merge-pr', 'skills/fix-pr-review'],
   'skills/plan-implementation': ['bin/devkit-config.mjs', 'skills/write-a-prd', 'skills/prd-to-issues', 'skills/pseudocode', 'skills/setup-project'],
+  'skills/write-a-prd': ['skills/plan-implementation'],
+  'skills/prd-to-issues': ['skills/plan-implementation'],
   'skills/plan-feature': ['skills/plan-implementation', 'skills/grilling', 'skills/write-a-prd', 'skills/prd-to-issues'],
+  'skills/pseudocode': ['skills/plan-implementation'],
   'skills/grill-me': ['skills/grilling'],
+  'skills/grill-with-docs': ['skills/grilling', 'skills/domain-modeling'],
   'skills/ubiquitous-language': ['skills/domain-modeling'],
   'skills/review-code': ['skills/adversarial-reviewer'],
   'skills/evaluate': ['skills/implement', 'skills/pr-review'],
@@ -186,18 +199,24 @@ export function directPrerequisites(src) {
   return [...(PREREQUISITES[src] || [])];
 }
 
+// The packages a prerequisite can come from.
+const PREREQUISITE_PACKAGES = ['skills', 'agents'];
+
 export function withSetupPrerequisites(items) {
-  const pkg = packages.skills;
   const out = [...items];
   const sameEnv = (file, item) => !file.environments || !item.environments
     || file.environments.some(env => item.environments.includes(env));
-  // `out` grows while it is walked, so an added prerequisite brings its own.
+  // `out` grows while it is walked, so an added prerequisite brings its own. Each file is added
+  // once, so a cycle in PREREQUISITES ends the walk instead of looping.
   for (let i = 0; i < out.length; i++) {
     const item = out[i];
     for (const src of PREREQUISITES[item.src] || []) {
-      for (const file of pkg.files.filter(f => f.src === src && sameEnv(f, item))) {
-        if (out.some(o => o.src === file.src && o.dest === file.dest)) continue;
-        out.push({ ...file, mode: resolveMode(file, pkg), package: 'skills', packageName: pkg.name });
+      for (const pkgName of PREREQUISITE_PACKAGES) {
+        const pkg = packages[pkgName];
+        for (const file of pkg.files.filter(f => f.src === src && sameEnv(f, item))) {
+          if (out.some(o => o.src === file.src && o.dest === file.dest)) continue;
+          out.push({ ...file, mode: resolveMode(file, pkg), package: pkgName, packageName: pkg.name });
+        }
       }
     }
   }

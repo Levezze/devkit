@@ -211,3 +211,74 @@ test('picking implement alone brings the skills it hands off to and the resolver
 test('implement names adversarial-reviewer directly, not only through afk-merge', () => {
   assert.ok(directPrerequisites('skills/implement').includes('skills/adversarial-reviewer'));
 });
+
+// A skill can need an agent as well as a skill: /git-commit dispatches git-master (so fix-pr-review
+// and implement need it through git-commit), and pr-review's audit runs code-reviewer. Where an
+// environment has an agent target (Claude Code, Cursor) a manual pick brings the agent; where it
+// has none (Codex, Antigravity) nothing is added, and git-commit's direct-commit fallback and
+// pr-review's own audit cover the gap.
+const AGENT_NEEDS = {
+  'fix-pr-review': 'git-master',
+  'git-commit': 'git-master',
+  implement: 'git-master',
+  'pr-review': 'code-reviewer',
+};
+for (const [skill, agent] of Object.entries(AGENT_NEEDS)) {
+  test(`picking ${skill} alone brings the ${agent} agent where the environment has agents`, () => {
+    for (const [env, dir] of [['claude', '~/.claude/agents'], ['cursor', '~/.cursor/agents']]) {
+      const files = withSetupPrerequisites(getAllItems([env]).filter(item => item.src === `skills/${skill}`));
+      const found = files.filter(f => f.src === `claude/agents/${agent}.md`);
+      assert.equal(found.length, 1, `${skill} alone does not bring ${agent} for ${env}`);
+      assert.equal(found[0].dest, `${dir}/${agent}.md`);
+      assert.deepEqual(found[0].environments, [env]);
+      assert.equal(found[0].package, 'agents');
+      assert.equal(found[0].mode, 'link');
+    }
+    for (const env of ['codex', 'antigravity']) {
+      const files = withSetupPrerequisites(getAllItems([env]).filter(item => item.src === `skills/${skill}`));
+      assert.ok(!files.some(f => f.src.startsWith('claude/agents/')), `${skill} brings an agent for ${env}, which has no agent target`);
+    }
+  });
+}
+
+// write-a-prd and prd-to-issues read plan-implementation's shared files, and plan-implementation
+// runs both, so the prerequisites form a cycle. The walk adds each file once, so it ends.
+test('write-a-prd and prd-to-issues bring plan-implementation, and the cycle ends with one copy of each', { timeout: 5000 }, () => {
+  for (const skill of ['write-a-prd', 'prd-to-issues']) {
+    for (const env of ['claude', 'codex', 'cursor', 'antigravity']) {
+      const files = withSetupPrerequisites(getAllItems([env]).filter(item => item.src === `skills/${skill}`));
+      for (const src of ['skills/plan-implementation', 'skills/write-a-prd', 'skills/prd-to-issues']) {
+        assert.equal(files.filter(f => f.src === src).length, 1, `${skill} alone does not bring exactly one ${src} for ${env}`);
+      }
+      const keys = files.map(f => `${f.src} ${f.dest}`);
+      assert.equal(new Set(keys).size, keys.length, `duplicate entries for ${skill} on ${env}`);
+    }
+  }
+});
+
+// Every file a skill reads from a sibling skill's folder (`../<skill>/...`) must come with it on a
+// manual pick, directly or transitively. A reference the skill says it can do without is listed
+// here with that fallback.
+const OPTIONAL_SIBLING_READS = {
+  // "if it isn't installed, record terms in PRD §1.12"
+  'plan-feature': ['domain-modeling'],
+};
+test('every sibling-skill file a skill reads comes with it on a manual pick', () => {
+  const skillsDir = path.join(ROOT, 'skills');
+  const markdown = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => {
+    const p = path.join(dir, e.name);
+    return e.isDirectory() ? markdown(p) : p.endsWith('.md') ? [fs.readFileSync(p, 'utf8')] : [];
+  });
+  const gaps = [];
+  for (const skill of fs.readdirSync(skillsDir)) {
+    const text = markdown(path.join(skillsDir, skill)).join('\n');
+    const reads = new Set([...text.matchAll(/\.\.\/([a-z0-9-]+)\//g)].map(m => m[1])
+      .filter(r => r !== skill && fs.existsSync(path.join(skillsDir, r))
+        && !(OPTIONAL_SIBLING_READS[skill] || []).includes(r)));
+    for (const env of ['claude', 'codex']) {
+      const files = withSetupPrerequisites(getAllItems([env]).filter(i => i.src === `skills/${skill}`));
+      for (const r of reads) if (!files.some(f => f.src === `skills/${r}`)) gaps.push(`${skill} -> ${r} (${env})`);
+    }
+  }
+  assert.deepEqual(gaps, []);
+});
