@@ -168,7 +168,22 @@ function interrupts(s, inside) {
 // inside the innermost quote (counted from that quote's text), and the fence it opens inside a
 // quote, if any (a heading, break, fence, comment, empty item or indented code is no paragraph text).
 function textOf(line) {
-  let s = line.replace(LEAD, '');
+  const text = line.replace(LEAD, '');
+  let s = text;
+  // A break holds only one of `-*_` besides spaces and tabs, so it can start no earlier than the
+  // run of those that ends the line, found once per character: checking each marker's rest whole
+  // would make a line of many markers quadratic.
+  const runs = {};
+  const breakAt = () => {
+    const c = s[0];
+    if (c !== '-' && c !== '*' && c !== '_') return false;
+    if (runs[c] === undefined) {
+      let i = text.length;
+      while (i > 0 && (text[i - 1] === c || text[i - 1] === ' ' || text[i - 1] === '\t')) i--;
+      runs[c] = i;
+    }
+    return text.length - s.length >= runs[c] && isBreak(s);
+  };
   let depth = 0;
   let col = 0;
   let item = null;
@@ -176,7 +191,7 @@ function textOf(line) {
   for (;;) {
     const fence = fenceAt(s);
     if (fence) return done(false, fence.chars);
-    if (BLANK.test(s) || HEADING.test(s) || isBreak(s) || HTML_COMMENT.test(s)) return done(false);
+    if (BLANK.test(s) || HEADING.test(s) || breakAt() || HTML_COMMENT.test(s)) return done(false);
     const quote = s[0] === '>';
     let width;
     if (quote) {
@@ -300,7 +315,8 @@ function scan(text) {
     const block = starts || brk || own || (body !== null && (HEADING.test(body) || body.startsWith('>') || HTML_COMMENT.test(body)));
     if (paragraph !== null && !block) continue;
     while (items.length && items[items.length - 1] > indent) items.pop();
-    if (starts) items.push(...item.cols);
+    // One at a time: spreading a line of thousands of nested items would overflow the stack.
+    if (starts) for (const col of item.cols) items.push(col);
     const open = own ? { chars: own.chars, indent: base } : starts ? itemFence(line, indent) : null;
     if (open) {
       fence = open;

@@ -1073,6 +1073,21 @@ test('a long run of carriage returns scans in linear time', () => {
   assert.ok(ms < 300, `took ${ms} ms`);
 });
 
+test('a line of many quote and list markers scans in linear time', () => {
+  const t0 = process.hrtime.bigint();
+  for (const unit of ['> ', '- ', '1. ', '- * ']) {
+    for (const lead of ['', 'para\n', '> q\n', '- a\n']) {
+      const doc = `${lead}${unit.repeat(20000)}x\n`;
+      removeSection(upsertSection(doc, 'workflow', BODY, URL), 'workflow');
+    }
+  }
+  const ms = Number(process.hrtime.bigint() - t0) / 1e6;
+  assert.ok(ms < 1500, `took ${ms} ms`);
+  // Nested items on one line are pushed one at a time, not spread into a call.
+  const deep = `${'- '.repeat(150000)}x\n`;
+  assert.equal(removeSection(upsertSection(deep, 'workflow', BODY, URL), 'workflow').text, deep);
+});
+
 test('a fence inside a list item ends with the item, so a column-0 fence after it opens a new one', () => {
   keepsExample(`- 1. ~~~\n   \`\`\`\n\`\`\`\n${EXAMPLE}\`\`\`\n`, 'nested item');
   keepsExample(`1.\t~~~\n    \`\`\`\n\`\`\`\n${EXAMPLE}\`\`\`\n`, 'a tab after the marker');
