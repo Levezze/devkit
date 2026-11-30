@@ -14,9 +14,12 @@
 //   5. nothing → "# source: default": the skill uses its own default
 //
 // A section whose body is `none` stops the fall-through (opt out of a lower layer).
-// Two layers are never trusted, because the branch under review controls them:
+// The branch under review must not steer its own review, so two layers are skipped before
+// they are read:
 //   - `review-peers` is machine-owned, so the project layer never supplies it;
-//   - a local file that git tracks (staged or committed) is skipped for every section.
+//   - a local file is trusted only inside git, when its real path is its literal path (no
+//     symlink, no case variant) and git says it is untracked. Anything else is skipped with
+//     a warning, never an error.
 // `--project-ref <rev>` reads the project layer from that commit instead of the working tree,
 // so a review can take its rules from the PR's base branch rather than from the PR itself.
 // Exit codes: 0 resolved (including default), 1 doctor found problems, 2 usage or read error.
@@ -78,7 +81,9 @@ function findProject(cwd) {
       else if (path.basename(common) === '.git') mainRoot = path.dirname(common);
       else mainUnknown = true;
     }
-    return { root: top, mainRoot, mainUnknown, isGit: true };
+    // Canonical roots, so a local file's real path equals its literal path unless something
+    // under the root is a symlink or a case variant.
+    return { root: fs.realpathSync.native(top), mainRoot: mainRoot && fs.realpathSync.native(mainRoot), mainUnknown, isGit: true };
   }
   for (let dir = path.resolve(cwd); ; dir = path.dirname(dir)) {
     if (fs.existsSync(path.join(dir, '.devkit'))) return { root: dir, mainRoot: null, mainUnknown: false, isGit: false };
@@ -90,7 +95,8 @@ export function layers(cwd, { projectRef } = {}) {
   const project = findProject(cwd);
   if (projectRef && !project.isGit) throw new Error(`--project-ref ${projectRef} needs a git repository`);
   const list = [];
-  if (project.root) list.push({ label: 'local', file: path.join(project.root, '.devkit', LOCAL_FILE), repoRoot: project.root });
+  const repoRoot = project.isGit ? project.root : null;
+  if (project.root) list.push({ label: 'local', file: path.join(project.root, '.devkit', LOCAL_FILE), repoRoot });
   if (project.mainRoot) list.push({ label: 'local, main checkout', file: path.join(project.mainRoot, '.devkit', LOCAL_FILE), repoRoot: project.mainRoot });
   if (projectRef) list.push({ label: 'project', file: `${projectRef}:.devkit/${PROJECT_FILE}`, ref: projectRef, repoRoot: project.root });
   else if (project.root) list.push({ label: 'project', file: path.join(project.root, '.devkit', PROJECT_FILE) });
@@ -157,33 +163,75 @@ export function parseSections(text) {
   return { sections, warnings };
 }
 
-// A local file in git's index (staged or committed) travels with the branch, so a branch could
-// force-add one to steer its own review. Such a layer is never read.
-function isTracked(layer) {
-  if (!layer.repoRoot) return false;
-  const r = spawnSync('git', ['ls-files', '--error-unmatch', '--', layer.file], { cwd: layer.repoRoot, stdio: 'ignore' });
+// Why a local file may not be trusted, or null when it may; 'absent' when there is none.
+// Checked before the file is opened, and fail-closed: any doubt skips the layer.
+function localSkip(layer) {
+  try { fs.lstatSync(layer.file); } catch (error) {
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') {
+      // Absent, unless a parent on the way is a symlink to nowhere.
+      return 'absent';
+    }
+    return `cannot inspect it (${error.message})`;
+  }
+  if (!layer.repoRoot) return 'not a git repository, so git cannot vouch that it is untracked';
+  let real;
+  try { real = fs.realpathSync.native(layer.file); } catch { return 'it is a dangling symlink'; }
+  if (real !== layer.file) return `it resolves to ${real} (a symlink or a case variant of the name)`;
+  if (!fs.statSync(real).isFile()) return 'it is not a regular file';
+  const r = spawnSync('git', ['ls-files', '--error-unmatch', '--', layer.file], { cwd: layer.repoRoot, encoding: 'utf8' });
   if (r.error) throw new Error(`cannot run git: ${r.error.message}`);
-  return r.status === 0;
+  if (r.status === 0) return `it is tracked by git: a branch must not set its own review config (run "git rm --cached .devkit/${LOCAL_FILE}")`;
+  if (r.status !== 1) return `git cannot say whether it is tracked (${(r.stderr || '').trim().split('\n')[0]})`;
+  return null;
 }
 
-// Why a layer may not supply a section, or null when it may.
-export function untrusted(layer, name) {
-  if (layer.tracked) return 'tracked';
+// Why a layer is not consulted for a section, before reading it; null when it is.
+export function skipReason(layer, name) {
+  if (layer.label.startsWith('local')) return localSkip(layer);
   if (layer.label === 'project' && MACHINE_SECTIONS.includes(name)) return 'machine-owned';
   return null;
 }
 
+function gitAt(layer, args) {
+  const r = spawnSync('git', args, { cwd: layer.repoRoot, encoding: 'utf8' });
+  if (r.error) throw new Error(`cannot run git: ${r.error.message}`);
+  if (r.status !== 0) throw new Error(`cannot read ${layer.file}: ${r.stderr.trim()}`);
+  return r.stdout;
+}
+
 // The project file as committed at `layer.ref`; null when that commit has no such file.
+// A regular blob is read; a relative symlink to another blob in the repo is followed one
+// hop within the same commit; anything else is an error, never a silent fall-through.
 function readAtRef(layer) {
-  const opts = { cwd: layer.repoRoot, encoding: 'utf8' };
-  const commit = spawnSync('git', ['rev-parse', '--verify', '--quiet', `${layer.ref}^{commit}`], opts);
+  const commit = spawnSync('git', ['rev-parse', '--verify', '--quiet', `${layer.ref}^{commit}`], { cwd: layer.repoRoot, encoding: 'utf8' });
   if (commit.error) throw new Error(`cannot run git: ${commit.error.message}`);
   if (commit.status !== 0) throw new Error(`--project-ref: unknown ref "${layer.ref}"`);
-  const spec = `${commit.stdout.trim()}:.devkit/${PROJECT_FILE}`;
-  if (spawnSync('git', ['cat-file', '-e', spec], opts).status !== 0) return null;
-  const shown = spawnSync('git', ['show', spec], opts);
-  if (shown.status !== 0) throw new Error(`cannot read ${layer.file}: ${shown.stderr.trim()}`);
-  return shown.stdout;
+  const sha = commit.stdout.trim();
+  const entry = p => {
+    const out = gitAt(layer, ['ls-tree', '-z', sha, '--', p]).split('\0')[0];
+    if (!out) return null;
+    const [mode, , oid] = out.slice(0, out.indexOf('\t')).split(' ');
+    return { mode, oid };
+  };
+  const rel = `.devkit/${PROJECT_FILE}`;
+  let e = entry(rel);
+  if (!e) {
+    const dir = entry('.devkit');
+    if (dir && dir.mode !== '040000') throw new Error(`--project-ref: .devkit at ${layer.ref} is not a directory (mode ${dir.mode})`);
+    return null;
+  }
+  if (e.mode === '120000') {
+    const target = gitAt(layer, ['cat-file', 'blob', e.oid]);
+    const resolved = path.posix.normalize(path.posix.join('.devkit', target));
+    if (path.posix.isAbsolute(target) || resolved === '..' || resolved.startsWith('../')) {
+      throw new Error(`--project-ref: ${layer.file} is a symlink to "${target}", outside the repository`);
+    }
+    e = entry(resolved);
+    if (!e) throw new Error(`--project-ref: ${layer.file} is a symlink to "${target}", which ${layer.ref} does not have`);
+    if (e.mode === '120000') throw new Error(`--project-ref: ${layer.file} is a symlink to another symlink ("${target}")`);
+  }
+  if (e.mode !== '100644' && e.mode !== '100755') throw new Error(`--project-ref: ${layer.file} is not a regular file (mode ${e.mode})`);
+  return gitAt(layer, ['cat-file', 'blob', e.oid]);
 }
 
 function readLayer(layer) {
@@ -203,8 +251,6 @@ function readLayer(layer) {
     throw new Error(`cannot read ${layer.file}: ${dangling ? 'it is a symlink to a missing file' : error.message}`);
   }
   const { sections, warnings } = parseSections(text);
-  const tracked = layer.ref ? false : isTracked(layer);
-  if (tracked) warnings.push(`it is tracked by git, so it is skipped: a branch must not set its own review config (run "git rm --cached .devkit/${LOCAL_FILE}")`);
   if (layer.label === 'project') {
     for (const name of MACHINE_SECTIONS) {
       if (sections.has(name)) warnings.push(`"## ${name}" is machine-owned and ignored in a project file; set it in your user or local file`);
@@ -216,22 +262,27 @@ function readLayer(layer) {
   for (const [name, content] of sections) {
     if (SECTIONS.includes(name) && content === '') warnings.push(`empty section "## ${name}" is ignored; write "none" to switch it off`);
   }
-  return { ...layer, text, sections, warnings, tracked };
+  return { ...layer, text, sections, warnings };
 }
 
+// Every layer that may be read, plus each local layer skipped and why (for --doctor).
 export function loadLayers(cwd) {
   const { project, layers: list } = layers(cwd);
   const loaded = [];
+  const skipped = [];
   for (const layer of list) {
+    const why = layer.label.startsWith('local') ? localSkip(layer) : null;
+    if (why === 'absent') continue;
+    if (why) { skipped.push({ ...layer, why }); continue; }
     const read = readLayer(layer);
     if (read) loaded.push(read);
   }
-  return { project, loaded };
+  return { project, loaded, skipped };
 }
 
 export function resolve(loaded, name) {
   for (const layer of loaded) {
-    if (untrusted(layer, name)) continue;
+    if (skipReason(layer, name)) continue;
     const content = layer.sections.get(name);
     if (content) return { layer, content };
   }
@@ -244,10 +295,12 @@ function printSection(cwd, name, opts) {
   const { project, layers: list } = layers(cwd, opts);
   if (project.mainUnknown) process.stderr.write(`devkit-config: ${MAIN_UNKNOWN}\n`);
   for (const layer of list) {
+    const why = skipReason(layer, name);
+    if (why === 'absent' || why === 'machine-owned') continue;
+    if (why) { process.stderr.write(`devkit-config: ${layer.file}: ${why}, so it is skipped\n`); continue; }
     const read = readLayer(layer);
     if (!read) continue;
     for (const w of read.warnings) process.stderr.write(`devkit-config: ${read.file}: ${w}\n`);
-    if (untrusted(read, name)) continue;
     const content = read.sections.get(name);
     if (content) {
       process.stdout.write(`# source: ${read.file} (${read.label})\n${content}\n`);
@@ -320,14 +373,15 @@ function scanForMarkedFiles(root, skip) {
 }
 
 function doctor(cwd) {
-  const { project, loaded } = loadLayers(cwd);
+  const { project, loaded, skipped } = loadLayers(cwd);
   const problems = [];
   const notes = [];
+  const skippedWhy = file => (skipped.find(l => l.file === file) || {}).why;
 
   console.log('Layers (first match wins per section):');
   for (const layer of layers(cwd).layers) {
-    const found = loaded.find(l => l.file === layer.file);
-    console.log(`  ${layer.label.padEnd(22)} ${found ? 'found  ' : 'absent '} ${layer.file}`);
+    const status = loaded.some(l => l.file === layer.file) ? 'found  ' : skippedWhy(layer.file) ? 'skipped' : 'absent ';
+    console.log(`  ${layer.label.padEnd(22)} ${status} ${layer.file}`);
   }
 
   for (const layer of loaded) for (const w of layer.warnings) notes.push(`${layer.file}: ${w}`);
@@ -342,6 +396,7 @@ function doctor(cwd) {
       const exclude = git(repoRoot, 'rev-parse', '--path-format=absolute', '--git-path', 'info/exclude') || '.git/info/exclude';
       const tracked = spawnSync('git', ['ls-files', '--error-unmatch', '--', layer.file], { cwd: repoRoot, stdio: 'ignore' }).status === 0;
       if (tracked) problems.push(`${layer.file} is in git's index (staged or committed); run "git rm --cached .devkit/${LOCAL_FILE}" and add ".devkit/${LOCAL_FILE}" to ${exclude}`);
+      else if (skippedWhy(layer.file)) problems.push(`${layer.file}: ${skippedWhy(layer.file)}, so it is skipped`);
       if (!loaded.some(l => l.file === layer.file)) continue;
       const ignored = spawnSync('git', ['check-ignore', '-q', '--', layer.file], { cwd: repoRoot }).status === 0;
       if (!tracked && !ignored) problems.push(`${layer.file} is not ignored by git; add ".devkit/${LOCAL_FILE}" to ${exclude}`);
@@ -352,6 +407,7 @@ function doctor(cwd) {
     problems.push(...scanForMarkedFiles(project.root, new Set(locals.map(l => l.file))));
   } else if (project.root) {
     notes.push('not a git repository: ignore checks skipped');
+    for (const layer of skipped) problems.push(`${layer.file}: ${layer.why}, so it is skipped`);
   }
 
   console.log('\nSections:');
