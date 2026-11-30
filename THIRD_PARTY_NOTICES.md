@@ -2,7 +2,7 @@
 
 ## Matt Pocock's skills
 
-Several skills in `skills/` are copied or adapted from [mattpocock/skills](https://github.com/mattpocock/skills), used under the MIT license below. The README lists which ones.
+Several skills in `skills/` are copied or adapted from [mattpocock/skills](https://github.com/mattpocock/skills), used under the MIT license below. The README's credits section names the main ones; any skill whose text derives from that repository is covered by this notice.
 
 ```
 MIT License

@@ -24,7 +24,7 @@ Only include these when they add genuine value. Most ADRs won't need them.
 
 ## Numbering
 
-Scan `docs/adr/` for the highest existing number and increment by one.
+Scan the `docs/adr/` you are writing to (the repo root's for system-wide decisions, the context's own in a multi-context repo) for the highest existing number and increment by one. Each directory numbers on its own.
 
 ## When to offer an ADR
 
