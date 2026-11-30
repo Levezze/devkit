@@ -134,3 +134,10 @@ test('picking a review skill alone also installs the resolver, and pr-review its
   assert.equal(rubric.length, 1, 'pr-review alone does not bring its rubric for the same environment');
   assert.match(rubric[0].dest, /\.codex\/skills/);
 });
+
+test('picking merge-pr alone brings pr-review and, through it, the resolver and rubric', () => {
+  const files = withSetupPrerequisites(getAllItems(['claude']).filter(item => item.src === 'skills/merge-pr'));
+  for (const src of ['skills/pr-review', 'bin/devkit-config.mjs', 'skills/adversarial-reviewer']) {
+    assert.equal(files.filter(f => f.src === src).length, 1, `merge-pr alone does not bring ${src}`);
+  }
+});

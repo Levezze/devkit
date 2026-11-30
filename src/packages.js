@@ -109,7 +109,8 @@ export const packages = {
 
 // Manual mode installs exactly the picked items, so a picked skill brings what it cannot run
 // without: the setup skills need the resolver and their shared reference, the review skills
-// need the resolver, and pr-review copies the adversarial-reviewer rubric from its sibling.
+// need the resolver, pr-review copies the adversarial-reviewer rubric from its sibling, and
+// merge-pr's gate needs a pr-review run. Prerequisites are followed transitively.
 export const SETUP_PREREQUISITE_SRCS = ['bin/devkit-config.mjs', 'share/workflow-setup.md'];
 const PREREQUISITES = {
   'skills/setup-devkit': SETUP_PREREQUISITE_SRCS,
@@ -117,6 +118,7 @@ const PREREQUISITES = {
   'skills/pr-review': ['bin/devkit-config.mjs', 'skills/adversarial-reviewer'],
   'skills/fix-pr-review': ['bin/devkit-config.mjs'],
   'skills/adversarial-reviewer': ['bin/devkit-config.mjs'],
+  'skills/merge-pr': ['skills/pr-review'],
 };
 
 export function withSetupPrerequisites(items) {
@@ -124,7 +126,9 @@ export function withSetupPrerequisites(items) {
   const out = [...items];
   const sameEnv = (file, item) => !file.environments || !item.environments
     || file.environments.some(env => item.environments.includes(env));
-  for (const item of items) {
+  // `out` grows while it is walked, so an added prerequisite brings its own.
+  for (let i = 0; i < out.length; i++) {
+    const item = out[i];
     for (const src of PREREQUISITES[item.src] || []) {
       for (const file of pkg.files.filter(f => f.src === src && sameEnv(f, item))) {
         if (out.some(o => o.src === file.src && o.dest === file.dest)) continue;
