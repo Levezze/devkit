@@ -487,3 +487,39 @@ test('a regular file at ~/.claude fails its copied and linked files, and the ins
     assert.match(read(home, rel), /devkit:begin workflow/, `${rel} was not reached`);
   }
 });
+
+// ── PR review round 2 ────────────────────────────────────────────────────────
+
+function printed(fn) {
+  const out = [];
+  const log = console.log;
+  console.log = (...a) => out.push(a.join(' '));
+  try { fn(); } finally { console.log = log; }
+  return out.join('\n').replace(/\x1b\[[0-9;]*m/g, '');
+}
+
+test('a link that changed during the prompt is reported as changed, with no paste or delete instructions', async () => {
+  const { printSkippedSymlink } = await import('../src/installer.js');
+  const file = { section: 'workflow' };
+  const moved = { status: 'skipped-symlink', path: '/h/.codex/AGENTS.md', resolved: '/b/AGENTS.md', existing: false, retargeted: true };
+  const replaced = { ...moved, resolved: moved.path, existing: true };
+  for (const [name, result] of [['moved', moved], ['replaced', replaced]]) {
+    for (const [block, removing] of [['BLOCK-TEXT', false], [null, true]]) {
+      const out = printed(() => printSkippedSymlink(result, file, block, { removing }));
+      assert.match(out, /changed while you were asked/, `${name} ${out}`);
+      assert.match(out, /[Rr]e-run/, out);
+      assert.doesNotMatch(out, /BLOCK-TEXT|paste|replace the lines|delete the devkit/, `${name} ${out}`);
+      assert.doesNotMatch(out, /resolves through a symlink/, out);
+    }
+  }
+  assert.match(printed(() => printSkippedSymlink(moved, file, null)), /now resolves to \/b\/AGENTS\.md/);
+  assert.match(printed(() => printSkippedSymlink(replaced, file, null)), /no longer a symlink/);
+});
+
+test('a link skipped on uninstall still says how to remove the section', async () => {
+  const { printSkippedSymlink } = await import('../src/installer.js');
+  const result = { status: 'skipped-symlink', path: '/h/.codex/AGENTS.md', resolved: '/b/AGENTS.md', existing: true };
+  const out = printed(() => printSkippedSymlink(result, { section: 'workflow' }, null, { removing: true }));
+  assert.match(out, /resolves through a symlink to \/b\/AGENTS\.md/);
+  assert.match(out, /delete the devkit:begin workflow … devkit:end workflow lines by hand/);
+});
