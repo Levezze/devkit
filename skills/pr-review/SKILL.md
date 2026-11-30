@@ -206,6 +206,17 @@ With the override, a blocker question doesn't fail the verdict. Pick the option 
 
    Write what it printed to `<run>/rules.md`. If `<run>/pr/changed` lists anything under `.devkit/`, add a Note: "review-rules read from the base commit; this PR's `.devkit/` changes take effect after merge."
 
+   Then record the review's **policy**: the base's resolved `review-rules` and `docs`, and the PR body's `Tier:` lines, the inputs that set what this review had to check and how deep. `merge-pr` recomputes it from the PR's base at merge time and refuses the merge when it differs, so a rule or tier requirement the base adds after this review voids its PASS, and an unrelated commit to the base doesn't. Run this as one call; any `STOP` line → stop and show it:
+
+   ```bash
+   L() { cat "<run>/pr/$1"; }; P="<run>/pr"; CFG=~/.config/devkit/bin/devkit-config
+   gh pr view "$(L N)" --json body -q .body > "$P/body" || echo "STOP: cannot read the PR body"
+   (cd "$(L WT)" && "$CFG" review-rules --project-ref "$(L BASE_OID)" > "$P/policy-rules" && "$CFG" docs --project-ref "$(L BASE_OID)" > "$P/policy-docs") || echo "STOP: cannot resolve the base's review policy"
+   { sed 1d "$P/policy-rules"; echo '-- docs'; sed 1d "$P/policy-docs"; echo '-- tier'; tr -d '\r' < "$P/body" | grep -E '^Tier:'; } | git hash-object --stdin > "$P/POLICY"
+   ```
+
+   It hashes each section's body without its `# source:` line, which names the base commit. `<run>/pr/POLICY` is the Output block's `Policy:` line. The local layers (`workflow.local.md`) count too: `merge-pr` resolves them from its own checkout, so a personal file that differs there makes it ask for a fresh review.
+
 3. **Tier.** Apply the precedence in **Tiers** and record the tier and the rule that chose it under `## Tier and peers`.
 
 4. **Peers.** First copy the rubric into the run directory from this skill's real folder, so a symlinked install still finds its sibling. Every tier needs it, light included: the sub-agent (step 6) reads it too.
@@ -361,6 +372,8 @@ Tier: light | standard | deep — <the rule that chose it> — peers <live>/<req
 Reviewed head: <sha>
 
 Base: <baseRefName> @ <merge-base sha>
+
+Policy: <the contents of <run>/pr/POLICY, step 2>
 
 Re-review: REDUNDANT | RECOMMENDED — <one-line reasoning citing issue count/severity, complexity, and size>
 

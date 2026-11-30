@@ -341,7 +341,7 @@ loop:
 
 Update run-state: `step: step-3`, `next-action: run /merge-pr with auth "go"`.
 
-Run `/merge-pr` with invocation authorization "go" (clears its step-5 confirmation). This skill never passes `--production`. Point it at the run-state's `review-findings-file`, so its review gate reads the latest review's `Verdict:`, `PR:`, `Reviewed head:` and `Base:`. Every route here follows a PASS with no fix commit after it, so that gate holds. Non-blocking questions and overridden blockers ride along to the final report.
+Run `/merge-pr` with invocation authorization "go" (clears its step-5 confirmation). This skill never passes `--production`. Point it at the run-state's `review-findings-file`, so its review gate reads the latest review's `Verdict:`, `PR:`, `Reviewed head:`, `Base:` and `Policy:`. Every route here follows a PASS with no fix commit after it, so that gate holds. Non-blocking questions and overridden blockers ride along to the final report.
 
 merge-pr's own hard gates apply without override:
 

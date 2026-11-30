@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
 // Names a contributor picks. Git accepts both; a shell that evaluated either would create PWNED.
 export const HOSTILE = 'feat/$(touch${IFS}PWNED)"x';
@@ -70,7 +71,7 @@ export function prFixture(env) {
   fs.mkdirSync(path.join(d, 'bin'));
   fs.writeFileSync(path.join(d, 'bin/gh'), `#!/bin/sh\nfor a in "$@"; do [ -f "${d}/gh.$a" ] && exec cat "${d}/gh.$a"; done\nexit 1\n`, { mode: 0o755 });
   const f = { d, src, bare, g, wt, head, mb, base: git(src, 'rev-parse', 'main'), git, env };
-  setGh(f, { headRefOid: head, headRefName: HOSTILE, baseRefName: 'main', baseRefOid: f.base, url: 'https://example.invalid/acme/web/pull/7', isCrossRepository: 'false' });
+  setGh(f, { headRefOid: head, headRefName: HOSTILE, baseRefName: 'main', baseRefOid: f.base, url: 'https://example.invalid/acme/web/pull/7', isCrossRepository: 'false', body: 'Fixes the thing.\r\n\r\nTier: standard\r\n' });
   return f;
 }
 
@@ -85,9 +86,10 @@ export function setGh(f, values) {
 }
 
 // A commit on `branch` of the PR's repository, pushed to `ref` there.
-export function pushCommit(f, branch, ref, file) {
+export function pushCommit(f, branch, ref, file, content = `${file}\n`) {
   f.git(f.src, 'checkout', '-q', branch);
-  fs.writeFileSync(path.join(f.src, file), `${file}\n`);
+  fs.mkdirSync(path.dirname(path.join(f.src, file)), { recursive: true });
+  fs.writeFileSync(path.join(f.src, file), content);
   f.git(f.src, 'add', '-A'); f.git(f.src, 'commit', '-qm', file);
   const sha = f.git(f.src, 'rev-parse', 'HEAD');
   f.git(f.src, 'checkout', '-q', 'main');
@@ -100,6 +102,14 @@ export function runScript(f, sh, name, script, cwd) {
   fs.writeFileSync(file, script);
   const r = spawnSync(sh, [file], { cwd, env: { ...f.env, PATH: `${f.d}/bin:${f.env.PATH}` }, encoding: 'utf8' });
   return `${r.stdout}${r.stderr}`;
+}
+
+// devkit-config where the skills call it, ~/.config/devkit/bin/devkit-config, under a test HOME.
+export function installDevkitConfig(home) {
+  const bin = path.join(home, '.config/devkit/bin');
+  fs.mkdirSync(bin, { recursive: true });
+  const target = path.join(bin, 'devkit-config');
+  if (!fs.existsSync(target)) fs.symlinkSync(fileURLToPath(new URL('../../bin/devkit-config.mjs', import.meta.url)), target);
 }
 
 export function pwned(f) {
