@@ -4,8 +4,8 @@ Turn devkit's collected skills into one planning-to-merge workflow that captures
 
 ## §0.1 Where we are
 
-- **Phase:** design agreed; module A (config resolver) in progress. Updated 2026-11-29.
-- **Next action:** finish A, then B and C. Resume by reading this file.
+- **Phase:** A and C merged (#29, #31). B, D and E in progress in parallel. Updated 2026-11-29.
+- **Next action:** land B, D, E; then F; then G. Module specs: [design.md](design.md). Resume by reading both files.
 - **Waiting on:** nothing.
 
 ## §0.2 Intent
@@ -46,11 +46,11 @@ Turn devkit's collected skills into one planning-to-merge workflow that captures
 
 | ID | Module | Depends on | Status |
 |---|---|---|---|
-| A | `devkit-config` resolver, tests, installer entry, `workflow.example.md` | — | in progress |
-| B | `/setup-devkit` and `/setup-project` skills | A | planned |
-| C | Scrub private names from existing skills | — | planned |
-| D | `adversarial-reviewer`; `pr-review` and `fix-pr-review` read `review-peers` / `review-rules`; reviewer CLI details leave `claude/CLAUDE.md` | A | planned |
-| E | `plan-feature`, `plan-implementation`, `pseudocode` on #25's branch; `write-a-prd` / `prd-to-issues` use `publish` | A | planned |
+| A | `devkit-config` resolver, tests, installer entry, `workflow.example.md` | — | merged (#29) |
+| B | `/setup-devkit` and `/setup-project` skills | A | in progress |
+| C | Scrub private names from existing skills | — | merged (#31) |
+| D | `adversarial-reviewer`; `pr-review` and `fix-pr-review` read `review-peers` / `review-rules`; reviewer CLI details leave `claude/CLAUDE.md` | A | in progress |
+| E | `plan-feature`, `plan-implementation`, `pseudocode` on #25's branch; `write-a-prd` / `prd-to-issues` use `publish` | A | in progress |
 | F | `implement` with the questions file, unit checkpoints and AFK report | D, E | planned |
 | G | Retire overlapping skills, sizing router in `claude/CLAUDE.md`, `/sync-skills` | all | planned |
 
@@ -69,9 +69,10 @@ flowchart TD
   F --> G
 ```
 
-- **Now:** A, C.
-- **Next:** B, D, E.
-- **Later:** F, G.
+- **Done:** A, C.
+- **Now:** B, D, E, in parallel.
+- **Next:** F.
+- **Later:** G.
 
 ## §0.6 Open questions
 
