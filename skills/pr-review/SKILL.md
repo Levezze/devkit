@@ -127,7 +127,7 @@ A dead peer is replaced by the next available peer not yet launched, in the conf
    ```
    - If it prints instructions, follow them exactly to find where plans live; they replace the default below.
    - If it prints `# source: default` and nothing else, plans live under `docs/plans/`.
-   - If the body is `none`, there is no plan folder; skip the rest of this step's lookup.
+   - If the body is `none`, there is no plans location: use only a plan folder the PR or issue links inside `<worktree>`, and search for none.
    - If it fails (exit 2), stop and show the error.
 
    The plan folder is the one the PR body or the issue links (a PR body's Assumptions & Deviations block names its questions file), else the one there matching the branch or the issue. From it, take the slice design doc, the PRD with its user stories (`US-n`), the decisions (`D-n`) and `questions.md`. A plan file outside `<worktree>` is beyond a sandboxed peer's reach: copy it into `<run>` and list the copy, but only when it lies under the location found above. Any other path, such as one the PR body links elsewhere, needs the user's go-ahead before you read or copy it. List every path under `## Intent sources`, `<run>/intent.md` first. With no plan folder (a hotfix), `intent.md` is the whole intent.
