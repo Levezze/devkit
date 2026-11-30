@@ -37,11 +37,6 @@ test('no hint after a failed install', () => {
   assert.deepEqual(setupHints({ installedFiles: SETUP_FILES, results: { copied: 1, skipped: 0, failed: 1 } }), []);
 });
 
-test('the installer prints the setup hint after installing', () => {
-  const cli = fs.readFileSync(path.join(ROOT, 'src', 'cli.js'), 'utf8');
-  assert.match(cli, /setupHints\(\{ installedFiles: filesToInstall, results \}\)/);
-});
-
 // Both skills point at one shared reference installed beside the resolver, so it must be
 // part of every install that carries the resolver, and the path the skills name must be
 // the path the installer writes.

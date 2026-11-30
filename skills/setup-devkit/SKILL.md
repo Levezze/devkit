@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 Writes the **user layer** of the devkit workflow config: the file every project falls back to when it sets nothing itself. Per-project settings belong to `/setup-project`; this skill never writes inside a repo.
 
-Read `~/.config/devkit/share/workflow-setup.md` before step 1. It is the reference for the file format, the shape of each section, editing an existing file, and the write-and-verify finish. The steps below say which sections to cover and how to fill `review-peers`.
+Read `~/.config/devkit/share/workflow-setup.md` before step 1; if it is missing, stop and ask the user to re-run devkit's installer (`node install.js` in the devkit checkout), since it installs that file. It is the reference for the file format, the shape of each section, editing an existing file, and the write-and-verify finish. The steps below say which sections to cover and how to fill `review-peers`.
 
 ## 1. Find the file
 

@@ -279,6 +279,8 @@ node install.js     # AI coding config only
 
 Choose "Overwrite all remaining" if you want the installer to refresh every managed file.
 
+`git pull` alone updates skills, since they are symlinks, but a file the installer newly places (such as `~/.config/devkit/share/workflow-setup.md`, which `/setup-devkit` and `/setup-project` read) appears only after `node install.js`.
+
 ## Testing The Installer
 
 The smoke test runs the installer against a temporary `HOME` and verifies the filesystem contract: symlinked skill directories, Cursor agents, copied settings, idempotency, and valid skill frontmatter.

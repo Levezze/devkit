@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 Writes the **project layer** of the devkit workflow config for the current repo: `.devkit/workflow.md` (committed, shared) or `.devkit/workflow.local.md` (personal, never committed). Either one replaces the user-level file section by section. Machine-wide defaults belong to `/setup-devkit`.
 
-Read `~/.config/devkit/share/workflow-setup.md` before step 1. It is the reference for the file format, the shape of each section, editing an existing file, and the write-and-verify finish.
+Read `~/.config/devkit/share/workflow-setup.md` before step 1; if it is missing, stop and ask the user to re-run devkit's installer (`node install.js` in the devkit checkout), since it installs that file. It is the reference for the file format, the shape of each section, editing an existing file, and the write-and-verify finish.
 
 ## 1. Locate the repo
 

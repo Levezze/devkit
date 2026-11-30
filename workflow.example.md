@@ -42,12 +42,17 @@ Each issue links back to its section in the plan folder; the plan folder stays t
 
 ## review-peers
 
-Light tier: no peers. Standard: one peer. Deep: two peers, run as adversaries.
+Peers per tier: light 0, standard 1, deep 2.
+Skip any peer whose CLI is the harness running the review (no codex peer from inside Codex).
+Fallback: a dead peer is replaced by the next peer in the list and named in the verdict.
+The review fails only when the tier's count cannot be met after fallback.
+
 Peers in fallback order:
 
 ### codex
-`codex -C <worktree> review --base origin/main > /tmp/codex-review-<branch>.md 2>&1`
-Alive when the output has a verdict sentence and no 4xx status.
+- Model: CLI default
+- Invocation: `cd <worktree> && codex -C <worktree> review --base origin/main > /tmp/codex-review-<branch>.md 2>&1`
+- Alive when: the output ends with a verdict sentence and has no `"status":4xx` line.
 
 ## review-rules
 
