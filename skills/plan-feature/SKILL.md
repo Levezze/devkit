@@ -12,7 +12,7 @@ Invocations:
 - `/plan-feature <idea>` — a new plan. Steps 0–7.
 - `/plan-feature resume <slug or path>` — see [`../../share/planner/resume.md`](../../share/planner/resume.md).
 
-**Sibling paths.** The shared procedure lives in `plan-implementation`, read from here as `../../share/planner/<file>`. Every `../<skill>/` path is relative to this skill's **real** directory: resolve it with `realpath` first (an installed skill is a symlink into the devkit checkout), then read the sibling from there. Single-slice work belongs in `/plan-implementation` directly; this skill is for several slices.
+**Sibling paths.** The shared procedure lives in devkit's `share/planner/`, read from here as `../../share/planner/<file>`. Every `../` path is relative to this skill's **real** directory: resolve it with `realpath` first (an installed skill is a symlink into the devkit checkout), then read the sibling from there. Single-slice work belongs in `/plan-implementation` directly; this skill is for several slices.
 
 ## 0. Opening
 

@@ -20,7 +20,7 @@ Two hard lines, in every mode:
 
 **Clean handoffs.** The tree is committed clean (`git status --porcelain` prints nothing) before every `/delegate-build`, `/pr` and `/afk-merge`: each of them reads committed state, and pr-review stops on a dirty tracked file.
 
-Every `../<skill>/` path is relative to this skill's **real** directory: resolve it with `realpath` first, since an installed skill is a symlink into the devkit checkout.
+Every `../` path is relative to this skill's **real** directory: resolve it with `realpath` first, since an installed skill is a symlink into the devkit checkout.
 
 ## 0. Start
 

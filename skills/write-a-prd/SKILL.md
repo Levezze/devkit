@@ -10,7 +10,7 @@ Two modes:
 - **Standalone** (the default): interview the user, then write and publish the PRD. Steps 1–6.
 - **From a plan**: given a plan folder with `prd.md`, or a PRD file, skip the interview: the planner already asked. Steps 5–6 only. `plan-feature` and `plan-implementation` call this mode.
 
-The PRD's shape is [`prd-template.md`](prd-template.md), with user stories as `US-1`, `US-2`, …. Each `../<skill>/` path is relative to this skill's real directory: resolve it with `realpath` first (an installed skill is a symlink into the devkit checkout).
+The PRD's shape is [`prd-template.md`](prd-template.md), with user stories as `US-1`, `US-2`, …. Each `../` path is relative to this skill's real directory: resolve it with `realpath` first (an installed skill is a symlink into the devkit checkout).
 
 ## Standalone
 

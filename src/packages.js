@@ -158,17 +158,17 @@ export const packages = {
 //   section writer;
 // - the review skills need the resolver, and pr-review copies the adversarial-reviewer rubric
 //   from its sibling;
-// - merge-pr's gate needs a pr-review run, and its close reads the shared planner docs' views.md;
+// - merge-pr's gate needs a pr-review run, and its close reads share/planner's views.md;
 //   fix-pr-review commits through git-commit; afk-merge runs pr, merge-pr and fix-pr-review;
 // - implement hands its coding to tdd or delegate-build, opens the PR with pr, hands an AFK run
-//   to afk-merge, and reads the plan layout from plan-implementation, the questions format from
-//   fix-pr-review and the blocker definition from adversarial-reviewer;
+//   to afk-merge, and reads the plan layout from share/planner (via plan-implementation), the
+//   questions format from fix-pr-review and the blocker definition from adversarial-reviewer;
 // - plan-implementation runs the resolver and reads write-a-prd, prd-to-issues, pseudocode and
-//   setup-project; plan-feature reads its shared procedure from plan-implementation and also
-//   runs grilling. The planners' shared docs are their own target, share/planner, so
-//   write-a-prd, prd-to-issues, pseudocode and merge-pr read them without bringing the planner;
-//   prd-to-issues also finds its plan folder as write-a-prd does. The walk adds each file once,
-//   so a cycle ends it;
+//   setup-project; plan-feature runs plan-implementation and grilling. The planners' shared docs
+//   are their own target, share/planner, so write-a-prd, prd-to-issues, pseudocode and merge-pr
+//   read them without bringing the planner. Those docs run the resolver, so share/planner brings
+//   it, and write-a-prd runs it itself; prd-to-issues also finds its plan folder as write-a-prd
+//   does. The walk adds each file once, so a cycle ends it;
 // - a retired skill's stub names its replacements, so picking the stub brings them, and
 //   grill-with-docs reads grilling and domain-modeling;
 // - a skill can also need an agent: git-commit dispatches git-master, pr-review's audit runs
@@ -187,7 +187,8 @@ const PREREQUISITES = {
   'skills/merge-pr': ['skills/pr-review', 'share/planner'],
   'skills/afk-merge': ['skills/pr', 'skills/merge-pr', 'skills/fix-pr-review'],
   'skills/plan-implementation': ['bin/devkit-config.mjs', 'share/planner', 'skills/write-a-prd', 'skills/prd-to-issues', 'skills/pseudocode', 'skills/setup-project'],
-  'skills/write-a-prd': ['share/planner'],
+  'skills/write-a-prd': ['bin/devkit-config.mjs', 'share/planner'],
+  'share/planner': ['bin/devkit-config.mjs'],
   'skills/prd-to-issues': ['share/planner', 'skills/write-a-prd'],
   'skills/plan-feature': ['skills/plan-implementation', 'skills/grilling', 'skills/write-a-prd', 'skills/prd-to-issues'],
   'skills/pseudocode': ['share/planner'],

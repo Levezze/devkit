@@ -268,10 +268,11 @@ test('picking merge-pr alone brings the shared planner docs and no planner skill
   }
 });
 
-test('picking pseudocode alone brings only the shared planner docs', () => {
+// The shared docs run the config resolver (opening.md, plan-folder.md, views.md), so it comes too.
+test('picking pseudocode alone brings only the shared planner docs and the resolver', () => {
   for (const env of ['claude', 'codex']) {
     const files = picked(env, 'pseudocode');
-    assert.deepEqual(files.map(f => f.src).sort(), ['share/planner', 'skills/pseudocode'], env);
+    assert.deepEqual(files.map(f => f.src).sort(), ['bin/devkit-config.mjs', 'share/planner', 'skills/pseudocode'], env);
   }
 });
 
@@ -369,6 +370,36 @@ test('every agent a skill names comes with it wherever that agent installs', () 
         if (!target && got.length) gaps.push(`${skill} brings ${agent} on ${env}, which has no target for it`);
       }
     }
+  }
+  assert.deepEqual(gaps, []);
+});
+
+// A skill that runs the config resolver, in its own files or in a shared doc it installs, installs
+// the resolver with it on a manual pick.
+test('every skill that runs devkit-config installs it', () => {
+  const RESOLVER = '~/.config/devkit/bin/devkit-config';
+  const markdown = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => {
+    const p = path.join(dir, e.name);
+    return e.isDirectory() ? markdown(p) : p.endsWith('.md') ? [fs.readFileSync(p, 'utf8')] : [];
+  });
+  const gaps = [];
+  for (const skill of fs.readdirSync(path.join(ROOT, 'skills'))) {
+    const files = withSetupPrerequisites(getAllItems(['claude']).filter(i => i.src === `skills/${skill}`));
+    const own = markdown(path.join(ROOT, 'skills', skill)).join('\n');
+    const shared = files.some(f => f.src === 'share/planner') ? markdown(path.join(ROOT, 'share', 'planner')).join('\n') : '';
+    if ((own + shared).includes(RESOLVER) && !files.some(f => f.src === 'bin/devkit-config.mjs')) gaps.push(skill);
+  }
+  assert.deepEqual(gaps, []);
+});
+
+// An installed skill is a symlink, so a `../` read resolves only from the skill's real directory.
+test('every skill that reads a ../ path says to resolve it with realpath', () => {
+  const gaps = [];
+  for (const skill of fs.readdirSync(path.join(ROOT, 'skills'))) {
+    const p = path.join(ROOT, 'skills', skill, 'SKILL.md');
+    if (!fs.existsSync(p)) continue;
+    const text = fs.readFileSync(p, 'utf8');
+    if (/\]\(\.\.\//.test(text.replace(/```[\s\S]*?```/g, '')) && !/realpath/.test(text)) gaps.push(skill);
   }
   assert.deepEqual(gaps, []);
 });
