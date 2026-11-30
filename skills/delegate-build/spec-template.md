@@ -17,7 +17,7 @@
   <paste exact signatures — e.g. function foo(x: T): U, or the Zod/DTO shape>
   ```
 
-## Per-file edits (pseudo-diff or precise description)
+## Per-file edits (pseudo-diff or precise description; required in --spec, optional in --tdd)
 - `path`:
   - <edit 1 — where, what, to what>
   - <edit 2>

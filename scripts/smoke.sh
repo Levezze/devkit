@@ -288,6 +288,7 @@ p="$SANDBOX/.cursor/agents/low-effort-coder.md"
 node -e "
 import('$REPO_ROOT/src/packages.js').then(m => {
   const files = m.getFilesForPackages(['agents'], ['cursor']);
+  if (!files.some(f => f.dest.includes('/.cursor/agents/'))) throw new Error('Cursor-only install selected no Cursor agents');
   if (files.some(f => f.src === 'claude/agents/low-effort-coder.md')) throw new Error('Claude-only agent selected for a Cursor-only install');
 });
 " || fail "environment filter lets low-effort-coder into a Cursor-only install"

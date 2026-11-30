@@ -121,7 +121,7 @@ the coder edits it again.
 
 ```bash
 tar -cf /tmp/delegate-<slug>-chunk<N>.tar <the chunk's listed paths that exist now>
-git status --porcelain > /tmp/delegate-<slug>-chunk<N>.status
+git status --porcelain -uall > /tmp/delegate-<slug>-chunk<N>.status
 ```
 
 Listed paths that don't exist yet are the ones the coder creates. Delegate by spawning the coder
@@ -162,9 +162,9 @@ coder (it keeps its context) rather than spawning a new one.
   chunk's files against the tarball you saved before delegating it. Keep the edits that match the
   spec. Restore the rest with `tar -xf /tmp/delegate-<slug>-chunk<N>.tar <path>`, never
   `git checkout`, which would also discard work from before the delegation. Delete files the coder
-  created that don't match the spec. In a sequential run, also compare `git status --porcelain`
-  with the saved status: a new path outside the chunk's list is this coder's drift. In a parallel
-  run, other coders' work is in the same tree and is not yours to revert. Then fix the spec and
+  created that don't match the spec. Also compare `git status --porcelain -uall` with the saved
+  status. A new path outside the chunk's list is this coder's drift and gets reverted, unless it is
+  on a sibling chunk's list in a parallel run: that is the sibling's work, not yours to revert. Then fix the spec and
   re-delegate only the remainder.
 
 ## Step 5 — Finish
