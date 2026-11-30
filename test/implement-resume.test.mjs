@@ -1,0 +1,202 @@
+// implement's resume, partial-slice and delivery transitions, driven through the skill's own
+// resume-state block against a scratch repository whose slice moves through them: units recorded
+// in the design doc's `Built:` line, a skipped unit, unshipped commits, a partial PR merged, a
+// fresh branch off the updated default branch, and the last unit closing the slice.
+//
+// What stays prose, and is checked only by question-policy.test.mjs's wording tests: eligibility
+// (bucket, status, Blocked by), the HITL ask, which units to skip (the frozen check has its own
+// tests in implement-frozen.test.mjs), the README status and next-action edits, the questions, and
+// the /pr and /afk-merge handoffs, which run in other skills.
+// Run: node --test test/implement-resume.test.mjs
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { HOSTILE, gitIn, shells, stepBlock } from './helpers/pr-fixture.mjs';
+
+const skill = fs.readFileSync(new URL('../skills/implement/SKILL.md', import.meta.url), 'utf8');
+const block = stepBlock(skill, '**Already built.**', '**Buildable units.**');
+const dirs = [];
+after(() => { for (const d of dirs) fs.rmSync(d, { recursive: true, force: true }); });
+
+const baseEnv = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid' };
+const git = gitIn(baseEnv);
+const DESIGN = 'docs/plans/acme/slices/S1-login/design.md';
+
+const design = (built) => `# S1 login — Design\n\nTier: standard\n\n## §3.1.8 Tests\n\nBuilt: U9.9 is quoted here, not a record.\n\n## §3.1.9 Units\n\n| Unit | Goal | Stories | Depends on | Tier | HITL/AFK |\n|---|---|---|---|---|---|\n| U1.1 | form | US-1 | — | standard | AFK |\n| U1.2 | session | US-1 | U1.1 | standard | AFK |\n| U1.3 | partner SSO | US-2 | U1.2 | standard | AFK |\n${built === undefined ? '' : `\nBuilt: ${built}\n`}\n## §3.1.10 PRD and slice delta\n\nnone\n`;
+
+// A repository with an origin whose default branch is main, and a stub gh that answers
+// `gh pr list` from a file.
+function fixture() {
+  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'implement-resume-')));
+  dirs.push(d);
+  const bare = path.join(d, 'origin.git');
+  const r = path.join(d, 'r');
+  git(d, 'init', '-q', '--bare', '-b', 'main', bare);
+  git(d, 'clone', '-q', bare, r);
+  fs.mkdirSync(path.dirname(path.join(r, DESIGN)), { recursive: true });
+  fs.writeFileSync(path.join(r, DESIGN), design());
+  git(r, 'add', '-A'); git(r, 'commit', '-qm', 'plan');
+  git(r, 'push', '-q', 'origin', 'main');
+  git(r, 'remote', 'set-head', 'origin', 'main');
+  const bin = path.join(d, 'bin');
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, 'gh'), `#!/bin/sh\n[ "$1 $2" = "pr list" ] || exit 1\n[ ! -f "${d}/gh.fail" ] || exit 1\nprintf '%s\\n' "$*" > "${d}/gh.args"\n[ ! -f "${d}/gh.prs" ] || cat "${d}/gh.prs"\n`, { mode: 0o755 });
+  return { d, r, env: { ...baseEnv, PATH: `${bin}:${process.env.PATH}` } };
+}
+
+function state(sh, { d, r, env }, skipped = '') {
+  const script = path.join(d, 'state.sh');
+  fs.writeFileSync(script, block.replaceAll('<design.md>', DESIGN).replaceAll('<skipped units>', skipped));
+  const res = spawnSync(sh, [script], { cwd: r, env, encoding: 'utf8' });
+  const out = `${res.stdout}${res.stderr}`;
+  const line = (k) => (out.match(new RegExp(`^${k}: (.*)$`, 'm')) || [])[1];
+  return { out, line };
+}
+
+// Builds a unit the way §3 step 3 does: the code and the Built: line in one commit.
+function build(r, unit, built) {
+  fs.writeFileSync(path.join(r, `${unit}.txt`), unit);
+  fs.writeFileSync(path.join(r, DESIGN), design(built));
+  git(r, 'add', '-A'); git(r, 'commit', '-qm', `feat: ${unit}`);
+}
+
+for (const sh of shells) {
+  test(`${sh}: a slice moves through build, partial delivery, resume after merge and close`, () => {
+    const fx = fixture();
+    const { r } = fx;
+    git(r, 'checkout', '-qb', 'feat/S1-login');
+
+    // Fresh slice: nothing built, nothing to ship.
+    let s = state(sh, fx);
+    assert.equal(s.line('units'), 'U1.1 U1.2 U1.3', s.out);
+    assert.equal(s.line('built'), 'none', s.out);
+    assert.equal(s.line('to build'), 'U1.1 U1.2 U1.3', s.out);
+    assert.equal(s.line('unshipped'), '0', s.out);
+    assert.equal(s.line('next'), 'build U1.1', s.out);
+    assert.equal(s.line('slice'), 'partial', s.out);
+    assert.equal(s.line('open PR'), 'none', s.out);
+
+    // One unit built: resume picks up at the next, never rebuilding U1.1.
+    build(r, 'U1.1', 'U1.1');
+    s = state(sh, fx);
+    assert.equal(s.line('built'), 'U1.1', s.out);
+    assert.equal(s.line('to build'), 'U1.2 U1.3', s.out);
+    assert.equal(s.line('unshipped'), '1', s.out);
+    assert.equal(s.line('next'), 'build U1.2', s.out);
+
+    // U1.3 is frozen and skipped; once U1.2 is built nothing is left, and the branch delivers a
+    // partial slice.
+    build(r, 'U1.2', 'U1.1, U1.2');
+    s = state(sh, fx, 'U1.3');
+    assert.equal(s.line('skipped'), 'U1.3', s.out);
+    assert.equal(s.line('to build'), 'none', s.out);
+    assert.equal(s.line('unshipped'), '2', s.out);
+    assert.equal(s.line('next'), 'deliver (§4, §5)', s.out);
+    assert.equal(s.line('slice'), 'partial', s.out);
+
+    // The partial PR is open: the run updates it instead of opening another.
+    fs.writeFileSync(path.join(fx.d, 'gh.prs'), '7\n');
+    s = state(sh, fx, 'U1.3');
+    assert.equal(s.line('open PR'), '#7', s.out);
+    assert.match(fs.readFileSync(path.join(fx.d, 'gh.args'), 'utf8'), /--head feat\/S1-login --base main --state open/);
+    fs.rmSync(path.join(fx.d, 'gh.prs'));
+
+    // The partial PR merges. A fresh branch off the updated default branch reads the Built: line
+    // the merge brought, and builds only what is left.
+    git(r, 'checkout', '-q', 'main');
+    git(r, 'merge', '-q', '--ff-only', 'feat/S1-login');
+    git(r, 'push', '-q', 'origin', 'main');
+    git(r, 'checkout', '-qb', 'feat/S1-login-2');
+    s = state(sh, fx);
+    assert.equal(s.line('built'), 'U1.1 U1.2', s.out);
+    assert.equal(s.line('to build'), 'U1.3', s.out);
+    assert.equal(s.line('unshipped'), '0', s.out);
+    assert.equal(s.line('next'), 'build U1.3', s.out);
+
+    // The last unit closes the slice.
+    build(r, 'U1.3', 'U1.1, U1.2, U1.3');
+    s = state(sh, fx);
+    assert.equal(s.line('to build'), 'none', s.out);
+    assert.equal(s.line('next'), 'deliver (§4, §5)', s.out);
+    assert.equal(s.line('slice'), 'complete', s.out);
+
+    // Delivered and merged: nothing to build and nothing to ship, so no PR.
+    git(r, 'checkout', '-q', 'main');
+    git(r, 'merge', '-q', '--ff-only', 'feat/S1-login-2');
+    git(r, 'push', '-q', 'origin', 'main');
+    git(r, 'checkout', '-qb', 'feat/S1-login-3');
+    s = state(sh, fx);
+    assert.equal(s.line('next'), 'stop: nothing to build or ship', s.out);
+    assert.equal(s.line('slice'), 'complete', s.out);
+  });
+
+  test(`${sh}: a done slice whose closing commit was never pushed resumes at delivery`, () => {
+    const fx = fixture();
+    git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+    build(fx.r, 'U1.1', 'U1.1, U1.2, U1.3');
+    const s = state(sh, fx);
+    assert.equal(s.line('to build'), 'none', s.out);
+    assert.equal(s.line('unshipped'), '1', s.out);
+    assert.equal(s.line('next'), 'deliver (§4, §5)', s.out);
+  });
+
+  test(`${sh}: a skip that leaves nothing built and nothing to ship takes the no-PR exit`, () => {
+    const fx = fixture();
+    git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+    const s = state(sh, fx, 'U1.1 U1.2 U1.3');
+    assert.equal(s.line('to build'), 'none', s.out);
+    assert.equal(s.line('next'), 'stop: nothing to build or ship', s.out);
+    assert.equal(s.line('slice'), 'partial', s.out);
+  });
+
+  test(`${sh}: a Built: unit the table doesn't list is reported, and a skip list ignores anything but unit IDs`, () => {
+    const fx = fixture();
+    git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+    build(fx.r, 'U1.1', 'U1.1, U4.2');
+    const s = state(sh, fx, 'U1.3 $(touch PWNED) ;rm -rf x');
+    assert.match(s.out, /^unknown built unit: U4\.2$/m, s.out);
+    assert.equal(s.line('skipped'), 'U1.3', s.out);
+    assert.equal(s.line('to build'), 'U1.2', s.out);
+    assert.ok(!fs.existsSync(path.join(fx.r, 'PWNED')));
+  });
+
+  test(`${sh}: a missing design doc, a doc with no units table, or no default branch stops it`, () => {
+    let fx = fixture();
+    git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+    fs.rmSync(path.join(fx.r, DESIGN));
+    assert.match(state(sh, fx).out, /^STOP: .*not a regular file/m);
+
+    fx = fixture();
+    git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+    fs.writeFileSync(path.join(fx.r, DESIGN), '# S1\n\n## §3.1.9 Units\n\n(none yet)\n');
+    assert.match(state(sh, fx).out, /^STOP: .*no units/m);
+
+    fx = fixture();
+    git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+    git(fx.r, 'remote', 'set-head', 'origin', '-d');
+    const out = state(sh, fx).out;
+    assert.match(out, /^STOP: .*default branch/m, out);
+    assert.doesNotMatch(out, /^next:/m, out);
+  });
+
+  test(`${sh}: gh failing leaves the open PR unknown, and the rest of the state stands`, () => {
+    const fx = fixture();
+    git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+    fs.writeFileSync(path.join(fx.d, 'gh.fail'), '');
+    const s = state(sh, fx);
+    assert.equal(s.line('open PR'), 'unknown', s.out);
+    assert.equal(s.line('next'), 'build U1.1', s.out);
+  });
+
+  test(`${sh}: a hostile branch name is passed to gh as data, never run`, () => {
+    const fx = fixture();
+    git(fx.r, 'checkout', '-qb', HOSTILE);
+    const s = state(sh, fx);
+    assert.equal(s.line('next'), 'build U1.1', s.out);
+    assert.ok(fs.readFileSync(path.join(fx.d, 'gh.args'), 'utf8').includes(HOSTILE));
+    assert.ok(!fs.existsSync(path.join(fx.r, 'PWNED')) && !fs.existsSync(path.join(fx.d, 'PWNED')));
+  });
+}

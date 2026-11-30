@@ -72,7 +72,63 @@ Read README §0.1–§0.6, `prd.md` (the `US-n` this slice carries), the slice's
 
 **Already built.** On an `in progress` slice, work out which units are already built before scheduling any, from the design doc's `Built:` line (§3 step 3) on the slice's branch, or on the default branch when a partial PR already merged. Skip them. After a partial merge, start the remaining work on a fresh branch off the updated default branch.
 
-**Buildable units.** Decide every skip before any coder runs, among the units not already built. A unit is skipped when it carries a frozen story, or is HITL in an AFK run; every unit that depends on a skipped one is skipped too, transitively. An interactive run asks the user about each HITL unit now: do the human step, or skip it. Nothing left to build (every remaining unit is already built, or skipped), and the branch has unshipped commits (`git log --oneline <default>..HEAD` prints any) → go straight to §4 and §5, listing the skipped units. Take the no-PR exit only when there are no unshipped commits: stop before any status edit or PR, and report why.
+The block below reads that state. Run it from the repository root once *Buildable units* has decided the skips, and again before §5. `<design.md>` is the slice's design doc, repository-relative or absolute; with no local design doc, write the §3.n.9 section you were given into `design.md` in a new `mktemp -d` folder with your file tool and pass that path. `<skipped units>` is the skipped unit IDs, space-separated, or nothing. It fetches the default branch, then prints the table's `units`, the `built` ones, the `skipped` ones, those left `to build` in table order, the commits not yet on the default branch (`unshipped`), the `open PR` for this branch (`#<n>`, `none`, or `unknown` when `gh` can't say), the `next` step, and whether the `slice` is `complete` (every unit built) or `partial`:
+
+```bash
+DESIGN='<design.md>'; SKIPPED='<skipped units>'
+DEFAULT=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null) || DEFAULT=""
+DEFAULT=${DEFAULT#origin/}
+BRANCH=$(git symbolic-ref --quiet --short HEAD 2>/dev/null) || BRANCH=""
+if [ ! -f "$DESIGN" ] || [ -L "$DESIGN" ]; then printf 'STOP: %s is not a regular file\n' "$DESIGN"
+elif [ -z "$DEFAULT" ]; then echo "STOP: origin has no default branch; run: git remote set-head origin --auto"
+else
+  git fetch -q origin "$DEFAULT" 2>/dev/null || printf 'warning: fetch failed; counting against the last fetched origin/%s\n' "$DEFAULT"
+  if ! UNSHIPPED=$(git rev-list --count "origin/$DEFAULT..HEAD" 2>/dev/null); then echo "STOP: cannot compare HEAD with origin/$DEFAULT"
+  else
+    PR=unknown
+    [ -n "$BRANCH" ] && { PR=$(gh pr list --head "$BRANCH" --base "$DEFAULT" --state open --json number -q '.[0].number' 2>/dev/null) || PR=unknown; }
+    awk -v skipped="$SKIPPED" -v unshipped="$UNSHIPPED" -v pr="$PR" '
+      function list(a, n,   i, o) { o = ""; for (i = 1; i <= n; i++) o = o (i > 1 ? " " : "") a[i]; return n ? o : "none" }
+      /^## / { sec = ($0 ~ /^## §3\.[0-9n]+\.9([ \t]|$)/); next }
+      sec && /^\|/ {
+        split($0, c, "|"); id = c[2]; gsub(/^[ \t]+|[ \t]+$/, "", id)
+        if (id ~ /^U[0-9]+\.[0-9]+$/ && !(id in unit)) { unit[id] = 1; units[++nu] = id }
+        next
+      }
+      sec && /^Built:/ {
+        rest = substr($0, 7)
+        while (match(rest, /U[0-9]+\.[0-9]+/)) {
+          b = substr(rest, RSTART, RLENGTH); rest = substr(rest, RSTART + RLENGTH)
+          if (!(b in built)) { built[b] = 1; seen[++nb] = b }
+        }
+      }
+      END {
+        if (!nu) { print "STOP: §3.n.9 lists no units"; exit 1 }
+        n = split(skipped, s, /[ \t,]+/)
+        for (i = 1; i <= n; i++) if (s[i] ~ /^U[0-9]+\.[0-9]+$/) skip[s[i]] = 1
+        for (i = 1; i <= nb; i++) if (!(seen[i] in unit)) print "unknown built unit: " seen[i]
+        for (i = 1; i <= nu; i++) {
+          u = units[i]
+          if (u in built) bl[++a] = u
+          else if (u in skip) sk[++k] = u
+          else tb[++t] = u
+        }
+        print "units: " list(units, nu)
+        print "built: " list(bl, a)
+        print "skipped: " list(sk, k)
+        print "to build: " list(tb, t)
+        print "unshipped: " unshipped
+        print "open PR: " (pr == "unknown" ? "unknown" : pr == "" ? "none" : "#" pr)
+        print "next: " (t ? "build " tb[1] : unshipped > 0 ? "deliver (§4, §5)" : "stop: nothing to build or ship")
+        print "slice: " (a == nu ? "complete" : "partial")
+      }' "$DESIGN"
+  fi
+fi
+```
+
+`unknown built unit` means the `Built:` line names a unit the table no longer lists: the design changed after it was built, which is a question (§2).
+
+**Buildable units.** Decide every skip before any coder runs, among the units not already built. A unit is skipped when it carries a frozen story, or is HITL in an AFK run; every unit that depends on a skipped one is skipped too, transitively. An interactive run asks the user about each HITL unit now: do the human step, or skip it. Then run the *Already built* block. `next: build U<n>.<u>` → build from that unit. Nothing left to build (every remaining unit is already built, or skipped), and the branch has unshipped commits (`next: deliver (§4, §5)`) → go straight to §4 and §5, listing the skipped units. Take the no-PR exit only when there are no unshipped commits (`next: stop: nothing to build or ship`): stop before any status edit or PR, and report why.
 
 **Status.** Set the slice's §0.3 status to `in progress` and README §0.1 to `build in progress`, next action `build U<n>.<u>`, and update tracking as [`../plan-implementation/shared/views.md`](../plan-implementation/shared/views.md)'s *each checkpoint and close* row says (it writes the *Tracker* cell). Commit all of it before the first unit. In AFK, a link no `links` rule matches stays in `links.local.md` without asking, and the close report lists it.
 
@@ -118,9 +174,9 @@ Before the PR, in every mode and size: find the docs whose claims this change ma
 
 One closing commit, then the PR:
 
-1. **The closing commit** holds the docs updates; in AFK, the marked plan line (§1 *Plan line*) in the active slice's `design.md` (once, when the plan lives in this repo: `pr-review` honours it only there or in the plan's README/PRD, from the PR head's tree); and, when every unit of the slice, in this run or an earlier one, is built, the slice's §0.3 status set to `done` with README §0.1's next action moved to the next eligible slice, so the status lands with the merge. The external tracker doesn't reach `done` here: set it to in review when it has that state, else leave it; `/merge-pr` step 11 sets `done` after the merge. A partial slice stays `in progress`.
+1. **The closing commit** holds the docs updates; in AFK, the marked plan line (§1 *Plan line*) in the active slice's `design.md` (once, when the plan lives in this repo: `pr-review` honours it only there or in the plan's README/PRD, from the PR head's tree); and, when every unit of the slice, in this run or an earlier one, is built (the *Already built* block, run again now, prints `slice: complete`), the slice's §0.3 status set to `done` with README §0.1's next action moved to the next eligible slice, so the status lands with the merge. The external tracker doesn't reach `done` here: set it to in review when it has that state, else leave it; `/merge-pr` step 11 sets `done` after the merge. A partial slice stays `in progress`.
 2. **Push:** with a clean tree, `git push -u origin HEAD`, in every mode.
-3. **Open it yourself.** If an open PR already exists for this head and base (`gh pr list --head <branch> --base <default> --state open`), update its body with `gh pr edit <N> --body-file <file>` and hand off its URL. Otherwise open it through `/pr` against the default branch, never through `/afk-merge`'s bare `/pr`, with the body [`pr-body.md`](pr-body.md) describes. A partial slice references its slice issue as `Part of`, which `/pr` keeps.
+3. **Open it yourself.** If an open PR already exists for this head and base (the block's `open PR: #<n>`; on `unknown`, ask `gh pr list --head <branch> --base <default> --state open` yourself), update its body with `gh pr edit <N> --body-file <file>` and hand off its URL. Otherwise open it through `/pr` against the default branch, never through `/afk-merge`'s bare `/pr`, with the body [`pr-body.md`](pr-body.md) describes. A partial slice references its slice issue as `Part of`, which `/pr` keeps.
 
 ## 6. Stop, or hand off
 
