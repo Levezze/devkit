@@ -17,7 +17,7 @@ To run both peers on a standard review, put a `## review-peers` section in `~/.c
 | placeholder | value |
 |---|---|
 | `<worktree>` | absolute path of the checkout under review (the PR's head branch) |
-| `<base>` | `origin/<baseRefName>` of the PR, fetched |
+| `<base>` | the PR's base commit, `$BASE_OID` from step 0 |
 | `<head>` | `headRefOid` of the PR, the commit under review |
 | `<output-file>` | `<run>/<peer>.md` in the review's run directory |
 | `<rubric>` | `<run>/rubric.md`, the copy of the adversarial-reviewer rubric |
@@ -25,7 +25,7 @@ To run both peers on a standard review, put a `## review-peers` section in `~/.c
 
 `<run>` is the review's private run directory under `/tmp` (pr-review step 0). Both peers' sandboxes can read `/tmp`, so every path a peer needs lives there.
 
-Every launch line ends by appending `devkit-exit: <status>` to its output file. A run counts only when that is the file's last line and the status is 0, and it must pass its own checks too: a nonzero exit always means dead, but exit 0 alone proves nothing.
+Every launch line ends by appending `devkit-exit: <status>` to its output file, on a line of its own even when the CLI's output lacks a final newline. A run counts only when that is the file's last line and the status is 0, and it must pass its own checks too: a nonzero exit always means dead, but exit 0 alone proves nothing.
 
 ## codex
 
@@ -33,12 +33,12 @@ Every launch line ends by appending `devkit-exit: <status>` to its output file. 
 cd "<worktree>" && codex -C "<worktree>" \
   -c developer_instructions="Review per the rubric in <rubric>. Intent sources: <intent>. Write no files." \
   review --base "<base>" \
-  > "<output-file>" 2>&1; echo "devkit-exit: $?" >> "<output-file>"
+  > "<output-file>" 2>&1; printf '\ndevkit-exit: %s\n' "$?" >> "<output-file>"
 ```
 
 - **Worktree trap:** codex resolves `process.cwd()` = the ROOT repo, NOT the worktree you're logically in (shell cwd snaps back to root), so it reviews unrelated changes on the root's branch. Both the `cd` and the `-C` guard against that (and `cd` guards `agy` too).
 - **`-C/--cd` and `-m/--model` are GLOBAL flags — they go before `review`.** `codex review -C <dir>` is invalid. `review`'s own flags are only `--base`, `--commit`, `--uncommitted`, `--title`, `--enable`, `--disable`, `-c`.
-- **`--base` is mandatory; there is no auto-diff.** Use the remote ref `<base>`: a worktree's local branch of the same name is routinely stale or absent.
+- **`--base` is mandatory; there is no auto-diff.** Pass `<base>`, the base commit's SHA: codex accepts a SHA there, and a local branch of the same name is routinely stale or absent.
 - **`--background` is not a flag.** Background it with `Bash(run_in_background: true)` and redirect.
 - **The rubric goes in `-c developer_instructions=`, placed before `review`.** `codex review --base` refuses a prompt (`the argument '--base <BRANCH>' cannot be used with '[PROMPT]'`, exit 2). The flag replaces any `developer_instructions` in the user's `~/.codex/config.toml` for this run only.
 - **Review mode keeps its own output format:** a summary paragraph, then `[P1]`/`[P2]` comments. It emits no Intent conformance, Questions or `Verdict:` block, so the launch line doesn't ask for them; `pr-review`'s own audit fills those blocks.
@@ -63,9 +63,9 @@ Prints nothing for a live run. Older codex releases exit 0 on the measured failu
 ## agy
 
 ```bash
-cd "<worktree>" && agy -p "Perform a read-only PR review of this branch against <base> (run git diff <base>...HEAD and read touched files in full). Do NOT edit any files or run mutating commands. Apply the review rubric in <rubric>; intent sources: <intent>. Flag bugs, regressions, edge cases, architectural/test smells, and missing coverage with file:line references and severity. Begin your answer with one line: 'Reviewed HEAD: ' then the output of git rev-parse HEAD. Before the verdict, give the rubric's Intent conformance and Questions blocks. End with a line 'Verdict: PASS' or 'Verdict: FAIL'." \
+cd "<worktree>" && agy -p "Perform a read-only PR review of this branch against <base> (run git diff <base>...HEAD and read touched files in full). Do NOT edit any files or run mutating commands. Apply the review rubric in <rubric>; intent sources: <intent>. Flag bugs, regressions, edge cases, architectural/test smells, and missing coverage with file:line references and severity. Begin your answer with one line: 'Reviewed HEAD: ' then the output of git rev-parse HEAD. Before the verdict, give the rubric's Intent conformance and Questions blocks. End with a line 'Verdict: PASS' or 'Verdict: FAIL', optionally followed by ' — ' and the basis." \
   --model gemini-4-neon-high --effort high --mode plan --sandbox --dangerously-skip-permissions \
-  > "<output-file>" 2>&1; echo "devkit-exit: $?" >> "<output-file>"
+  > "<output-file>" 2>&1; printf '\ndevkit-exit: %s\n' "$?" >> "<output-file>"
 ```
 
 - **`agy` headless traps:** the CLI model slug is `gemini-4-neon-high` (check `agy models` if changed); `--dangerously-skip-permissions` is required in `-p` mode or `agy` soft-denies shell commands (`jetski: no output produced`) and **exits 0**; do not combine `--disable-slash-commands` with `--mode plan`.
@@ -74,13 +74,13 @@ cd "<worktree>" && agy -p "Perform a read-only PR review of this branch against 
 **Live when** all hold:
 1. the last line is `devkit-exit: 0`;
 2. the first `Reviewed HEAD:` line names `<head>`;
-3. it has a verdict line: `Verdict: PASS` or `Verdict: FAIL`, markdown emphasis or a heading allowed, nothing else on the line.
+3. it has a verdict line: `Verdict: PASS` or `Verdict: FAIL`, markdown emphasis or a heading allowed, then nothing or a ` — <basis>` (or ` - <basis>`) tail. The rubric's unfilled `PASS | FAIL` template does not count.
 
 ```bash
 f="<output-file>"
 [ "$(tail -n 1 "$f")" = "devkit-exit: 0" ] || echo "dead: $(tail -n 1 "$f")"
 [ "$(sed -n 's/^[#*_ ]*Reviewed HEAD[*_]*:[*_ `]*\([0-9a-f]*\).*/\1/p' "$f" | head -1)" = "<head>" ] || echo "dead: Reviewed HEAD is not <head>"
-grep -q -E '^[#*_ ]*Verdict[*_]*:[*_ `]*(PASS|FAIL)[*_ `.]*$' "$f" || echo "dead: no verdict line"
+grep -q -E '^[#*_ ]*Verdict[*_]*:[*_ `]*(PASS|FAIL)[*_ `.]*( +(—|-) .*)?$' "$f" || echo "dead: no verdict line"
 ```
 
 Prints nothing for a live run.

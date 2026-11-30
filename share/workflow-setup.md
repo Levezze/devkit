@@ -70,18 +70,18 @@ A peer `PEERS.md` does not cover, or a covered peer the user wants with a differ
 | placeholder | `pr-review` fills in |
 |---|---|
 | `<worktree>` | absolute path of the checkout under review |
-| `<base>` | `origin/<baseRefName>` of the PR, fetched |
+| `<base>` | the PR's base commit (`baseRefOid`), fetched from the base repository |
 | `<head>` | `headRefOid` of the PR, the commit under review |
 | `<output-file>` | `<run>/<peer>.md`, in the review's private run directory under `/tmp` |
 | `<rubric>` | the run directory's copy of the adversarial-reviewer rubric |
-| `<intent>` | the intent-source paths, comma-separated |
+| `<intent>` | the intent-source paths plus `<run>/rules.md`, comma-separated |
 
 Rules for a launch line:
 
 - Write every path placeholder in double quotes, `"<worktree>"`, `"<base>"`, `"<output-file>"`, so a checkout path with spaces stays one argument. `<rubric>` and `<intent>` go inside the peer's quoted prompt.
-- `cd "<worktree>"` first, then the CLI's read-only review of `<base>...HEAD`, redirected with `> "<output-file>" 2>&1`, then `; echo "devkit-exit: $?" >> "<output-file>"`.
+- `cd "<worktree>"` first, then the CLI's read-only review of `<base>...HEAD`, redirected with `> "<output-file>" 2>&1`, then `; printf '\ndevkit-exit: %s\n' "$?" >> "<output-file>"`, so the sentinel lands on its own line.
 - Hand the peer `<rubric>` and `<intent>` the way that CLI accepts them, usually in its prompt.
-- Ask for evidence the liveness check can read: a first line `Reviewed HEAD: ` followed by the output of `git rev-parse HEAD`, and a last line `Verdict: PASS` or `Verdict: FAIL`.
+- Ask for evidence the liveness check can read: a first line `Reviewed HEAD: ` followed by the output of `git rev-parse HEAD`, and a last line `Verdict: PASS` or `Verdict: FAIL`, optionally with a ` — <basis>` tail.
 
 Rules for a liveness check:
 
@@ -97,7 +97,7 @@ Example block for a peer `PEERS.md` does not cover (the `acme-review` CLI is ill
   ```bash
   cd "<worktree>" && acme-review --model acme-large --read-only \
     --prompt "Review this branch against <base> (git diff <base>...HEAD). Apply the rubric in <rubric>; intent sources: <intent>. Begin with a line 'Reviewed HEAD: ' then the output of git rev-parse HEAD. End with a line 'Verdict: PASS' or 'Verdict: FAIL'." \
-    > "<output-file>" 2>&1; echo "devkit-exit: $?" >> "<output-file>"
+    > "<output-file>" 2>&1; printf '\ndevkit-exit: %s\n' "$?" >> "<output-file>"
   ```
 - Live when: `PEERS.md`'s `## agy` check prints nothing for `"<output-file>"`. It checks the same three lines.
 ````
