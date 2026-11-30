@@ -2,11 +2,11 @@
 
 ## §0.1 Where we are
 
-- **Step:** <opening | full grill | PRD | roadmap | slices | S<n> design | S<n> walkthrough | build in progress>, updated <YYYY-MM-DD>
+- **Step:** <opening | full grill | PRD | slices | roadmap | S<n> design | S<n> walkthrough | build in progress>, updated <YYYY-MM-DD>
 - **Next action:** <exact next step>. Resume with `/plan-feature resume <slug>` or `/plan-implementation resume <slug>`.
 - **Waiting on:** <the user: Q-ids / approvals | other work: what, whose | nothing>
 - **Slices still needing a design:** <S-ids | none | not drafted yet>
-- **Views:** <none | tracking: … · publish: … | pending: what and why>. Per-slice links are in the §0.3 table; the PRD's is its `Published:` line.
+- **Views:** <none | tracking: … · publish: … | pending: what and why>. Per-slice links are in the §0.3 table; the PRD's published link and a per-plan tracker item go here.
 
 ## §0.2 Card
 

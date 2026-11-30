@@ -96,6 +96,6 @@ Tier: <deep | standard | light> · <HITL | AFK>
 
 ### 6. Publish
 
-Follow [`../write-a-prd/publishing.md`](../write-a-prd/publishing.md). When published, *Blocked by* cites the blockers' published ids as well. With no destination configured, the slices stay in the plan folder; tell the user their paths.
+Follow [`../write-a-prd/publishing.md`](../write-a-prd/publishing.md). When published, *Blocked by* cites the blockers' published ids as well. With no destination configured, the slices stay in the plan folder; tell the user their paths, and that a slice's PR body should link its `slice.md` (which links `prd.md`) so the review can find the plan.
 
 Leave the parent PRD as it is.

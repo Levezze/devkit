@@ -108,7 +108,7 @@ A **context map** shows the reader the code this plan touches, macro to micro, s
 - **Name:** `<plan>/<slug>.map.md` for the whole plan (macro), `<plan>/slices/S<n>-<name>/S<n>.map.md` for one slice (micro). `plan-implementation` entered directly writes only the micro map.
 - **Always local.** A map never goes to a hosted docs service: its code excerpts would be published there. When the plan folder is hosted, write maps to the same layout under `docs/plans/<type>/<slug>/` in the repo that owns the work, and record that path in README §0.8 so the pause and resume find them.
 - **Committed code only.** A map describes each repo at its `HEAD` commit. Uncommitted changes are not in it; if `git -C <repo> status --porcelain -- <areas>` shows any, list them under the map's *Gaps* and on the MAP card, so the reader knows what the map does not show.
-- **Ignore it first.** Every write of a map, the first and every regeneration on resume, comes through here. In the repo that holds the **map** (`git -C <map's folder> rev-parse --show-toplevel`; for a hosted plan, the repo that owns the work), with the map's path relative to that repo's root:
+- **Ignore it first.** Every write of a map, the first and every regeneration on resume, comes through here. In the repo that holds the **map** (`git -C <the map's nearest existing folder> rev-parse --show-toplevel`; for a hosted plan, the repo that owns the work), with the map's path relative to that repo's root:
 
   ```bash
   if ! git -C "<repo>" check-ignore -q -- "<map>"; then

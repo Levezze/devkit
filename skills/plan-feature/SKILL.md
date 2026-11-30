@@ -47,7 +47,7 @@ Cold-read it and show the checkpoint card ([`../plan-implementation/shared/round
 
 ## 3. Draft slices
 
-Break the stories into **tracer-bullet** slices with the vertical-slice rules in [`../prd-to-issues/SKILL.md`](../prd-to-issues/SKILL.md) step 3, and quiz the user on the breakdown as its step 4 does, in a round. The quiz also asks each slice's bucket (Now / Next / Later, [`roadmap.md`](roadmap.md)). XL: slice only what [`xl.md`](xl.md) says is specifiable.
+Break the stories into **tracer-bullet** slices with the vertical-slice rules in [`../prd-to-issues/SKILL.md`](../prd-to-issues/SKILL.md) step 3, and quiz the user on the breakdown as its step 4 does, in a round. The quiz also asks each slice's bucket (Now / Next / Later, [`roadmap.md`](roadmap.md)); no slice sits in an earlier bucket than its blockers. XL: slice only what [`xl.md`](xl.md) says is specifiable.
 
 For each approved slice `S<n>`, create `slices/S<n>-<name>/slice.md` as prd-to-issues step 5 writes it. Every US-id is covered by a slice, frozen, out of scope, or (XL) in `destination.md` §2.3 Not yet specified.
 
@@ -68,7 +68,7 @@ Each runs `devkit-config publish`. With the default, nothing leaves the folder.
 
 ## 6. Tracking
 
-Run `~/.config/devkit/bin/devkit-config tracking` and follow [`../plan-implementation/shared/views.md`](../plan-implementation/shared/views.md): an item per slice, linking its `slice.md`.
+Run `~/.config/devkit/bin/devkit-config tracking` and follow [`../plan-implementation/shared/views.md`](../plan-implementation/shared/views.md), which sets per-plan or per-slice items.
 
 ## 7. Close
 

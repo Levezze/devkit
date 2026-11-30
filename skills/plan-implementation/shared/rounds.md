@@ -33,7 +33,7 @@ Append every round to `<plan>/transcript.md` **as soon as the user answers**, be
 Q-3 → D-5 · Q-4 → P-1 · Q-5 open
 ```
 
-Verbatim means verbatim: no summarising, no tidying. The pause's questions and answers are a round too. Between rounds, add one line per event: `> <YYYY-MM-DD HH:MM> wrote prd.md §1.1–§1.5` or `> … revised §3.2.4 from §4.2.3`.
+Verbatim means verbatim: no summarising, no tidying. The one exception is a context map, which stays local: where a round quotes one, the transcript records the map's file and `path:line` reference and the decision, never the excerpt. The pause's questions and answers are a round too. Between rounds, add one line per event: `> <YYYY-MM-DD HH:MM> wrote prd.md §1.1–§1.5` or `> … revised §3.2.4 from §4.2.3`.
 
 ## Bounds
 
