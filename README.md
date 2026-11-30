@@ -103,7 +103,7 @@ Each component checks whether it is already installed and prompts before reinsta
 | Type | Installed to |
 |------|--------------|
 | Global instructions | `~/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.cursor/AGENTS.md`, `~/.cursor/CLAUDE.md`, `~/.gemini/AGENTS.md` |
-| Claude settings | `~/.claude/settings.json`, `~/.claude/settings.local.json`, `~/.mcp.json` |
+| Claude settings | `~/.claude/settings.json`, `~/.mcp.json` (`settings.local.json` is yours; devkit never writes it) |
 | Skills | `~/.claude/skills/<name>`, `~/.codex/skills/<name>`, `~/.cursor/skills/<name>`, `~/.gemini/config/skills/<name>` |
 | Subagents | `~/.claude/agents/<name>.md`, `~/.cursor/agents/<name>.md` |
 | Optional shell config | `~/.zshrc` |
@@ -189,7 +189,6 @@ devkit/
   claude/
     CLAUDE.md          # Shared global instruction source
     settings.json
-    settings.local.json
     mcp.json
     agents/            # Claude/Cursor subagent definitions
     plugins/
