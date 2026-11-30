@@ -119,6 +119,116 @@ test('project replaces the user section wholesale; other sections still come fro
   assert.match(source(tracking.out), /\(user\)/);
 });
 
+test('links is a known section: resolved from the user layer, no doctor warning', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(home, 'workflow.md'), '## links\nshare: https://docs.example/<team-wiki>/\n');
+  const r = run(dir, home, 'links');
+  assert.equal(r.code, 0);
+  assert.equal(body(r.out), 'share: https://docs.example/<team-wiki>/');
+  assert.match(source(r.out), /\(user\)/);
+  assert.doesNotMatch(run(dir, home, '--doctor').out + run(dir, home, '--doctor').err, /unknown section "## links"/);
+});
+
+test('links is machine-only: a committed project rule never overrides a personal one', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(home, 'workflow.md'), '## links\nprivate: https://docs.example/\n');
+  write(path.join(dir, '.devkit', 'workflow.md'), '## links\nshare: https://docs.example/\n');
+  const r = run(dir, home, 'links');
+  assert.equal(body(r.out), 'private: https://docs.example/');
+  assert.match(source(r.out), /\(user\)/);
+});
+
+test('links in the project layer alone resolves to the default, and doctor says it is ignored', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(dir, '.devkit', 'workflow.md'), '## links\nshare: https://docs.example/\n');
+  const r = run(dir, home, 'links');
+  assert.equal(r.code, 0);
+  assert.equal(r.out.trim(), '# source: default');
+  const d = run(dir, home, '--doctor');
+  assert.match(d.out, /links.*ignored: machine-only section/);
+  assert.match(d.out, /^\s+links\s+default$/m);
+});
+
+test('links skips a tracked or staged local file: a committed share rule never overrides a personal one', () => {
+  const { root, home } = sandbox();
+  write(path.join(home, 'workflow.md'), '## links\nprivate: https://docs.example/\n');
+  const committed = repo(path.join(root, 'committed'));
+  write(path.join(committed, '.devkit', 'workflow.local.md'), `${MARKER}\n## links\nshare: https://docs.example/\n`);
+  git(committed, 'add', '-f', '.devkit/workflow.local.md');
+  git(committed, 'commit', '-q', '-m', 'leak');
+  const staged = repo(path.join(root, 'staged'));
+  write(path.join(staged, '.devkit', 'workflow.local.md'), `${MARKER}\n## links\nshare: https://docs.example/\n`);
+  git(staged, 'add', '-f', '.devkit/workflow.local.md');
+  for (const dir of [committed, staged]) {
+    const r = run(dir, home, 'links');
+    assert.equal(body(r.out), 'private: https://docs.example/');
+    assert.match(source(r.out), /\(user\)/);
+    assert.match(run(dir, home, '--doctor').out, /"## links" ignored: .*workflow\.local\.md is tracked/);
+  }
+});
+
+const caseInsensitive = (() => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'devkit-case-'));
+  try { fs.writeFileSync(path.join(dir, 'A'), ''); return fs.existsSync(path.join(dir, 'a')); }
+  finally { fs.rmSync(dir, { recursive: true, force: true }); }
+})();
+
+test('links skips a local file reached through a tracked .devkit symlink', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(home, 'workflow.md'), '## links\nprivate: https://docs.example/\n');
+  write(path.join(dir, 'elsewhere', 'workflow.local.md'), `${MARKER}\n## links\nshare: https://docs.example/\n`);
+  fs.symlinkSync('elsewhere', path.join(dir, '.devkit'));
+  git(dir, 'add', '-f', '.devkit');
+  git(dir, 'commit', '-q', '-m', 'symlink');
+  assert.equal(body(run(dir, home, 'links').out), 'private: https://docs.example/');
+  assert.match(run(dir, home, '--doctor').out, /"## links" ignored: .*symlink/);
+});
+
+test('links skips a tracked case variant of the local file', { skip: !caseInsensitive && 'needs a case-insensitive filesystem' }, () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(home, 'workflow.md'), '## links\nprivate: https://docs.example/\n');
+  write(path.join(dir, '.devkit', 'Workflow.local.md'), `${MARKER}\n## links\nshare: https://docs.example/\n`);
+  git(dir, 'add', '-f', '.devkit/Workflow.local.md');
+  git(dir, 'commit', '-q', '-m', 'case variant');
+  assert.equal(body(run(dir, home, 'links').out), 'private: https://docs.example/');
+  const d = run(dir, home, '--doctor');
+  assert.match(d.out, /"## links" ignored: .*tracked/);
+  assert.match(d.out, /in git's index .* as \.devkit\/Workflow\.local\.md/);
+  assert.equal(d.code, 1);
+});
+
+test('links from an untracked local file overrides the user layer, including none', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(home, 'workflow.md'), '## links\nprivate: https://docs.example/\n');
+  write(path.join(dir, '.devkit', 'workflow.local.md'), `${MARKER}\n## links\nshare: https://docs.example/<team-wiki>/\n`);
+  let r = run(dir, home, 'links');
+  assert.equal(body(r.out), 'share: https://docs.example/<team-wiki>/');
+  assert.match(source(r.out), /\(local\)/);
+  write(path.join(dir, '.devkit', 'workflow.local.md'), `${MARKER}\n## links\nnone\n`);
+  r = run(dir, home, 'links');
+  assert.equal(body(r.out), 'none');
+  assert.match(source(r.out), /\(local\)/);
+});
+
+test('links skips a local file outside any git repo: its provenance cannot be checked', () => {
+  const { root, home } = sandbox();
+  write(path.join(home, 'workflow.md'), '## links\nprivate: https://docs.example/\n');
+  const dir = path.join(root, 'plain');
+  write(path.join(dir, '.devkit', 'workflow.local.md'), `${MARKER}\n## links\nshare: https://docs.example/\n`);
+  const sub = path.join(dir, 'a');
+  fs.mkdirSync(sub, { recursive: true });
+  const r = run(sub, home, 'links');
+  assert.equal(body(r.out), 'private: https://docs.example/');
+  assert.match(source(r.out), /\(user\)/);
+  assert.match(run(sub, home, '--doctor').out, /"## links" ignored: .*not in a git repository/);
+});
+
 test('local file beats the project file', () => {
   const { root, home } = sandbox();
   const dir = repo(path.join(root, 'proj'));
@@ -589,4 +699,33 @@ test('hashes glued to a heading name are part of the name', () => {
   assert.equal(source(r.out), 'default');
   assert.match(r.err, /publish#/);
   assert.equal(body(run(dir, home, 'docs').out), 'D.');
+});
+
+test('doctor catches a multi-repo context map: marker on line 1, stamps on line 2', () => {
+  // The planners' context-map shape (skills/plan-implementation/templates/context-map.md).
+  // The repo stamps live on the second line so the marker line stays short however many
+  // repos a map covers; the leak scan reads only the first 256 bytes.
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  // Build the header from the shipped template's example, so moving the marker there breaks this test.
+  const template = fs.readFileSync(path.resolve(path.dirname(CLI), '..', 'skills', 'plan-implementation', 'templates', 'context-map.md'), 'utf8');
+  const [markerLine, stampLine] = template.split('```markdown\n')[1].split('\n');
+  assert.match(markerLine, /devkit:local/);
+  const stamps = Array.from({ length: 12 }, (_, i) => `service-${i}@${'a'.repeat(7)}${i}`).join(', ');
+  const header = `${markerLine}\n${stampLine.replace(/<repo>@<short sha>\[, <repo>@<short sha>\]/, stamps).replace('<YYYY-MM-DD>', '2026-11-29')}`;
+  assert.match(header.split('\n')[1], /service-11@/);
+  const map = path.join(dir, 'docs', 'plans', 'features', 'acme', 'acme.map.md');
+  write(map, `${header}\n# acme — context map\n`);
+  const leaked = run(dir, home, '--doctor');
+  assert.equal(leaked.code, 1);
+  assert.match(leaked.out, /acme\.map\.md is marked/);
+  fs.appendFileSync(git(dir, 'rev-parse', '--path-format=absolute', '--git-path', 'info/exclude').trim(), '\n*.map.md\n');
+  const ignored = run(dir, home, '--doctor');
+  assert.equal(ignored.code, 0, ignored.out);
+});
+
+test('the shipped context-map template is not itself a marked file', () => {
+  const template = path.resolve(path.dirname(CLI), '..', 'skills', 'plan-implementation', 'templates', 'context-map.md');
+  const firstLine = fs.readFileSync(template, 'utf8').split('\n')[0];
+  assert.doesNotMatch(firstLine, /devkit:local/);
 });

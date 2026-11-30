@@ -14,6 +14,7 @@
 //   5. nothing → "# source: default": the skill uses its own default
 //
 // A section whose body is `none` stops the fall-through (opt out of a lower layer).
+// A machine-only section (`links`) skips the project layer: a committed file never decides it.
 // Exit codes: 0 resolved (including default), 1 doctor found problems, 2 usage or read error.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -21,11 +22,51 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-export const SECTIONS = ['docs', 'tracking', 'publish', 'review-peers', 'review-rules'];
+export const SECTIONS = ['docs', 'tracking', 'publish', 'links', 'review-peers', 'review-rules'];
 export const LOCAL_MARKER = 'devkit:local';
 const MARKER_LINE = /^\s*<!--\s*devkit:local\b.*-->\s*$/;
 const LOCAL_FILE = 'workflow.local.md';
 const PROJECT_FILE = 'workflow.md';
+const MACHINE_ONLY = new Set(['links']);
+// Why a layer may not decide a machine-only section: the committed project file, or a local
+// file that could ship with the repo: tracked or staged under any case variant, a `.devkit`
+// that is a symlink, or a real path other than its literal one. Fails closed: outside a git
+// repo, or if git or the filesystem can't say, the local file is skipped.
+function untrusted(layer) {
+  if (layer.label === 'project') return 'machine-only section';
+  if (!layer.label.startsWith('local')) return null;
+  if (!layer.git) return `${layer.file} is not in a git repository, so its provenance can't be checked`;
+  if (layer.distrust === undefined) layer.distrust = checkLocal(layer.file);
+  return layer.distrust;
+}
+function checkLocal(file) {
+  const devkit = path.dirname(file);
+  const root = path.dirname(devkit);
+  try {
+    if (fs.lstatSync(devkit).isSymbolicLink()) return `${devkit} is a symlink`;
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    return `cannot check ${devkit}: ${error.message}`;
+  }
+  const tracked = trackedLocal(root);
+  if (tracked === null) return `cannot ask git whether ${file} is tracked`;
+  if (tracked) return `${file} is tracked`;
+  try {
+    const expected = path.join(fs.realpathSync.native(root), '.devkit', LOCAL_FILE);
+    if (fs.realpathSync.native(file) !== expected) return `${file} resolves to another path`;
+  } catch (error) {
+    if (error.code !== 'ENOENT') return `cannot check ${file}: ${error.message}`;
+  }
+  return null;
+}
+// The index entry that ships the local file under any case variant (or a tracked `.devkit`
+// symlink), false when there is none, null when git can't say.
+function trackedLocal(root) {
+  const r = spawnSync('git', ['ls-files', '-z', '--', ':(icase).devkit'], { cwd: root, encoding: 'utf8' });
+  if (r.error || r.status !== 0) return null;
+  return r.stdout.split('\0').find(f => ['.devkit', `.devkit/${LOCAL_FILE}`].includes(f.toLowerCase())) || false;
+}
+const skipped = (layer, name) => MACHINE_ONLY.has(name) && untrusted(layer) !== null;
 
 function configHome() {
   if (process.env.DEVKIT_CONFIG_HOME) return process.env.DEVKIT_CONFIG_HOME;
@@ -82,8 +123,8 @@ function findProject(cwd) {
 export function layers(cwd) {
   const project = findProject(cwd);
   const list = [];
-  if (project.root) list.push({ label: 'local', file: path.join(project.root, '.devkit', LOCAL_FILE) });
-  if (project.mainRoot) list.push({ label: 'local, main checkout', file: path.join(project.mainRoot, '.devkit', LOCAL_FILE) });
+  if (project.root) list.push({ label: 'local', file: path.join(project.root, '.devkit', LOCAL_FILE), git: project.isGit });
+  if (project.mainRoot) list.push({ label: 'local, main checkout', file: path.join(project.mainRoot, '.devkit', LOCAL_FILE), git: true });
   if (project.root) list.push({ label: 'project', file: path.join(project.root, '.devkit', PROJECT_FILE) });
   list.push({ label: 'user', file: path.join(configHome(), PROJECT_FILE) });
   return { project, layers: list };
@@ -183,6 +224,7 @@ export function loadLayers(cwd) {
 
 export function resolve(loaded, name) {
   for (const layer of loaded) {
+    if (skipped(layer, name)) continue;
     const content = layer.sections.get(name);
     if (content) return { layer, content };
   }
@@ -195,6 +237,7 @@ function printSection(cwd, name) {
   const { project, layers: list } = layers(cwd);
   if (project.mainUnknown) process.stderr.write(`devkit-config: ${MAIN_UNKNOWN}\n`);
   for (const layer of list) {
+    if (skipped(layer, name)) continue;
     const read = readLayer(layer);
     if (!read) continue;
     for (const w of read.warnings) process.stderr.write(`devkit-config: ${read.file}: ${w}\n`);
@@ -281,6 +324,9 @@ function doctor(cwd) {
   }
 
   for (const layer of loaded) for (const w of layer.warnings) notes.push(`${layer.file}: ${w}`);
+  for (const layer of loaded) for (const name of MACHINE_ONLY) {
+    if (skipped(layer, name) && layer.sections.has(name)) notes.push(`${layer.file}: "## ${name}" ignored: ${untrusted(layer)}`);
+  }
   if (project.mainUnknown) notes.push(MAIN_UNKNOWN);
 
   if (project.isGit) {
@@ -290,8 +336,10 @@ function doctor(cwd) {
     for (const layer of locals) {
       const repoRoot = path.dirname(path.dirname(layer.file));
       const exclude = git(repoRoot, 'rev-parse', '--path-format=absolute', '--git-path', 'info/exclude') || '.git/info/exclude';
-      const tracked = spawnSync('git', ['ls-files', '--error-unmatch', '--', layer.file], { cwd: repoRoot, stdio: 'ignore' }).status === 0;
-      if (tracked) problems.push(`${layer.file} is in git's index (staged or committed); run "git rm --cached .devkit/${LOCAL_FILE}" and add ".devkit/${LOCAL_FILE}" to ${exclude}`);
+      const entry = fs.existsSync(repoRoot) ? trackedLocal(repoRoot) : false;
+      const tracked = entry !== false;
+      if (entry === null) problems.push(`cannot ask git whether ${layer.file} is tracked`);
+      else if (tracked) problems.push(`${layer.file} is in git's index (staged or committed) as ${entry}; run "git rm --cached ${entry}" and add ".devkit/${LOCAL_FILE}" to ${exclude}`);
       if (!loaded.some(l => l.file === layer.file)) continue;
       const ignored = spawnSync('git', ['check-ignore', '-q', '--', layer.file], { cwd: repoRoot }).status === 0;
       if (!tracked && !ignored) problems.push(`${layer.file} is not ignored by git; add ".devkit/${LOCAL_FILE}" to ${exclude}`);

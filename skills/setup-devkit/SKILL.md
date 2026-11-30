@@ -39,13 +39,13 @@ Write the section in the reference's shape: the pointer sentence names only the 
 
 ## 3. Other machine-wide defaults
 
-For `docs`, `tracking`, `publish` and `review-rules`, ask whether the user wants one default for every project. Most people leave these to `/setup-project`, since a project's own value replaces this one. For each section:
+For `docs`, `tracking`, `publish`, `links` and `review-rules`, ask whether the user wants one default for every project. Most people leave these to `/setup-project`, since a project's own value replaces this one. For each section:
 
 - a default: offer the shapes from the reference and take the user's words;
 - `none`: switched off everywhere the project does not set it;
 - no answer: leave the section out, so skills use their built-in default.
 
-Done when each of the four is set, `none`, or deliberately left out.
+`links` is machine-only, so this file or a personal project file is its only home. Done when each of the five is set, `none`, or deliberately left out.
 
 ## 4. Write and verify
 

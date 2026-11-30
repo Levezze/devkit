@@ -222,7 +222,7 @@ and follows what it prints, or its built-in default when it prints `# source: de
 3. `~/.config/devkit/workflow.md`: yours, for every project (`$DEVKIT_CONFIG_HOME/workflow.md` or `$XDG_CONFIG_HOME/devkit/workflow.md` when set)
 4. the skill's default
 
-Sections are `docs`, `tracking`, `publish`, `review-peers` and `review-rules`. A section is replaced whole, never merged, so an agent never reads two competing versions. `none` switches a section off. Local-only files start with `<!-- devkit:local — never commit -->`, and `~/.config/devkit/bin/devkit-config --doctor` fails if any marked file is not ignored by git.
+Sections are `docs`, `tracking`, `publish`, `links`, `review-peers` and `review-rules`. A section is replaced whole, never merged, so an agent never reads two competing versions. `none` switches a section off. Local-only files start with `<!-- devkit:local — never commit -->`, and `~/.config/devkit/bin/devkit-config --doctor` fails if any marked file is not ignored by git.
 
 Two skills write these files for you, by interview. Each shows the whole file and asks before writing, and re-running one edits the existing file section by section:
 
@@ -231,7 +231,19 @@ Two skills write these files for you, by interview. Each shows the whole file an
 
 Both finish by running `~/.config/devkit/bin/devkit-config --doctor`. The installer only reminds you of them at the end; it never runs them. To write a file by hand, start from [`workflow.example.md`](workflow.example.md). Nothing in this repo holds anyone's actual workflow.
 
-Other skills do not read the config yet: `write-a-prd` and `prd-to-issues`, for example, still create GitHub issues whatever `publish` says. Skills start honouring each section as they are migrated; the plan is in [`docs/plans/skill-workflow/`](docs/plans/skill-workflow/README.md).
+The planning skills read `docs`, `tracking` and `publish`: `/plan-feature` and `/plan-implementation` look up where the plan folder lives and which tracker to update, and `/write-a-prd` and `/prd-to-issues` publish only where `publish` says. With no config, nothing leaves the plan folder. Other skills start honouring their sections as they are migrated; the plan is in [`docs/plans/skill-workflow/`](docs/plans/skill-workflow/README.md).
+
+Three kinds of file stay out of git: `.devkit/workflow.local.md`, each plan folder's link library `links.local.md`, and context maps (`*.map.md`), the code snapshots the planners write for you to read. A map's first line is the same local marker and its second stamps the commits it describes (maps cover committed code only), and the planner adds `*.map.md` to `.git/info/exclude` before writing the first one. The planner adds the link library to `.git/info/exclude` the same way. Everything else in a plan folder is meant to be committed.
+
+`links` decides which view links (tracker items, published PRDs and issues) a planner may write into committed plan files. One rule per line, longest prefix wins:
+
+```text
+## links
+share: https://notion.so/<team-wiki>/
+private: https://notion.so/
+```
+
+A link no rule matches stays in `links.local.md`, and the planner asks: commit it, keep it local, or add a rule. A rule names a workspace, so it belongs only in your user or local file.
 
 ## Included Agents
 
@@ -263,16 +275,19 @@ Other skills do not read the config yet: `write-a-prd` and `prd-to-issues`, for 
 | `/grill-with-docs` | Grill a plan while recording ADRs and a glossary (runs `grilling` + `domain-modeling`) |
 | `/handoff` | Write a handoff document for another team, repo, or agent |
 | `/improve-codebase-architecture` | Find module-deepening architecture improvements |
+| `/plan-feature` | Plan multi-slice work: living PRD with user stories, Now/Next/Later roadmap, slices |
+| `/plan-implementation` | Plan one slice down to the code: context map, code plan, walkthrough, design doc |
 | `/pr` | Create a clean pull request description and PR |
 | `/pr-review` | Run a diligent end-of-cycle PR review |
-| `/prd-to-issues` | Break a PRD into vertical-slice GitHub issues |
+| `/prd-to-issues` | Break a PRD into vertical-slice issues, published where `publish` says |
+| `/pseudocode` | Walk a planned change as pseudocode per unit, then ask what it exposes |
 | `/review-code` | Review code quality and testing risk |
 | `/setup-devkit` | Interview you and write your machine-wide workflow config |
 | `/setup-project` | Interview you and write this repo's workflow config, shared or personal |
 | `/sync-skills` | Audit and repair Claude Code, Codex, Cursor, and Antigravity skill synchronization |
 | `/tdd` | Build with a red-green-refactor loop |
 | `/ubiquitous-language` | Extract a DDD-style domain glossary |
-| `/write-a-prd` | Interview, explore, and write a product requirements document |
+| `/write-a-prd` | Interview, explore, and write a PRD, published where `publish` says |
 
 ## Updating
 

@@ -1,0 +1,52 @@
+# The plan folder
+
+The plan folder is the **source of truth**. Tracker items and published PRDs or issues are views that link back to it, never copies.
+
+## Where it lives
+
+Look up `docs` first (hook in [`opening.md`](opening.md) §2). Configured instructions name the place; follow them. A body of `none` switches the plan folder off: write no plan files, show each document (maps included) in full in the conversation instead, and say on the card that the plan cannot be resumed. A configured tracking or publishing view that needs a durable link first asks the user where to save its source, and saves only that. With the default, detect a place in this order and put it on the start card. The user always has the last word.
+
+The plan is one folder, `<docs root>/<type>/<slug>/`, where `<type>` is the plural from the scale questions. Multi-repo work still lives in **one** place.
+
+1. **A shared docs repo.** A sibling git repo the team commits planning or design docs to, which the other repos link to. A symlink used only for fixtures or assets doesn't count; if unsure, ask. Propose `<that repo>/docs/plans/<type>/<slug>/`. This is the default for multi-repo work.
+2. **A planning area in this repo**, such as `docs/plans/`, `docs/planning/` or `planning/`, tracked in git. Use it and match its layout. If two tracked candidates are equally good, ask. Untracked folders are someone's local notes: mention them, never propose them as the default.
+3. **An unusual docs structure.** A tracked folder clearly holds feature or design docs under a name or layout you don't recognise. **Ask**: show what you found, propose a path that matches its layout, and offer option 4.
+4. **Nothing found.** Propose `docs/plans/<type>/<slug>/` in the repo that owns the work (for multi-repo work, the repo that owns the parent contract), and ask.
+
+**Hosted docs** (Notion, Confluence, …) are a `docs` config value, not a default. With that config but no live connector for the service in this session, write the markdown locally and tell the user it is a working copy for them to move. A plan written to a hosted service has its own working URLs, so nothing needs a git push before it is linked. Its context maps stay local ([`opening.md`](opening.md) §4).
+
+## Layout
+
+```
+<plan>/
+  README.md              §0  index: where we are, card, roadmap, decisions, questions
+  prd.md                 §1  living PRD, user stories US-n
+  destination.md         §2  XL mode only
+  transcript.md              every round, verbatim, append-only
+  links.local.md             view links, key → link       (never committed)
+  <slug>.map.md              macro context map            (never committed)
+  slices/S<n>-<name>/
+    slice.md                 what to build: the slice's issue body
+    design.md            §3.n  code plan, units, PRD delta
+    walkthrough.md       §4.n  pseudocode per unit
+    S<n>.map.md              micro context map            (never committed)
+```
+
+Numbering follows [`numbering.md`](numbering.md).
+
+## What is committed
+
+Everything except context maps and the link library. `*.map.md` files are snapshots of committed code that moves on; each is stamped with the commits it describes and kept out of git by `.git/info/exclude` ([`opening.md`](opening.md) §4). Committing the rest follows the repo's own workflow, and the user says when.
+
+**Never in a plan file.** No credential, token, or value taken from a local or user config layer (URLs, IDs, workspace names), and no view link a tool returns, is ever written to a plan file — README, transcript (both Asked and Answered), slice, design, decision table or published body. Record the tool kind only, write `[redacted]` in place of a value, name a view by its key in the link library (below), and re-resolve from config when a view needs it. Two exceptions: a view link the link rules or the user clear for sharing, and a published body citing another view of the same plan on the same publish destination.
+
+## Link library
+
+`<plan>/links.local.md` holds the plan's view links, one per line as `<key>: <link>`, with stable keys: `PRD`, `plan tracker`, `S<n>` (its published issue) and `S<n> tracker`. Line 1 is `<!-- devkit:local — never commit -->`. Before every write, ignore it as [`opening.md`](opening.md) §4 *Ignore it first* does, with `links.local.md` in place of `*.map.md`, in the repo that holds the plan folder; a hosted plan keeps it beside its maps.
+
+Wherever a skill says to put a view link in a plan file (a `Published:` line, a *Tracker* or *Published* cell, README §0.1 *Views*), write the link here and its key there. The link itself goes in the committed file only when it is cleared for sharing:
+
+- Run `~/.config/devkit/bin/devkit-config links`; exit 2 → stop and show the error, and `none` or the default means no rules. Each rule is a line `share: <url prefix>` or `private: <url prefix>`; the longest matching prefix wins, and a prefix matches only at a boundary: it ends with `/`, or the URL ends there or continues with `/`, `?` or `#`.
+- No rule matches → on the plan's first link to each new destination, ask: commit it, keep it local, or make a rule. Local is the default. A rule names a workspace, so it is written only to the user or local config layer, and only after the user agrees. A local rule goes in the file `devkit-config links` names on its `# source:` line when that is a local layer, keeping its rules; otherwise in the owning repo's `.devkit/workflow.local.md`, in the main checkout from a linked worktree ([`../../setup-project/SKILL.md`](../../setup-project/SKILL.md) step 2), first copying in the rules `links` resolves to today, or telling the user they would be shadowed. Before creating or editing it, run [`../../setup-project/SKILL.md`](../../setup-project/SKILL.md) steps 4–5 for the personal file (marker line, exclude entry, `check-ignore` before the write); if it can't be confirmed ignored, write the rule to the user layer or ask. Afterwards rerun `devkit-config links` from the requesting worktree; if the new rule isn't in effect, tell the user.
+
+Every check that reads a view link (resume, and the destination check in [`publishing.md`](../../write-a-prd/publishing.md) *Updating*) reads this file first, then the plan files. With no library (a fresh clone, another machine), never create a second view silently: ask the user for the link, or search the tracker for the item, and rebuild the line.
