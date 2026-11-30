@@ -52,16 +52,16 @@ If you catch yourself writing prescriptive language for the receiver, stop and r
 
    Fields (in this order):
 
-   - **From:** the requesting side — repo name + short scope (e.g. `mvp-client onboarding polish`).
-   - **To:** the receiver — repo name or team (e.g. `mvp-api`, `design`, `platform`).
+   - **From:** the requesting side — repo name + short scope (e.g. `web onboarding polish`).
+   - **To:** the receiver — repo name or team (e.g. `api`, `design`, `platform`).
    - **File:** the full path to the handoff markdown file.
    - **Subject:** a concise one-line summary of what's being requested. Names the thing + the nature of the ask. No period at the end.
 
    Example chat output (your entire response):
 
    ```text
-   From: mvp-client onboarding polish
-   To: mvp-api
+   From: web onboarding polish
+   To: api
    File: /tmp/handoff-api-slider-question-labels.md
    Subject: Scale question labels — per-position shape for slider UX
    ```
@@ -73,7 +73,7 @@ If you catch yourself writing prescriptive language for the receiver, stop and r
 ```markdown
 # Handoff: <topic> → <target>
 
-**From:** <requesting side, e.g. "mvp-client onboarding polish">
+**From:** <requesting side, e.g. "web onboarding polish">
 **Date:** <YYYY-MM-DD>
 **Related:** <issue/PR/PRD link if known from conversation>
 

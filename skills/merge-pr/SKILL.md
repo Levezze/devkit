@@ -60,7 +60,7 @@ Before doing anything, sniff the repo to know which commands map to which gates.
 
 7. **Checkout main (or default branch) and pull.** `git checkout <default> && git pull`.
 
-   **Then refresh the ROOT repo's default branch — non-skippable.** `git checkout <default> && git pull` acts on the CURRENT working tree. When you are in a git worktree that is the worktree, NOT the root repo — `git rev-parse --show-toplevel` returns the worktree path, which is exactly why this step is missed. The root is where subagents, shell tools, and greps default to, so a stale root main silently poisons every later branch (wrong base) and every absence claim ("nothing calls this", "that file doesn't exist") made from it. Measured 2026-07-22 in mvp-client: the root's `main` was **116 commits** behind while origin was 77 releases ahead, and a file merged and live on production read as simply missing.
+   **Then refresh the ROOT repo's default branch — non-skippable.** `git checkout <default> && git pull` acts on the CURRENT working tree. When you are in a git worktree that is the worktree, NOT the root repo — `git rev-parse --show-toplevel` returns the worktree path, which is exactly why this step is missed. The root is where subagents, shell tools, and greps default to, so a stale root main silently poisons every later branch (wrong base) and every absence claim ("nothing calls this", "that file doesn't exist") made from it. A root `main` that is a hundred commits behind origin makes a file merged and live on production read as simply missing.
 
    Run this from anywhere in the repo — it is fetch + fast-forward only, mutates nothing else, and exits 0 in every skip case so it can never fail the pipeline:
 
@@ -125,13 +125,58 @@ After Mode A's step 11 completes successfully, perform the forward-merge:
 
 12. **Prompt for prod authorization.** Required phrasing: "merge `main` → `production`? This is a live production promotion." Wait for the user to type an explicit `yes` (lowercase, exact). Do NOT accept "y", "ok", "go", "sure". If they type anything other than `yes`, abort and stay on `main`.
 
-13. **Forward-merge.** Production promotions are NEVER done via PR. Forward-merge only:
+13. **Forward-merge.** Production promotions are NEVER done via PR. Forward-merge only.
+
+    **First, pin the verified revision.** `VERIFIED` is the merge SHA from step 6, the revision steps 9–10 actually deployed and tested. Fetch, then compare:
     ```bash
-    git checkout production && git pull
-    git merge --no-ff main -m "Merge main into production"
-    git push origin production
+    set -euo pipefail                 # a failed fetch/checkout/merge must stop the promotion
+    VERIFIED=<merge SHA from step 6>
+    git fetch origin
+    CANDIDATE=$(git rev-parse origin/main)
+    [ "$CANDIDATE" = "$VERIFIED" ] || git log --stat --oneline "$VERIFIED..$CANDIDATE"
     ```
-    `--no-ff` preserves the merge commit; the first-parent chain stays clean.
+    If `CANDIDATE` differs, read the intervening commits before going on:
+    - **Only release automation** (changelog, release manifest, version bump; no code, no migrations): promote `CANDIDATE`. Leaving them out is exactly the stale-ref bug below.
+    - **Anything else** (another PR landed during the deploy wait): STOP. That code never passed steps 9–10. Re-run steps 8–10 against `CANDIDATE`, or ask the user.
+
+    **Then build the promotion on a detached HEAD**, so a rejected check leaves local `production` and your checkout untouched:
+    ```bash
+    set -euo pipefail
+    CANDIDATE=<the SHA settled above>   # shell variables do not survive between tool calls
+    git checkout --detach origin/production
+    git merge --no-ff "$CANDIDATE" -m "Merge main into production"
+    # THE GATE: the promoted tree must equal main's tree at CANDIDATE. A mismatch means
+    # production holds something main lacks (e.g. a hotfix) — reconcile it on main first.
+    [ "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$CANDIDATE^{tree}")" ] \
+      || { echo "ABORT: promoted tree != main tree at $CANDIDATE"; git checkout main; exit 1; }
+    git push origin HEAD:production
+    git checkout main
+    ```
+    `--no-ff` preserves the merge commit; the first-parent chain stays clean. Steps 15–16 look for migrations and seeds across the whole promoted range, `origin/production..$CANDIDATE` before the push, not just in the original PR.
+
+    **Why this step needs its own staleness guard when step 7 already refreshes `main`.**
+    Step 7's root-refresh is real and it runs — but it has a shelf life, and step 13 is
+    on the far side of it. Between them sit the deploy wait (step 9) and smoke/e2e
+    (step 10): minutes to tens of minutes. In any repo with release automation that is
+    not idle time. **Step 6's own merge is what moves `main` again.** Example: a
+    release-please workflow that runs `on: push: branches: [main]` and auto-merges its
+    release PR lands a release commit **under a minute after the step-6 merge, with
+    nobody acting.** Merging local `main` at step 13 would then produce a clean,
+    conflict-free promotion whose tree is missing `CHANGELOG.md`, the release manifest,
+    and the `package.json` version bump. `git status` is silent;
+    cleanliness is a property of the working tree, currency is a property of the ref.
+    Only the tree assertion catches it, and only because it runs before the push.
+
+    So the staleness here is not bad luck to be avoided by care — it is **caused by the
+    procedure's own step 6**, and it is structurally guaranteed wherever a push to the
+    default branch triggers release automation.
+
+    **Do not DRY this into step 7's note.** The duplication is load-bearing: step 7
+    guards the *base* future branches are cut from, step 13 guards the *tree that
+    reaches production*, and they are separated by a window in which `main` reliably
+    moves. Collapsing them deletes the copy that stands between a stale ref and a live
+    site. The same class also bites without automation: a promotion whose whole purpose
+    was one late commit (say, a regenerated API client) ships without that commit.
 
     If the repo uses a different prod-promotion convention (release tag, branch named `release`, etc.), follow `CLAUDE.md` — but the default is `production` branch + forward-merge.
 

@@ -1,0 +1,44 @@
+# Delegate spec — <task title>
+
+> Fill this in BEFORE spawning the coder. If any section is vague, the task isn't ready to delegate.
+> Write the filled copy to `/tmp/delegate-<slug>.md` and pass that path to the coder.
+
+**Mode:** `--tdd` | `--spec`
+**Design settled?** yes / no  ← if no, STOP: plan first, this skill is for transcription only.
+
+## Files
+- Change: `path` — <what changes at a high level>
+- Create: `path` — <what it is>
+
+## Contract (exact)
+- Signatures / types / schema shapes the code must match:
+  ```
+  <paste exact signatures — e.g. function foo(x: T): U, or the Zod/DTO shape>
+  ```
+
+## Per-file edits (pseudo-diff or precise description)
+- `path`:
+  - <edit 1 — where, what, to what>
+  - <edit 2>
+
+## Do NOT touch
+- <files / functions / tests the coder must leave alone>
+
+## Tests (`--tdd` mode)
+- Failing tests are at: `path` — the coder makes them green WITHOUT editing them.
+
+## Acceptance criteria
+- <observable condition 1 that means "done">
+- <condition 2>
+
+## Verification command
+```
+<exact build / test / lint invocation the coder runs and the manager re-runs — the final gate>
+```
+Per chunk (when split): a targeted command that covers only that chunk's tests, so a correct
+chunk 1 is green while chunk 2's tests are still red.
+
+## Chunks (if split)
+1. <chunk 1 — files/scope> — depends on: none — verify: `<targeted command>`
+2. <chunk 2> — depends on: chunk 1   ← dependent ⇒ sequential review
+   (all independent ⇒ parallel fan-out)

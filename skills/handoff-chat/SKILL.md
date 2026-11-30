@@ -71,8 +71,8 @@ Always record the handle in the **Participants** section the first time it appea
    Chat: /tmp/handoff-chat-slider-labels-20260527-1423.md
    Slug: slider-labels-20260527-1423
    Subject: Slider labels — per-position shape
-   From: mvp-engine:a7f3c2
-   To: mvp-client:b8d1e9
+   From: engine:a7f3c2
+   To: web:b8d1e9
    Tell the other agent: /handoff-reply slider-labels-20260527-1423
    ```
 
@@ -87,7 +87,7 @@ Always record the handle in the **Participants** section the first time it appea
 
 ## Participants
 
-- `<handle>` — <repo path on disk, e.g. /Users/.../mvp-engine> — joined <YYYY-MM-DD HH:MM>
+- `<handle>` — <repo path on disk, e.g. /Users/.../engine> — joined <YYYY-MM-DD HH:MM>
 
 ## Messages
 

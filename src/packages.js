@@ -14,6 +14,10 @@ export const aiEnvironments = {
   cursor: {
     name: 'Cursor',
     description: 'Cursor global instructions, agents, and skills'
+  },
+  antigravity: {
+    name: 'Antigravity',
+    description: 'Antigravity (and T3 Code) global instructions and skills'
   }
 };
 
@@ -38,11 +42,11 @@ export const packages = {
     files: [
       { src: 'claude/CLAUDE.md', dest: '~/CLAUDE.md', name: 'Claude CLAUDE.md', mode: 'link', environments: ['claude'] },
       { src: 'claude/settings.json', dest: '~/.claude/settings.json', name: 'Claude settings.json', environments: ['claude'] },
-      { src: 'claude/settings.local.json', dest: '~/.claude/settings.local.json', name: 'Claude settings.local.json', environments: ['claude'] },
       { src: 'claude/mcp.json', dest: '~/.mcp.json', name: 'Claude mcp.json', environments: ['claude'] },
       { src: 'claude/CLAUDE.md', dest: '~/.codex/AGENTS.md', name: 'Codex AGENTS.md', mode: 'link', environments: ['codex'] },
       { src: 'claude/CLAUDE.md', dest: '~/.cursor/AGENTS.md', name: 'Cursor AGENTS.md', mode: 'link', environments: ['cursor'] },
       { src: 'claude/CLAUDE.md', dest: '~/.cursor/CLAUDE.md', name: 'Cursor CLAUDE.md', mode: 'link', environments: ['cursor'] },
+      { src: 'claude/CLAUDE.md', dest: '~/.gemini/AGENTS.md', name: 'Antigravity AGENTS.md', mode: 'link', environments: ['antigravity'] },
     ]
   },
   agents: {
@@ -57,6 +61,7 @@ export const packages = {
       { src: 'claude/agents/documentation-scholar.md', dest: '~/.claude/agents/documentation-scholar.md', name: 'Claude documentation-scholar', environments: ['claude'] },
       { src: 'claude/agents/api-planner.md', dest: '~/.claude/agents/api-planner.md', name: 'Claude api-planner', environments: ['claude'] },
       { src: 'claude/agents/senior-interviewer.md', dest: '~/.claude/agents/senior-interviewer.md', name: 'Claude senior-interviewer', environments: ['claude'] },
+      { src: 'claude/agents/low-effort-coder.md', dest: '~/.claude/agents/low-effort-coder.md', name: 'Claude low-effort-coder', environments: ['claude'] },
       { src: 'claude/agents/git-master.md', dest: '~/.cursor/agents/git-master.md', name: 'Cursor git-master', environments: ['cursor'] },
       { src: 'claude/agents/code-reviewer.md', dest: '~/.cursor/agents/code-reviewer.md', name: 'Cursor code-reviewer', environments: ['cursor'] },
       { src: 'claude/agents/testing-wizard.md', dest: '~/.cursor/agents/testing-wizard.md', name: 'Cursor testing-wizard', environments: ['cursor'] },
@@ -67,13 +72,16 @@ export const packages = {
   },
   skills: {
     name: 'Skills',
-    description: 'Custom slash command skills shared across Claude Code, Codex, and Cursor. Each entry symlinks the whole skill directory so files added later appear automatically.',
+    description: 'Custom slash command skills shared across Claude Code, Codex, Cursor, and Antigravity (including T3 Code). Each entry symlinks the whole skill directory so files added later appear automatically.',
     category: 'skills',
     defaultMode: 'link',
     files: [
       ...skillFilesForEnvironment('claude', '~/.claude/skills'),
       ...skillFilesForEnvironment('codex', '~/.codex/skills'),
       ...skillFilesForEnvironment('cursor', '~/.cursor/skills'),
+      ...skillFilesForEnvironment('antigravity', '~/.gemini/config/skills'),
+      // Skills call the resolver by absolute path: GUI agent shells often lack the user's PATH.
+      { src: 'bin/devkit-config.mjs', dest: '~/.config/devkit/bin/devkit-config', name: 'devkit-config resolver' },
     ]
   },
   plugins: {
