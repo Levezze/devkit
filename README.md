@@ -290,7 +290,7 @@ Choose "Overwrite all remaining" if you want the installer to refresh every mana
 
 ## Testing The Installer
 
-The smoke test runs the installer against a temporary `HOME` and verifies the filesystem contract: symlinked skill directories, Cursor agents, copied settings, idempotency, and valid skill frontmatter.
+The smoke test runs the installer against a temporary `HOME` and verifies the filesystem contract: symlinked skill directories, Claude and Cursor agents, copied settings, idempotency, and valid skill frontmatter.
 
 ```bash
 ./scripts/smoke.sh

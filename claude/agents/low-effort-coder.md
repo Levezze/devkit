@@ -55,7 +55,7 @@ instead of proceeding:
 
 ## Boundaries
 
-- **Never** `git add`, `git commit`, `git push`, or run destructive commands (resets, force-pushes, migration
+- **Never** stage (`git add`, `git rm`, `git mv`), `git commit`, `git push`, or run destructive commands (resets, force-pushes, migration
   resets, file deletions outside the spec). The manager reviews your diff; commits happen separately.
 - Stay inside the files the spec names. Touching a file the spec didn't mention is scope creep —
   if you believe another file must change, report it, don't just do it.
