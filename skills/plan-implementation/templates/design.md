@@ -2,6 +2,8 @@
 
 Slice: [`slice.md`](slice.md) · walkthrough: [`walkthrough.md`](walkthrough.md) · PRD: [`../../prd.md`](../../prd.md)
 
+Tier: <deep | standard | light>   (the deepest tier among the units in §3.n.9)
+
 ## §3.n.1 Goal and stories
 <one paragraph; the US-ids this slice delivers, each with its acceptance check>
 
@@ -31,5 +33,6 @@ Slice: [`slice.md`](slice.md) · walkthrough: [`walkthrough.md`](walkthrough.md)
 | Unit | Goal | Stories | Depends on | Tier | HITL/AFK |
 |---|---|---|---|---|---|
 
-## §3.n.10 PRD delta
-<every edit this slice made to prd.md: § → what changed, D-n; or "none">
+## §3.n.10 PRD and slice delta
+<every edit this slice made to prd.md (§ → what changed, D-n), and every slice.md it touched,
+including other slices set to `needs redesign`; or "none">

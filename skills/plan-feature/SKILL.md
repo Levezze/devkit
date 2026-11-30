@@ -72,5 +72,5 @@ Run `~/.config/devkit/bin/devkit-config tracking` and follow [`../plan-implement
 
 ## 7. Close
 
-1. Update README §0.1 so a cold reader can continue: the next action is `/plan-implementation <plan> S<first Now slice>`, and it names who or what it waits on.
+1. Update README §0.1 so a cold reader can continue: the next action is `/plan-implementation <plan> S<first Now slice>`, or with no Now slice the decision that makes one (a promotion, a date, an XL fog question), and who or what it waits on.
 2. Report the Ds made this session, every file written, and the ignore line if the opening added one.

@@ -27,11 +27,11 @@ flowchart TD
 |---|---|---|---|---|---|---|
 | S1 <name> | Now | US-1, US-2 | — | planned | | |
 
-Status is one of: `planned` · `designed` · `in progress` · `done` · `dropped (D-n)`. *Tracker* holds the tracking item's link and *Published* the published issue or page; empty means not created yet, `—` means not configured. Who writes each cell: `plan-feature/roadmap.md` *Table*.
+Status is one of: `planned` · `designed` · `needs redesign (D-n)` · `in progress` · `done` · `dropped (D-n)`. `done` and `dropped` are final. *Tracker* holds the tracking item's link and *Published* the published issue or page; empty means not created yet, `—` means not configured. Who writes each cell: `plan-feature/roadmap.md` *Table*.
 
 ## §0.4 Frozen scope
 
-In scope, but not to be built before its date. `implement` treats every row whose *Not before* date is after today as frozen and does not build it; once the date has passed, the row no longer blocks the build. Designing a frozen slice is allowed. A row is added or removed only by a D.
+In scope, but not to be built before its date. Each row is frozen while today is before its *Not before* date, and buildable from that date on; `implement` does not build a frozen row. Designing a frozen slice is allowed. A row is added or removed only by a D.
 
 | ID | Not before | Why |
 |---|---|---|
@@ -60,4 +60,4 @@ In scope, but not to be built before its date. `implement` treats every row whos
 - `destination.md` — §2 (XL only)
 - `slices/S<n>-<name>/slice.md` — what to build · `design.md` — §3.n · `walkthrough.md` — §4.n
 - `transcript.md` — every round, verbatim
-- `*.map.md` — context maps of committed code, never committed; regenerated on resume through the opening's §4
+- `*.map.md` — context maps of committed code, never committed; regenerated on resume through the opening's §4. Hosted plan: their local folder is `<local path>`

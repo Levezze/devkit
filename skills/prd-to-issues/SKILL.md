@@ -10,13 +10,15 @@ Break a PRD into independently-grabbable issues using vertical slices (tracer bu
 Two modes:
 
 - **Standalone** (the default): steps 1–6.
-- **From a plan**: the slices are already approved as `slice.md` files (all of them, or the ones the caller names). Skip the interview: steps 5–6 only. `plan-feature` and `plan-implementation` call this mode.
+- **From a plan**: the slices are already approved as `slice.md` files (all of them, or the ones the caller names). Skip the interview: steps 5–6 only. `plan-feature` and `plan-implementation` call this mode. Only slices in the roadmap's **Now** bucket (README §0.3) are published; name any others as skipped.
+
+Each `../<skill>/` path is relative to this skill's real directory: resolve it with `realpath` first (an installed skill is a symlink into the devkit checkout).
 
 ## Standalone
 
 ### 1. Locate the PRD
 
-Ask the user where the PRD is: a `prd.md` path or plan folder, or a link to a published PRD. Read a published one with the tool the link belongs to, including its comments.
+Ask the user where the PRD is: a `prd.md` path or plan folder, or a link to a published PRD. A published PRD made by `write-a-prd` is a short view linking to its `prd.md`: follow the link and use that file and its plan folder. Only a published PRD with no such link is the PRD itself; read it with the tool the link belongs to, including its comments.
 
 The slices go in the PRD's plan folder. A PRD outside any plan folder gets one, found as [`../write-a-prd/SKILL.md`](../write-a-prd/SKILL.md) step 5 does.
 
@@ -62,7 +64,7 @@ Iterate until the user approves the breakdown.
 ### 5. Write the slice files
 
 - Standalone: create `slices/S<n>-<name>/slice.md` per approved slice, numbered in dependency order: a `# S<n> <title>` line (the issue's title), then the body template below.
-- From a plan: the files exist. Check each against the template; report a missing part, and never invent one.
+- From a plan: the files exist. Check each against the template; report a missing part, and never invent one. When `prd.md` now has a `Published:` line, put that link under *Parent PRD*.
 
 <issue-template>
 ## Parent PRD

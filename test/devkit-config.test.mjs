@@ -597,9 +597,15 @@ test('doctor catches a multi-repo context map: marker on line 1, stamps on line 
   // repos a map covers; the leak scan reads only the first 256 bytes.
   const { root, home } = sandbox();
   const dir = repo(path.join(root, 'proj'));
+  // Build the header from the shipped template's example, so moving the marker there breaks this test.
+  const template = fs.readFileSync(path.resolve(path.dirname(CLI), '..', 'skills', 'plan-implementation', 'templates', 'context-map.md'), 'utf8');
+  const [markerLine, stampLine] = template.split('```markdown\n')[1].split('\n');
+  assert.match(markerLine, /devkit:local/);
   const stamps = Array.from({ length: 12 }, (_, i) => `service-${i}@${'a'.repeat(7)}${i}`).join(', ');
+  const header = `${markerLine}\n${stampLine.replace(/<repo>@<short sha>\[, <repo>@<short sha>\]/, stamps).replace('<YYYY-MM-DD>', '2026-11-29')}`;
+  assert.match(header.split('\n')[1], /service-11@/);
   const map = path.join(dir, 'docs', 'plans', 'features', 'acme', 'acme.map.md');
-  write(map, `${MARKER}\n<!-- snapshot of ${stamps} · 2026-11-29 · committed code only -->\n# acme — context map\n`);
+  write(map, `${header}\n# acme — context map\n`);
   const leaked = run(dir, home, '--doctor');
   assert.equal(leaked.code, 1);
   assert.match(leaked.out, /acme\.map\.md is marked/);

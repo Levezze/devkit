@@ -21,10 +21,11 @@ Invocations:
 Follow [`shared/opening.md`](shared/opening.md).
 
 - **Entered directly:** all of it. The route on the card is `plan-implementation`; if the scale answers say several slices or fog, recommend `/plan-feature` before the card. The plan has one slice, `S1-<slug>`, in the Now bucket: once the intent grill has written the stories, write its `slice.md` as [`../prd-to-issues/SKILL.md`](../prd-to-issues/SKILL.md) step 5 does, covering every US-id, and fill its roadmap row. The opening's map is this slice's micro map, so the pause runs once.
-- **Slice of a plan:** read README §0.1–§0.6, `prd.md` and the slice's `slice.md`. If the slice is in §0.4 Frozen scope, say so on the map card: it can be designed now, and §0.4 still keeps `implement` from building it early. Skip to the opening's §4 and write only the micro map, then the pause.
+- **Slice of a plan:** read README §0.1–§0.7, `prd.md`, the slice's `slice.md` and, in XL, `destination.md` §2.1–§2.3. If the slice or any of its stories is in §0.4 Frozen scope, say so on the MAP card's *Gaps* line: it can be designed now, and §0.4 still keeps `implement` from building it early. Skip to the opening's §4 and write only the micro map, then the pause.
+- **Redesign:** a slice whose status is `needs redesign (D-n)` runs steps 1–6 again, revising its existing `design.md` and `walkthrough.md` in place.
 - **Switched here from `plan-feature`:** see the opening's §2 *Switching planners*.
 
-*Ends when* in the card: `design + walkthrough written → PRD delta → views updated`.
+*Ends when* in the card: `design (+ walkthrough) written → PRD delta → views updated`.
 
 ## 1. Code plan
 
@@ -44,7 +45,7 @@ A unit is small enough to review in one sitting. Units outside the card's *Walk*
 
 ## 2. Walkthrough
 
-Read and follow [`../pseudocode/SKILL.md`](../pseudocode/SKILL.md) in **plan mode** for every unit in the card's *Walk* scope, writing `slices/S<n>-<name>/walkthrough.md`. In plan mode it records its questions as Qs in README §0.6 and does not ask them; step 3 asks them together with step 1's. When the walk shows a unit is wrong or unneeded, revise the design doc in place ([`shared/rounds.md`](shared/rounds.md) *Going back*).
+Read and follow [`../pseudocode/SKILL.md`](../pseudocode/SKILL.md) in **plan mode** for every unit in the card's *Walk* scope, writing `slices/S<n>-<name>/walkthrough.md`. With no unit in that scope, skip this step and write `walkthrough: none (no unit in Walk scope)` in the design doc's header instead of the link. In plan mode it records its questions as Qs in README §0.6 and does not ask them; step 3 asks them together with step 1's. When the walk shows a unit is wrong or unneeded, revise the design doc in place ([`shared/rounds.md`](shared/rounds.md) *Going back*).
 
 ## 3. Grill
 
@@ -57,22 +58,22 @@ The second grill, now that the user has read the map and the code plan and walkt
 The slice design almost always teaches the plan something: a story split, an outcome sharpened, a scope line moved. Before anything is published, bring every contract in line with the design:
 
 1. **PRD.** Edit `prd.md` in place with the *revised from* marker, and list each edit in design §3.n.10. A new story takes the next free US-id; a dropped one is struck through, never renumbered.
-2. **Slices.** Edit this slice's `slice.md` (what to build, acceptance criteria, stories addressed) to match, and its roadmap row's *Stories*. A story that moved to or from another slice is edited in that slice's `slice.md` and row too. List every slice file touched in §3.n.10.
+2. **Slices.** Edit this slice's `slice.md` (what to build, acceptance criteria, stories addressed) to match, and its roadmap row's *Stories*. A story that moved to or from another slice is edited in that slice's `slice.md` and row too; if that slice is already `designed`, set its status to `needs redesign (D-n)`, so nobody builds its old units and resume sends it back here. List every slice file touched in §3.n.10.
 3. **Owners.** Recheck that every in-scope US-id still has a slice, is frozen, is out of scope, or (XL) sits in `destination.md` §2.3 Not yet specified. A story left without one becomes a Q, asked before step 5.
 
 Then cold-read the slice folder and show the checkpoint card ([`shared/rounds.md`](shared/rounds.md)).
 
 ## 5. Views
 
-Update what lives outside the folder, in this order ([`shared/views.md`](shared/views.md)):
+First set the slice's roadmap status to `designed`, so every view reads the new status. Then update what lives outside the folder, in this order ([`shared/views.md`](shared/views.md)):
 
-1. **Tracking:** run `~/.config/devkit/bin/devkit-config tracking` and move this slice's item to *designed*, linking `design.md`.
+1. **Tracking:** run `~/.config/devkit/bin/devkit-config tracking` and move this slice's item to *designed* (creating it if it doesn't exist yet, as on direct entry), linking `design.md`.
 2. **PRD:** run `~/.config/devkit/bin/devkit-config publish`. A destination is configured and `prd.md` has no `Published:` line (always so on direct entry) → read and follow [`../write-a-prd/SKILL.md`](../write-a-prd/SKILL.md) in from-plan mode to publish it. It already has one and step 4 changed it → the same, to update it.
-3. **Slices:** only slices in the **Now** bucket are published. For each Now slice whose `slice.md` step 4 created or changed, read and follow [`../prd-to-issues/SKILL.md`](../prd-to-issues/SKILL.md) in from-plan mode, which updates its published issue or publishes it if it never was. A Next or Later slice designed early stays local; it is published when it is promoted ([`shared/resume.md`](shared/resume.md)).
+3. **Slices:** only slices in the **Now** bucket are published. For each Now slice whose `slice.md` has no `Published:` line (always so on direct entry) or was changed by step 4, read and follow [`../prd-to-issues/SKILL.md`](../prd-to-issues/SKILL.md) in from-plan mode, which updates its published issue or publishes it if it never was. A Next or Later slice designed early stays local; it is published when it is promoted ([`shared/resume.md`](shared/resume.md)).
 
-A lookup printing `none` or the default → nothing to do for it; say so on the close.
+A lookup printing `none` or the default → nothing to do for it; say so on the close. Exit 2 → stop and show the error.
 
 ## 6. Close
 
-1. Set the slice's roadmap status to `designed`, then update README §0.1 so a cold reader can continue: the next action (build `U<n>.1`, or the next slice to design), and who or what it waits on.
+1. Update README §0.1 so a cold reader can continue: the next action (build `U<n>.1`, or the next slice to design), and who or what it waits on.
 2. Report the Ds made this session and every file written, and the ignore line if the opening added one.

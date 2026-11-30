@@ -4,16 +4,16 @@ The plan folder is the **source of truth**. Tracker items and published PRDs or 
 
 ## Where it lives
 
-Look up `docs` first (hook in [`opening.md`](opening.md) §2). Configured instructions name the place; follow them. With the default, or a body of `none`, detect a place in this order and put it on the start card. The user always has the last word.
+Look up `docs` first (hook in [`opening.md`](opening.md) §2). Configured instructions name the place; follow them. A body of `none` switches the plan folder off: write no plan files, show each document in full in the conversation instead, and say on the card that the plan cannot be resumed. With the default, detect a place in this order and put it on the start card. The user always has the last word.
 
 The plan is one folder, `<docs root>/<type>/<slug>/`, where `<type>` is the plural from the scale questions. Multi-repo work still lives in **one** place.
 
-1. **A shared docs repo.** A sibling git repo the team commits planning or design docs to, which the other repos link to. A symlink used only for fixtures or assets doesn't count; if unsure, ask. Propose `<that repo>/docs/planning/<type>/<slug>/`. This is the default for multi-repo work.
-2. **A planning area in this repo**, such as `docs/planning/`, `docs/plans/` or `planning/`, tracked in git. Use it and match its layout. If two tracked candidates are equally good, ask. Untracked folders are someone's local notes: mention them, never propose them as the default.
+1. **A shared docs repo.** A sibling git repo the team commits planning or design docs to, which the other repos link to. A symlink used only for fixtures or assets doesn't count; if unsure, ask. Propose `<that repo>/docs/plans/<type>/<slug>/`. This is the default for multi-repo work.
+2. **A planning area in this repo**, such as `docs/plans/`, `docs/planning/` or `planning/`, tracked in git. Use it and match its layout. If two tracked candidates are equally good, ask. Untracked folders are someone's local notes: mention them, never propose them as the default.
 3. **An unusual docs structure.** A tracked folder clearly holds feature or design docs under a name or layout you don't recognise. **Ask**: show what you found, propose a path that matches its layout, and offer option 4.
-4. **Nothing found.** Propose `docs/planning/<type>/<slug>/` in the repo that owns the work (for multi-repo work, the repo that owns the parent contract), and ask.
+4. **Nothing found.** Propose `docs/plans/<type>/<slug>/` in the repo that owns the work (for multi-repo work, the repo that owns the parent contract), and ask.
 
-**Hosted docs** (Notion, Confluence, …) are a `docs` config value, not a default. With that config but no live connector for the service in this session, write the markdown locally and tell the user it is a working copy for them to move. A plan written to a hosted service has its own working URLs, so nothing needs a git push before it is linked.
+**Hosted docs** (Notion, Confluence, …) are a `docs` config value, not a default. With that config but no live connector for the service in this session, write the markdown locally and tell the user it is a working copy for them to move. A plan written to a hosted service has its own working URLs, so nothing needs a git push before it is linked. Its context maps stay local ([`opening.md`](opening.md) §4).
 
 ## Layout
 

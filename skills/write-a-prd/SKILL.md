@@ -10,7 +10,7 @@ Two modes:
 - **Standalone** (the default): interview the user, then write and publish the PRD. Steps 1–6.
 - **From a plan**: given a plan folder with `prd.md`, or a PRD file, skip the interview: the planner already asked. Steps 5–6 only. `plan-feature` and `plan-implementation` call this mode.
 
-The PRD's shape is [`prd-template.md`](prd-template.md), with user stories as `US-1`, `US-2`, ….
+The PRD's shape is [`prd-template.md`](prd-template.md), with user stories as `US-1`, `US-2`, …. Each `../<skill>/` path is relative to this skill's real directory: resolve it with `realpath` first (an installed skill is a symlink into the devkit checkout).
 
 ## Standalone
 
@@ -25,5 +25,5 @@ You may skip steps you don't consider necessary.
 
 5. **Write the PRD file.**
    - From a plan: the file exists. Check it against the template; report any empty § the plan should have filled, and never invent content to fill it.
-   - Standalone: fill the template. Save it as `prd.md` in a plan folder: the one the user names, or the place `~/.config/devkit/bin/devkit-config docs` says, or with its default (or a body of `none`) the detection in [`../plan-implementation/shared/plan-folder.md`](../plan-implementation/shared/plan-folder.md) with `<type>/<slug>/` from the PRD's subject. Exit 2 → stop and show the error.
+   - Standalone: fill the template. Save it as `prd.md` in a plan folder: the one the user names, or the place `~/.config/devkit/bin/devkit-config docs` says, or with its default the detection in [`../plan-implementation/shared/plan-folder.md`](../plan-implementation/shared/plan-folder.md) with `<type>/<slug>/` from the PRD's subject. A body of `none` → no file: show the PRD in full in the conversation. Exit 2 → stop and show the error.
 6. **Publish** per [`publishing.md`](publishing.md). With no destination configured, the PRD stays in the plan folder; tell the user its path.

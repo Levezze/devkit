@@ -21,6 +21,8 @@ Run `~/.config/devkit/bin/devkit-config tracking` at each point below:
 | a slice is drafted | add its item, linking to its `slice.md` |
 | each checkpoint and close | update status from the roadmap's *Status* column; put the item's link in that row's *Tracker* cell |
 
+A tracker item links into the plan folder, so the link must resolve for its readers, as [`publishing.md`](../../write-a-prd/publishing.md) step 2 checks. Until it does, record `tracking pending — plan not pushed` in README §0.1.
+
 The configured tool needs a live connector or CLI in this session. Without one, tell the user and record `tracking pending — <tool> unavailable` in README §0.1, so the next session catches up.
 
 ## Publishing

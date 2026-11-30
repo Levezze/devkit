@@ -34,7 +34,7 @@ Below the diagram, the roadmap table from the README template. This file owns th
 |---|---|
 | *Slice*, *Bucket*, *Blocked by* | this step; a later change is a D |
 | *Stories* | this step, from the slice's `slice.md`; `plan-implementation` step 4 edits it when a design moves a story |
-| *Status* | `planned` here; `plan-implementation` sets `designed`, the build sets the rest |
+| *Status* | `planned` here; `plan-implementation` sets `designed`, or `needs redesign` on a slice a later design moved a story out of or into; the build sets the rest |
 | *Tracker* | the tracking step, with the item's link ([`../plan-implementation/shared/views.md`](../plan-implementation/shared/views.md)) |
 | *Published* | the publish step, with the issue or page link ([`../write-a-prd/publishing.md`](../write-a-prd/publishing.md)) |
 

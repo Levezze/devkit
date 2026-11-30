@@ -44,7 +44,7 @@ Run: ~/.config/devkit/bin/devkit-config <section>
 - Exit 2 → stop and show the error.
 ```
 
-- `docs` → the *Docs* line. Default and `none`: the detection in [`plan-folder.md`](plan-folder.md).
+- `docs` → the *Docs* line. Default: the detection in [`plan-folder.md`](plan-folder.md). `none`: no plan folder ([`plan-folder.md`](plan-folder.md)).
 - `tracking` → the *Tracking* line. Default: none, the plan folder's README §0.1 is the status.
 - `publish` → the *Publish* line. Default: nothing leaves the plan folder.
 
@@ -85,7 +85,7 @@ Before the card, recommending the other planner costs nothing: the user switches
 1. Record a D that changes the card's *Route* and *Ends when* lines, and apply it to README §0.2.
 2. Continue under the new planner from the **first opening step that has not run**. Nothing that ran is redone: the plan folder, card, transcript, `prd.md` §1.1–§1.5 and any map stay as written.
 3. A map already shown in a pause counts as that planner's map, and the pause is never shown twice. Moving to `plan-feature` after a micro map, its full grill starts at go; moving to `plan-implementation` after the macro map, that map is the slice's map.
-4. Moving to `plan-implementation`: the plan becomes one slice, `S1-<slug>`, in Now. Write its `slice.md` and roadmap row as `plan-implementation` §0 *Entered directly* says. Moving to `plan-feature`: no slice exists yet; its step 3 drafts them.
+4. Moving to `plan-implementation`: the plan becomes one slice, `S1-<slug>`, in Now. Write its `slice.md` and roadmap row as `plan-implementation` §0 *Entered directly* says. Moving to `plan-feature`: an S1 already written (its `slice.md`, row, map and any tracker item) is the first draft that its step 3 revises or splits; S1 keeps its ID and new slices start at S2.
 
 ## 3. Intent grill (short)
 
@@ -106,6 +106,7 @@ Write them into `prd.md` §1.1–§1.5 from [`../../write-a-prd/prd-template.md`
 A **context map** shows the reader the code this plan touches, macro to micro, so they can ask informed questions before the second grill. It is a snapshot, so it is the one plan file that is never committed.
 
 - **Name:** `<plan>/<slug>.map.md` for the whole plan (macro), `<plan>/slices/S<n>-<name>/S<n>.map.md` for one slice (micro). `plan-implementation` entered directly writes only the micro map.
+- **Always local.** A map never goes to a hosted docs service: its code excerpts would be published there. When the plan folder is hosted, write maps to the same layout under `docs/plans/<type>/<slug>/` in the repo that owns the work, and record that path in README §0.8 so the pause and resume find them.
 - **Committed code only.** A map describes each repo at its `HEAD` commit. Uncommitted changes are not in it; if `git -C <repo> status --porcelain -- <areas>` shows any, list them under the map's *Gaps* and on the MAP card, so the reader knows what the map does not show.
 - **Ignore it first.** Every write of a map, the first and every regeneration on resume, comes through here. In the repo that holds the plan folder, with the map's path relative to that repo's root:
 
@@ -114,7 +115,7 @@ A **context map** shows the reader the code this plan touches, macro to micro, s
     exclude="$(git -C "<repo>" rev-parse --path-format=absolute --git-path info/exclude)"
     mkdir -p "$(dirname "$exclude")"
     if [ -s "$exclude" ] && [ -n "$(tail -c 1 "$exclude")" ]; then printf '\n' >> "$exclude"; fi
-    printf '*.map.md\n' >> "$exclude"
+    grep -qxF '*.map.md' "$exclude" 2>/dev/null || printf '*.map.md\n' >> "$exclude"
   fi
   git -C "<repo>" check-ignore -q -- "<map>"   # must succeed before writing
   ```
