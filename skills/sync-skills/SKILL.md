@@ -39,6 +39,44 @@ If browsing is unavailable, stop and tell the user that model-tier sync is block
 - Format: one entry per line; blank lines and `#` comments (whole-line or trailing) skipped. A bare `<name>` ignores in every environment; `<env>/<name>` (env = `claude`/`codex`/`cursor`/`antigravity`) ignores only there. Entries are matched as exact strings, not validated — a typo is inert, never fatal.
 - The list only suppresses gap *reporting*. It never deletes anything and does not affect linking devkit-managed skills into the environments.
 
+## Replicate list
+
+`sync-skills.replicate` at the repo root lists skills that **another tool owns** — installed into the Claude Code user scope (`~/.claude/skills/<name>`) by, e.g., the `cbc` binary — that you want devkit to **fan out** to every other environment without importing or owning them. For each listed name with an installed owner copy, sync symlinks `~/.codex/skills/<name>`, `~/.cursor/skills/<name>`, and `~/.gemini/config/skills/<name>` (Antigravity, including T3 Code) to the owner copy. `--envs` / `DEVKIT_AI_ENVS` narrows this to the selected non-Claude environments.
+
+- devkit does **not** import or manage these skills — the owning tool installs and updates them. Listing a skill here also suppresses the "installed but not in devkit" gap for it (no need to also add it to the ignore list).
+- The file is **gitignored**; entries are per-user. Only `sync-skills.replicate.example` is committed (copy it to start).
+- Format: one bare skill name per line; blank lines and `#` comments (whole-line or trailing) skipped. An entry that is not a single name (contains `/` or `\`, or starts with `.`) is reported as an error and never touches the filesystem. Duplicates are collapsed.
+- If the owner copy isn't installed, the entry is **inert** — nothing happens. An empty or absent list is a complete no-op, so devkit has zero dependency on the owning tool.
+- A `sync-skills.replicate` that exists but can't be read (a directory, a dangling symlink, no permission) stops the whole run with exit 2 before anything changes, because the list is what protects owner directories from `--force-import`.
+- A **real** (non-symlink) directory already at a target path is reported as a big gap, never clobbered.
+- The owner copy must be a **real directory** (not a symlink) whose `SKILL.md` is a **regular file** (not a symlink). Anything else is reported as a big gap and skipped, never repaired, so a replicate link can never close a symlink cycle.
+- A stale target symlink is replaced atomically: if the new link can't be created, the old one stays.
+- A name that is also a devkit skill (present in `devkit/skills`, or passed to `--force-import` in the same run) is an **ownership conflict**: reported as a big gap, not force-imported, and linked in no environment by either pass until the user removes it from one side. Names are compared by **filesystem identity**: two names that resolve to the same directory entry (on a default macOS volume `foo`/`FOO`, and also `straße`/`STRASSE`) are the same skill. Where neither name exists on disk yet, they are compared case-insensitively. Two list entries naming the same skill keep the first and report the other as an error. `sync-skills.ignore` entries, by contrast, stay exact strings.
+- **Caveat:** replicated skills get the symlink only — no generated Codex `agents/openai.yaml`. Codex still loads the skill; it just lacks the generated `interface:` metadata that devkit-owned skills carry.
+
+### Upgrading from the formerly bundled `cbc` skill
+
+Older devkit versions shipped `skills/cbc` and linked it into every environment. That directory is gone, so those links now dangle. `cbc` is the only skill devkit ever bundled under that prefix; the `cbc-*` skills always came from the `cbc` binary. Sync reports the stale Claude link as `owner copy … is a symlink` when `cbc` is listed for replication, and as `installed skill is not present in devkit/skills` when it is not. Get the user's approval before removing anything.
+
+Run this from the devkit checkout that created the links (any worktree of it works: the checkout is found through git's common dir). A path counts as devkit's only when it is a **dangling** symlink whose target is exactly `<that checkout>/skills/cbc`; every other `cbc` link, such as one into another checkout or onto an unmounted volume, is left alone. Set `action` and run the whole block in one shell:
+
+```bash
+action=list   # list | keep | drop
+devkit="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"
+for p in ~/.claude/skills/cbc ~/.codex/skills/cbc ~/.cursor/skills/cbc ~/.gemini/config/skills/cbc; do
+  [ -L "$p" ] && [ ! -e "$p" ] && [ "$(readlink "$p")" = "$devkit/skills/cbc" ] || continue
+  case "$action" in
+    list) echo "devkit link: $p" ;;
+    keep) [ "$p" = "$HOME/.claude/skills/cbc" ] && rm -- "$p" && echo "removed $p" ;;
+    drop) rm -- "$p" && echo "removed $p" ;;
+  esac
+done
+```
+
+1. **`action=list`** shows the verified devkit links. Nothing is removed. If sync still reports a stale `cbc` link that this does not list, show it to the user rather than deleting it.
+2. **To keep cbc:** run with `action=keep`. It removes only the verified Claude link (`rm` without `-r` deletes the link, not a target). Then run `cbc install-skill`, which installs the owner copies as real directories under `~/.claude/skills`. It skips a devkit symlink unless given `--force`, which is why the link goes first. Confirm with `[ -d ~/.claude/skills/cbc ] && [ ! -L ~/.claude/skills/cbc ]`. Add `cbc` and any `cbc-*` skills you want elsewhere to `sync-skills.replicate`, run `node scripts/sync-skills.js`, and review the dry run before `--apply`. The verified links in the other environments are stale symlinks, and sync repoints them at the owner copy.
+3. **To drop cbc:** run with `action=drop`, which removes every verified link, and leave `cbc` out of `sync-skills.replicate`. Nothing else devkit installed refers to it.
+
 ## Policy
 
 - Small fixes are missing skill symlinks, stale symlink targets, and generated `agents/openai.yaml` drift.
