@@ -747,31 +747,49 @@ test('a file without owner write permission is refused even when access says wri
 
 // ── deferred edge cases (#46) ────────────────────────────────────────────────
 
-for (const [name, open, close] of [
-  ['a bullet', '- ```sh', '  ```'],
-  ['a two-digit ordered item', '10. ```sh', '    ```'],
-  ['a nested list', '- 1) ~~~', '     ~~~'],
+for (const [name, open, body, close] of [
+  ['a bullet', '- ```sh', '  ~~~ not a fence here', '  ```'],
+  ['a two-digit ordered item', '10. ```sh', '    ~~~ not a fence here', '    ```'],
+  ['a nested list', '- 1) ~~~', '     ``` not a fence here', '     ~~~'],
 ]) {
-  test(`a fence opened on ${name}'s line holds markers as text, and closes at the item's indent`, () => {
-    const doc = ['Steps:', '', open, '<!-- devkit:begin workflow -->', 'example', '<!-- devkit:end workflow -->', close, ''].join('\n');
+  test(`a fence opened on ${name}'s line closes at the item's indent, so the file is appended to and restored`, () => {
+    const doc = ['Steps:', '', open, body, close, ''].join('\n');
     const once = upsertSection(doc, 'workflow', BODY, URL);
-    assert.ok(once.startsWith(doc), 'the fenced example changed');
-    assert.equal(once.match(/devkit:begin workflow/g).length, 2);
+    assert.ok(once.startsWith(doc));
+    assert.equal(once.match(/devkit:begin workflow/g).length, 1);
     assert.equal(upsertSection(once, 'workflow', BODY, URL), once);
     assert.equal(removeSection(once, 'workflow').text, doc);
   });
 }
+
+test('a line indented less than the list item ends its fence, so a column-0 marker after it is a marker', () => {
+  for (const lead of ['- ```sh\n  code\n', '- ```sh\n\tcode\n']) {
+    const doc = `${lead}<!-- devkit:begin workflow -->\nold\n<!-- devkit:end workflow -->\n`;
+    assert.deepEqual(removeSection(doc, 'workflow'), { text: lead.replace(/\n$/, ''), removed: true });
+  }
+});
+
+test('a bullet that only mentions a fence does not hide a section written after it', () => {
+  const installed = '- ``` marks a code block\n- next\n\n' + upsertSection('', 'workflow', 'old\n', URL);
+  assert.equal(removeSection(installed, 'workflow').removed, true);
+  const updated = upsertSection(installed, 'workflow', BODY, URL);
+  assert.equal(updated.match(/devkit:begin workflow/g).length, 1);
+  assert.doesNotMatch(updated, /\nold\n/);
+});
 
 test('a list item\'s fence still counts backticks in its info string as inline code', () => {
   const doc = '- ```not a fence```\n<!-- devkit:begin workflow -->\nold\n<!-- devkit:end workflow -->\n';
   assert.deepEqual(removeSection(doc, 'workflow'), { text: '- ```not a fence```', removed: true });
 });
 
-test('a list item\'s fence left open at the end of the file is still refused', () => {
-  assert.throws(() => upsertSection('- ```sh\n  code\n', 'workflow', BODY, URL), /fence/);
+test('a list item\'s fence left open at the end of the file is ended by the appended section', () => {
+  const doc = '- ```sh\n  code\n';
+  const once = upsertSection(doc, 'workflow', BODY, URL);
+  assert.equal(upsertSection(once, 'workflow', BODY, URL), once);
+  assert.equal(removeSection(once, 'workflow').text, doc);
 });
 
-const BOM = '﻿';
+const BOM = '\uFEFF';
 
 test('a BOM before the first marker is kept outside the section, on update and on remove', () => {
   const installed = BOM + upsertSection('', 'workflow', 'old\n', URL) + 'after\n';

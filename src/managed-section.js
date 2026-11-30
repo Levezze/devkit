@@ -37,6 +37,8 @@ function markerOf(line) {
 // spaces, and closes on a line of the same character at least as long. Markers inside are text.
 // The fence may open on a list item's own line (`- ```sh`, `10. ```sh`, `- 1) ~~~`); its closing
 // line then sits at the item's content column, so it may be indented up to that column plus three.
+// A non-blank line indented less than that column ends the item, and the fence with it, so a
+// column-0 marker is never inside a list item's fence, and an appended section ends one left open.
 const FENCE_OPEN = /^(?: {0,3}|((?: {0,3}(?:[-+*]|\d{1,9}[.)]) {1,4})+))(`{3,}|~{3,})(.*)$/;
 const FENCE_CLOSE = /^( *)(`{3,}|~{3,})[ \t]*$/;
 const BOM = '\uFEFF';
@@ -54,8 +56,19 @@ function lines(text) {
   return out;
 }
 
-// The marker lines outside code fences, and the fence still open at the end of the text, if any.
-// A byte order mark is not part of the first line: it is skipped for matching, and a marker on
+// Leading whitespace in columns, a tab reaching the next multiple of four.
+function indentOf(line) {
+  let col = 0;
+  for (const ch of line) {
+    if (ch === ' ') col += 1;
+    else if (ch === '\t') col += 4 - (col % 4);
+    else break;
+  }
+  return col;
+}
+
+// The marker lines outside code fences, and the top-level fence still open at the end of the
+// text, if any. A byte order mark is not part of the first line: it is skipped for matching, and a marker on
 // that line starts after it, so a change to the section keeps it.
 function scan(text) {
   const found = [];
@@ -64,6 +77,7 @@ function scan(text) {
     const skip = l.start === 0 && l.line.startsWith(BOM) ? BOM.length : 0;
     const raw = l.line.slice(skip);
     const line = raw.replace(/\r$/, '');
+    if (fence && fence.indent > 0 && line.trim() !== '' && indentOf(line) < fence.indent) fence = null;
     if (fence) {
       const close = FENCE_CLOSE.exec(line);
       if (close && close[1].length <= fence.indent + 3 && close[2][0] === fence.chars[0] && close[2].length >= fence.chars.length) fence = null;
@@ -78,7 +92,7 @@ function scan(text) {
     const m = markerOf(raw);
     if (m) found.push({ start: l.start + skip, end: l.end, kind: m[1], id: m[2] });
   }
-  return { markers: found, openFence: fence?.chars ?? null };
+  return { markers: found, openFence: fence && fence.indent === 0 ? fence.chars : null };
 }
 
 // Every section in the text, by id. Throws MarkerError unless each id has one begin followed by
