@@ -44,7 +44,7 @@ Run: ~/.config/devkit/bin/devkit-config <section>
 - Exit 2 → stop and show the error.
 ```
 
-Run every lookup from the code repo the plan is for (the repo the map's ignore rule uses), not from a docs repo elsewhere; if that repo can't be found, stop and ask.
+Run every lookup from the repo that owns the work ([`plan-folder.md`](plan-folder.md) step 4), not from a docs repo elsewhere; if that repo can't be found, stop and ask.
 
 - `docs` → the *Docs* line. Default: the detection in [`plan-folder.md`](plan-folder.md). `none`: no plan folder ([`plan-folder.md`](plan-folder.md)).
 - `tracking` → the *Tracking* line. Default: none, the plan folder's README §0.1 is the status.

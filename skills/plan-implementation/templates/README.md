@@ -10,7 +10,7 @@
 
 ## §0.2 Card
 
-<the approved start card, verbatim; later edits are D-ids, applied here>
+<the approved start card, verbatim except for `shared/plan-folder.md` *Never in a plan file*; later edits are D-ids, applied here>
 
 ## §0.3 Roadmap
 
