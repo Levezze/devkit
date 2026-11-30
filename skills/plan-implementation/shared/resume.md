@@ -23,7 +23,7 @@ Next       ✅ <§0.1's next action | open Qs | plan-implementation S<n> | views
 With estimates on, add the *Timeline* line above *Next*.
 
 5. **Answer open Qs** in a round, in every case. A question never waits a session for a branch that doesn't ask it.
-6. **Continue.** README §0.1's *Next action* comes first: if it is still possible, do it, unless it is a build step (`build U<n>.<m>`), which resume only reports as the handoff to the `implement` skill (`/implement <plan> S<n>`) before stopping, never building. Only when it is done, stale or missing, take the first of these that applies (a `dropped` row is final and is never picked as work):
+6. **Continue.** README §0.1's *Next action* comes first: if it is still possible, do it, unless it is a build step (`build U<n>.<m>`), which resume only reports, after first retrying any pending view below, as the handoff to the `implement` skill (`/implement <plan> S<n>`) before stopping, never building. Only when it is done, stale or missing, take the first of these that applies (a `dropped` row is final and is never picked as work):
    - **An approved document is unwritten** (the user stopped at a checkpoint) → that step.
    - **A Now slice has no design doc, or is `needs redesign`** → `plan-implementation` for that slice; its step 5 publishes it.
    - **A view is pending**, checked per view ([`views.md`](views.md)):

@@ -11,7 +11,7 @@ Plans are coarse by default: a Now / Next / Later roadmap and one due date. Read
 | Code plan | each unit, **review time included** per its tier | working days, to 0.25 |
 | Walkthrough | revises the unit estimates it learns more about | working days |
 
-A slice entered directly in `plan-implementation` has no roadmap step: its baseline is envelope ÷ (1 + buffer%). Once a slice has units, its **estimate** is the sum of its units, and its baseline stays put. A unit should be a day or less; one over two days is split, or the design doc says why not.
+A slice entered directly in `plan-implementation` has no roadmap step: its baseline is envelope ÷ (1 + buffer%). With `Due: none` and no budget there is no envelope: skip that division and the alignment check, and say `Timeline unconstrained` on the card. Once a slice has units, its **estimate** is the sum of its units, and its baseline stays put. A unit should be a day or less; one over two days is split, or the design doc says why not.
 
 ## Where the numbers go
 

@@ -69,11 +69,11 @@ First set the slice's roadmap status to `designed` (an `in progress` slice keeps
 
 1. **Tracking:** run `~/.config/devkit/bin/devkit-config tracking` and follow the checkpoint row of [`shared/views.md`](shared/views.md) for this slice, linking `design.md`, and for any slice step 4 set to `needs redesign`.
 2. **PRD:** run `~/.config/devkit/bin/devkit-config publish`. A destination is configured and `prd.md` has no `Published:` line (always so on direct entry) → read and follow [`../write-a-prd/SKILL.md`](../write-a-prd/SKILL.md) in from-plan mode to publish it. It already has one and step 4 changed it → the same, to update it.
-3. **Slices:** only slices in the **Now** bucket are published. For this slice, if it is Now, and each other Now slice whose `slice.md` has no `Published:` line or was changed by step 4, read and follow [`../prd-to-issues/SKILL.md`](../prd-to-issues/SKILL.md) in from-plan mode, which updates its published issue or publishes it if it never was. A Next or Later slice designed early stays local; it is published when it is promoted ([`shared/resume.md`](shared/resume.md)).
+3. **Slices:** only slices in the **Now** bucket are published, never a `dropped` row; a dropped slice that already has an issue gets a cancellation update instead. For this slice, if it is Now, and each other Now slice whose `slice.md` has no `Published:` line or was changed by step 4, read and follow [`../prd-to-issues/SKILL.md`](../prd-to-issues/SKILL.md) in from-plan mode, which updates its published issue or publishes it if it never was. A Next or Later slice designed early stays local; it is published when it is promoted ([`shared/resume.md`](shared/resume.md)).
 
 A lookup printing `none` or the default → nothing to do for it; say so on the close. Exit 2 → stop and show the error.
 
 ## 6. Close
 
-1. Update README §0.1 so a cold reader can continue: the next action (build `U<n>.1` for a newly designed slice, the existing next unfinished unit for an `in progress` one, or the next slice to design), and who or what it waits on.
+1. Update README §0.1 so a cold reader can continue: the next action (build `U<n>.1` for a newly designed Now slice whose blockers are done and whose not-before date has passed, otherwise the specific wait or the next eligible slice; the existing next unfinished unit for an `in progress` one, or the next slice to design), and who or what it waits on.
 2. Report the Ds made this session and every file written, and the ignore line if the opening added one.
