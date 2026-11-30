@@ -5,7 +5,7 @@ description: "Build a designed slice of a plan, or a tiny fix with no plan, up t
 
 # Implement
 
-The builder at the bottom of the planning ladder. It turns a contract into commits and an open PR, and leaves no decision silent: every open choice becomes a question in the plan, and every assumption lands in the PR body. The coding itself belongs to `/tdd` and `/delegate-build`; this skill orders the work, keeps the questions, and stops.
+The builder at the bottom of the planning ladder. It turns a contract into commits and an open PR, and leaves no decision silent: every open choice becomes a question in the plan, and the PR body says how the change meets the user's intent. The coding itself belongs to `/tdd` and `/delegate-build`; this skill orders the work, keeps the questions, and stops.
 
 Invocations:
 
@@ -18,6 +18,8 @@ Two hard lines, in every mode:
 - **Frozen scope is never built** (D-10).
 - **This skill never merges** (D-15). Interactive runs stop at the open PR; AFK runs hand the PR to `/afk-merge`, which owns the merge.
 
+**Clean handoffs.** The tree is committed clean (`git status --porcelain` prints nothing) before every `/delegate-build`, `/pr` and `/afk-merge`: each of them reads committed state, and pr-review stops on a dirty tracked file.
+
 Every `../<skill>/` path is relative to this skill's **real** directory: resolve it with `realpath` first, since an installed skill is a symlink into the devkit checkout.
 
 ## 0. Start
@@ -26,41 +28,52 @@ Check the live branch state before anything else (`git branch --show-current`, `
 
 ## 1. Load the contract
 
-**With a plan.** Find the plan folder:
+**Find the plan.**
 
 ```
 Run: ~/.config/devkit/bin/devkit-config docs
 - If it prints instructions, follow them exactly to find where plans live; they replace the default below.
-- If it prints `# source: default` and nothing else, the plan is the path given, else the folder matching the slug under `docs/plans/`.
-- If the body is `none`, there is no plan folder: take the contract from what the user gives, and treat questions as the plan-less path does.
+- If it prints `# source: default` and nothing else, a path is used as given; a slug is found with the detection in ../plan-implementation/shared/plan-folder.md *Where it lives*, asking when two folders match.
+- If the body is `none`, there is no plan folder: take the contract the user supplies (in the conversation or a hosted doc).
 - If it fails (exit 2), stop and show the error.
 ```
 
-Read README §0.1–§0.6, `prd.md` (the `US-n` this slice carries), the slice's `slice.md`, `design.md` and `walkthrough.md` when the design header links one. The layout and IDs are in [`../plan-implementation/shared/plan-folder.md`](../plan-implementation/shared/plan-folder.md) and [`numbering.md`](../plan-implementation/shared/numbering.md). The design doc's §3.n.9 units, in dependency order, are the work; the `D-n` in README §0.5 bind it.
+Read README §0.1–§0.6, `prd.md` (the `US-n` this slice carries), the slice's `slice.md`, `design.md`, and `walkthrough.md` when the design header links one. The layout and IDs are in [`../plan-implementation/shared/plan-folder.md`](../plan-implementation/shared/plan-folder.md) and [`numbering.md`](../plan-implementation/shared/numbering.md). The design doc's §3.n.9 units, in dependency order, are the work; the `D-n` in README §0.5 bind it. With no local README (`docs: none`, a hosted plan), read the same sections where they live, and make none of this skill's plan-file edits: list them in the close report instead.
 
-**Eligible.** The slice's §0.3 row is `designed` or `in progress`, and every slice in its *Blocked by* is `done`. `planned`, `needs redesign (D-n)` or no `design.md` → stop and recommend `/plan-implementation <plan> S<n>`. `done` and `dropped` are final: new work there is a follow-up slice.
+**Eligible.** The slice's §0.3 row is in the **Now** bucket, its status is `designed` or `in progress`, and every slice in its *Blocked by* is `done`. A `designed` slice in Next or Later → stop and report the promotion it needs (planner resume step 6). `planned`, `needs redesign (D-n)` or no `design.md` → stop and recommend `/plan-implementation <plan> S<n>`. `done` and `dropped` are final: new work there is a follow-up slice.
 
-**Frozen scope (D-10).** Run this in the plan folder. It prints each §0.4 row whose *Not before* date is still ahead, and treats an unreadable date as frozen:
+**Frozen scope (D-10).** Run this in the plan folder. With no local README, first write the §0.4 section you were given into `README.md` in a new `mktemp -d` folder with your file tool, and run it there. It reads only the planner's table (header `| ID | Not before | Why |` under `## §0.4`), prints each row whose *Not before* date is still ahead, and treats an unreadable or impossible date as frozen:
 
 ```bash
 [ -f README.md ] || echo "STOP: no README.md in this folder"
 [ -f README.md ] && awk -v today="$(date +%F)" '
-  /^## §0\.4 / { f = 1; next }
-  f && /^## / { exit }
-  f && /^\|/ {
-    split($0, c, "|"); id = c[2]; d = c[3]
-    gsub(/^[ \t]+|[ \t]+$/, "", id); gsub(/^[ \t]+|[ \t]+$/, "", d)
-    if (id == "" || id == "ID" || id ~ /^:?-+:?$/) next
-    if (d !~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/) print "frozen: " id " (unreadable date: " d ")"
+  function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
+  function real(d,   y, m, n, dim) {
+    if (d !~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/) return 0
+    y = substr(d, 1, 4) + 0; m = substr(d, 6, 2) + 0; n = substr(d, 9, 2) + 0
+    if (m < 1 || m > 12 || n < 1) return 0
+    dim = substr("312831303130313130313031", 2 * m - 1, 2) + 0
+    if (m == 2 && y % 4 == 0 && (y % 100 != 0 || y % 400 == 0)) dim = 29
+    return n <= dim
+  }
+  /^## / { s = ($0 ~ /^## §0\.4 /); t = 0; next }
+  s && /^\|/ {
+    split($0, c, "|"); id = trim(c[2]); d = trim(c[3])
+    if (!t) { t = (id == "ID" && d == "Not before" && trim(c[4]) == "Why"); if (t) found = 1; next }
+    if (id == "" || id ~ /^:?-+:?$/) next
+    if (!real(d)) print "frozen: " id " (unreadable date: " d ")"
     else if (today < d) print "frozen: " id " until " d
-  }' README.md && echo "frozen check done"
+  }
+  END { if (!found) print "no frozen-scope table" }' README.md && echo "frozen check done"
 ```
 
-This slice frozen → stop and say until when. A frozen `US-n` → every unit carrying it is skipped and listed as `not built` in the PR body. Designing frozen work is fine; building it is not.
+This slice frozen → stop and say until when. A frozen `US-n` → every unit carrying it is skipped.
 
-**Status.** Set the slice's §0.3 status to `in progress` and README §0.1 to `build in progress`, next action `build U<n>.<u>`; then update tracking as [`../plan-implementation/shared/views.md`](../plan-implementation/shared/views.md)'s *each checkpoint and close* row says.
+**Buildable units.** Decide every skip before any coder runs. A unit is skipped when it carries a frozen story, or is HITL in an AFK run; every unit that depends on a skipped one is skipped too, transitively. An interactive run asks the user about each HITL unit now: do the human step, or skip it. No buildable unit left → stop before any status edit or PR, and report why.
 
-**Plan-less path (tiny fix).** No plan folder is created. Interactive: ask one round of one or two clarifying questions, each with your recommendation, then build. AFK: ask nothing; take the most reversible reading. Either way every assumption goes in the PR body's **Assumptions & Deviations** section. The fix is one unit. If it outgrows one sitting or changes a contract, recommend `/plan-implementation` (interactive) or record it as a deviation (AFK).
+**Status.** Set the slice's §0.3 status to `in progress` and README §0.1 to `build in progress`, next action `build U<n>.<u>`. Commit it before the first unit. Then update tracking as [`../plan-implementation/shared/views.md`](../plan-implementation/shared/views.md)'s *each checkpoint and close* row says. In AFK, a link no `links` rule matches stays in `links.local.md` without asking, and the close report lists it.
+
+**Plan-less path (tiny fix).** No plan folder is created. Interactive: ask one round of one or two clarifying questions, each with your recommendation, then build. AFK: ask nothing; take the most reversible reading. The fix is one unit; its intent is what the user said. If it outgrows one sitting or changes a contract, recommend `/plan-implementation` (interactive) or record it as a deviation (AFK).
 
 ## 2. Questions
 
@@ -69,50 +82,38 @@ Every open choice the build meets is a question, marked as D-12 and [`../adversa
 - `blocker: true`: without the answer you can't tell whether the change meets the user's intent, a user story or an acceptance criterion.
 - `blocker: false`: everything else.
 
-Record each one where the plan keeps its open questions, in exactly the place and format [`../fix-pr-review/SKILL.md`](../fix-pr-review/SKILL.md) **Open questions are not findings** uses: a row in README §0.6 with the next free `Q-<n>` in a planner plan, else `<plan>/questions.md`. Only the source changes: *Asked in* reads `implement, U<n>.<u>`; in `questions.md` the heading is `## From implement — S<n>, <date>`. Never answer, reword or delete an existing entry. With no plan folder, questions go in the PR body only.
+Record each one where the plan keeps its open questions, in exactly the place and format [`../fix-pr-review/SKILL.md`](../fix-pr-review/SKILL.md) **Open questions are not findings** uses: a row in README §0.6 with the next free `Q-<n>` in a planner plan, else `<plan>/questions.md`. Only the source changes: *Asked in* reads `implement, U<n>.<u>`; in `questions.md` the heading is `## From implement — S<n>, <date>`. Never answer a question on the user's behalf, and never reword or delete an entry. With no plan folder, questions go in the PR body only.
 
-- **Interactive:** a blocker is asked before any code builds on it, and the work waits for the answer. Non-blockers are shown at the unit's checkpoint.
+- **Interactive:** a blocker is asked before any code builds on it, and the work waits. The user's answer is recorded verbatim, exactly as fix-pr-review records one (the §0.6 Status cell, or under the entry in `questions.md`), and quoted back. Non-blockers are shown at the unit's checkpoint.
 - **AFK:** never stop on a question. For a blocker, take the most reversible option and record under the question `assumed: <option> — <why>` (inside the §0.6 question cell, or as an indented line in `questions.md`, as fix-pr-review's format puts it). Non-blockers are recorded only.
 
 ## 3. Build each unit
 
-For each unit in order, skipping frozen ones:
+For each buildable unit in order:
 
 1. **Hand off the coding.** Default `/tdd`. Use `/delegate-build` only for a unit that is voluminous but mechanical (its own gate decides), and only in Claude Code; elsewhere use `/tdd`. With a plan, the design doc and walkthrough are tdd's approved plan (its step 1): interfaces from §3.n.3–§3.n.4, behaviours from §3.n.8 and the walkthrough's *Test cases*. Anything they leave open is a question (§2), not a new approval round. Skipping TDD for one of its exceptions (trivial, visual) is stated in one line.
 2. **AFK stand-ins.** Neither sub-skill stops the run. Where `/tdd` asks for approval, the contract stands in. Where `/delegate-build`'s preconditions would ask (effort unknown, agent missing), use `/tdd` instead.
-3. **HITL units.** Interactive: stop and ask the user for the human step. AFK: skip the unit and its dependents, list them as `not built` in the PR body, and point README §0.1's next action at it.
-4. **Commit** through `/git-commit`, citing the unit and stories (`U2.3`, `US-4`). Plan files you edited (§0.1, §0.6, `questions.md`) go in the same commit when the plan lives in this repo; a plan in another repo is committed by that repo's workflow, and you tell the user.
-5. **Checkpoint.** Update README §0.1's next action. Interactive: show the unit's result, any deviation from the design doc, and the unit's new questions (blockers first), then wait for the go. AFK: continue.
+3. **Commit** through `/git-commit`, citing the unit and stories (`U2.3`, `US-4`). Before committing, set README §0.1's next action to the next unit, so the plan edits (§0.1, §0.3, §0.6, `questions.md`) land in the same commit when the plan lives in this repo. A plan in another repo is committed by that repo's workflow, and you tell the user.
+4. **Checkpoint.** Interactive: show the unit's result, any deviation from the design doc, and the unit's new questions (blockers first), then wait for the go. AFK: continue.
 
 A deviation from the design doc (a changed signature, a moved file, a test the walkthrough didn't name) is recorded for the PR body. A deviation that changes a story or a `D-n` is a blocker question.
 
-## 4. Open the PR
+## 4. Docs impact
 
-**AFK first writes the plan line**, when the plan lives in this repository. Write the line `Questions: do not block merge`, alone on its line, into the active slice's `design.md` (once), commit it and push. `pr-review` honours it only there or in the plan's README/PRD, only from the PR head's tree, and only on a same-repository PR.
+Before the PR, in every mode and size: find the docs whose claims this change makes stale (README, `CLAUDE.md` / `AGENTS.md`, ADRs, plan docs) by grepping for the commands, flags, files and behaviours it touched, and update them. A tiny fix usually finds nothing.
 
-Open the PR yourself through `/pr` against the default branch, never through `/afk-merge`'s bare `/pr`. The body also carries:
+## 5. Open the PR
 
-- the slice: `slice.md` and `design.md` paths, so the review finds the plan;
-- the `Tier:` line, copied from the design doc's `Tier:` line when it has one;
-- this section, always, `none` where empty:
+One closing commit, then the PR:
 
-```markdown
-## Assumptions & Deviations
+1. **The closing commit** holds the docs updates; in AFK, the line `Questions: do not block merge`, alone on its line, in the active slice's `design.md` (once, when the plan lives in this repo: `pr-review` honours it only there or in the plan's README/PRD, from the PR head's tree); and, when every unit was built, the slice's §0.3 status set to `done` with README §0.1's next action moved to the next eligible slice, so the status lands with the merge. A partial slice stays `in progress`.
+2. **Push:** with a clean tree, `git push -u origin HEAD`, in every mode.
+3. **Open it yourself** through `/pr` against the default branch, never through `/afk-merge`'s bare `/pr`, with the body [`pr-body.md`](pr-body.md) describes. A partial slice references its slice issue without a closing keyword.
 
-Questions file: <repo-relative path to README.md (§0.6) or questions.md, prefixed with the repo name when the plan lives elsewhere | none — no plan folder>
-- Q-<n> (blocker, assumed): <neutral one-line summary> — assumed <option>
-- Q-<n> (not blocking): <neutral one-line summary>
-- assumption: <plan-less assumption> — <why>
-- deviation: <what differs from design.md §3.n.m> — <why>
-- not built: U<n>.<u> — <frozen until <date> | HITL>
-```
+## 6. Stop, or hand off
 
-The PR body may be public: question summaries name no person or workspace, and the body carries no link or value taken from config or `links.local.md`.
+**Interactive.** Stop at the open PR. Show its URL, the body's `## Assumptions & Deviations` and `## Not built` sections, and the plan's open questions, blockers first. Suggest `/pr-review`.
 
-## 5. Stop, or hand off
+**AFK.** Read `gh pr view --json isCrossRepository -q .isCrossRepository`. Run `/afk-merge --no-question-block` when the plan line can't reach the review: no plan folder, a plan outside the PR's repository, or a fork PR (`true`, or no answer). Otherwise run `/afk-merge`. It records the questions file from the PR body in its run-state and prints it in its final report.
 
-**Interactive.** Stop at the open PR. Show its URL, the Assumptions & Deviations section, and the plan's open questions, blockers first. Suggest `/pr-review`.
-
-**AFK.** When the plan line can't reach the review (no plan folder, or a plan outside the PR's repository), run `/afk-merge --no-question-block`; otherwise `/afk-merge`. It records the questions file from the PR body in its run-state and prints it in its final report.
-
-**Close.** Report the PR URL, the units built and not built, every question with its id and status, and README §0.1's next action.
+**Close.** Report the PR URL, the units built and not built, every question with its id and status, the docs line, any link kept local, and README §0.1's next action (or the plan edits a plan with no local README still needs).

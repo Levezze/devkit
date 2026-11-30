@@ -160,8 +160,14 @@ test('picking fix-pr-review alone brings git-commit, which its commit step runs'
 test('picking implement alone brings the skills it hands off to and the resolver', () => {
   for (const env of ['claude', 'codex']) {
     const files = withSetupPrerequisites(getAllItems([env]).filter(item => item.src === 'skills/implement'));
-    for (const src of ['skills/tdd', 'skills/delegate-build', 'skills/pr', 'skills/afk-merge', 'skills/merge-pr', 'skills/fix-pr-review', 'skills/git-commit', 'skills/plan-implementation', 'skills/pr-review', 'bin/devkit-config.mjs']) {
+    for (const src of ['skills/tdd', 'skills/delegate-build', 'skills/pr', 'skills/afk-merge', 'skills/merge-pr', 'skills/fix-pr-review', 'skills/git-commit', 'skills/plan-implementation', 'skills/pr-review', 'skills/adversarial-reviewer', 'bin/devkit-config.mjs']) {
       assert.equal(files.filter(f => f.src === src).length, 1, `implement alone does not bring ${src} for ${env}`);
     }
   }
+});
+
+test('implement names adversarial-reviewer directly, not only through afk-merge', () => {
+  const direct = withSetupPrerequisites(getAllItems(['claude']).filter(item => item.src === 'skills/implement'))
+    .slice(0, 1 + 9);
+  assert.ok(direct.some(f => f.src === 'skills/adversarial-reviewer'), direct.map(f => f.src).join(', '));
 });

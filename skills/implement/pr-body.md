@@ -1,0 +1,42 @@
+# PR body for `/implement`
+
+The body `/implement` passes to `/pr`. Write neutral summaries only: no links beyond the plan's own files and issue, and no config values. Leave out a section that has nothing in it, except **How this meets your intent**, **Assumptions & Deviations** and the `Docs:` line, which every PR carries.
+
+```markdown
+Slice: <repo-relative path to slice.md | external>
+Design: <repo-relative path to design.md | external>
+Tier: <the design doc's Tier: value, when it has one>
+<Closes <slice issue>, only when every unit was built | Part of <slice issue>, for a partial slice>
+
+## How this meets your intent
+
+- US-<n> — <what was built for it>; <why this approach>; <deviation and its reason, if any>
+- D-<n> — <how the change honours it>
+
+## Not built
+
+- U<n>.<u> — US-<n> — frozen until <date> | needs human: <what> | depends on U<n>.<u>
+
+## Assumptions & Deviations
+
+Questions file: <path | none | external>
+
+- Q-<n> (blocker: true|false) — <question> — <status, or assumed: <option> — <why>>
+- Deviation: <what changed from the design doc> — <why>
+
+Docs: updated <files> | Docs: no impact
+```
+
+**How this meets your intent.** One line per `US-n` the slice carries and per `D-n` the change touches: what was built, why that approach, and any deviation with its reason. Plain words, no quiz; the reader should be able to tell from it whether the work does what they asked. Plan-less path: one line per thing the user asked for in the conversation, against their own words.
+
+**Not built.** Every unit the run skipped, with its `US-n` and the reason: `frozen until <date>` (a §0.4 row), `needs human: <what>` (a HITL unit in an AFK run, or one the user chose to skip), or `depends on U<n>.<u>` (a skipped unit). A PR with this section references the slice issue as `Part of`, never with a closing keyword, and the slice stays `in progress`. Reviewers read a story listed here for frozen scope or a human step as deferred, not as a gap.
+
+**`Questions file:`** is exactly one of:
+
+- a bare repository-relative path ending in `README.md` or `questions.md`, with nothing after it (no `(§0.6)`, no link);
+- `none`, when no question was recorded;
+- `external`, when the plan lives outside this repository (another repository or a hosted doc). Never write a repository name or a config value here.
+
+`/afk-merge` and `/merge-pr` read this line; with a path, `/merge-pr` reads the file from the merge commit and prints its open questions.
+
+**`Docs:`** names the files §4 updated, or says `Docs: no impact`.

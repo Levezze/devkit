@@ -280,7 +280,7 @@ With the override, a blocker question doesn't fail the verdict. Pick the option 
 
 11. **Synthesize.** Read `<run>/main.md`, `<run>/subagent.md` and the live peers' files from disk. Write the Output block to `<run>/final.md`, then echo it to chat. The verdict is:
     - `FAIL (peer shortfall)` when the tier's peer count wasn't met after fallback, whatever else was found;
-    - otherwise `FAIL` for any Critical or Smell finding not explicitly accepted by the user, any user story `broken`, or any in-scope user story `not addressed`;
+    - otherwise `FAIL` for any Critical or Smell finding not explicitly accepted by the user, any user story `broken`, or any in-scope user story `not addressed`. A story the PR body lists under `## Not built` as frozen (backed by a §0.4 row) or needing a human (backed by the unit's HITL field) is `deferred (<reason>)` and doesn't fail; unbacked, it counts as not addressed;
     - otherwise `FAIL` for any blocker question, unless the no-block override is set;
     - otherwise `PASS`. Non-blocking questions, and blockers the no-block override let through with their `assumed:` lines, don't change it.
 
@@ -352,7 +352,7 @@ Coverage:
 - [findings]
 
 Intent conformance:
-- US-<n> — met | broken | not addressed — <evidence>
+- US-<n> — met | broken | not addressed | deferred (<reason>) — <evidence>
 - Unrecorded deviations: <or "none">
 
 ## Questions for the human

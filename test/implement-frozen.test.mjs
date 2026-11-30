@@ -41,6 +41,7 @@ for (const sh of shells) {
   test(`${sh}: no §0.4 rows means nothing is frozen`, () => {
     const { out } = run(sh, plan(''));
     assert.doesNotMatch(out, /^frozen:/m, out);
+    assert.doesNotMatch(out, /no frozen-scope table/, out);
     assert.match(out, /^frozen check done$/m, out);
   });
 
@@ -48,6 +49,27 @@ for (const sh of shells) {
     const { out } = run(sh, undefined);
     assert.match(out, /^STOP: /m, out);
     assert.doesNotMatch(out, /frozen check done/, out);
+  });
+
+  test(`${sh}: a row dated today is buildable`, () => {
+    const today = spawnSync('date', ['+%F'], { encoding: 'utf8' }).stdout.trim();
+    const { out } = run(sh, plan(`| S6 | ${today} | ships today |\n`));
+    assert.doesNotMatch(out, /S6/, out);
+  });
+
+  test(`${sh}: an impossible calendar date counts as frozen`, () => {
+    const { out } = run(sh, plan('| S7 | 2026-02-30 | x |\n| S8 | 2026-00-01 | x |\n| S10 | 2026-13-01 | x |\n| S11 | 2026-04-31 | x |\n| S12 | 2027-02-29 | x |\n| S13 | 2028-02-29 | leap day |\n'));
+    for (const [id, d] of [['S7', '2026-02-30'], ['S8', '2026-00-01'], ['S10', '2026-13-01'], ['S11', '2026-04-31'], ['S12', '2027-02-29']]) {
+      assert.match(out, new RegExp(`^frozen: ${id} \\(unreadable date: ${d}\\)$`, 'm'), out);
+    }
+    assert.match(out, /^frozen: S13 until 2028-02-29$/m, out);
+  });
+
+  test(`${sh}: a §0.4 that is not the planner's frozen-scope table is ignored`, () => {
+    const { out } = run(sh, '# Plan\n\n## §0.4 Modules (one PR each)\n\n| ID | Module | Depends on | Status |\n|---|---|---|---|\n| A | resolver | — | merged |\n\n## §0.5 Roadmap\n');
+    assert.doesNotMatch(out, /^frozen:/m, out);
+    assert.match(out, /^no frozen-scope table$/m, out);
+    assert.match(out, /^frozen check done$/m, out);
   });
 
   test(`${sh}: a hostile ID is printed, never run`, () => {

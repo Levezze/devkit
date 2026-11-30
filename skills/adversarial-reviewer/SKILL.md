@@ -112,7 +112,7 @@ Notes:
 - …
 
 Intent conformance:
-- US-1 — met | broken | not addressed — <evidence>
+- US-1 — met | broken | not addressed | deferred (<reason>) — <evidence>
 - …
 - Unrecorded deviations: <each choice no D-n covers, or "none">
 (With no user stories: "no user stories; judged against <the PR description | the issue>.")
@@ -126,4 +126,4 @@ Verdict: PASS | FAIL — <basis in one line>
 
 **Blocker questions.** A question is a blocker when, without the answer, you can't tell whether the change meets the user's intent, a user story or an acceptance criterion. Everything else is `blocker: false`: polish, follow-ups, and small calls a reasonable engineer could make either way. When unsure, ask whether a wrong guess would ship something the user didn't ask for.
 
-Any Critical or Smell finding, a `broken` user story, an in-scope user story `not addressed`, or a blocker question is a FAIL. A blocker question doesn't fail the verdict when your caller says questions don't block the merge; then put your best answer under the question as `  assumed: <the option you chose and why>`. A story the plan puts out of scope, or in a later slice, is not addressed without failing: say which in its evidence. Return the whole block to your caller. Standalone, show it to the user and stop.
+Any Critical or Smell finding, a `broken` user story, an in-scope user story `not addressed`, or a blocker question is a FAIL. A blocker question doesn't fail the verdict when your caller says questions don't block the merge; then put your best answer under the question as `  assumed: <the option you chose and why>`. A story the plan puts out of scope, or in a later slice, is not addressed without failing: say which in its evidence. A story the PR body lists under `## Not built` as frozen (backed by a §0.4 row of the plan) or needing a human (backed by the unit's HITL field) is `deferred (<reason>)` and doesn't fail; one the plan doesn't back that way counts as not addressed. Return the whole block to your caller. Standalone, show it to the user and stop.

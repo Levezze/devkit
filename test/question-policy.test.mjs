@@ -105,3 +105,27 @@ test('afk-merge and merge-pr report the PR\'s Assumptions & Deviations and the p
 test('no skill still says the plan line is added by hand', () => {
   for (const doc of [review, afk, readme]) assert.doesNotMatch(doc, /until (then|one does),? (it is )?add(ed)? (it )?by hand/i);
 });
+
+// A partial slice ships with a Not built section; a story deferred there for frozen scope or a
+// human step is reported as deferred, not as a gap that fails the review.
+test('a story the PR lists as not built, frozen or needing a human, is deferred, not a failure', () => {
+  for (const doc of [rubric, review]) {
+    assert.match(doc, /deferred \(<reason>\)/);
+    assert.match(doc, /## Not built/);
+  }
+});
+
+test('implement writes the intent, not-built, docs and questions-file parts of the PR body', () => {
+  const impl = read('skills/implement/SKILL.md') + read('skills/implement/pr-body.md');
+  for (const part of ['## How this meets your intent', '## Not built', 'Docs: updated', 'Docs: no impact', 'isCrossRepository', 'Questions file:']) {
+    assert.ok(impl.includes(part), part);
+  }
+  assert.match(impl, /`external`/);
+});
+
+test('merge-pr reports a fully built slice whose plan status never reached done', () => {
+  const step = merge.slice(merge.indexOf('11. **Final state.**'), merge.indexOf('## Mode B'));
+  assert.match(step, /`done`/);
+  assert.match(step, /Not built/);
+  assert.match(step, /never commits/i);
+});
