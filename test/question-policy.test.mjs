@@ -115,6 +115,13 @@ test('a story the PR lists as not built, frozen or needing a human, is deferred,
   }
 });
 
+// A unit skipped only because it depends on a frozen or human unit carries that root reason, so
+// the review defers its story instead of failing a partial slice in an unattended run.
+test('a story skipped through a dependency on a deferred unit is deferred too', () => {
+  for (const doc of [rubric, review]) assert.match(doc, /Depends on/);
+  assert.match(read('skills/implement/pr-body.md'), /\(via U<n>\.<u>\)/);
+});
+
 test('implement writes the intent, not-built, docs and questions-file parts of the PR body', () => {
   const impl = read('skills/implement/SKILL.md') + read('skills/implement/pr-body.md');
   for (const part of ['## How this meets your intent', '## Not built', 'Docs: updated', 'Docs: no impact', 'isCrossRepository', 'Questions file:']) {

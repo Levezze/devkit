@@ -40,7 +40,7 @@ Run: ~/.config/devkit/bin/devkit-config docs
 
 Read README §0.1–§0.6, `prd.md` (the `US-n` this slice carries), the slice's `slice.md`, `design.md`, and `walkthrough.md` when the design header links one. The layout and IDs are in [`../plan-implementation/shared/plan-folder.md`](../plan-implementation/shared/plan-folder.md) and [`numbering.md`](../plan-implementation/shared/numbering.md). The design doc's §3.n.9 units, in dependency order, are the work; the `D-n` in README §0.5 bind it. With no local README (`docs: none`, a hosted plan), read the same sections where they live, and make none of this skill's plan-file edits: list them in the close report instead.
 
-**Eligible.** The slice's §0.3 row is in the **Now** bucket, its status is `designed` or `in progress`, and every slice in its *Blocked by* is `done`. A `designed` slice in Next or Later → stop and report the promotion it needs (planner resume step 6). `planned`, `needs redesign (D-n)` or no `design.md` → stop and recommend `/plan-implementation <plan> S<n>`. `done` and `dropped` are final: new work there is a follow-up slice.
+**Eligible.** The slice's §0.3 row is in the **Now** bucket, its status is `designed` or `in progress`, and every slice in its *Blocked by* is `done`. A `designed` slice in Next or Later → stop and report the promotion it needs ([`../plan-implementation/shared/resume.md`](../plan-implementation/shared/resume.md) step 6). `planned`, `needs redesign (D-n)` or no `design.md` → stop and recommend `/plan-implementation <plan> S<n>`. `done` and `dropped` are final: new work there is a follow-up slice.
 
 **Frozen scope (D-10).** Run this in the plan folder. With no local README, first write the §0.4 section you were given into `README.md` in a new `mktemp -d` folder with your file tool, and run it there. It reads only the planner's table (header `| ID | Not before | Why |` under `## §0.4`), prints each row whose *Not before* date is still ahead, and treats an unreadable or impossible date as frozen:
 
@@ -67,11 +67,11 @@ Read README §0.1–§0.6, `prd.md` (the `US-n` this slice carries), the slice's
   END { if (!found) print "no frozen-scope table" }' README.md && echo "frozen check done"
 ```
 
-This slice frozen → stop and say until when. A frozen `US-n` → every unit carrying it is skipped.
+`no frozen-scope table` means nothing is frozen; continue. This slice frozen → stop and say until when. A frozen `US-n` → every unit carrying it is skipped.
 
 **Buildable units.** Decide every skip before any coder runs. A unit is skipped when it carries a frozen story, or is HITL in an AFK run; every unit that depends on a skipped one is skipped too, transitively. An interactive run asks the user about each HITL unit now: do the human step, or skip it. No buildable unit left → stop before any status edit or PR, and report why.
 
-**Status.** Set the slice's §0.3 status to `in progress` and README §0.1 to `build in progress`, next action `build U<n>.<u>`. Commit it before the first unit. Then update tracking as [`../plan-implementation/shared/views.md`](../plan-implementation/shared/views.md)'s *each checkpoint and close* row says. In AFK, a link no `links` rule matches stays in `links.local.md` without asking, and the close report lists it.
+**Status.** Set the slice's §0.3 status to `in progress` and README §0.1 to `build in progress`, next action `build U<n>.<u>`, and update tracking as [`../plan-implementation/shared/views.md`](../plan-implementation/shared/views.md)'s *each checkpoint and close* row says (it writes the *Tracker* cell). Commit all of it before the first unit. In AFK, a link no `links` rule matches stays in `links.local.md` without asking, and the close report lists it.
 
 **Plan-less path (tiny fix).** No plan folder is created. Interactive: ask one round of one or two clarifying questions, each with your recommendation, then build. AFK: ask nothing; take the most reversible reading. The fix is one unit; its intent is what the user said. If it outgrows one sitting or changes a contract, recommend `/plan-implementation` (interactive) or record it as a deviation (AFK).
 

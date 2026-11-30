@@ -15,7 +15,7 @@ Tier: <the design doc's Tier: value, when it has one>
 
 ## Not built
 
-- U<n>.<u> — US-<n> — frozen until <date> | needs human: <what> | depends on U<n>.<u>
+- U<n>.<u> — US-<n> — frozen until <date> | needs human: <what> [(via U<n>.<u>)]
 
 ## Assumptions & Deviations
 
@@ -29,7 +29,7 @@ Docs: updated <files> | Docs: no impact
 
 **How this meets your intent.** One line per `US-n` the slice carries and per `D-n` the change touches: what was built, why that approach, and any deviation with its reason. Plain words, no quiz; the reader should be able to tell from it whether the work does what they asked. Plan-less path: one line per thing the user asked for in the conversation, against their own words.
 
-**Not built.** Every unit the run skipped, with its `US-n` and the reason: `frozen until <date>` (a §0.4 row), `needs human: <what>` (a HITL unit in an AFK run, or one the user chose to skip), or `depends on U<n>.<u>` (a skipped unit). A PR with this section references the slice issue as `Part of`, never with a closing keyword, and the slice stays `in progress`. Reviewers read a story listed here for frozen scope or a human step as deferred, not as a gap.
+**Not built.** Every unit the run skipped, with its `US-n` and the reason: `frozen until <date>` (a §0.4 row), `needs human: <what>` (a HITL unit in an AFK run, or one the user chose to skip). A unit skipped only because it depends on a skipped one carries that unit's reason followed by `(via U<n>.<u>)`, naming the root unit, so the review can follow its *Depends on* chain. A PR with this section references the slice issue as `Part of`, never with a closing keyword, and the slice stays `in progress`. Reviewers read a story listed here for frozen scope or a human step, directly or through `(via …)`, as deferred, not as a gap.
 
 **`Questions file:`** is exactly one of:
 
