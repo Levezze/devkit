@@ -1,0 +1,4 @@
+interface:
+  display_name: "Adversarial Reviewer"
+  short_description: "Hostile review rubric for any target: a diff, a PR, a plan doc or an idea."
+  default_prompt: "Use the /adversarial-reviewer skill: Hostile review rubric for any target: a diff, a PR, a plan doc or an idea."
