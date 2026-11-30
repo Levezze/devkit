@@ -37,7 +37,9 @@ If a `GLOSSARY-MAP.md` exists at the root, the repo has multiple contexts. The m
 │       └── docs/adr/
 ```
 
-Create files lazily: only when you have something to write. If no `GLOSSARY.md` exists, create one when the first term is resolved. If no `docs/adr/` exists, create it when the first ADR is needed.
+Find the glossary first, before you check any term: [GLOSSARY-FORMAT.md](./GLOSSARY-FORMAT.md) lists where to look, including legacy file names. Use that one path for every read and write in the session; "`GLOSSARY.md`" below means whichever file you found.
+
+Create files lazily: only when you have something to write. If no glossary exists under any of those names, create `GLOSSARY.md` when the first term is resolved. If no `docs/adr/` exists, create it when the first ADR is needed.
 
 ## During the session
 
