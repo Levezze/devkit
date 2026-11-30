@@ -41,6 +41,6 @@ Create a pull request for the current branch.
 
 **If this skill was invoked as one step of a larger job — `/afk-merge`, any `--afk` run, a chained workflow, or simply a user instruction whose scope continues past "open the PR" — print the handoff block and IMMEDIATELY KEEP WORKING in the same turn.** Do not end the turn. Do not say "next I'll…", "continuing…", or "let me know" and then stop — announcing the next step and then halting is the exact failure this section exists to prevent. Go do the next step: run the review, poll CI, merge, whatever the enclosing job calls for.
 
-Creating the PR is almost never the last thing anyone wants. The default assumption is that work continues; only stop if the user's request genuinely ended at "open a PR" and nothing downstream is pending.
+The enclosing request decides, not pending work. If it calls for a further step, continue. If the user asked only to open a PR, stop after the handoff block even when CI or manual QA is still pending; the handoff's fields already list that.
 
 Keep it simple. Only add detail if the changes are complex (many commits/files) or if something was specifically discussed.

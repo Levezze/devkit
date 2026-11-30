@@ -125,21 +125,34 @@ After Mode A's step 11 completes successfully, perform the forward-merge:
 
 12. **Prompt for prod authorization.** Required phrasing: "merge `main` → `production`? This is a live production promotion." Wait for the user to type an explicit `yes` (lowercase, exact). Do NOT accept "y", "ok", "go", "sure". If they type anything other than `yes`, abort and stay on `main`.
 
-13. **Forward-merge.** Production promotions are NEVER done via PR. Forward-merge only:
+13. **Forward-merge.** Production promotions are NEVER done via PR. Forward-merge only.
+
+    **First, pin the verified revision.** `VERIFIED` is the merge SHA from step 6, the revision steps 9–10 actually deployed and tested. Fetch, then compare:
     ```bash
+    set -euo pipefail                 # a failed fetch/checkout/merge must stop the promotion
+    VERIFIED=<merge SHA from step 6>
     git fetch origin
-    # --ff-only, not `git pull`: a diverged local `production` must fail loudly here
-    # rather than silently create a merge you did not ask for.
-    git checkout production && git merge --ff-only origin/production
-    # Merge origin/main, NOT local `main` — see the staleness note below.
-    git merge --no-ff origin/main -m "Merge main into production"
-    # THE GATE. Re-read origin/main here, after the fetch — never a variable captured
-    # earlier in the script; the whole defect class is a ref that moved between two reads.
-    [ "$(git rev-parse HEAD^{tree})" = "$(git rev-parse origin/main^{tree})" ] \
-      || { echo "ABORT: production tree != origin/main tree"; exit 1; }
-    git push origin production
+    CANDIDATE=$(git rev-parse origin/main)
+    [ "$CANDIDATE" = "$VERIFIED" ] || git log --stat --oneline "$VERIFIED..$CANDIDATE"
     ```
-    `--no-ff` preserves the merge commit; the first-parent chain stays clean.
+    If `CANDIDATE` differs, read the intervening commits before going on:
+    - **Only release automation** (changelog, release manifest, version bump; no code, no migrations): promote `CANDIDATE`. Leaving them out is exactly the stale-ref bug below.
+    - **Anything else** (another PR landed during the deploy wait): STOP. That code never passed steps 9–10. Re-run steps 8–10 against `CANDIDATE`, or ask the user.
+
+    **Then build the promotion on a detached HEAD**, so a rejected check leaves local `production` and your checkout untouched:
+    ```bash
+    set -euo pipefail
+    CANDIDATE=<the SHA settled above>   # shell variables do not survive between tool calls
+    git checkout --detach origin/production
+    git merge --no-ff "$CANDIDATE" -m "Merge main into production"
+    # THE GATE: the promoted tree must equal main's tree at CANDIDATE. A mismatch means
+    # production holds something main lacks (e.g. a hotfix) — reconcile it on main first.
+    [ "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$CANDIDATE^{tree}")" ] \
+      || { echo "ABORT: promoted tree != main tree at $CANDIDATE"; git checkout main; exit 1; }
+    git push origin HEAD:production
+    git checkout main
+    ```
+    `--no-ff` preserves the merge commit; the first-parent chain stays clean. Steps 15–16 look for migrations and seeds across the whole promoted range, `origin/production..$CANDIDATE` before the push, not just in the original PR.
 
     **Why this step needs its own staleness guard when step 7 already refreshes `main`.**
     Step 7's root-refresh is real and it runs — but it has a shelf life, and step 13 is
@@ -148,7 +161,7 @@ After Mode A's step 11 completes successfully, perform the forward-merge:
     not idle time. **Step 6's own merge is what moves `main` again.** Example: a
     release-please workflow that runs `on: push: branches: [main]` and auto-merges its
     release PR lands a release commit **under a minute after the step-6 merge, with
-    nobody acting.** A `git merge --no-ff main` at step 13 then produces a clean,
+    nobody acting.** Merging local `main` at step 13 would then produce a clean,
     conflict-free promotion whose tree is missing `CHANGELOG.md`, the release manifest,
     and the `package.json` version bump. `git status` is silent;
     cleanliness is a property of the working tree, currency is a property of the ref.
