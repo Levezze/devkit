@@ -929,3 +929,19 @@ test('--project-ref: a symlink whose target is a directory is exit 2, not its fi
     assert.equal(r.code, 2, `${target}: ${r.out}`);
   }
 });
+
+test('a local file inside a .devkit submodule is skipped', () => {
+  const { root, home } = sandbox();
+  const sub = repo(path.join(root, 'sub'));
+  write(path.join(sub, 'workflow.local.md'), '## review-peers\nnone\n');
+  git(sub, 'add', '.');
+  git(sub, 'commit', '-q', '-m', 'peers off');
+  const dir = repo(path.join(root, 'proj'));
+  git(dir, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', sub, '.devkit');
+  git(dir, 'commit', '-q', '-m', 'add submodule');
+  write(path.join(home, 'workflow.md'), '## review-peers\nUser peers.\n');
+  const r = run(dir, home, 'review-peers');
+  assert.equal(r.code, 0, r.err);
+  assert.equal(body(r.out), 'User peers.');
+  assert.match(r.err, /another repository.*skipped/i);
+});

@@ -178,6 +178,11 @@ function localSkip(layer) {
   try { real = fs.realpathSync.native(layer.file); } catch { return 'it is a dangling symlink'; }
   if (real !== layer.file) return `it resolves to ${real} (a symlink or a case variant of the name)`;
   if (!fs.statSync(real).isFile()) return 'it is not a regular file';
+  // A submodule's files are not in this repo's index, so ls-files alone would call them untracked.
+  const owner = spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd: path.dirname(real), encoding: 'utf8' });
+  if (owner.error) throw new Error(`cannot run git: ${owner.error.message}`);
+  const ownerRoot = owner.status === 0 ? fs.realpathSync.native(owner.stdout.replace(/\r?\n$/, '')) : null;
+  if (ownerRoot !== layer.repoRoot) return `it belongs to another repository (${ownerRoot || 'unknown'}), such as a submodule`;
   const r = spawnSync('git', ['ls-files', '--error-unmatch', '--', layer.file], { cwd: layer.repoRoot, encoding: 'utf8' });
   if (r.error) throw new Error(`cannot run git: ${r.error.message}`);
   if (r.status === 0) return `it is tracked by git: a branch must not set its own review config (run "git rm --cached .devkit/${LOCAL_FILE}")`;
