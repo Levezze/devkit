@@ -1,6 +1,6 @@
 ---
 name: delegate-build
-description: Manager-and-coder implementation loop. The main agent (high effort) writes a tight spec and reviews; a low-effort subagent on the same model does the mechanical implementation, saving reasoning tokens without dropping capability. Use ONLY for voluminous-but-mechanical work behind a settled design — apply a known pattern across N files, scaffold, mechanical refactor, transcribe an agreed design. Modes: --tdd (manager writes failing tests, coder makes them green) and --spec (tight spec, coder implements). Not for exploratory, ambiguous, or judgment-heavy work.
+description: "Manager-and-coder implementation loop. The main agent (high effort) writes a tight spec and reviews; a low-effort subagent on the same model does the mechanical implementation, saving reasoning tokens without dropping capability. Use ONLY for voluminous-but-mechanical work behind a settled design — apply a known pattern across N files, scaffold, mechanical refactor, transcribe an agreed design. Modes: --tdd (manager writes failing tests, coder makes them green) and --spec (tight spec, coder implements). Not for exploratory, ambiguous, or judgment-heavy work."
 ---
 
 # Delegate Build
@@ -49,7 +49,8 @@ can't fill it in, the task isn't ready: plan more, or don't delegate.
 - [ ] **Verification command** — the exact `build` / `test` / `lint` invocation that gates the work.
 
 Write the spec to a file (e.g. `/tmp/delegate-<slug>.md`) so the coder reads it verbatim and it
-survives context compaction. `skills/delegate-build/spec-template.md` is the checklist to fill in.
+survives context compaction. `spec-template.md`, next to this SKILL.md in the installed skill
+directory (not the project you are working in), is the checklist to fill in.
 
 ## Step 2 — Pick the mode
 
@@ -72,9 +73,10 @@ Split the work, then let the **dependency structure** pick the cadence:
 - **Dependent chunks (each builds on the last)** → **sequential.** Delegate chunk 1, review the diff,
   only then release chunk 2. This catches drift before it compounds.
 - **Independent chunks (no ordering between them)** → **parallel fan-out.** Either spawn multiple
-  `low-effort-coder` agents at once, or use a `Workflow` — both `agent(prompt, {agentType:
-  'low-effort-coder'})` and inline `agent(prompt, {effort: 'low', model: <same>})` give you a
-  low-effort coder. Then review the merged result.
+  `low-effort-coder` agents at once, or use a `Workflow` with `agent(prompt, {agentType:
+  'low-effort-coder'})`. Always name the agent type: an inline `{effort: 'low'}` agent is the
+  default agent at low effort and never sees the coder's contract, tool limits or turn cap.
+  Then review the merged result.
 
 **Never fire-all-then-review-once for dependent work** — a wrong turn in chunk 1 silently poisons
 chunks 2..N before you look.
@@ -97,7 +99,9 @@ For each returned chunk, check the diff against the spec:
   hardcoded expected outputs, special-cased test inputs, `try/catch` that swallows, or a silenced/
   loosened assertion. A green suite is necessary, not sufficient — your own project rules ("never
   patch a test to pass", "green after a destructive refactor is suspicious") apply doubly here.
-- Run the verification command yourself. Don't trust the coder's report that it passed — confirm.
+- Run the chunk's verification command yourself. Don't trust the coder's report that it passed — confirm.
+  In sequential `--tdd`, later chunks' tests are still red by design, so each chunk needs its own
+  targeted command; the full-suite command is the final gate in Step 5.
 
 On drift, re-instruct cheaply: point the coder at the *specific* deviation ("line 42 hardcodes the
 return; implement the general case") rather than re-explaining the whole task.

@@ -33,10 +33,12 @@
 
 ## Verification command
 ```
-<exact build / test / lint invocation the coder runs and the manager re-runs>
+<exact build / test / lint invocation the coder runs and the manager re-runs — the final gate>
 ```
+Per chunk (when split): a targeted command that covers only that chunk's tests, so a correct
+chunk 1 is green while chunk 2's tests are still red.
 
 ## Chunks (if split)
-1. <chunk 1 — files/scope> — depends on: none
+1. <chunk 1 — files/scope> — depends on: none — verify: `<targeted command>`
 2. <chunk 2> — depends on: chunk 1   ← dependent ⇒ sequential review
    (all independent ⇒ parallel fan-out)
