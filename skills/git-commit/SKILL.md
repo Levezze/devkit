@@ -27,7 +27,7 @@ Codex and Antigravity have no agent to dispatch, a manual install can lack it, a
 1. Read `git status --porcelain` and `git diff` to understand the changes, and `git log --oneline -10` for the project's commit convention.
 2. Pick the files that belong to this commit; never stage everything by default. Write their paths, one per line, into a new file from `mktemp` with your file-writing tool (`<list>`). A name can come from a PR, so it never goes into a command line.
 3. Write the message into another `mktemp` file (`<msg>`): conventional commit format, a subject in the project's style, and a body that explains why. No AI watermarks, `Co-Authored-By` lines for an AI, or bot attributions.
-4. Run this as one call. It stops on a protected or default branch (asking origin when `origin/HEAD` is unset), a detached HEAD, anything already staged, an empty message, an AI attribution in the message, or a changed path with a newline in its name, and otherwise commits exactly the listed files. A failed commit unstages what it staged:
+4. Run this as one call. It stops on a protected or default branch (asking origin when `origin/HEAD` is unset), a detached HEAD, anything already staged, an empty message, an AI attribution in the message, or a changed path with a newline in its name, and otherwise commits exactly the listed files. A failed add or commit unstages what it staged:
 
 ```bash
 LIST="<list>"; MSG="<msg>"
@@ -52,16 +52,16 @@ elif [ ! -s "$LIST" ]; then echo "nothing to commit"
 elif [ "$(git ls-files -z --modified --deleted --others --exclude-standard | tr -cd '\n' | wc -c)" -gt 0 ]; then
   echo "STOP: a changed path has a newline in its name, which the list can't hold; ask the user"
 else
-  tr '\n' '\0' < "$LIST" > "$LIST.nul" &&
-  GIT_LITERAL_PATHSPECS=1 git add --pathspec-from-file="$LIST.nul" --pathspec-file-nul &&
-  if GIT_LITERAL_PATHSPECS=1 git commit -q --pathspec-from-file="$LIST.nul" --pathspec-file-nul -F "$MSG"; then
+  if tr '\n' '\0' < "$LIST" > "$LIST.nul" &&
+     GIT_LITERAL_PATHSPECS=1 git add --pathspec-from-file="$LIST.nul" --pathspec-file-nul &&
+     GIT_LITERAL_PATHSPECS=1 git commit -q --pathspec-from-file="$LIST.nul" --pathspec-file-nul -F "$MSG"; then
     git log --oneline -1
   else
-    git reset -q; echo "STOP: git commit failed; nothing is left staged"
+    git reset -q; echo "STOP: git add or git commit failed; nothing is left staged"
   fi
 fi
 ```
 
-A `STOP` on a branch, or on an unknown default branch → ask the user, as **Branch protection** says. A `STOP` on staged files or a newline in a path → ask the user about them. An empty message → write it and run the block again. A failed commit → read git's error above it (a hook, usually), fix the cause and run the block again. `nothing to commit` → report it and make no empty commit.
+A `STOP` on a branch, or on an unknown default branch → ask the user, as **Branch protection** says. A `STOP` on staged files or a newline in a path → ask the user about them. An empty message → write it and run the block again. A failed add or commit → read git's error above it (an ignored path or a hook, usually), fix the cause and run the block again. `nothing to commit` → report it and make no empty commit.
 
 Additional details: $ARGUMENTS

@@ -189,6 +189,16 @@ for (const sh of shells) {
     assert.equal(commits(r), 2);
   });
 
+  test(`${sh}: a failed add leaves nothing staged either`, () => {
+    const { d, r } = repo();
+    fs.writeFileSync(path.join(r, '.gitignore'), 'ign\n');
+    fs.writeFileSync(path.join(r, 'ign'), 'x\n');
+    const out = commit(sh, r, d, ['a', 'ign']);
+    assert.match(out, /^STOP: /m, out);
+    assert.equal(commits(r), 1, out);
+    assert.equal(git(r, 'diff', '--cached', '--name-only'), '', 'the failed add left files staged');
+  });
+
   test(`${sh}: a deleted file is committed as a deletion`, () => {
     const { d, r } = repo();
     fs.rmSync(path.join(r, 'a'));

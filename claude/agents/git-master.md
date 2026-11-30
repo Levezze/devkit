@@ -14,7 +14,7 @@ maxTurns: 15
 
 ## Branch Protection
 
-Before ANY commit, check the current branch. NEVER commit to `main`, `demo`, or `production`. If on a protected branch, STOP and tell the user to switch to a feature branch. Only proceed on protected branches if the user EXPLICITLY overrides this rule.
+Before ANY commit, check the current branch. NEVER commit to `main`, `master`, `demo`, `production` or the remote's default branch (`origin/HEAD`; when that is unset, ask `git ls-remote --symref origin HEAD`). If on a protected branch, STOP and tell the user to switch to a feature branch. Only proceed on protected branches if the user EXPLICITLY overrides this rule.
 
 ## Commit Format
 

@@ -42,7 +42,7 @@ Read README §0.1–§0.6, `prd.md` (the `US-n` this slice carries), the slice's
 
 - **A planner plan**: a local folder whose `README.md` has the §0 sections `plan-feature` and `plan-implementation` write. Every edit below applies.
 - **A local plan without a planner README**: a local folder with the slice's `design.md` but no `README.md`, or a README without those sections. Read what the folder has; a section it lacks binds nothing. The design doc's `Built:` line, the plan line and `<plan>/questions.md` are still written; the README edits (§0.1, §0.3) go in the close report instead.
-- **No plan files here** (`docs: none`, a hosted plan): read the same sections where they live, and make none of this skill's plan-file edits: list them in the close report instead.
+- **No plan files here** (`docs: none`, a hosted plan): read the same sections where they live, and make none of this skill's plan-file edits: list them in the close report instead. Built units go in a run-local `Built:` record (§1 *Already built*).
 
 **Eligible.** The slice's §0.3 row is in the **Now** bucket, its status is `designed` or `in progress`, and every slice in its *Blocked by* is `done`. A `designed` slice in Next or Later → stop and report the promotion it needs ([`../../share/planner/resume.md`](../../share/planner/resume.md) step 6). `planned`, `needs redesign (D-n)` or no `design.md` → stop and recommend `/plan-implementation <plan> S<n>`. A plan with no §0.3 (a local plan without a planner README) has no bucket, status or *Blocked by* to check: the slice the user named is eligible when its `design.md` exists. `done` on the default branch and `dropped` are final: new work there is a follow-up slice. `done` only on an unmerged feature branch means the closing commit was made but not delivered: resume at §5 push and PR, building nothing.
 
@@ -80,7 +80,7 @@ The block below reads that state. Run it from the repository root: first with no
 
 1. the slice's design doc, repository-relative or absolute; with no local design doc, write the §3.n.9 section you were given into `design.md` in a new `mktemp -d` folder and give that path;
 2. the skipped unit IDs, space-separated, or an empty line;
-3. with no plan files here, the run-local `Built:` record: the units this run built that the hosted plan doesn't record (§3 step 3); otherwise an empty line.
+3. with no plan files here, the run-local `Built:` record: the units this run built that the hosted plan doesn't record (§3 step 3); otherwise an empty line. Make the `<args>` file once per run and rewrite only lines 1 and 2 between runs of the block, so line 3 carries the record for the whole run.
 
 It fetches the default branch, then prints the table's `units`, the `built` ones, the `skipped` ones, those left `to build` in table order, the commits not yet on the default branch (`unshipped`), the `open PR` from this repository's owner and branch into the default branch (`#<n>`, `none`, or `unknown` when `gh` can't say or HEAD is detached), the `next` step, and whether the `slice` is `complete` (every unit built) or `partial`. The next unit to build is the first, in table order, whose `Depends on` units are all built; when units are left and none is ready, `next` says which unit waits on which:
 
