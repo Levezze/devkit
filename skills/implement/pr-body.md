@@ -1,0 +1,44 @@
+# PR body for `/implement`
+
+The body `/implement` passes to `/pr`. Write neutral summaries only: no links beyond the plan's own files and the slice issue, and no config values. Leave out a section that has nothing in it, except **How this meets your intent**, **Assumptions & Deviations** and the `Docs:` line, which every PR carries.
+
+```markdown
+Slice: <repo-relative path to slice.md | external>
+Design: <repo-relative path to design.md | external>
+Tier: <the design doc's Tier: value, when it has one>
+<Closes <slice issue>, only when every unit of the slice, in this run or an earlier one, is built | Part of <slice issue>, for a partial slice | slice issue kept private>
+
+## How this meets your intent
+
+- US-<n> — <what was built for it>; <why this approach>; <deviation and its reason, if any>
+- D-<n> — <how the change honours it>
+
+## Not built
+
+- U<n>.<u> — US-<n> — frozen until <date> | needs human: <what> [(via U<n>.<u>)]
+
+## Assumptions & Deviations
+
+Questions file: <path | none | external>
+
+- Q-<n> (blocker: true|false) — <question> — <status, or assumed: <option> — <why>>
+- Deviation: <what changed from the design doc> — <why>
+
+Docs: updated <files> | Docs: no impact
+```
+
+**How this meets your intent.** One line per `US-n` the slice carries and per `D-n` the change touches: what was built, why that approach, and any deviation with its reason. Plain words, no quiz; the reader should be able to tell from it whether the work does what they asked. Plan-less path: one line per thing the user asked for in the conversation, against their own words.
+
+**Not built.** Every unit the run skipped, with its `US-n` and the reason: `frozen until <date>` (a §0.4 row), `needs human: <what>` (a HITL unit in an AFK run, or one the user chose to skip). A unit skipped only because it depends on a skipped one carries that unit's reason followed by `(via U<n>.<u>)`, naming the root unit, so the review can follow its *Depends on* chain. A PR with this section references the slice issue as `Part of`, never with a closing keyword, and the slice stays `in progress`. Reviewers defer only the listed unit's own work, directly or through `(via …)`; every built unit is still checked against its acceptance criteria.
+
+**`Questions file:`** is exactly one of:
+
+- a bare repository-relative path ending in `README.md` or `questions.md`, with nothing after it (no `(§0.6)`, no link): for a local plan, its canonical questions file, whether or not this build asked anything and even before the file exists (the README when it has §0.6, else `<plan>/questions.md`), since `/fix-pr-review` may add questions after the PR opens;
+- `none` only for a plan-less fix;
+- `external`, when the plan lives outside this repository (another repository or a hosted doc). Never write a repository name or a config value here.
+
+`/afk-merge` and `/merge-pr` read this line; with a path, `/merge-pr` reads the file from the merge commit and prints its open questions.
+
+**Slice issue.** Name it only as a same-repository `#<n>`, or as a URL that a `share:` rule of `devkit-config links` clears ([`plan-folder.md`](../plan-implementation/shared/plan-folder.md)). Otherwise leave the link out and write `slice issue kept private`.
+
+**`Docs:`** names the files §4 updated, or says `Docs: no impact`.

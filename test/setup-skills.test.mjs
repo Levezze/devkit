@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setupHints } from '../src/setup-offer.js';
-import { getFilesForPackages, getAllItems, withSetupPrerequisites } from '../src/packages.js';
+import { getFilesForPackages, getAllItems, withSetupPrerequisites, directPrerequisites } from '../src/packages.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -167,4 +167,20 @@ test('setup-project brings the section writer and points at its installed path',
   assert.ok(doc.includes(writer.dest), 'setup-project does not run the installed writer');
   assert.ok(!withSetupPrerequisites(getAllItems(['claude']).filter(i => i.src === 'skills/setup-devkit'))
     .some(f => f.src === 'bin/devkit-section.mjs'), 'setup-devkit does not need the writer');
+});
+
+// implement hands its coding to tdd or delegate-build, opens the PR with pr, hands an AFK run to
+// afk-merge, reads the plan layout from plan-implementation and the questions format from
+// fix-pr-review, and finds the plan through the resolver; a manual pick brings all of them.
+test('picking implement alone brings the skills it hands off to and the resolver', () => {
+  for (const env of ['claude', 'codex']) {
+    const files = withSetupPrerequisites(getAllItems([env]).filter(item => item.src === 'skills/implement'));
+    for (const src of ['skills/tdd', 'skills/delegate-build', 'skills/pr', 'skills/afk-merge', 'skills/merge-pr', 'skills/fix-pr-review', 'skills/git-commit', 'skills/plan-implementation', 'skills/pr-review', 'skills/adversarial-reviewer', 'bin/devkit-config.mjs']) {
+      assert.equal(files.filter(f => f.src === src).length, 1, `implement alone does not bring ${src} for ${env}`);
+    }
+  }
+});
+
+test('implement names adversarial-reviewer directly, not only through afk-merge', () => {
+  assert.ok(directPrerequisites('skills/implement').includes('skills/adversarial-reviewer'));
 });
