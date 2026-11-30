@@ -466,3 +466,70 @@ test('a checkout whose name ends in a space resolves', () => {
   write(path.join(dir, '.devkit', 'workflow.md'), '## docs\nSpaced.\n');
   assert.equal(body(run(dir, home, 'docs').out), 'Spaced.');
 });
+
+test('a repository git refuses to open is an error, not a non-git directory', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  fs.appendFileSync(path.join(dir, '.git', 'config'), '[broken\n');
+  const r = run(dir, home, '--doctor');
+  assert.equal(r.code, 2, r.out);
+  assert.match(r.err, /git/i);
+});
+
+test('doctor finds a marked file git treats as binary or that starts with a BOM', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(dir, '.gitattributes'), 'notes.txt -diff\n');
+  write(path.join(dir, 'notes.txt'), `${MARKER}\nprivate\n`);
+  write(path.join(dir, 'bom.md'), `﻿${MARKER}\nprivate\n`);
+  const r = run(dir, home, '--doctor');
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /notes\.txt/);
+  assert.match(r.out, /bom\.md/);
+});
+
+test('doctor works with submodule.recurse enabled', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  git(dir, 'config', 'submodule.recurse', 'true');
+  const r = run(dir, home, '--doctor');
+  assert.equal(r.code, 0, r.out + r.err);
+});
+
+test('doctor reads a staged file whose name looks like an index stage', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(dir, '1:1 meeting.md'), `${MARKER}\nprivate\n`);
+  git(dir, 'add', '1:1 meeting.md');
+  write(path.join(dir, '1:1 meeting.md'), 'public now\n');
+  const r = run(dir, home, '--doctor');
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /1:1 meeting\.md.*staged/);
+});
+
+test('a dangling workflow symlink is a read error, not an absent layer', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(home, 'workflow.md'), '## docs\nUser docs.\n');
+  fs.mkdirSync(path.join(dir, '.devkit'));
+  fs.symlinkSync(path.join(root, 'moved-away', 'workflow.md'), path.join(dir, '.devkit', 'workflow.md'));
+  const r = run(dir, home, 'docs');
+  assert.equal(r.code, 2, r.out);
+  assert.match(r.err, /workflow\.md/);
+});
+
+test('headings indented up to three spaces are sections', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(dir, '.devkit', 'workflow.md'), '## docs\nD.\n\n   ## publish\nP.\n');
+  assert.equal(body(run(dir, home, 'docs').out), 'D.');
+  assert.equal(body(run(dir, home, 'publish').out), 'P.');
+});
+
+test('a section that opens with an indented code block keeps its first-line indentation', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(dir, '.devkit', 'workflow.md'), '## publish\n\n    gh issue create\n    gh pr create\n');
+  const r = run(dir, home, 'publish');
+  assert.equal(r.out.split('\n').slice(1).join('\n').replace(/\n+$/, ''), '    gh issue create\n    gh pr create');
+});

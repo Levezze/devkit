@@ -49,7 +49,14 @@ const MAIN_UNKNOWN = `cannot locate the main checkout of this worktree (its git 
 // worktree doesn't have. Git can name it only when the common git dir is <checkout>/.git;
 // a --separate-git-dir repo sets mainUnknown instead, and a bare repo has no main checkout.
 function findProject(cwd) {
-  const top = git(cwd, 'rev-parse', '--show-toplevel');
+  const probe = spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd, encoding: 'utf8' });
+  if (probe.error) throw new Error(`cannot run git: ${probe.error.message}`);
+  // Only "not a git repository" means the directory is outside git. Any other refusal
+  // (dubious ownership, a corrupt config) must not silently skip every git-based check.
+  if (probe.status !== 0 && !/not a git repository/i.test(probe.stderr)) {
+    throw new Error(`git cannot read this repository: ${probe.stderr.trim()}`);
+  }
+  const top = probe.status === 0 ? probe.stdout.replace(/\r?\n$/, '') : null;
   if (top) {
     let mainRoot = null;
     let mainUnknown = false;
@@ -98,7 +105,8 @@ export function parseSections(text) {
   let comment = false;
   const flush = () => {
     if (!current) return;
-    const bodyText = current.lines.join('\n').trim();
+    // Drop surrounding blank lines only, so an indented code block keeps its first indent.
+    const bodyText = current.lines.join('\n').replace(/^(?:[ \t]*\n)+/, '').trimEnd();
     if (sections.has(current.name)) warnings.push(`duplicate section "## ${current.name}" (the first one is used)`);
     else sections.set(current.name, bodyText);
   };
@@ -124,7 +132,7 @@ export function parseSections(text) {
       if (current) current.lines.push(line);
       continue;
     }
-    const heading = line.match(/^##\s+(.+?)\s*#*\s*$/);
+    const heading = line.match(/^ {0,3}##[ \t]+(.+?)\s*#*\s*$/);
     if (heading) {
       flush();
       current = { name: heading[1].trim(), lines: [] };
@@ -141,8 +149,13 @@ function readLayer(layer) {
   try {
     text = fs.readFileSync(layer.file, 'utf8');
   } catch (error) {
-    if (error.code === 'ENOENT') return null;
-    throw new Error(`cannot read ${layer.file}: ${error.message}`);
+    // Absent is fine; a symlink whose target moved is a broken layer, never a silent fall-through.
+    let dangling = false;
+    if (error.code === 'ENOENT') {
+      try { dangling = fs.lstatSync(layer.file).isSymbolicLink(); } catch { /* truly absent */ }
+      if (!dangling) return null;
+    }
+    throw new Error(`cannot read ${layer.file}: ${dangling ? 'it is a symlink to a missing file' : error.message}`);
   }
   const { sections, warnings } = parseSections(text);
   for (const name of sections.keys()) {
@@ -208,7 +221,15 @@ function startsWithMarker(file) {
   }
 }
 
-const MARKER_GREP = '^[[:space:]]*<!--[[:space:]]*devkit:local';
+// A deliberately loose prefilter: every file containing the marker text at all, binary or not,
+// so a BOM or a -diff attribute cannot hide one. The first-line check below decides.
+
+function stagedBlob(root, rel) {
+  // `:0:` names stage 0 explicitly, so a path like "1:1 notes.md" is not read as a stage number.
+  const r = spawnSync('git', ['cat-file', 'blob', `:0:${rel}`], { cwd: root, encoding: 'utf8', maxBuffer: 1024 * 1024 * 1024 });
+  if (r.error || r.status !== 0) throw new Error((r.error && r.error.message) || r.stderr.trim() || 'git cat-file failed');
+  return r.stdout;
+}
 
 // Every marked file git would commit: the staged copy (what `git commit` publishes) and the
 // working-tree copy of tracked or untracked, non-ignored files (what `git add` would stage).
@@ -218,7 +239,7 @@ function scanForMarkedFiles(root, skip) {
   const problems = [];
   for (const where of ['staged', 'working tree']) {
     const scope = where === 'staged' ? '--cached' : '--untracked';
-    const r = spawnSync('git', ['grep', scope, '-z', '-l', '-I', '-E', '-e', MARKER_GREP], {
+    const r = spawnSync('git', ['-c', 'submodule.recurse=false', 'grep', scope, '--no-recurse-submodules', '-z', '-l', '-a', '-F', '-e', LOCAL_MARKER], {
       cwd: root, encoding: 'utf8', maxBuffer: 1024 * 1024 * 1024,
     });
     const stderr = (r.stderr || '').trim();
@@ -231,7 +252,7 @@ function scanForMarkedFiles(root, skip) {
       if (skip.has(abs)) continue;
       try {
         const marked = where === 'staged'
-          ? firstLineIsMarker(spawnSync('git', ['cat-file', 'blob', `:${rel}`], { cwd: root, encoding: 'utf8' }).stdout || '')
+          ? firstLineIsMarker(stagedBlob(root, rel))
           : fs.lstatSync(abs).isFile() && startsWithMarker(abs);
         if (marked) found.push(`${rel} is marked ${LOCAL_MARKER} but its ${where} copy is not ignored by git`);
       } catch (error) {
