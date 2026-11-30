@@ -459,3 +459,16 @@ test('a file with an ACL is reported with the block to paste', { skip: process.p
   assert.match(r.out, /ACL/, r.out);
   assert.match(r.out, /^<!-- devkit:begin workflow /m, r.out);
 });
+
+test('a regular file at ~/.codex fails each destination under it and the install carries on', () => {
+  const home = freshHome();
+  fs.writeFileSync(path.join(home, '.codex'), 'not a directory\n');
+  const r = install(home);
+  assert.doesNotMatch(r.out, /^Error: ENOTDIR/m, r.out);
+  assert.match(r.out, /✗ Failed to link Codex .*ENOTDIR/, r.out);
+  assert.match(r.out, /file\(s\) failed/, r.out);
+  assert.equal(fs.readFileSync(path.join(home, '.codex'), 'utf8'), 'not a directory\n');
+  for (const rel of ['.claude/CLAUDE.md', '.cursor/AGENTS.md', '.gemini/AGENTS.md']) {
+    assert.match(read(home, rel), /devkit:begin workflow/, `${rel} was not reached`);
+  }
+});

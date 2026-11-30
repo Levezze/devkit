@@ -291,21 +291,22 @@ async function copyFile(file, envVars) {
   }
 
   // Check if destination exists
-  if (fileExists(destPath)) {
+  const replace = fileExists(destPath);
+  if (replace) {
     const shouldOverwrite = await handleExistingFile(destPath, file.name);
     if (!shouldOverwrite) {
       console.log(chalk.gray(`  ○ Skipped ${file.name}`));
       return { success: true, skipped: true, file };
     }
-    // Remove existing dest (could be file or symlink) before writing
-    fs.rmSync(destPath, { force: true });
   }
 
-  // Ensure destination directory exists
-  ensureDir(destDir);
-
-  // Copy the file, substituting env vars in text files
+  // Any failure here, such as a regular file where a parent directory should be, is reported for
+  // this destination and the run goes on to the next.
   try {
+    // Remove existing dest (could be file or symlink) before writing
+    if (replace) fs.rmSync(destPath, { force: true });
+    ensureDir(destDir);
+    // Copy the file, substituting env vars in text files
     const content = fs.readFileSync(srcPath, 'utf-8');
     const processed = substituteEnvVars(content, envVars);
     fs.writeFileSync(destPath, processed, 'utf-8');
@@ -333,18 +334,19 @@ async function linkFile(file) {
     return { success: true, skipped: true, file };
   }
 
-  if (fileExists(destPath)) {
+  const replace = fileExists(destPath);
+  if (replace) {
     const shouldOverwrite = await handleExistingFile(destPath, file.name);
     if (!shouldOverwrite) {
       console.log(chalk.gray(`  ○ Skipped ${file.name}`));
       return { success: true, skipped: true, file };
     }
-    fs.rmSync(destPath, { recursive: true, force: true });
   }
 
-  ensureDir(destDir);
-
+  // As in copyFile, a failure is reported for this destination and the run goes on.
   try {
+    if (replace) fs.rmSync(destPath, { recursive: true, force: true });
+    ensureDir(destDir);
     fs.symlinkSync(srcPath, destPath);
     console.log(chalk.green(`  ✓ Linked ${file.name}`));
     return { success: true, skipped: false, file };
