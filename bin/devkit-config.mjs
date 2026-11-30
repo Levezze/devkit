@@ -30,11 +30,12 @@ const PROJECT_FILE = 'workflow.md';
 const MACHINE_ONLY = new Set(['links']);
 // Why a layer may not decide a machine-only section: the committed project file, or a local
 // file that could ship with the repo: tracked or staged under any case variant, a `.devkit`
-// that is a symlink, or a real path other than its literal one. Fails closed: if git or the
-// filesystem can't say, the local file is skipped.
+// that is a symlink, or a real path other than its literal one. Fails closed: outside a git
+// repo, or if git or the filesystem can't say, the local file is skipped.
 function untrusted(layer) {
   if (layer.label === 'project') return 'machine-only section';
-  if (!layer.label.startsWith('local') || !layer.git) return null;
+  if (!layer.label.startsWith('local')) return null;
+  if (!layer.git) return `${layer.file} is not in a git repository, so its provenance can't be checked`;
   if (layer.distrust === undefined) layer.distrust = checkLocal(layer.file);
   return layer.distrust;
 }
@@ -47,10 +48,9 @@ function checkLocal(file) {
     if (error.code === 'ENOENT') return null;
     return `cannot check ${devkit}: ${error.message}`;
   }
-  const r = spawnSync('git', ['ls-files', '-z', '--', ':(icase).devkit'], { cwd: root, encoding: 'utf8' });
-  if (r.error || r.status !== 0) return `cannot ask git whether ${file} is tracked`;
-  const hit = r.stdout.split('\0').some(f => ['.devkit', `.devkit/${LOCAL_FILE}`].includes(f.toLowerCase()));
-  if (hit) return `${file} is tracked`;
+  const tracked = trackedLocal(root);
+  if (tracked === null) return `cannot ask git whether ${file} is tracked`;
+  if (tracked) return `${file} is tracked`;
   try {
     const expected = path.join(fs.realpathSync.native(root), '.devkit', LOCAL_FILE);
     if (fs.realpathSync.native(file) !== expected) return `${file} resolves to another path`;
@@ -58,6 +58,13 @@ function checkLocal(file) {
     if (error.code !== 'ENOENT') return `cannot check ${file}: ${error.message}`;
   }
   return null;
+}
+// The index entry that ships the local file under any case variant (or a tracked `.devkit`
+// symlink), false when there is none, null when git can't say.
+function trackedLocal(root) {
+  const r = spawnSync('git', ['ls-files', '-z', '--', ':(icase).devkit'], { cwd: root, encoding: 'utf8' });
+  if (r.error || r.status !== 0) return null;
+  return r.stdout.split('\0').find(f => ['.devkit', `.devkit/${LOCAL_FILE}`].includes(f.toLowerCase())) || false;
 }
 const skipped = (layer, name) => MACHINE_ONLY.has(name) && untrusted(layer) !== null;
 
@@ -329,8 +336,10 @@ function doctor(cwd) {
     for (const layer of locals) {
       const repoRoot = path.dirname(path.dirname(layer.file));
       const exclude = git(repoRoot, 'rev-parse', '--path-format=absolute', '--git-path', 'info/exclude') || '.git/info/exclude';
-      const tracked = spawnSync('git', ['ls-files', '--error-unmatch', '--', layer.file], { cwd: repoRoot, stdio: 'ignore' }).status === 0;
-      if (tracked) problems.push(`${layer.file} is in git's index (staged or committed); run "git rm --cached .devkit/${LOCAL_FILE}" and add ".devkit/${LOCAL_FILE}" to ${exclude}`);
+      const entry = fs.existsSync(repoRoot) ? trackedLocal(repoRoot) : false;
+      const tracked = entry !== false;
+      if (entry === null) problems.push(`cannot ask git whether ${layer.file} is tracked`);
+      else if (tracked) problems.push(`${layer.file} is in git's index (staged or committed) as ${entry}; run "git rm --cached ${entry}" and add ".devkit/${LOCAL_FILE}" to ${exclude}`);
       if (!loaded.some(l => l.file === layer.file)) continue;
       const ignored = spawnSync('git', ['check-ignore', '-q', '--', layer.file], { cwd: repoRoot }).status === 0;
       if (!tracked && !ignored) problems.push(`${layer.file} is not ignored by git; add ".devkit/${LOCAL_FILE}" to ${exclude}`);

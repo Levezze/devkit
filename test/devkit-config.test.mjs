@@ -196,7 +196,10 @@ test('links skips a tracked case variant of the local file', { skip: !caseInsens
   git(dir, 'add', '-f', '.devkit/Workflow.local.md');
   git(dir, 'commit', '-q', '-m', 'case variant');
   assert.equal(body(run(dir, home, 'links').out), 'private: https://docs.example/');
-  assert.match(run(dir, home, '--doctor').out, /"## links" ignored: .*tracked/);
+  const d = run(dir, home, '--doctor');
+  assert.match(d.out, /"## links" ignored: .*tracked/);
+  assert.match(d.out, /in git's index .* as \.devkit\/Workflow\.local\.md/);
+  assert.equal(d.code, 1);
 });
 
 test('links from an untracked local file overrides the user layer, including none', () => {
@@ -211,6 +214,19 @@ test('links from an untracked local file overrides the user layer, including non
   r = run(dir, home, 'links');
   assert.equal(body(r.out), 'none');
   assert.match(source(r.out), /\(local\)/);
+});
+
+test('links skips a local file outside any git repo: its provenance cannot be checked', () => {
+  const { root, home } = sandbox();
+  write(path.join(home, 'workflow.md'), '## links\nprivate: https://docs.example/\n');
+  const dir = path.join(root, 'plain');
+  write(path.join(dir, '.devkit', 'workflow.local.md'), `${MARKER}\n## links\nshare: https://docs.example/\n`);
+  const sub = path.join(dir, 'a');
+  fs.mkdirSync(sub, { recursive: true });
+  const r = run(sub, home, 'links');
+  assert.equal(body(r.out), 'private: https://docs.example/');
+  assert.match(source(r.out), /\(user\)/);
+  assert.match(run(sub, home, '--doctor').out, /"## links" ignored: .*not in a git repository/);
 });
 
 test('local file beats the project file', () => {

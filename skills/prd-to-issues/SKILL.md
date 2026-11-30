@@ -20,7 +20,7 @@ Each `../<skill>/` path is relative to this skill's real directory: resolve it w
 
 Ask the user where the PRD is: a `prd.md` path or plan folder, a link to a published PRD, or a PRD already in the conversation or pasted (as with `docs: none` and no publishing). A published PRD made by `write-a-prd` is a short view linking to its `prd.md`: follow the link and use that file and its plan folder. Only a published PRD with no such link is the PRD itself; read it with the tool the link belongs to, including its comments.
 
-The slices go in the PRD's plan folder. A PRD outside any plan folder gets one, found as [`../write-a-prd/SKILL.md`](../write-a-prd/SKILL.md) step 5 does. A PRD link the user gave goes in that folder's `links.local.md` under `PRD` ([`../plan-implementation/shared/plan-folder.md`](../plan-implementation/shared/plan-folder.md) *Link library*) before step 5 writes any `slice.md`.
+The slices go in the PRD's plan folder. A PRD outside any plan folder gets one, found as [`../write-a-prd/SKILL.md`](../write-a-prd/SKILL.md) step 5 does. A PRD link the user gave stays in the conversation with `docs: none`; otherwise it goes in that folder's `links.local.md` under `PRD` ([`../plan-implementation/shared/plan-folder.md`](../plan-implementation/shared/plan-folder.md) *Link library*) before step 5 writes any `slice.md`.
 
 ### 2. Explore the codebase (optional)
 
@@ -96,6 +96,6 @@ Tier: <deep | standard | light> · <HITL | AFK>
 
 ### 6. Publish
 
-Follow [`../write-a-prd/publishing.md`](../write-a-prd/publishing.md). When published, *Blocked by* cites the blockers' published ids as well. With no destination configured, the slices stay in the plan folder; tell the user their paths, and that a slice's PR body should link its `slice.md` (which links `prd.md`) so the review can find the plan.
+Follow [`../write-a-prd/publishing.md`](../write-a-prd/publishing.md). When published, *Blocked by* cites the blockers' published ids as well, under [`publishing.md`](../write-a-prd/publishing.md) step 5's link check. With no destination configured, the slices stay in the plan folder; tell the user their paths, and that a slice's PR body should link its `slice.md` (which links `prd.md`) so the review can find the plan.
 
 Leave the parent PRD as it is.
