@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   isBareSkillName,
+  readReplicateList,
   syncReplicatedSkills,
   syncAllSkills,
 } from '../src/skill-sync.js';
@@ -348,4 +349,129 @@ test('a failed relink leaves the existing target link in place', (t) => {
     ['keep'],
     'no temporary sibling left behind',
   );
+});
+
+// True when this volume treats `a` and `b` as the same directory entry (the macOS default for
+// `straße` / `STRASSE`). Tests that need a real filesystem alias skip when it does not.
+function volumeAliases(dir, a, b) {
+  fs.mkdirSync(dir, { recursive: true });
+  const probe = fs.mkdtempSync(path.join(dir, 'alias-probe-'));
+  try {
+    fs.mkdirSync(path.join(probe, a));
+    return lexists(path.join(probe, b));
+  } finally {
+    fs.rmSync(probe, { recursive: true, force: true });
+  }
+}
+
+test('a force-import that is a filesystem alias of a replicate name (not just a case variant) is a conflict', (t) => {
+  const { base, homeDir, rootDir } = sandbox(t);
+  if (!volumeAliases(base, 'straße', 'STRASSE')) {
+    t.skip('volume does not alias straße and STRASSE');
+    return;
+  }
+  writeSkill(ownerDir(homeDir, 'straße'), 'straße');
+
+  const result = syncAllSkills({
+    rootDir, homeDir, apply: true,
+    environments: undefined,
+    forceImports: ['claude/STRASSE'],
+    ignoredSkills: [],
+    replicateSkills: ['straße'],
+  });
+
+  assert.ok(result.replicate.conflicts.length > 0, 'filesystem alias not detected');
+  assert.equal(result.imports.imported.length, 0, 'aliased force-import must be held back');
+  assert.deepEqual(fs.readdirSync(path.join(rootDir, 'skills')), []);
+  assert.equal(fs.lstatSync(ownerDir(homeDir, 'straße')).isSymbolicLink(), false, 'owner real dir must survive');
+});
+
+test('a devkit skill that is a filesystem alias of a replicate name is a conflict linked nowhere', (t) => {
+  const { base, homeDir, rootDir } = sandbox(t);
+  if (!volumeAliases(base, 'straße', 'STRASSE')) {
+    t.skip('volume does not alias straße and STRASSE');
+    return;
+  }
+  writeSkill(path.join(rootDir, 'skills', 'STRASSE'), 'STRASSE');
+  writeSkill(ownerDir(homeDir, 'straße'), 'straße');
+
+  const result = syncAllSkills({
+    rootDir, homeDir, apply: true,
+    environments: undefined,
+    forceImports: [],
+    ignoredSkills: [],
+    replicateSkills: ['straße'],
+  });
+
+  assert.ok(result.replicate.conflicts.includes('STRASSE'), 'repo spelling must be listed as a conflict');
+  assert.equal(result.replicate.fixed.length, 0);
+  assert.equal(result.links.fixed.length, 0);
+  assert.equal(result.links.bigGaps.length, 0, 'conflict reported once, by the replicate pass only');
+  assert.equal(fs.lstatSync(ownerDir(homeDir, 'straße')).isSymbolicLink(), false);
+});
+
+test('a replicate entry spelled differently from its owner dir does not produce an installed-skill gap', (t) => {
+  const { homeDir, rootDir } = sandbox(t);
+  writeSkill(ownerDir(homeDir, 'foo'), 'foo');
+
+  const result = syncAllSkills({
+    rootDir, homeDir, apply: true,
+    environments: undefined,
+    forceImports: [],
+    ignoredSkills: [],
+    replicateSkills: ['FOO'],
+  });
+
+  assert.equal(result.links.bigGaps.length, 0, JSON.stringify(result.links.bigGaps));
+});
+
+test('the installed-skill scan matches replicated names by filesystem identity', (t) => {
+  const { base, homeDir, rootDir } = sandbox(t);
+  if (!volumeAliases(base, 'straße', 'STRASSE')) {
+    t.skip('volume does not alias straße and STRASSE');
+    return;
+  }
+  // The owner dir is spelled STRASSE on disk; the list says straße. Lower-casing cannot equate
+  // them, but they are one directory entry.
+  writeSkill(ownerDir(homeDir, 'STRASSE'), 'STRASSE');
+
+  const result = syncAllSkills({
+    rootDir, homeDir, apply: true,
+    environments: undefined,
+    forceImports: [],
+    ignoredSkills: [],
+    replicateSkills: ['straße'],
+  });
+
+  assert.equal(result.replicate.fixed.length, 3, 'owner should replicate to codex, cursor, antigravity');
+  assert.equal(result.links.bigGaps.length, 0, JSON.stringify(result.links.bigGaps));
+});
+
+test('sync-skills.ignore entries stay exact: a case variant does not silence a gap', (t) => {
+  const { homeDir, rootDir } = sandbox(t);
+  writeSkill(targetPath(homeDir, 'codex', 'bar'), 'bar');
+
+  const result = syncAllSkills({
+    rootDir, homeDir, apply: false,
+    environments: ['codex'],
+    forceImports: [],
+    ignoredSkills: ['BAR'],
+    replicateSkills: [],
+  });
+
+  assert.ok(result.links.bigGaps.some(g => g.skill === 'bar'));
+});
+
+test('readReplicateList: an absent file is optional, an existing unreadable one throws', (t) => {
+  const { base } = sandbox(t);
+  assert.deepEqual(readReplicateList(path.join(base, 'nowhere')), []);
+
+  const unreadableRoot = path.join(base, 'unreadable');
+  fs.mkdirSync(path.join(unreadableRoot, 'sync-skills.replicate'), { recursive: true });
+  assert.throws(() => readReplicateList(unreadableRoot), /sync-skills\.replicate/);
+
+  const danglingRoot = path.join(base, 'dangling');
+  fs.mkdirSync(danglingRoot);
+  fs.symlinkSync(path.join(base, 'missing-target'), path.join(danglingRoot, 'sync-skills.replicate'));
+  assert.throws(() => readReplicateList(danglingRoot), /sync-skills\.replicate/);
 });

@@ -12,13 +12,25 @@ const forceImports = (forceImportArg?.slice('--force-import='.length) || '')
   .split(',')
   .map(skill => skill.trim())
   .filter(Boolean);
+// An existing-but-unreadable replicate list is fatal and checked before anything runs: that list
+// is what stops --force-import from taking over an externally-owned skill, so syncing without it
+// could change ownership the user configured against. A genuinely absent list is fine ([]).
+let replicateSkills;
+try {
+  replicateSkills = readReplicateList(ROOT_DIR);
+} catch (error) {
+  console.error(`Replicate list error: ${error.message}`);
+  console.error('Nothing was changed. Fix or remove sync-skills.replicate and rerun.');
+  process.exit(2);
+}
+
 const result = syncAllSkills({
   rootDir: ROOT_DIR,
   apply,
   environments: environments.length > 0 ? environments : undefined,
   forceImports,
   ignoredSkills: readIgnoreList(ROOT_DIR),
-  replicateSkills: readReplicateList(ROOT_DIR),
+  replicateSkills,
 });
 
 const importCount = result.imports.imported.length;

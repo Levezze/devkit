@@ -56,20 +56,52 @@ function foldSkillName(name) {
   return String(name).normalize('NFC').toLowerCase();
 }
 
+function lstatOrNull(filePath) {
+  try {
+    return fs.lstatSync(filePath);
+  } catch {
+    return null;
+  }
+}
+
+// Whether two skill names denote the same skill. Folding alone cannot model a case-insensitive
+// volume: APFS also equates e.g. `straße` and `STRASSE`, which no lower-casing does. So where
+// both names exist in one of `dirs`, ask the filesystem: the same dev+ino means the same
+// directory entry. Folding remains the fallback for names with no entry on disk yet.
+function namesAlias(a, b, dirs) {
+  if (foldSkillName(a) === foldSkillName(b)) return true;
+  return dirs.some(dir => {
+    const statA = lstatOrNull(path.join(dir, a));
+    if (!statA) return false;
+    const statB = lstatOrNull(path.join(dir, b));
+    return statB !== null && statA.dev === statB.dev && statA.ino === statB.ino;
+  });
+}
+
+// Every directory a skill name is resolved in: devkit/skills plus each environment's skills dir.
+function skillNameDirs(rootDir, homeDir) {
+  return [
+    path.join(rootDir, 'skills'),
+    ...Object.values(ENVIRONMENTS).map(parts => path.join(homeDir, ...parts)),
+  ];
+}
+
 // Read an optional, per-user list file (one entry per line; blank lines and `#` comments,
 // whole-line or trailing, are stripped). These files are gitignored — contents are
 // user-specific and must never reach the public repo; only the matching `.example` is
-// committed. A missing or unreadable file yields an empty list: this runs eagerly while
-// building the CLI options, so a throw would abort the whole sync run; an absent optional
-// list must degrade to "nothing configured", never crash. (exists() uses lstatSync, so a
-// dangling symlink or a directory at the path slips past it and readFileSync would throw.)
-function readOptionalListFile(rootDir, fileName) {
+// committed. A missing file always yields an empty list. By default an unreadable file does
+// too: this runs eagerly while building the CLI options, so a throw would abort the whole sync
+// run. With `strict`, a file that EXISTS but cannot be read (a directory, a dangling symlink,
+// no permission) throws instead — for lists whose absence would remove a safety check.
+// (exists() uses lstatSync, so a dangling symlink or a directory at the path passes it.)
+function readOptionalListFile(rootDir, fileName, { strict = false } = {}) {
   const listPath = path.join(rootDir, fileName);
   if (!exists(listPath)) return [];
   let raw;
   try {
     raw = fs.readFileSync(listPath, 'utf-8');
-  } catch {
+  } catch (error) {
+    if (strict) throw new Error(`cannot read ${listPath}: ${error.message}`);
     return [];
   }
   return raw
@@ -94,8 +126,12 @@ export function readIgnoreList(rootDir = ROOT_DIR) {
 // copy is `~/.claude/skills/<name>`. See syncReplicatedSkills. Only
 // sync-skills.replicate.example is committed; an empty/absent list is a complete no-op, so a
 // devkit install that never lists anything has zero dependency on the owning tool.
+//
+// Unlike the ignore list, this one THROWS when the file exists but cannot be read. It is what
+// stops --force-import from taking over an owner directory, so silently treating a broken list
+// as empty would drop that protection; the CLI reports the error and changes nothing.
 export function readReplicateList(rootDir = ROOT_DIR) {
-  return readOptionalListFile(rootDir, REPLICATE_FILE);
+  return readOptionalListFile(rootDir, REPLICATE_FILE, { strict: true });
 }
 
 function selectedEnvironmentEntries(environments = Object.keys(ENVIRONMENTS)) {
@@ -443,15 +479,20 @@ export function syncInstalledSkillLinks({
   // Skills this pass must neither link nor report, because a caller already reported them
   // (syncAllSkills passes replicate/devkit ownership conflicts here).
   excludedSkills = [],
+  // Replicate-list names: known externally-owned skills, so the installed-skill scan does not
+  // flag them. Matched by identity (see namesAlias), separately from `ignoredSkills`, whose
+  // entries are deliberately exact strings.
+  replicatedSkills = [],
 } = {}) {
   const result = {
     fixed: [],
     current: [],
     bigGaps: [],
   };
-  // Matched case-folded so the exclusion also covers the repo's own spelling of a skill.
-  const excludedSet = new Set(excludedSkills.map(foldSkillName));
-  const isExcluded = skillName => excludedSet.has(foldSkillName(skillName));
+  // Matched by identity (see namesAlias) so the exclusion also covers the repo's own spelling.
+  const nameDirs = skillNameDirs(rootDir, homeDir);
+  const isExcluded = skillName => excludedSkills.some(name => namesAlias(name, skillName, nameDirs));
+  const notOwned = [...excludedSkills, ...replicatedSkills];
   const repoSkills = new Set(discoverSkills(rootDir));
   for (const skillName of plannedRepoSkills) {
     repoSkills.add(skillName);
@@ -562,7 +603,7 @@ export function syncInstalledSkillLinks({
 
     for (const skillName of installed) {
       if (repoSkills.has(skillName)) continue;
-      if (isExcluded(skillName)) continue;
+      if (notOwned.some(name => namesAlias(name, skillName, [envSkillsDir]))) continue;
       if (ignoredSet.has(skillName) || ignoredSet.has(`${environment}/${skillName}`)) continue;
       result.bigGaps.push({
         environment,
@@ -578,27 +619,25 @@ export function syncInstalledSkillLinks({
 // Split raw replicate-list entries into unique valid names and one error per unique invalid
 // entry. Deduping here keeps a dry run's plan identical to what apply does: without it the
 // second copy of a name would re-report every link the first copy only planned.
-function partitionReplicateList(entries) {
+function partitionReplicateList(entries, nameDirs = []) {
   const names = [];
   const errors = [];
   const seen = new Set();
-  const firstSpelling = new Map();
   for (const entry of entries) {
     const key = typeof entry === 'string' ? entry : String(entry);
     if (seen.has(key)) continue;
     seen.add(key);
     if (isBareSkillName(entry)) {
-      const folded = foldSkillName(entry);
-      if (firstSpelling.has(folded)) {
-        // A case alias of an earlier entry names the same directory on a case-insensitive
-        // volume; keeping both would make the two spellings relink each other on every run.
+      const earlier = names.find(name => namesAlias(name, entry, nameDirs));
+      if (earlier !== undefined) {
+        // An alias of an earlier entry names the same directory on a case-insensitive volume;
+        // keeping both would make the two spellings relink each other on every run.
         errors.push({
           skill: key,
-          message: `case-insensitive duplicate of ${firstSpelling.get(folded)}; ignored`,
+          message: `same skill as ${earlier} (names compared case-insensitively); ignored`,
         });
         continue;
       }
-      firstSpelling.set(folded, entry);
       names.push(entry);
     } else {
       errors.push({
@@ -696,7 +735,8 @@ export function syncReplicatedSkills({
   replicateSkills = [],
   plannedRepoSkills = [],
 } = {}) {
-  const { names, errors } = partitionReplicateList(replicateSkills);
+  const nameDirs = skillNameDirs(rootDir, homeDir);
+  const { names, errors } = partitionReplicateList(replicateSkills, nameDirs);
   const result = {
     fixed: [],
     current: [],
@@ -709,26 +749,21 @@ export function syncReplicatedSkills({
   // Replicate to every SELECTED non-owner env; the owner (claude) is the source, not a target.
   const targetEntries = selectedEnvironmentEntries(environments)
     .filter(([environment]) => environment !== 'claude');
-  // folded name -> every repo spelling, so a conflict can exclude the repo's own spelling too.
-  const repoSpellings = new Map();
-  for (const repoSkill of [...discoverSkills(rootDir), ...plannedRepoSkills]) {
-    const folded = foldSkillName(repoSkill);
-    if (!repoSpellings.has(folded)) repoSpellings.set(folded, new Set());
-    repoSpellings.get(folded).add(repoSkill);
-  }
+  const repoSkills = [...new Set([...discoverSkills(rootDir), ...plannedRepoSkills])];
 
   for (const skillName of names) {
     // Checked before the owner: a devkit-owned skill's ~/.claude copy is itself a symlink into
     // devkit/skills, and the conflict is the actionable report, not "owner is a symlink".
-    const clashing = repoSpellings.get(foldSkillName(skillName));
-    if (clashing) {
+    // Every repo spelling of the same skill, so the conflict excludes the repo's own spelling too.
+    const clashing = repoSkills.filter(repoSkill => namesAlias(skillName, repoSkill, nameDirs));
+    if (clashing.length > 0) {
       for (const spelling of new Set([skillName, ...clashing])) {
         result.conflicts.push(spelling);
       }
       result.bigGaps.push({
         skill: skillName,
         reason: 'ownership conflict: listed in sync-skills.replicate but also a devkit skill '
-          + `(${[...clashing].join(', ')}, in devkit/skills or requested via --force-import; names `
+          + `(${clashing.join(', ')}, in devkit/skills or requested via --force-import; names `
           + 'are compared case-insensitively); not linked in any environment until it is removed '
           + 'from one side',
       });
@@ -804,8 +839,8 @@ export function syncReplicatedSkills({
 
 export function syncAllSkills(options = {}) {
   const replicateSkills = options.replicateSkills ?? [];
-  const { names: replicateNames } = partitionReplicateList(replicateSkills);
-  const replicateSet = new Set(replicateNames.map(foldSkillName));
+  const nameDirs = skillNameDirs(options.rootDir ?? ROOT_DIR, options.homeDir ?? process.env.HOME);
+  const { names: replicateNames } = partitionReplicateList(replicateSkills, nameDirs);
 
   // A force-import of a replicate-listed skill is an ownership conflict. Catch it BEFORE the
   // import runs: importing copies the skill into devkit/skills on apply, which would turn a
@@ -820,7 +855,7 @@ export function syncAllSkills(options = {}) {
     } catch {
       // Malformed selectors pass through so importExternalSkills reports them as usual.
     }
-    if (skillName !== null && replicateSet.has(foldSkillName(skillName))) {
+    if (skillName !== null && replicateNames.some(name => namesAlias(name, skillName, nameDirs))) {
       heldBackImports.push(skillName);
     } else {
       forceImports.push(selector);
@@ -849,13 +884,10 @@ export function syncAllSkills(options = {}) {
     ],
     // Replicated skills are real dirs in ~/.claude and symlinks in the other envs — none live in
     // devkit/skills, so without this every replicated skill would be flagged as an "installed but
-    // not in devkit" gap in every env. Acknowledge them so links treats them as known-not-owned.
-    // Only VALID names are folded in: a raw entry like `codex/foo` would otherwise act as a
-    // scoped ignore and silently hide a real gap.
-    ignoredSkills: [
-      ...(options.ignoredSkills ?? []),
-      ...replicateNames,
-    ],
+    // not in devkit" gap in every env. They are passed separately from the exact-match ignore
+    // list so they can be matched by identity, and only VALID names are passed: a raw entry like
+    // `codex/foo` must not act as a scoped ignore and silently hide a real gap.
+    replicatedSkills: replicateNames,
   });
   return { imports, metadata, replicate, links };
 }
