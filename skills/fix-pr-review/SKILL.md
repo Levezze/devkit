@@ -28,7 +28,7 @@ NEVER commit or push to `main`, `production`, or another protected branch. If `g
 
 ## Open questions are not findings
 
-`<plan>/questions.md` holds the user's open questions, and `/pr-review` appends new ones to it. This skill addresses review findings only. It never answers, resolves, edits or deletes an entry in that file, and never stages or commits it: `/pr-review` commits its own additions. When the review's `Questions file:` line says `not landed`, the file holds edits of the user's that only the user may commit; leave it alone and say so in the summary.
+`<plan>/questions.md` holds the user's open questions. This skill never answers, resolves, edits or deletes an entry in it. It does record a review's new ones: when the review has a `## Questions for the human` section with questions, `devkit-config docs` isn't `none`, and the plan folder exists in this checkout, append them to `<plan>/questions.md` under `## From pr-review — PR #<n>, <date>`, unchanged, and include that file in step 7's commit. Without a plan folder, leave them in the PR comment the review posted and say so in the summary.
 
 ## Process
 
@@ -132,7 +132,7 @@ If any gate fails, fix the failure (root cause, not by neutering the test) and r
 
 ### 7. Commit
 
-Use the **`/git-commit` skill** (which dispatches the `git-master` subagent). One commit covering this review round, limited to the files you changed: `git add -- <paths>`, then `git commit -- <paths>`, so nothing else already staged rides along. If `git diff --cached --name-only` lists any other path first, stop and ask the user about it. Never `<plan>/questions.md` (see **Open questions are not findings**). Conventional commit format. No AI watermarks, no `Co-Authored-By: Claude` lines, no bot attributions. Match the branch prefix to the commit prefix (`fix/*` → `fix:`, `feat/*` → `feat:`).
+Use the **`/git-commit` skill** (which dispatches the `git-master` subagent). One commit covering this review round, limited to the files you changed: `git add -- <paths>`, then `git commit -- <paths>`, so nothing else already staged rides along. If `git diff --cached --name-only` lists any other path first, stop and ask the user about it. `<plan>/questions.md` is included only for the questions you appended (see **Open questions are not findings**). Conventional commit format. No AI watermarks, no `Co-Authored-By: Claude` lines, no bot attributions. Match the branch prefix to the commit prefix (`fix/*` → `fix:`, `feat/*` → `feat:`).
 
 Commit message body should reference the review round and the load-bearing fixes — not enumerate every line touched. Example body line: `Addresses Codex + self-review on PR #N: dedup snapshot lookup, plug missing 404 path, add cascade-cycle test.`
 

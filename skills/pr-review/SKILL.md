@@ -12,12 +12,14 @@ The gate before merge: PRs do not merge until `pr-review` passes. It audits the 
 This skill **presents findings to the user**. It does not fix things.
 
 - Do NOT edit code, tests, configs, or documentation in response to findings.
-- Do NOT push commits, amend commits, or otherwise mutate the branch, with the one exception below.
+- Do NOT commit, push, amend, or write anything into the PR's repository.
 - Do NOT delegate fixes to subagents. Subagents and peers spawned during the review are for READING: brief them as analysts, not implementers.
 
 It writes in two places only:
 - its run directory under `/tmp` (below);
-- `<plan>/questions.md`, which it appends to at step 10 and never otherwise edits. `pr-review` is the only reviewer that writes this file; peers and subagents return their questions to it. When step 10's guards hold, it commits that one file alone and pushes it, so a PASS that goes straight to merge keeps its questions. That commit is the only change this skill makes to the branch.
+- one PR comment per run holding its questions for the human (step 10).
+
+`fix-pr-review` records those questions in the plan; `merge-pr` refuses to merge while the accepted review lists any.
 
 After presenting findings, **stop and wait**. The user decides what to fix and explicitly authorizes any subsequent work. "Fix all", "address P1 and P2", "implement the cascade test" in chat is the green light. Silence, "thanks", or "noted" is not.
 
@@ -83,8 +85,6 @@ A dead peer is replaced by the next available peer not yet launched, in the conf
    BASE=$(gh pr view "$N" --json baseRefName -q .baseRefName)
    BASE_OID=$(gh pr view "$N" --json baseRefOid -q .baseRefOid)
    HEAD_OID=$(gh pr view "$N" --json headRefOid -q .headRefOid)
-   HEAD_REF=$(gh pr view "$N" --json headRefName -q .headRefName)
-   FORK=$(gh pr view "$N" --json isCrossRepository -q .isCrossRepository)
    REPO=$(gh pr view "$N" --json url -q .url | sed 's#/pull/[0-9]*$##')
    norm() { printf '%s\n' "$1" | sed -E 's#^[a-z+]+://##; s#^[^@/]*@##; s#^([^/:]+):#\1/#; s#\.git/*$##; s#/+$##' | tr 'A-Z' 'a-z'; }
    SRC="$REPO.git"; git -C "$WT" remote > "$RUN/pr/remotes" || echo "STOP: cannot list remotes"
@@ -92,22 +92,20 @@ A dead peer is replaced by the next available peer not yet launched, in the conf
      [ "$(norm "$(git -C "$WT" config --get "remote.$rem.url")")" = "$(norm "$REPO")" ] && { SRC=$rem; break; }
    done < "$RUN/pr/remotes"
    git -C "$WT" fetch -q "$SRC" "$BASE_OID" || echo "STOP: cannot fetch the base"
-   [ "$FORK" = true ] || git -C "$WT" fetch -q origin "$HEAD_REF" || echo "STOP: cannot fetch the head"
    MERGE_BASE=$(git -C "$WT" merge-base "$BASE_OID" HEAD) || echo "STOP: no merge base"
    [ "$(git -C "$WT" rev-parse HEAD)" = "$HEAD_OID" ] || echo "STOP: HEAD is not the PR head"
    git -C "$WT" status --porcelain --untracked-files=no -- . ':!.devkit/workflow.local.md' > "$RUN/pr/status" || echo "STOP: git status failed"
    sed 's/^/STOP: local edit: /' "$RUN/pr/status"
    save() { printf '%s\n' "$2" > "$RUN/pr/$1"; }
    save N "$N"; save WT "$WT"; save BASE "$BASE"; save BASE_OID "$BASE_OID"; save HEAD_OID "$HEAD_OID"
-   save HEAD_REF "$HEAD_REF"; save FORK "$FORK"; save MERGE_BASE "$MERGE_BASE"
+   save MERGE_BASE "$MERGE_BASE"
    ```
 
    - The base comes from the PR's own repository, which in a contributor's clone is often not `origin`: through the remote whose URL names it, whatever the transport, else the URL `gh` reports. `<base>` is `$BASE_OID`, the base commit GitHub compares against; every reviewer and the resolver use that SHA.
-   - A fork PR's head branch is not on `origin`, so it is never fetched or pushed, and step 10 lands no questions.
    - The last checks confirm `<worktree>` holds exactly the commit under review, with no local edits to anything a reviewer reads.
    - Any `STOP` line → stop and show it. For a wrong HEAD or a local edit, tell the user that you and the peers would review different code from the PR; a clean `gh pr checkout <pr>` fixes it.
 
-   Shell variables don't survive between calls, and branch names are the contributor's to pick (`feat/$(…)` is valid), so never paste one into a command. Each later block loads what it uses from `<run>/pr/`, e.g. `L() { cat "<run>/pr/$1"; }; WT=$(L WT); HEAD_REF=$(L HEAD_REF)`, and expands it only in double quotes. `<headRefOid>` in prose is `$HEAD_OID`.
+   Shell variables don't survive between calls, and names a contributor picks (a branch, a path) can hold shell syntax (`feat/$(…)` is a valid branch name), so never paste one into a command. Each later block loads what it uses from `<run>/pr/`, e.g. `L() { cat "<run>/pr/$1"; }; WT=$(L WT); HEAD_OID=$(L HEAD_OID)`, and expands it only in double quotes. `<headRefOid>` in prose is `$HEAD_OID`.
 
    Create the run directory (above), then `<run>/main.md` with this canonical skeleton — agents and the resume mechanism rely on the exact section names:
 
@@ -212,35 +210,13 @@ A dead peer is replaced by the next available peer not yet launched, in the conf
    - **Live run:** fold its findings in, deduped against your own, the sub-agent's and the other peers', and labelled by source. Independent agreement is strong signal. A single-source finding still gets the same scrutiny: read the file before agreeing. A peer whose output format has no Intent conformance or Questions block (codex's review mode) still counts; your own audit fills those blocks.
    - Count the live peers against the tier. Short after fallback → `FAIL (peer shortfall)` (see **Tiers**).
 
-10. **Questions.** Collect the questions from your audit, the `## Questions` section of `<run>/subagent.md`, and every live peer. Drop any already in `questions.md` as the PR head commit has it (`git -C "$WT" show "<headRefOid>:<plan>/questions.md"`), not the local copy: a block that never landed is still new, so a rerun can't clear it. The outcome is one `Questions file:` line in the Output block, which `merge-pr` and `afk-merge` read before merging:
-    - **No new questions:** write nothing anywhere. `Questions file: none`.
-    - **No plan folder, or one that isn't a file in `<worktree>`** (another repo, a web doc): list the questions in the Output block only. `Questions file: outside this checkout — <where the plan lives>`.
-    - **A fork PR:** list them in the Output block only. `Questions file: not landed — fork PR, its head branch is not on origin <path>`. Stop and ask.
-    - **Otherwise** run all of these first, with `Q="$WT/<plan>/questions.md"`. If any fails, append nothing: list the questions in the Output block, record `Questions file: not landed — <which check failed> <path>`, and stop and ask.
-      1. `git -C "$WT" branch --show-current` is `HEAD_REF`, and it isn't the repo's default or a protected branch;
-      2. `git -C "$WT" rev-parse HEAD` equals `git -C "$WT" rev-parse "origin/$HEAD_REF"`, so a push publishes nothing but this commit;
-      3. `git -C "$WT" status --porcelain -- "$Q"` prints nothing (no staged or unstaged edits; an absent file passes);
-      4. no symlink on the way: `[ "$(realpath "$(dirname "$Q")")" = "$(dirname "$Q")" ] && [ ! -L "$Q" ] && { [ ! -e "$Q" ] || [ -f "$Q" ]; }`.
+10. **Questions.** Collect the questions for the human from your audit, the `## Questions` section of `<run>/subagent.md`, and every live peer. Drop any already in the plan's `questions.md`. Write the rest to `<run>/questions.md`: a line `pr-review on <headRefOid>`, then `## Questions for the human` with one `- <question> — options: <a> / <b> (raised by <source>)` line each. Copy that section into the Output block. When there are any, post the file as one PR comment:
 
-      Then append the new questions under one heading, leaving every existing entry as it is:
+    ```bash
+    gh pr comment "$(cat "<run>/pr/N")" --body-file "<run>/questions.md"
+    ```
 
-      ```markdown
-      ## From pr-review — PR #<n>, <TS>
-      - <question> — options: <a> / <b> (raised by <source>)
-      ```
-
-      Commit that file alone and push it:
-
-      ```bash
-      git -C "$WT" add -- "$Q" && git -C "$WT" commit -q -m "docs(plan): record pr-review questions for PR #<n>" -- "$Q" \
-        || { git -C "$WT" reset -q HEAD -- "$Q"; echo "commit failed"; }
-      ```
-
-      `git commit -- "$Q"` commits only that path and leaves anything else staged as it was.
-      - **Commit failed:** the block stays appended and uncommitted. `Questions file: not landed — commit failed <path>`.
-      - **Committed:** `git -C "$WT" push -q origin "HEAD:$HEAD_REF"`. On success, `Questions file: committed <sha> <path>`, with the full SHA from `git -C "$WT" rev-parse HEAD` and `<path>` as `<plan>/questions.md`, relative to the repo root; the push starts a new CI run on the PR. On failure, `Questions file: not landed — committed <sha> locally, push failed <path>`, and ask the user to push it or reset it.
-
-      After any `not landed`, stop and ask the user how to land it: their own edits in that file are theirs to commit, not yours. Merging is refused until it lands.
+    If the comment fails, say so in Notes and carry on. Nothing else records them: `fix-pr-review` appends them to the plan, and `merge-pr` won't merge on a review that lists any.
 
 11. **Synthesize.** Read `<run>/main.md`, `<run>/subagent.md` and the live peers' files from disk. Write the Output block to `<run>/final.md`, then echo it to chat. The verdict is:
     - `FAIL (peer shortfall)` when the tier's peer count wasn't met after fallback, whatever else was found;
@@ -296,8 +272,6 @@ Reviewed head: <sha>
 
 Base: <baseRefName> @ <merge-base sha>
 
-Questions file: none | committed <sha> <path> | not landed — <reason> <path> | outside this checkout — <where>
-
 Re-review: REDUNDANT | RECOMMENDED — <one-line reasoning citing issue count/severity, complexity, and size>
 
 Critical (must fix before merge):
@@ -316,11 +290,12 @@ Intent conformance:
 - US-<n> — met | broken | not addressed — <evidence>
 - Unrecorded deviations: <or "none">
 
-Questions:
+## Questions for the human
 - [new questions, or "none"]
 
 Notes:
 - [peer status lines]
+- questions comment: posted <url> | failed (<error>) | none to post
 - [non-blocking observations]
 ```
 

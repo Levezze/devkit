@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
-const skill = fs.readFileSync(new URL('../skills/merge-pr/SKILL.md', import.meta.url), 'utf8');
+const skill = fs.readFileSync(process.env.MERGE_PR_SKILL || new URL('../skills/merge-pr/SKILL.md', import.meta.url), 'utf8');
 const review = fs.readFileSync(process.env.PR_REVIEW_SKILL || new URL('../skills/pr-review/SKILL.md', import.meta.url), 'utf8');
 
 // The documented gate block, run as an agent runs it: one shell call with <N> and <final.md> filled in.
@@ -29,7 +29,7 @@ function git(cwd, ...args) {
   return r.stdout.trim();
 }
 
-function fixture() {
+function fixture(questions = '- none') {
   const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'merge-gate-')));
   const src = path.join(d, 'src');
   fs.mkdirSync(path.join(src, 'docs/plans/x'), { recursive: true });
@@ -58,7 +58,7 @@ function fixture() {
   for (const [k, v] of Object.entries(values)) fs.writeFileSync(path.join(d, `gh.${k}`), `${v}\n`);
   fs.writeFileSync(path.join(d, 'bin/gh'), `#!/bin/sh\nfor a in "$@"; do [ -f "${d}/gh.$a" ] && exec cat "${d}/gh.$a"; done\nexit 1\n`, { mode: 0o755 });
   const finalMd = path.join(d, 'final.md');
-  fs.writeFileSync(finalMd, `PR #7 — Review\n\nVerdict: PASS\n\nReviewed head: ${head}\n\nBase: main @ ${mb}\n\nQuestions file: none\n`);
+  fs.writeFileSync(finalMd, `PR #7 — Review\n\nVerdict: PASS\n\nReviewed head: ${head}\n\nBase: main @ ${mb}\n\nRe-review: REDUNDANT — x\n\n## Questions for the human\n${questions}\n\nNotes:\n- codex: 0 findings folded\n`);
   return { d, g, wt: path.join(d, 'wt'), head, finalMd };
 }
 
@@ -84,14 +84,12 @@ for (const sh of shells) {
     assert.ok(!pwned(f), 'the branch name ran as shell');
   });
 
-  test(`${sh}: a checkout found only by its hostile branch name is still checked`, () => {
-    const f = fixture();
-    fs.appendFileSync(path.join(f.wt, 'docs/plans/x/questions.md'), '\n## From pr-review — PR #7, 2026-11-30\n- q\n');
-    git(f.wt, 'commit', '-qam', 'local questions'); // HEAD is now neither the PR head nor the reviewed head
+  test(`${sh}: merge-pr stops when the review lists questions for the human`, () => {
+    const f = fixture('- Should retries cap at 3 or 5? — options: 3 / 5 (raised by agy)');
     const out = runGate(f, sh);
-    assert.match(out, /STOP: unlanded review questions in .*\/wt/, out);
+    assert.match(out, /STOP: the review left questions for the human/, out);
+    assert.match(out, /Should retries cap at 3 or 5\?/, out);
     assert.doesNotMatch(out, /accepted head/, out);
-    assert.ok(!pwned(f), 'the branch name ran as shell');
   });
 }
 
@@ -103,7 +101,7 @@ function setupScript(run, wt) {
 }
 
 for (const sh of shells) {
-  test(`${sh}: pr-review step 0 keeps a hostile branch name as data and saves it for later blocks`, () => {
+  test(`${sh}: pr-review step 0 fetches through the matching remote and saves its values for later blocks`, () => {
     const f = fixture();
     const run = path.join(f.d, 'run');
     fs.mkdirSync(run);
@@ -112,7 +110,7 @@ for (const sh of shells) {
     const r = spawnSync(sh, [script], { cwd: f.wt, env: { ...env, PATH: `${f.d}/bin:${env.PATH}` }, encoding: 'utf8' });
     const out = `${r.stdout}${r.stderr}`;
     assert.doesNotMatch(out, /STOP/, out);
-    assert.equal(fs.readFileSync(path.join(run, 'pr/HEAD_REF'), 'utf8'), `${HOSTILE}\n`);
+    assert.equal(fs.readFileSync(path.join(run, 'pr/WT'), 'utf8'), `${f.wt}\n`);
     assert.equal(fs.readFileSync(path.join(run, 'pr/HEAD_OID'), 'utf8'), `${f.head}\n`);
     assert.ok(!pwned(f), 'the branch name ran as shell');
   });

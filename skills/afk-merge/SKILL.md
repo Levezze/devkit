@@ -19,7 +19,7 @@ This skill is `main`-only. It never passes `--production` to `/merge-pr`. For pr
 
 This skill is an orchestrator. The agent executing it holds the instructions of this skill and each sub-skill in the same context. The sub-skills contain default stop-and-wait directives that **this skill explicitly overrides**. Each override is named so there is no ambiguity about which instruction governs:
 
-- **`/pr-review`** says "After presenting findings, stop and wait." Under `/afk-merge`, the orchestrator reads `Verdict` and `Re-review` programmatically from the output block and proceeds **without waiting for a human**. The sub-skill stays read-only except for the one commit it may push, its own appended questions in the plan's `questions.md`; the override is only on the stop. Two of its outcomes are not stops to override: `FAIL (peer shortfall)` and `Questions file: not landed` end this run (Step 2).
+- **`/pr-review`** says "After presenting findings, stop and wait." Under `/afk-merge`, the orchestrator reads `Verdict` and `Re-review` programmatically from the output block and proceeds **without waiting for a human**. The sub-skill stays read-only (it writes nothing to the repo, only its run directory and one PR comment); the override is only on the stop. Two of its outcomes are not stops to override: `FAIL (peer shortfall)` and any `## Questions for the human` end this run (Step 2).
 - **`/fix-pr-review`** says "STOP and wait for user decision on the pushback rows." Under `/afk-merge`, the invocation carries standing authorization "just go / do the rest" — which the sub-skill's own rules convert to `skip` for every unaddressed pushback row. No fix is applied that the sub-skill itself flagged as questionable; the `skip` outcome is safe.
 - **`/merge-pr` step 5** says "Confirm with the user: 'Merge PR #N to main?' Wait for explicit yes." Under `/afk-merge`, the invocation carries broad authorization "go" — which the sub-skill's own step-5 rule honors for non-destructive, non-production steps. That authorization was obtained upfront at the risk gate.
 
@@ -267,7 +267,7 @@ loop:
   Update run-state: step=step-2-cycle-<cycle+1>, review-verdict=pending, next-action=continue review loop — if resuming, run /fix-pr-review with standing auth if last verdict was FAIL (never FAIL (peer shortfall))
   run /pr-review
   — read Verdict (PASS | FAIL | FAIL (peer shortfall)), Re-review (REDUNDANT|RECOMMENDED)
-    and Questions file from its output block
+    and its ## Questions for the human section
   — this skill overrides /pr-review's stop-and-wait; do NOT pause for human input
 
   Hard stops, checked before anything else, the run-state update below included (no fix round, no merge):
@@ -277,11 +277,11 @@ loop:
       → STOP → hand back: "Review needs <required> peers, got <live>: <peer status lines>.
         Install or repair a peer, configure review-peers, or rerun at a lower tier.
         Findings so far: <summary>." A fix round cannot meet a peer count.
-    Questions file starts with "not landed"
-      → Update run-state: review-verdict=<verdict>, review-findings-file=<run>/final.md, next-action=STOPPED — review questions not landed in <path>; wait for the user
-        to land them, then re-run /pr-review
-      → STOP → hand back: "pr-review could not land its questions for <path> (<reason>).
-        Land them, then resume." Never commit or push that file yourself: its other edits are the user's.
+    ## Questions for the human lists any question
+      → Update run-state: review-verdict=<verdict>, review-findings-file=<run>/final.md, next-action=STOPPED — review left questions for the human; wait for the user
+        to answer them, then re-run /pr-review
+      → STOP → hand back: "The review needs answers before merge: <questions>. Answer them in the PR
+        or update the plan, then resume." Only the user answers them; never pick an option yourself.
     These stops hold on a resumed run too: they are not a sub-skill's stop-and-wait. A resumed run
     whose next-action starts STOPPED does nothing until the user says the cause is fixed.
 
@@ -330,7 +330,7 @@ loop:
 
 Update run-state: `step: step-3`, `next-action: run /merge-pr with auth "go"`.
 
-Run `/merge-pr` with invocation authorization "go" (clears its step-5 confirmation). This skill never passes `--production`. Point it at the run-state's `review-findings-file`, so its review gate reads the latest review's `Verdict:`, `Reviewed head:`, `Base:` and `Questions file:` lines. Every route here follows a PASS with no fix commit after it, so that gate holds. A `Questions file: outside this checkout <path>` goes into the hand-back, since nothing else shows those questions to the user.
+Run `/merge-pr` with invocation authorization "go" (clears its step-5 confirmation). This skill never passes `--production`. Point it at the run-state's `review-findings-file`, so its review gate reads the latest review's `Verdict:`, `Reviewed head:`, `Base:` and `## Questions for the human`. Every route here follows a PASS with no questions and no fix commit after it, so that gate holds.
 
 merge-pr's own hard gates apply without override:
 

@@ -48,25 +48,20 @@ Before doing anything, sniff the repo to know which commands map to which gates.
    - **A "green local" can itself be a false positive.** Piping a pass/fail gate through `tail`/`head`/`grep` (e.g. `biome check . | tail -2`, `pnpm lint | tail`) discards the gate's exit code — the pipeline reports the trimmed *output* while the gate actually exited non-zero. If CI is red on a check you "ran locally and it passed," suspect a masked exit code before suspecting flake: re-run the exact failing gate unpiped (or with `; echo "exit=${PIPESTATUS[0]}"`) and read its real status. Trust CI's conclusion over your masked local run.
    - **If the repo has no CI configured at all** (`statusCheckRollup: []`, empty `gh run list`, no `.github/workflows/` or other CI config), say so explicitly to the user and require explicit authorization to proceed on local verification alone. Don't silently treat "no CI" as "CI passed."
 
-   **Review passed on this head.** Merge only on a passing review of the commit being merged. Find the latest review of this PR: the `Full review: <run>/final.md` line, or `review-findings-file` in an `/afk-merge` run-state file. With none at hand, STOP and run `/pr-review` first. From its Output block:
-   - `Verdict:` must be `PASS`. `FAIL` or `FAIL (peer shortfall)` → STOP.
-   - `Questions file:` `not landed …` → STOP: tell the user which file, and merge only after they land it and a review passes again. `none`, `committed …` and `outside this checkout <path>` pass; repeat an outside path in the step 5 confirmation and the final report, so those questions reach the user.
+   **Review passed on this head.** Merge only on a passing review of the exact commit being merged. Find the latest review of this PR: the `Full review: <run>/final.md` line, or `review-findings-file` in an `/afk-merge` run-state file. With none at hand, STOP and run `/pr-review` first. `Verdict:` must be `PASS`; `FAIL` or `FAIL (peer shortfall)` → STOP.
 
-   Then run the block below as **one** shell call, from any checkout of the repo, with `<N>` the PR number and `<final.md>` that review's path; its variables don't survive into a later call. Branch names and paths come from `gh` and the review file into variables and are only ever expanded in double quotes, never pasted into the block: a contributor picks them, and `feat/$(…)` is a valid branch name. It:
-   - reads `Reviewed head:` (`R`), `Base:` and a `Questions file: committed <sha> <path>` line (`Q`, `QP`) from the review;
+   Then run the block below as **one** shell call, from any checkout of the repo, with `<N>` the PR number and `<final.md>` that review's path; its variables don't survive into a later call. Values come from `gh` and the review file into variables and are only ever expanded in double quotes, never pasted into the block. It:
+   - reads `Reviewed head:` (`R`), `Base:` and the `## Questions for the human` section from the review;
    - fetches the PR head and base from the PR's own repository, through the remote whose URL names it (any transport), else the URL `gh` reports;
-   - passes the head when it is the reviewed head, or the review's own questions commit on top of it touching only that file;
-   - passes the base when the PR targets the same branch from the same merge base (the base branch gaining commits doesn't count);
-   - checks every checkout of this PR on this machine, found by its HEAD (the PR head or `R`, so a detached or fork checkout counts) or its branch, for a review-added block that isn't on the PR head. Uncommitted, unpushed and untracked count, ignored files too.
+   - passes the head only when it is the reviewed head, and the base only when the PR targets the same branch from the same merge base (the base branch gaining commits doesn't count);
+   - stops on any question the review left for the human.
    ```bash
    N=<N>; F="<final.md>"; T=$(mktemp -d); G=$(git rev-parse --show-toplevel); STOPPED=
    stop() { echo "STOP: $*"; STOPPED=1; }
    field() { grep -m1 "^$1: " "$F" | sed "s/^$1: //"; }
-   R=$(field 'Reviewed head'); BASE_LINE=$(field 'Base'); QL=$(field 'Questions file'); Q=; QP=
-   case $QL in "committed "*) QL=${QL#committed }; Q=${QL%% *}; QP=${QL#* };; esac
+   R=$(field 'Reviewed head'); BASE_LINE=$(field 'Base')
    [ -n "$R" ] && [ -n "$BASE_LINE" ] || stop "the review has no Reviewed head or Base line"
    HEAD_OID=$(gh pr view "$N" --json headRefOid -q .headRefOid)
-   HEAD_REF=$(gh pr view "$N" --json headRefName -q .headRefName)
    BASE=$(gh pr view "$N" --json baseRefName -q .baseRefName)
    BASE_OID=$(gh pr view "$N" --json baseRefOid -q .baseRefOid)
    REPO=$(gh pr view "$N" --json url -q .url | sed 's#/pull/[0-9]*$##')
@@ -77,30 +72,15 @@ Before doing anything, sniff the repo to know which commands map to which gates.
    done < "$T/remotes"
    { git -C "$G" fetch -q "$SRC" "pull/$N/head" && [ "$(git -C "$G" rev-parse FETCH_HEAD)" = "$HEAD_OID" ]; } || stop "could not fetch the PR head, or it moved"
    git -C "$G" fetch -q "$SRC" "$BASE_OID" || stop "could not fetch the base"
-   if [ "$R" = "$HEAD_OID" ]; then :
-   elif [ -n "$Q" ] && [ "$Q" = "$HEAD_OID" ] && [ "$(git -C "$G" rev-parse "$Q^")" = "$R" ] \
-     && [ "$(git -C "$G" -c core.quotepath=false diff --name-only "$R" "$Q")" = "$QP" ]; then :
-   else stop "the code changed after the review"; fi
+   [ "$R" = "$HEAD_OID" ] || stop "the code changed after the review"
    MB=$(git -C "$G" merge-base "$BASE_OID" "$HEAD_OID") && [ "$BASE @ $MB" = "$BASE_LINE" ] || stop "the base changed after the review"
-   git -C "$G" worktree list --porcelain > "$T/wt" || stop "cannot list worktrees"
-   awk -v h="HEAD $HEAD_OID" -v r="HEAD $R" -v b="branch refs/heads/$HEAD_REF" \
-     '/^worktree /{w=substr($0,10)} $0==h||$0==r||$0==b{print w}' "$T/wt" | sort -u > "$T/wts"
-   [ -s "$T/wts" ] || echo "no checkout of this PR here: could not check for unlanded review questions"
-   while IFS= read -r wt; do
-     git -C "$wt" -c color.ui=never -c core.quotepath=false diff --no-ext-diff "$HEAD_OID" -- ':(glob)**/questions.md' > "$T/d" \
-       || { stop "git diff failed in $wt"; continue; }
-     grep -q -E '^\+## From pr-review — PR #'"$N"', ' "$T/d" && stop "unlanded review questions in $wt"
-     git -C "$wt" ls-files -z --others -- ':(glob)**/questions.md' > "$T/u" || { stop "git ls-files failed in $wt"; continue; }
-     while IFS= read -r -d '' f; do
-       grep -q -E '^## From pr-review — PR #'"$N"', ' "$wt/$f"
-       case $? in 0) stop "unlanded review questions in $wt/$f";; 1) ;; *) stop "cannot read $wt/$f";; esac
-     done < "$T/u"
-   done < "$T/wts"
+   awk '/^## Questions for the human/{q=1; next} q && /^- /{print; next} q && NF{exit}' "$F" | grep -v -x -e '- none' -e '- "none"' > "$T/q"
+   [ -s "$T/q" ] && { stop "the review left questions for the human:"; cat "$T/q"; }
    [ -z "$STOPPED" ] && echo "accepted head: $HEAD_OID"
    ```
-   Any `STOP` line → STOP, as for `not landed`. Only a clean run prints `accepted head: <sha>`, the one commit step 6 may merge. `no checkout` → nothing local this check can reach (a separate clone isn't listed); repeat that line in the step 5 confirmation. `pull/<N>/head` is the PR head on GitHub, so this works for a fork PR too.
+   Any `STOP` line → STOP. Only a clean run prints `accepted head: <sha>`, the one commit step 6 may merge.
 
-   A questions commit moves the PR head, so step 3's CI check applies to the new head SHA: wait for its run rather than reading a pending run as red.
+   Open questions block the merge until the human answers them. List them, and merge only when the user says in this conversation that each is answered (in the PR or here); quote that back. Otherwise the user updates the plan and reruns `/pr-review`, and a review that lists none passes.
 
 4. **Local production-build gate (when applicable).** Some repos exercise their production-build path ONLY at deploy time. Tests + typecheck + lint do NOT cover this path — Server Component constraints, route static analysis, image optimization, env-var binding, bundler config can all fail at build time without tripping any other gate.
    - Detect: build script in `package.json` and a framework that has a distinct prod build path (`next`, `vite`, `astro`, `remix`, `nuxt`, `sveltekit`); or a `Dockerfile` whose RUN steps include a build; or `cargo build --release`. Repo's `CLAUDE.md` may pin a specific command.
