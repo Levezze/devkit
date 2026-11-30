@@ -1,6 +1,6 @@
 interface:
   display_name: "Grill With Docs"
-  short_description: "A relentless interview to sharpen a plan or design, which also creates docs (ADR's and glossary) as we go."
-  default_prompt: "Use the /grill-with-docs skill: A relentless interview to sharpen a plan or design, which also creates docs (ADR's and glossary) as we go."
+  short_description: "Grill a plan while recording ADRs and a glossary."
+  default_prompt: "Use the /grill-with-docs skill: Grill a plan while recording ADRs and a glossary."
 policy:
   allow_implicit_invocation: false

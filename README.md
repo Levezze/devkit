@@ -332,7 +332,7 @@ Cursor auto-install is currently macOS-only through Homebrew Cask. On Linux or W
 
 ## Credits
 
-Some skills were adapted from [Matt Pocock's skills collection](https://github.com/mattpocock/skills) under the MIT license, including:
+Some skills were adapted from [Matt Pocock's skills collection](https://github.com/mattpocock/skills) under the MIT license (notice in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)), including:
 
 - `/grill-me`
 - `/write-a-prd`
