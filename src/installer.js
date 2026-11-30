@@ -366,7 +366,7 @@ function sectionBody(file) {
 function confirmSymlink(id) {
   return (link, real) => ask({
     type: 'confirm',
-    message: `${link} is a symlink to ${real}, which may sit inside a git repo. Change the devkit ${id} section in ${real}?`,
+    message: `${link} resolves through a symlink to ${real}, which may sit inside a git repo. Change the devkit ${id} section in ${real}?`,
     default: false,
   }, false, `skip ${link}`);
 }
@@ -376,7 +376,7 @@ function printSkippedSymlink(result, file, block) {
     console.log(chalk.yellow(`  ○ Skipped ${result.path}: ${result.message}. Fix or remove the link, then re-run.`));
     return;
   }
-  console.log(chalk.yellow(`  ○ Skipped ${result.path}: a symlink to ${result.resolved}, which may sit inside a git repo.`));
+  console.log(chalk.yellow(`  ○ Skipped ${result.path}: it resolves through a symlink to ${result.resolved}, which may sit inside a git repo.`));
   if (!block) return;
   // Pasting a second block next to an older one would leave duplicate markers the next run refuses.
   const id = file.section;
@@ -434,6 +434,13 @@ async function installSection(file, url, legacyReported) {
       return { success: true, skipped: true, file };
     default:
       console.log(chalk.red(`  ✗ ${file.name}: ${result.message}`));
+      if (result.manual) {
+        // Pasting a second block next to an older one would leave duplicate markers.
+        console.log(chalk.gray(`    Replace its devkit:begin ${file.section} … devkit:end ${file.section} lines with this block, or paste it at the end when it has none:`));
+        console.log('');
+        console.log(upsertSection('', file.section, body, url).trimEnd());
+        console.log('');
+      }
       return { success: false, skipped: false, file };
   }
 }

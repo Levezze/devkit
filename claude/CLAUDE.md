@@ -33,7 +33,7 @@ This is not overriding the harness. Plan mode requires user approval for changes
 ## Implementation defaults
 
 - Default TDD for non-trivial. Invoke `/tdd` directly — don't ask. Skip only when unfit: refactors of tested code, trivial one-line fixes, visual/graphical frontend where assertion meaningless. Skipping → state exception in one line.
-- Code changes → route per the devkit workflow section (`## devkit workflow`, between the `devkit:begin workflow` / `devkit:end workflow` markers).
+- Code changes → if a `## devkit workflow` section (between `devkit:begin workflow` / `devkit:end workflow` markers) is present, route per it.
 - After add/remove/change skill, run `/sync-skills` before finishing → Claude Code, Codex, Cursor, Antigravity synced.
 - Ask many questions before implementing. Even small tasks: surface ambiguities, edge cases, assumptions. User declines → fine. Don't pre-trim to seem efficient. Under-questioning = failure; over-questioning ≠ failure.
 

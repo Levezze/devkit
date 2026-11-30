@@ -16,8 +16,11 @@ import fs from 'fs';
 import path from 'path';
 import { spawnSync } from 'child_process';
 import crypto from 'crypto';
+import os from 'os';
 
 export class MarkerError extends Error {}
+// A file devkit will not replace, whose section the user can still paste in by hand.
+export class ManualEditError extends Error {}
 
 // A marker is a whole line holding only the comment, from column 0 as devkit writes it:
 // `<!-- devkit:begin <id> [url] -->` or `<!-- devkit:end <id> -->`. An indented comment (an
@@ -242,12 +245,60 @@ export function isLegacyDevkitLink(file) {
 const isAbsent = error => error.code === 'ENOENT' || error.code === 'ENOTDIR';
 const lookupFailed = (file, error) => ({ stop: { status: 'failed', path: file, message: `${file}: ${error.message}` } });
 
-// Where the bytes live, or a result that stops here. Nothing is asked yet: a symlink is
-// followed for reading, and the caller asks only when a write is due.
-function resolveTarget(file) {
+const homeRoot = () => path.resolve(process.env.HOME || os.homedir());
+
+// The first directory on the way to `file` that is a symlink, or null. Only the part below the
+// deepest root holding the file is looked at, so a system alias above HOME (macOS /var →
+// /private/var, a linked home) or above the project is not one. A directory not there yet ends
+// the walk: nothing below it can be linked.
+function linkedDirectory(file, roots) {
+  const dir = path.dirname(file);
+  const inside = r => dir === r || dir.startsWith(r.endsWith(path.sep) ? r : r + path.sep);
+  const base = roots.filter(r => r && inside(r)).sort((a, b) => b.length - a.length)[0] ?? path.parse(dir).root;
+  let current = base;
+  for (const part of path.relative(base, dir).split(path.sep).filter(Boolean)) {
+    current = path.join(current, part);
+    let st;
+    try { st = fs.lstatSync(current); } catch (error) {
+      if (isAbsent(error)) return null;
+      throw error;
+    }
+    if (st.isSymbolicLink()) return current;
+  }
+  return null;
+}
+
+// Where `file` lands once every link on the way is followed: the deepest existing ancestor
+// resolved, plus the rest of the path.
+function realLocation(file) {
+  const rest = [];
+  let current = file;
+  for (;;) {
+    try { return path.join(fs.realpathSync(current), ...rest); } catch (error) {
+      if (!isAbsent(error)) throw error;
+    }
+    rest.unshift(path.basename(current));
+    current = path.dirname(current);
+  }
+}
+
+// Where the bytes live, or a result that stops here. Nothing is asked yet: a symlink, as the file
+// or as a directory on the way to it, is followed for reading, and the caller asks only when a
+// write is due. `roots` (by default HOME) bound the directories that count, as linkedDirectory says.
+function resolveTarget(file, roots = [homeRoot()]) {
   let st;
-  try { st = fs.lstatSync(file); } catch (error) {
-    return isAbsent(error) ? { path: file, missing: true } : lookupFailed(file, error);
+  let viaDir;
+  try {
+    viaDir = linkedDirectory(path.resolve(file), roots.map(r => path.resolve(r)));
+    st = fs.lstatSync(file);
+  } catch (error) {
+    if (!isAbsent(error)) return lookupFailed(file, error);
+    if (!viaDir) return { path: file, missing: true };
+    try { return { path: realLocation(file), missing: true, link: file }; } catch (e) { return lookupFailed(file, e); }
+  }
+  if (viaDir && !st.isSymbolicLink()) {
+    if (!st.isFile()) return { stop: { status: 'failed', path: file, message: `${file} is not a regular file` } };
+    try { return { path: fs.realpathSync(file), link: file }; } catch (error) { return lookupFailed(file, error); }
   }
   if (st.isSymbolicLink()) {
     if (isLegacyDevkitLink(file)) return { stop: { status: 'legacy-link', path: file } };
@@ -287,12 +338,13 @@ const tempPath = file => path.join(path.dirname(file),
 // owner-only before any byte is written, so a private file's text is never readable by others
 // while staged, and takes `mode` once written. It is removed on any failure, so a failed write
 // leaves `file` as it was.
-function staged(file, text, mode, place) {
+function staged(file, text, mode, place, owner) {
   const tmp = tempPath(file);
   let fd;
   try {
     fd = fs.openSync(tmp, 'wx', 0o600);
     fs.writeFileSync(fd, text);
+    if (owner) keepOwner(fd, owner);
     fs.fchmodSync(fd, mode);
     fs.fsyncSync(fd);
     fs.closeSync(fd);
@@ -310,11 +362,45 @@ function staged(file, text, mode, place) {
   } catch { /* not every platform syncs a directory */ }
 }
 
-// Replace an existing file whole, keeping its mode. A read-only file stays unwritten, as an
-// in-place write would have left it.
+// Does the file carry an extended ACL? A rename over it would drop the ACL, so such a file is
+// left for the user to edit. macOS: `ls -led` lists its entries as ` 0: user:… allow …` lines
+// (the `+` mark gives way to `@` when the file also has extended attributes). Linux:
+// `getfacl --skip-base` prints it; without getfacl, the check is skipped.
+function hasAcl(file) {
+  if (process.platform === 'darwin') {
+    const r = spawnSync('/bin/ls', ['-led', '--', file], { encoding: 'utf8' });
+    return r.status === 0 && /^\s*\d+: /m.test(r.stdout);
+  }
+  if (process.platform === 'linux') {
+    const r = spawnSync('getfacl', ['--skip-base', '--absolute-names', '--', file], { encoding: 'utf8' });
+    return !r.error && r.status === 0 && r.stdout.trim() !== '';
+  }
+  return false;
+}
+
+// Replace an existing file whole, keeping its mode, owner and group. A file without its owner's
+// write bit stays unwritten, as an in-place write would have left it, even for root, for whom
+// access() always says yes. A file with an ACL, or whose group cannot be kept, is refused.
 function replaceFile(file, text) {
+  const st = fs.statSync(file);
+  if ((st.mode & 0o200) === 0) throw new Error('read-only (its owner has no write permission), so it is left as it is');
   fs.accessSync(file, fs.constants.W_OK);
-  staged(file, text, fs.statSync(file).mode & 0o7777, tmp => fs.renameSync(tmp, file));
+  if (hasAcl(file)) {
+    throw new ManualEditError('has an ACL, which replacing the file would drop; edit it by hand, pasting in the devkit block');
+  }
+  staged(file, text, st.mode & 0o7777, tmp => fs.renameSync(tmp, file), { uid: st.uid, gid: st.gid });
+}
+
+// Give the temp file the target's owner and group, before its mode (a chown can clear setuid
+// bits). Owner is best effort, since only root can give a file away; the group must hold, or the
+// file would become readable by a different group.
+function keepOwner(fd, { uid, gid }) {
+  const st = fs.fstatSync(fd);
+  if (st.uid === uid && st.gid === gid) return;
+  try { fs.fchownSync(fd, uid, gid); } catch {
+    try { fs.fchownSync(fd, -1, gid); } catch { /* checked below */ }
+  }
+  if (fs.fstatSync(fd).gid !== gid) throw new Error(`its group (${gid}) could not be kept on the new copy, so it is left as it is`);
 }
 
 // The mode a plain new file gets: 0666 less the umask, which is read by setting it and putting
@@ -338,14 +424,20 @@ function createFile(file, text) {
   });
 }
 
-const failed = (file, t, error) => ({ status: 'failed', path: file, message: `${t.path ?? file}: ${error.message}` });
+const failed = (file, t, error) => ({
+  status: 'failed', path: file, message: `${t.path ?? file}: ${error.message}`,
+  ...(error instanceof ManualEditError ? { manual: true } : {}),
+});
 
 // statuses: created | updated | unchanged | skipped-symlink | legacy-link | failed
 // `prefix` is the text a new file starts with, ahead of the section.
 // A rejected confirmSymlink (Ctrl-C at the prompt) propagates to the caller.
-export async function applySectionToFile(file, { id, body, url, confirmSymlink, prefix = '' }) {
-  const t = resolveTarget(file);
+export async function applySectionToFile(file, { id, body, url, confirmSymlink, prefix = '', roots }) {
+  const t = resolveTarget(file, roots);
   if (t.stop) return t.stop;
+  if (t.missing && t.link && !(await confirmSymlink(t.link, t.path))) {
+    return { status: 'skipped-symlink', path: t.link, resolved: t.path, existing: false };
+  }
   let before;
   let after;
   let existing;
@@ -398,8 +490,8 @@ function recompute(file, text, change) {
 }
 
 // statuses: removed | absent | skipped-symlink | legacy-link | failed
-export async function removeSectionFromFile(file, { id, confirmSymlink }) {
-  const t = resolveTarget(file);
+export async function removeSectionFromFile(file, { id, confirmSymlink, roots }) {
+  const t = resolveTarget(file, roots);
   if (t.stop) return t.stop;
   if (t.missing) return { status: 'absent', path: file };
   let text;
@@ -439,8 +531,8 @@ export async function removeSectionFromFile(file, { id, confirmSymlink }) {
 // an old devkit link carry no section; a path that cannot be looked up is failed. Anything else that is not a regular file is reported, so
 // a FIFO is never opened.
 // statuses: present | absent | failed
-export function inspectSection(file, id) {
-  const t = resolveTarget(file);
+export function inspectSection(file, id, roots) {
+  const t = resolveTarget(file, roots);
   if (t.stop) return t.stop.status === 'failed' ? t.stop : { status: 'absent', path: file };
   if (t.missing) return { status: 'absent', path: file };
   try {

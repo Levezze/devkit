@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import {
   upsertSection, removeSection, renderBody, normalizeRepoUrl, resolveRepoUrl,
   applySectionToFile, removeSectionFromFile, inspectSection, MarkerError,
@@ -575,7 +576,8 @@ test('a new file still gets the usual mode', async () => {
   assert.equal(fs.statSync(file).mode & 0o777, 0o644);
 });
 
-test('a path that cannot be looked up is failed, not missing', async () => {
+// Root searches any directory, so this one needs an ordinary user.
+test('a path that cannot be looked up is failed, not missing', { skip: process.getuid?.() === 0 }, async () => {
   const d = tmp();
   const locked = path.join(d, 'locked');
   fs.mkdirSync(locked);
@@ -624,4 +626,121 @@ test('an end marker cannot swallow a comment after it, and only begin takes a UR
   assert.throws(() => removeSection(urlOnEnd, 'workflow'), MarkerError);
   const urlSwallowing = `<!-- devkit:begin workflow ${URL}--><!--keep-->\nb\n<!-- devkit:end workflow -->\n`;
   assert.throws(() => removeSection(urlSwallowing, 'workflow'), MarkerError);
+});
+
+// ── review round 3 ───────────────────────────────────────────────────────────
+
+// A config directory linked into a dotfiles checkout: ~/.codex → dotfiles/codex.
+function linkedDir(d) {
+  const real = path.join(d, 'dotfiles', 'codex');
+  fs.mkdirSync(real, { recursive: true });
+  fs.mkdirSync(path.join(d, 'home'));
+  const dir = path.join(d, 'home', '.codex');
+  fs.symlinkSync(real, dir);
+  return { real, dir };
+}
+
+test('a file inside a symlinked directory gets the symlink prompt, on apply and on remove', async () => {
+  const d = tmp();
+  const { real, dir } = linkedDir(d);
+  fs.writeFileSync(path.join(real, 'AGENTS.md'), 'shared\n');
+  const file = path.join(dir, 'AGENTS.md');
+  const asked = [];
+  const no = await applySectionToFile(file, opts({ confirmSymlink: async (l, t) => { asked.push([l, t]); return false; } }));
+  assert.equal(no.status, 'skipped-symlink');
+  assert.equal(no.resolved, path.join(real, 'AGENTS.md'));
+  assert.deepEqual(asked, [[file, path.join(real, 'AGENTS.md')]]);
+  assert.equal(fs.readFileSync(path.join(real, 'AGENTS.md'), 'utf8'), 'shared\n');
+  assert.equal((await applySectionToFile(file, opts({ confirmSymlink: async () => true }))).status, 'updated');
+  const withSection = fs.readFileSync(path.join(real, 'AGENTS.md'), 'utf8');
+  assert.equal((await removeSectionFromFile(file, opts())).status, 'skipped-symlink');
+  assert.equal(fs.readFileSync(path.join(real, 'AGENTS.md'), 'utf8'), withSection);
+  assert.equal((await removeSectionFromFile(file, opts({ confirmSymlink: async () => true }))).status, 'removed');
+  assert.equal(fs.readFileSync(path.join(real, 'AGENTS.md'), 'utf8'), 'shared\n');
+});
+
+test('a missing file inside a symlinked directory is created only on a yes', async () => {
+  const d = tmp();
+  const { real, dir } = linkedDir(d);
+  const file = path.join(dir, 'AGENTS.md');
+  const no = await applySectionToFile(file, opts());
+  assert.equal(no.status, 'skipped-symlink');
+  assert.equal(no.resolved, path.join(real, 'AGENTS.md'));
+  assert.equal(fs.existsSync(path.join(real, 'AGENTS.md')), false);
+  assert.equal((await applySectionToFile(file, opts({ confirmSymlink: async () => true }))).status, 'created');
+  assert.match(fs.readFileSync(path.join(real, 'AGENTS.md'), 'utf8'), /devkit:begin workflow/);
+});
+
+test('a symlink at or above HOME is a system alias, not asked about', async () => {
+  const d = tmp();
+  fs.mkdirSync(path.join(d, 'realhome', '.codex'), { recursive: true });
+  fs.symlinkSync(path.join(d, 'realhome'), path.join(d, 'home'));
+  fs.writeFileSync(path.join(d, 'realhome', '.codex', 'AGENTS.md'), 'x\n');
+  const old = process.env.HOME;
+  process.env.HOME = path.join(d, 'home');
+  try {
+    const r = await applySectionToFile(path.join(d, 'home', '.codex', 'AGENTS.md'), opts());
+    assert.equal(r.status, 'updated');
+  } finally {
+    process.env.HOME = old;
+  }
+});
+
+test('a replaced file keeps its group', async (t) => {
+  const d = tmp();
+  const file = path.join(d, 'AGENTS.md');
+  fs.writeFileSync(file, 'x\n');
+  const other = process.getgroups().find(g => g !== fs.statSync(d).gid && g !== process.getgid());
+  if (other === undefined) return t.skip('no second group to test with');
+  try { fs.chownSync(file, -1, other); } catch { return t.skip('cannot change the group'); }
+  assert.equal((await applySectionToFile(file, opts())).status, 'updated');
+  assert.equal(fs.statSync(file).gid, other);
+});
+
+test('a file whose group cannot be kept is refused', async (t) => {
+  const d = tmp();
+  const file = path.join(d, 'AGENTS.md');
+  fs.writeFileSync(file, 'x\n');
+  const other = process.getgroups().find(g => g !== fs.statSync(d).gid && g !== process.getgid());
+  if (other === undefined) return t.skip('no second group to test with');
+  try { fs.chownSync(file, -1, other); } catch { return t.skip('cannot change the group'); }
+  const original = fs.fchownSync;
+  fs.fchownSync = () => { const e = new Error('EPERM: operation not permitted'); e.code = 'EPERM'; throw e; };
+  let r;
+  try { r = await applySectionToFile(file, opts()); } finally { fs.fchownSync = original; }
+  assert.equal(r.status, 'failed');
+  assert.match(r.message, /group/);
+  assert.equal(fs.readFileSync(file, 'utf8'), 'x\n');
+  assert.equal(fs.statSync(file).gid, other);
+  assert.deepEqual(fs.readdirSync(d), ['AGENTS.md']);
+});
+
+test('a file with an extended ACL is refused, to be edited by hand', { skip: process.platform !== 'darwin' && 'macOS chmod +a' }, async () => {
+  const d = tmp();
+  const file = path.join(d, 'AGENTS.md');
+  fs.writeFileSync(file, 'x\n');
+  const r0 = spawnSync('chmod', ['+a', `user:${os.userInfo().username} allow read`, file]);
+  assert.equal(r0.status, 0, String(r0.stderr));
+  const r = await applySectionToFile(file, opts());
+  assert.equal(r.status, 'failed');
+  assert.match(r.message, /ACL.*by hand/);
+  assert.equal(r.manual, true);
+  assert.equal(fs.readFileSync(file, 'utf8'), 'x\n');
+});
+
+test('a file without owner write permission is refused even when access says writable, as for root', async () => {
+  const d = tmp();
+  const file = path.join(d, 'AGENTS.md');
+  const withSection = upsertSection('x\n', 'workflow', BODY, URL);
+  fs.writeFileSync(file, withSection);
+  fs.chmodSync(file, 0o444);
+  const original = fs.accessSync;
+  fs.accessSync = () => {};
+  try {
+    assert.equal((await applySectionToFile(file, opts({ body: 'new\n' }))).status, 'failed');
+    assert.equal((await removeSectionFromFile(file, opts())).status, 'failed');
+  } finally {
+    fs.accessSync = original;
+  }
+  assert.equal(fs.readFileSync(file, 'utf8'), withSection);
 });

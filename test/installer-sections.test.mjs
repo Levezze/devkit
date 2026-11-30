@@ -368,7 +368,7 @@ test('uninstall with an invalid environment filter exits 2 and changes nothing',
   }
 });
 
-test('uninstall reports an instruction file it cannot look up, once, and exits 1', () => {
+test('uninstall reports an instruction file it cannot look up, once, and exits 1', { skip: process.getuid?.() === 0 }, () => {
   const home = freshHome();
   assert.equal(install(home).status, 0);
   const dir = path.join(home, '.codex');
@@ -417,4 +417,45 @@ test('a file that fails during removal is reported once, however many sections i
   assert.equal(r.status, 1, r.out);
   assert.equal(r.out.split('\n').filter(l => l.includes('✗')).length, 1, r.out);
   assert.equal(fs.readFileSync(file, 'utf8'), both);
+});
+
+// ── review round 3 ───────────────────────────────────────────────────────────
+
+test('a config directory linked into a dotfiles checkout is not written through without a terminal', () => {
+  const home = freshHome();
+  const real = path.join(home, 'dotfiles', 'codex');
+  write(path.join(real, 'AGENTS.md'), 'shared\n');
+  fs.symlinkSync(real, path.join(home, '.codex'));
+  const r = install(home, { env: { DEVKIT_AI_ENVS: 'codex' } });
+  assert.equal(r.status, 0, r.out);
+  assert.equal(fs.readFileSync(path.join(real, 'AGENTS.md'), 'utf8'), 'shared\n');
+  assert.ok(r.out.includes(path.join(real, 'AGENTS.md')), r.out);
+  assert.match(r.out, /paste this block/, r.out);
+  fs.writeFileSync(path.join(real, 'AGENTS.md'), upsertSection('shared\n', 'workflow', WORKFLOW, URL));
+  const before = fs.readFileSync(path.join(real, 'AGENTS.md'), 'utf8');
+  const u = install(home, { args: ['--uninstall-sections', '--yes'], env: { DEVKIT_AI_ENVS: 'codex' } });
+  assert.equal(u.status, 0, u.out);
+  assert.equal(fs.readFileSync(path.join(real, 'AGENTS.md'), 'utf8'), before);
+});
+
+test('no instruction file is created inside a linked config directory without a terminal', () => {
+  const home = freshHome();
+  const real = path.join(home, 'dotfiles', 'codex');
+  fs.mkdirSync(real, { recursive: true });
+  fs.symlinkSync(real, path.join(home, '.codex'));
+  const r = install(home, { env: { DEVKIT_AI_ENVS: 'codex' } });
+  assert.equal(r.status, 0, r.out);
+  assert.equal(fs.existsSync(path.join(real, 'AGENTS.md')), false, r.out);
+});
+
+test('a file with an ACL is reported with the block to paste', { skip: process.platform !== 'darwin' && 'macOS chmod +a' }, () => {
+  const home = freshHome();
+  const file = path.join(home, '.codex', 'AGENTS.md');
+  write(file, 'mine\n');
+  assert.equal(spawnSync('chmod', ['+a', `user:${os.userInfo().username} allow read`, file]).status, 0);
+  const r = install(home, { env: { DEVKIT_AI_ENVS: 'codex' } });
+  assert.notEqual(r.status, 0, r.out);
+  assert.equal(fs.readFileSync(file, 'utf8'), 'mine\n');
+  assert.match(r.out, /ACL/, r.out);
+  assert.match(r.out, /^<!-- devkit:begin workflow /m, r.out);
 });

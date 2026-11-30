@@ -56,6 +56,9 @@ if (command === 'print') {
 const target = path.resolve(file);
 // Asked only when a write is due, so a current file behind a link exits 0 without the flag.
 const confirmSymlink = async () => flags.has('--through-symlink');
+// A linked directory counts only below the project (the working directory) or HOME, so an alias
+// above them, such as macOS /var → /private/var, is not asked about.
+const roots = [process.env.HOME, process.env.PWD, process.cwd()].filter(Boolean);
 
 // --local writes the marker and the section in one go, so a failure leaves no file behind.
 let prefix = '';
@@ -65,8 +68,8 @@ if (flags.has('--local')) {
 }
 
 let result;
-if (command === 'apply') result = await applySectionToFile(target, { id, body, url, confirmSymlink, prefix });
-else if (command === 'remove') result = await removeSectionFromFile(target, { id, confirmSymlink });
+if (command === 'apply') result = await applySectionToFile(target, { id, body, url, confirmSymlink, prefix, roots });
+else if (command === 'remove') result = await removeSectionFromFile(target, { id, confirmSymlink, roots });
 else die(`unknown command "${command}"\n${USAGE}`);
 
 switch (result.status) {
@@ -79,13 +82,13 @@ switch (result.status) {
     process.exit(0);
   case 'skipped-symlink':
     if (!result.resolved) die(result.message);
-    console.error(`devkit-section: ${target} is a symlink to ${result.resolved}, which may sit inside a git repo.`);
+    console.error(`devkit-section: ${target} resolves through a symlink to ${result.resolved}, which may sit inside a git repo.`);
     console.error('Ask the user; on yes, re-run with --through-symlink to change that file.');
     process.exit(3);
   case 'legacy-link':
     die(`${target} is a symlink to devkit's claude/CLAUDE.md from an older install; see devkit's README to migrate`, 4);
   default:
-    die(result.message);
+    die(result.manual ? `${result.message} (devkit-section print ${id} shows the block)` : result.message);
 }
 
 function isLink(p) {

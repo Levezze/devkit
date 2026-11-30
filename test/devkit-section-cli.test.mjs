@@ -192,3 +192,18 @@ test('an inherited property name is neither a command nor a section, and only re
     assert.equal(fs.readFileSync(file, 'utf8'), withSection, `${args.join(' ')} changed the file`);
   }
 });
+
+test('a file in a symlinked directory under the project exits 3; the project root itself is not asked about', () => {
+  const d = tmp();
+  const proj = path.join(d, 'proj');
+  const elsewhere = path.join(d, 'elsewhere');
+  fs.mkdirSync(proj);
+  fs.mkdirSync(elsewhere);
+  fs.symlinkSync(elsewhere, path.join(proj, 'docs'));
+  const r = cli(['apply', 'workflow', 'docs/CLAUDE.md'], { cwd: proj });
+  assert.equal(r.status, 3, r.out);
+  assert.equal(fs.existsSync(path.join(elsewhere, 'CLAUDE.md')), false);
+  assert.equal(cli(['apply', 'workflow', 'docs/CLAUDE.md', '--through-symlink'], { cwd: proj }).status, 0);
+  assert.match(fs.readFileSync(path.join(elsewhere, 'CLAUDE.md'), 'utf8'), /devkit:begin workflow/);
+  assert.equal(cli(['apply', 'workflow', 'CLAUDE.md'], { cwd: proj }).status, 0);
+});
