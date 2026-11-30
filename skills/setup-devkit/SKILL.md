@@ -30,12 +30,12 @@ The section this skill exists for: which external reviewer CLIs review a PR on t
    - `none` as the body: no peers on any review, so no tier ever falls short;
    - leave the section out: `pr-review` keeps its built-in `PEERS.md`, and its standard and deep tiers fail with a peer shortfall until a peer is installed.
 3. **Per kept CLI**, confirm it starts: `<cli> --version`. Then:
-   - **Covered by `PEERS.md`** (it has a `## <cli>` section; today `codex` and `agy`): nothing more to ask. The section points at that part of `PEERS.md` for the launch line and liveness check. If the user wants a different model or flags, write the peer a full block instead, starting from that launch line.
+   - **Covered by `PEERS.md`**: the installed `pr-review` skill's folder has a `PEERS.md` with a `## <cli>` section (`codex` and `agy` in the current release; an older `pr-review` has no `PEERS.md`). Nothing more to ask. The section points at that part of `PEERS.md` for the launch line and liveness check. If the user wants a different model or flags, write the peer a full block instead, starting from that launch line.
    - **Not covered:** fill a full block per the reference. For the **model**, ask the user, and offer to read what the CLI accepts (its `--help`, a `models` subcommand, its config file); take any name the CLI or the user gives as real. Draft the **launch line** from the CLI's `--help`, following the reference's rules: its placeholders only, path placeholders double-quoted. Write a **liveness check** from positive evidence, never from error strings.
 4. **Fallback order.** Ask which peer goes first; the rest follow in the order given.
 5. **Tiers.** Default light 0, standard 1, deep 2. Ask whether standard should be 2. With one peer, deep 2 can never be met, so say so and ask whether to lower deep to 1.
 
-Done when the section is `none`, deliberately left out, or names every kept peer in order with tier counts, the harness skip rule and the fallback policy, and each peer either points at its `PEERS.md` section or has a model, launch line and liveness check.
+Write the section in the reference's shape: the pointer sentence names only the kept covered peers, and any peer with its own block is said to be defined below. Done when the section is `none`, deliberately left out, or names every kept peer in order with tier counts, the harness skip rule and the fallback policy, and each peer either points at its `PEERS.md` section or has a model, launch line and liveness check.
 
 ## 3. Other machine-wide defaults
 

@@ -70,7 +70,7 @@ Done when you know each pattern and the file it goes in.
    - `git -C "<checkout root>" ls-files --error-unmatch -- <path>` succeeds: the path is already in git's index, and `check-ignore` never ignores a tracked file. Tell the user to run `git rm --cached <path>` and commit that.
    - Otherwise run `git -C "<checkout root>" check-ignore -v -- <path>` to diagnose. It also prints a negating `!` rule, so its output is never proof that a path is ignored. Show the rule that wins and ask how to fix it.
 4. **Write the file.** A personal file starts with the marker line from the reference, as its first line.
-5. **Verify.** Run `~/.config/devkit/bin/devkit-config --doctor` from the checkout root, and handle its exit code per the reference.
+5. **Verify.** Run `cd "<checkout root>" && ~/.config/devkit/bin/devkit-config --doctor`, and handle its exit code per the reference. For each section the file leaves out, tell the user which file it now resolves from, as the doctor's `Sections:` lines show.
 6. A shared file, and any `.gitignore` change, still need committing. Say so, and leave the commit to the user.
 
 Done when every planned pattern passes `check-ignore -q` (or none was planned), the doctor lists the file as `found` and reports no problem with it, and its output is shown.

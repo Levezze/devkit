@@ -226,7 +226,7 @@ Sections are `docs`, `tracking`, `publish`, `review-peers` and `review-rules`. A
 
 Two skills write these files for you, by interview. Each shows the whole file and asks before writing, and re-running one edits the existing file section by section:
 
-- `/setup-devkit` writes your user-level file, above all `review-peers`: which reviewer CLIs this machine has, their models, invocations and liveness checks, and how many review at each tier.
+- `/setup-devkit` writes your user-level file, above all `review-peers`: which reviewer CLIs review your PRs, in what fallback order, and how many review at each tier. Peers that `pr-review`'s `PEERS.md` covers are pointed at it; any other gets its own model, launch line and liveness check.
 - `/setup-project`, run inside a repo, writes either the committed `.devkit/workflow.md` or your personal `.devkit/workflow.local.md`. For the personal file it adds the marker line and lists the file in `.git/info/exclude`. It also offers to ignore the plan folder's `*.map.md` context maps.
 
 Both finish by running `~/.config/devkit/bin/devkit-config --doctor`. The installer only reminds you of them at the end; it never runs them. To write a file by hand, start from [`workflow.example.md`](workflow.example.md). Nothing in this repo holds anyone's actual workflow.

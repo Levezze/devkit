@@ -50,7 +50,7 @@ Tracking is where work items are managed; it is separate from publishing.
 
 Usually machine-wide, since it depends on what this machine has installed. Without this section, `pr-review` follows its built-in `PEERS.md`, in the `pr-review` skill's folder. **A configured `review-peers` section replaces that whole file**: `pr-review` then follows the section alone, so the section must say everything it needs. Those are the tier counts, the fallback order, the rule that skips the running harness's own CLI, the fallback policy, and, for each peer, its launch line and liveness check.
 
-For peers `PEERS.md` covers (today `codex` and `agy`), point at its sections instead of copying them, so a fix there reaches this machine. The section then sets only the counts and the order:
+For peers `PEERS.md` covers (it has a `## <cli>` section for them; `codex` and `agy` in the current release), point at those sections instead of copying them, so a fix there reaches this machine. First confirm the installed `pr-review` folder has a `PEERS.md` with that section; an older `pr-review` has none, and then the peer needs a full block. With only covered peers, the section sets just the counts and the order:
 
 ````markdown
 ## review-peers
@@ -61,9 +61,11 @@ A dead peer is replaced by the next available peer not yet launched, in this ord
 For each peer's launch line, placeholders, traps and liveness check, follow the `## agy` and `## codex` sections of `pr-review`'s built-in `PEERS.md`. Only the tier counts and the order above come from this section.
 ````
 
+The pointer sentence names only the covered peers the user kept. When the section also has its own peer blocks, end the sentence with "Every other peer is defined in its block below." in place of the last sentence.
+
 The user may raise standard to 2. To switch peers off, write `none` as the whole body.
 
-A peer `PEERS.md` does not cover gets its own `### <cli>` block in the section, after the lines above, with a model, a launch line and a liveness check. The placeholders are `PEERS.md`'s, which `pr-review` fills in before running a line; use these and no others:
+A peer `PEERS.md` does not cover, or a covered peer the user wants with a different model or flags, gets its own `### <cli>` block in the section, after the lines above, with a model, a launch line and a liveness check. The placeholders are `PEERS.md`'s, which `pr-review` fills in before running a line; use these and no others:
 
 | placeholder | `pr-review` fills in |
 |---|---|

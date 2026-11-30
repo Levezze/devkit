@@ -24,7 +24,7 @@ Rules:
 
       <!-- devkit:local — never commit -->
 
-Delete the sections you don't need. Every value below is an example.
+Delete the sections you don't need. Every value below is an example. The `review-peers` section points at `pr-review`'s built-in `PEERS.md`; if your `pr-review` folder has no `PEERS.md`, write each peer's launch line and liveness check out instead, as `share/workflow-setup.md` shows.
 
 ## docs
 
