@@ -241,14 +241,14 @@ This release installs the resolver only. No skill reads it yet: `write-a-prd` an
 | `/ask` | Answer questions without writing code |
 | `/ddd` | Design-Driven Development visual verification for UI work |
 | `/document` | Generate technical documentation via `documentation-scholar` |
-| `/domain-modeling` | Build and sharpen a project's glossary and ADRs |
 | `/documentation-pass` | Audit and update docs after meaningful codebase change |
+| `/domain-modeling` | Build and sharpen a project's glossary and ADRs |
 | `/e2e-playwright-test` | Run an LLM-guided Playwright smoke test |
 | `/evaluate` | Review an implementation and quiz the tradeoffs |
 | `/fix-pr-review` | Reconcile external PR reviews with your own review and apply warranted fixes |
 | `/git-commit` | Stage and commit changes with conventional commit messages |
-| `/grill-with-docs` | Grill a plan while recording ADRs and a glossary (runs `grilling` + `domain-modeling`) |
 | `/grill-me` | Stress-test a plan through a structured interview |
+| `/grill-with-docs` | Grill a plan while recording ADRs and a glossary (runs `grilling` + `domain-modeling`) |
 | `/handoff` | Write a handoff document for another team, repo, or agent |
 | `/improve-codebase-architecture` | Find module-deepening architecture improvements |
 | `/pr` | Create a clean pull request description and PR |
