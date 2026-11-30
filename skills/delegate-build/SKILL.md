@@ -114,17 +114,18 @@ Split the work, then let the **dependency structure** pick the cadence:
 **Never fire-all-then-review-once for dependent work** — a wrong turn in chunk 1 silently poisons
 chunks 2..N before you look.
 
-Before each delegation, save what the chunk's files contain now, because recovery has to restore
-that exact state, including your own uncommitted edits and tests. A `git status` snapshot is not
-enough: it records paths, not contents, so a file that was already modified looks the same after
-the coder edits it again.
+Before each delegation, checkpoint the chunk's files in git's index, so the coder's changes are
+exactly the unstaged diff on top of them:
 
 ```bash
-tar -cf /tmp/delegate-<slug>-chunk<N>.tar <the chunk's listed paths that exist now>
-git status --porcelain -uall > /tmp/delegate-<slug>-chunk<N>.status
+git add -- <the chunk's listed paths that exist now>   # skip if none exist yet
+git status --porcelain -uall                            # note it, to spot new paths later
 ```
 
-Listed paths that don't exist yet are the ones the coder creates. Delegate by spawning the coder
+The index holds the contents, including your own uncommitted edits and `--tdd` tests, so a file
+that was already modified still has a baseline. Listed paths that don't exist yet are the ones the
+coder creates; they show up as untracked. For a parallel fan-out, checkpoint every chunk's paths
+once, before spawning. Delegate by spawning the coder
 with the spec file path, the mode, the chunk, and the verification decision:
 
 > Implement chunk N of the spec at `/tmp/delegate-<slug>.md`, `<--tdd | --spec>` mode. Follow the
@@ -158,20 +159,24 @@ coder (it keeps its context) rather than spawning a new one.
 
 - **Two failed fixups on one chunk → take it over yourself.** More review rounds cost more than the
   delegation saved.
-- **The coder stopped early** (a spec gap, or it ran out of turns without a report): diff the
-  chunk's files against the tarball you saved before delegating it. Keep the edits that match the
-  spec. Restore the rest with `tar -xf /tmp/delegate-<slug>-chunk<N>.tar <path>`, never
-  `git checkout`, which would also discard work from before the delegation. Delete files the coder
-  created that don't match the spec. Also compare `git status --porcelain -uall` with the saved
-  status. A new path outside the chunk's list is this coder's drift and gets reverted, unless it is
-  on a sibling chunk's list in a parallel run: that is the sibling's work, not yours to revert. Then fix the spec and
-  re-delegate only the remainder.
+- **The coder stopped early** (a spec gap, or it ran out of turns without a report): read
+  `git diff -- <chunk paths>` and the untracked files on the chunk's list. Keep the edits that match
+  the spec. Restore the rest from the checkpoint with `git restore -- <path>` (it restores the
+  index copy, so your earlier work survives), and delete created files that don't match. Then fix
+  the spec and re-delegate only the remainder.
+- **Paths outside the chunk's list changed.** git shows that a path changed, not who changed it: it
+  may be the coder, a sibling coder, or the user. Revert only what you can confirm is this coder's
+  (its report or transcript names the edit). Report the rest to the user and leave it alone.
+
+When you accept a sequential chunk, `git add` its paths, which moves the checkpoint forward for the
+next chunk.
 
 ## Step 5 — Finish
 
 Once chunks pass review, run the full gates yourself: the spec's verification command, then the
 project's build and full test/e2e per its rules. Only when all are green, commit via the
-`git-commit` skill / `git-master` (the coder never commits).
+`git-commit` skill / `git-master` (the coder never commits). The index was only a checkpoint:
+check `git diff --cached --stat` before committing, and commit only the spec's files.
 
 ## Anti-patterns
 
