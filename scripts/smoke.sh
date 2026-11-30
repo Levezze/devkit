@@ -230,10 +230,11 @@ HOME="$SANDBOX" node -e "
 import('$REPO_ROOT/src/packages.js').then(async m => {
   const { installFiles } = await import('$REPO_ROOT/src/installer.js');
   const files = m.getFilesForPackages(['settings','agents','skills','plugins','shell'], ['claude','codex','cursor','antigravity']);
-  await installFiles(files);
+  const results = await installFiles(files);
+  if (results.failed > 0) { console.error(results.failed + ' file(s) failed to install'); process.exit(1); }
 });
-" > /dev/null
-pass "installer ran"
+" > /dev/null || fail "installer reported failed files"
+pass "installer ran with no failed files"
 
 echo
 echo "[4/9] Verify whole-directory skill symlinks"
@@ -273,6 +274,15 @@ for agent in git-master code-reviewer testing-wizard; do
   expected="$REPO_ROOT/claude/agents/$agent.md"
   [ "$target" = "$expected" ] || fail "Cursor $link → $target (expected $expected)"
 done
+
+for agent in $(ls "$REPO_ROOT/claude/agents" | sed 's/\.md$//'); do
+  link="$SANDBOX/.claude/agents/$agent.md"
+  [ -L "$link" ] || fail "$link is not a symlink (every claude/agents file must be registered in src/packages.js)"
+  target="$(readlink "$link")"
+  expected="$REPO_ROOT/claude/agents/$agent.md"
+  [ "$target" = "$expected" ] || fail "Claude $link → $target (expected $expected)"
+done
+[ ! -e "$SANDBOX/.cursor/agents/low-effort-coder.md" ] || fail "low-effort-coder is Claude-only but was installed for Cursor"
 
 for instructions in "$SANDBOX/CLAUDE.md" "$SANDBOX/.codex/AGENTS.md" "$SANDBOX/.cursor/AGENTS.md" "$SANDBOX/.cursor/CLAUDE.md" "$SANDBOX/.gemini/AGENTS.md"; do
   [ -L "$instructions" ] || fail "$instructions is not a symlink"

@@ -9,6 +9,7 @@
 ## Files
 - Change: `path` — <what changes at a high level>
 - Create: `path` — <what it is>
+- Delete: `path` — <why> (the coder deletes only files listed here)
 
 ## Contract (exact)
 - Signatures / types / schema shapes the code must match:

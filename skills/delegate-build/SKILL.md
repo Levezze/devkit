@@ -1,6 +1,6 @@
 ---
 name: delegate-build
-description: "Manager-and-coder implementation loop. The main agent (high effort) writes a tight spec and reviews; a low-effort subagent on the same model does the mechanical implementation, saving reasoning tokens without dropping capability. Use ONLY for voluminous-but-mechanical work behind a settled design — apply a known pattern across N files, scaffold, mechanical refactor, transcribe an agreed design. Modes: --tdd (manager writes failing tests, coder makes them green) and --spec (tight spec, coder implements). Not for exploratory, ambiguous, or judgment-heavy work."
+description: "Manager-and-coder implementation loop. The main agent (high effort) writes a tight spec and reviews; a low-effort subagent on the same model does the mechanical implementation, saving reasoning tokens without dropping capability. Use ONLY for voluminous-but-mechanical work behind a settled design — apply a known pattern across N files, scaffold, mechanical refactor, transcribe an agreed design. Modes: --tdd (manager writes failing tests, coder makes them green) and --spec (tight spec, coder implements). Not for exploratory, ambiguous, or judgment-heavy work. Claude Code only."
 ---
 
 # Delegate Build
@@ -33,19 +33,25 @@ The test: **if writing the spec costs as much as writing the code, don't delegat
 (delegation overhead > savings), or anything needing a design decision mid-implementation.
 
 > **Claude Code only.** The `effort`-pinned subagent and the Agent tool are Claude Code features.
-> On Codex/Cursor there is no low-effort worker to delegate to — this skill degrades to "manager
+> On Codex, Cursor and Antigravity there is no low-effort worker to delegate to — this skill degrades to "manager
 > implements directly." Don't try to fake the delegation elsewhere.
 
 ## Step 0 — Preconditions (check before writing any spec)
 
 - **Your own effort is high or xhigh.** Nothing in this skill raises it: you plan and review at
   whatever effort the session runs at. If the session is at low or medium effort, tell the user and
-  stop — a low-effort manager over a low-effort coder is the failure this skill exists to avoid.
-- **The `low-effort-coder` agent is installed** (`~/.claude/agents/low-effort-coder.md`, or it shows
-  in the Agent tool's list). It ships in devkit's `agents` package, separate from `skills`. If it is
-  missing, tell the user to install that package, or implement directly without delegating.
+  stop — a low-effort manager over a low-effort coder is the failure this skill exists to avoid. If
+  you cannot tell what effort the session runs at, ask the user before going on.
+- **The `low-effort-coder` agent is available:** it appears in the Agent tool's list of agent
+  types. That list is the real gate. If it is missing but `~/.claude/agents/low-effort-coder.md`
+  exists, Claude Code needs a restart to load it; if the file is missing too, the user needs devkit's
+  `agents` package, which ships separately from `skills`. Either way, tell the user, or implement
+  directly without delegating.
 
 ## Step 1 — Plan gate (blocking; you, at high effort)
+
+Steps 1–3 are one planning pass that ends in a single spec file: the checklist below, the mode
+(Step 2) and the chunks (Step 3). Nothing goes to a coder until all three are written.
 
 Produce a spec tight enough that implementation is mechanical. It must pass this checklist — if you
 can't fill it in, the task isn't ready: plan more, or don't delegate.
@@ -63,8 +69,14 @@ directory (not the project you are working in), is the checklist to fill in.
 
 ## Step 2 — Pick the mode
 
-- **`--tdd`** — you write the **failing tests** (the behavior contract) plus a thin spec; the coder
-  makes them green without touching the tests.
+- **`--tdd`** — you write the **failing tests** (the behavior contract) and the spec; the coder
+  makes them green without touching the tests. The tests replace per-file pseudo-diffs for
+  behaviour, so the spec can stay at file, signature and boundary level; the coder may choose
+  internals inside the named files as long as the result is a general implementation. Anything
+  else the tests and spec leave open is still a gap the coder reports.
+  - **Write each sequential chunk's tests just before you delegate that chunk,** not all up front.
+    In typed or compiled projects, tests that name symbols a later chunk creates break the build
+    for the chunk in progress.
   - **Watch each chunk's tests fail before handing it off.** Run the chunk's targeted command and
     confirm the intended assertion fails for the right reason. A test that already passes against
     the old code passes every later gate while proving nothing.
@@ -90,6 +102,10 @@ Split the work, then let the **dependency structure** pick the cadence:
   To fan out, either spawn multiple `low-effort-coder` agents at once, or use a `Workflow` with `agent(prompt, {agentType:
   'low-effort-coder'})`. Always name the agent type: an inline `{effort: 'low'}` agent is the
   default agent at low effort and never sees the coder's contract, tool limits or turn cap.
+  Disjoint files are not enough for verification: parallel coders running builds or the test suite
+  in one tree race on build output, caches, ports and test databases, and one coder's half-done
+  edit can break another's typecheck. Give parallel coders only file-local checks (one test file,
+  one lint target), and run the shared build and suite yourself after the fan-out.
   Then review the merged result.
 
 **Never fire-all-then-review-once for dependent work** — a wrong turn in chunk 1 silently poisons
@@ -97,9 +113,10 @@ chunks 2..N before you look.
 
 Delegate by spawning the coder with the spec file path + the mode + the specific chunk:
 
-> Implement chunk N of the spec at `/tmp/delegate-<slug>.md`, `--tdd` mode. Follow the contract in
-> your agent definition: exactly the spec, don't touch tests, stop-and-report on ambiguity, no
-> commits. Report edits as file:line and the verification command you ran.
+> Implement chunk N of the spec at `/tmp/delegate-<slug>.md`, `<--tdd | --spec>` mode. Follow the
+> contract in your agent definition: exactly the spec, stop-and-report on ambiguity, no commits.
+> (`--tdd`: the tests are frozen. `--spec`: write tests only where the spec asks.) Report edits as
+> file:line and the verification command you ran.
 
 ## Step 4 — Review gate (you, at high effort; NON-optional)
 
@@ -118,13 +135,20 @@ For each returned chunk, check the diff against the spec:
   targeted command; the full-suite command is the final gate in Step 5.
 
 On drift, re-instruct cheaply: point the coder at the *specific* deviation ("line 42 hardcodes the
-return; implement the general case") rather than re-explaining the whole task.
+return; implement the general case") rather than re-explaining the whole task. Continue the same
+coder (it keeps its context) rather than spawning a new one.
+
+- **Two failed fixups on one chunk → take it over yourself.** More review rounds cost more than the
+  delegation saved.
+- **The coder stopped early** (a spec gap, or it ran out of turns without a report): read
+  `git diff` first. Keep the edits that match the spec, revert the rest, fix the spec, then
+  re-delegate only the remainder.
 
 ## Step 5 — Finish
 
-Once chunks pass review and the full verification is green **by your own run**, commit via the
-`git-commit` skill / `git-master` (the coder never commits). Then the usual gates — the project's
-build, full test/e2e per its rules — before declaring done.
+Once chunks pass review, run the full gates yourself: the spec's verification command, then the
+project's build and full test/e2e per its rules. Only when all are green, commit via the
+`git-commit` skill / `git-master` (the coder never commits).
 
 ## Anti-patterns
 

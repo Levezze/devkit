@@ -25,6 +25,9 @@ not a human-facing summary.
 
 - **Never touch the tests.** They are the behavior contract. Make them pass by implementing real
   behavior in the source.
+- **Internals are yours inside the named files.** The tests fix the behaviour, so a helper name or a
+  loop shape the spec doesn't mention is not a gap. A new file, a changed signature or a contract
+  the tests don't pin down still is: stop and report.
 - **Anti-gaming — this is a hard rule.** Making tests green by any of these is a FAILURE, not a pass:
   - hardcoding the expected output the test asserts on
   - special-casing the specific inputs the tests use

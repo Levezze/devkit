@@ -233,6 +233,7 @@ This release installs the resolver only. No skill reads it yet: `write-a-prd` an
 | `documentation-scholar` | Technical documentation writing |
 | `api-planner` | API research and integration planning |
 | `senior-interviewer` | Mock technical interviews |
+| `low-effort-coder` | Low-effort implementer that `/delegate-build` hands a tight spec to (Claude Code only) |
 
 ## Included Skills
 
@@ -240,6 +241,7 @@ This release installs the resolver only. No skill reads it yet: `write-a-prd` an
 |-------|--------------|
 | `/ask` | Answer questions without writing code |
 | `/ddd` | Design-Driven Development visual verification for UI work |
+| `/delegate-build` | Plan and review at high effort while a low-effort coder implements (Claude Code only) |
 | `/document` | Generate technical documentation via `documentation-scholar` |
 | `/documentation-pass` | Audit and update docs after meaningful codebase change |
 | `/e2e-playwright-test` | Run an LLM-guided Playwright smoke test |
