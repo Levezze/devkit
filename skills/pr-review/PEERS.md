@@ -71,7 +71,7 @@ Prints nothing for a live run. Older codex releases exit 0 on the measured failu
 ## agy
 
 ```bash
-cd "<worktree>" && agy -p "Perform a read-only PR review of this branch against <base> (run git diff <base>...HEAD and read touched files in full). Do NOT edit any files or run mutating commands. Apply the review rubric in <rubric>; intent sources: <intent>. Flag bugs, regressions, edge cases, architectural/test smells, and missing coverage with file:line references and severity. Begin your answer with one line: 'Reviewed HEAD: ' then the output of git rev-parse HEAD. Before the verdict, give the rubric's Intent conformance and Questions blocks. End with a line 'Verdict: PASS' or 'Verdict: FAIL', optionally followed by ' — ' and the basis." \
+cd "<worktree>" && agy -p "Perform a read-only PR review of this branch against <base> (run git diff <base>...<head>, then read each touched file in full as a blob, git show <head>:<path>, only when git ls-tree <head> shows mode 100644 or 100755; never open a touched path on disk, since a symlink there can point anywhere). Do NOT edit any files or run mutating commands. Apply the review rubric in <rubric>; intent sources: <intent>. Flag bugs, regressions, edge cases, architectural/test smells, and missing coverage with file:line references and severity. Begin your answer with one line: 'Reviewed HEAD: ' then the output of git rev-parse HEAD. Before the verdict, give the rubric's Intent conformance and Questions blocks. End with a line 'Verdict: PASS' or 'Verdict: FAIL', optionally followed by ' — ' and the basis." \
   --model gemini-4-neon-high --effort high --mode plan --sandbox --dangerously-skip-permissions \
   > "<output-file>" 2>&1; printf '\ndevkit-exit: %s\n' "$?" >> "<output-file>"
 ```

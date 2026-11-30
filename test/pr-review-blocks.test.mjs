@@ -157,6 +157,22 @@ for (const sh of shells) {
     assert.match(index, /\tdocs\/plans\/x\/questions\.md\n/, index);
   });
 
+  test(`${sh}: step 5 copies touched regular files from the PR head and never follows a symlink`, () => {
+    const f = fixture();
+    assert.doesNotMatch(setup(f, sh, f.wt), /STOP/);
+    fs.writeFileSync(path.join(f.wt, 'b'), 'edited in the checkout\n');
+    const out = runScript(f, sh, 'files.sh', fill(stepBlock(review, '5. **Read the diff in full**', '6. **Sub-agent audit**'), f), f.wt);
+    const index = fs.readFileSync(path.join(f.run, 'head/index'), 'utf8');
+    const copies = Object.fromEntries(index.trim().split('\n').map((l) => l.split('\t').reverse()));
+    assert.equal(fs.readFileSync(copies.b, 'utf8'), 'b\n', 'read from the PR head, not the checkout');
+    assert.ok(copies[HOSTILE_FILE], index);
+    assert.ok(!copies['docs/plans/x/design.md'], 'a symlink is never copied');
+    assert.ok(!copies['moved-old.txt'], 'a deleted file has nothing to read');
+    assert.match(out, /^from the diff only \(mode 120000\): docs\/plans\/x\/design\.md$/m, out);
+    for (const copy of Object.values(copies)) assert.ok(copy.startsWith(path.join(f.run, 'head/')) && !/[$`"\\]/.test(copy), copy);
+    assert.ok(!pwned(f));
+  });
+
   test(`${sh}: the file-size gate reads the pinned diff, not the checkout, and survives hostile names`, () => {
     const f = fixture();
     assert.doesNotMatch(setup(f, sh, f.wt), /STOP/);
