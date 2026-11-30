@@ -58,7 +58,7 @@ The second grill, now that the user has read the map and the code plan and walkt
 The slice design almost always teaches the plan something: a story split, an outcome sharpened, a scope line moved. Before anything is published, bring every contract in line with the design:
 
 1. **PRD.** Edit `prd.md` in place with the *revised from* marker, and list each edit in design §3.n.10. A new story takes the next free US-id; a dropped one is struck through, never renumbered.
-2. **Slices.** Edit this slice's `slice.md` (what to build, acceptance criteria, stories addressed, the *Tier* line: the deepest unit tier, HITL if any unit is, and a `Design:` link to `design.md` under *What to build*) to match, and its roadmap row's *Stories*. A story that moved to or from another slice is edited in that slice's `slice.md` and row too; if that slice is already `designed`, set its status to `needs redesign (D-n)`, so nobody builds its old units and resume sends it back here. Never move a story into a `done` or `dropped` slice: it gets a new follow-up slice. A story moving into or out of an `in progress` slice needs the user's go-ahead (a D) and that slice's build plan revised. List every slice file touched in §3.n.10.
+2. **Slices.** Edit this slice's `slice.md` (what to build, acceptance criteria, stories addressed, the *Tier* line: the deepest unit tier, HITL if any unit is, and a `Design:` link to `design.md` under *What to build*) to match, and its roadmap row's *Stories*. A story that moved to or from another slice is edited in that slice's `slice.md` and row too; if that slice is already `designed`, set its status to `needs redesign (D-n)`, so nobody builds its old units and resume sends it back here. Never move a story into or out of a `done` or `dropped` slice: the changed requirement goes in a new follow-up slice. A story moving into or out of an `in progress` slice needs the user's go-ahead (a D) and that slice's build plan revised. List every slice file touched in §3.n.10.
 3. **Owners.** Recheck that every in-scope US-id still has a slice, is frozen, is out of scope, or (XL) sits in `destination.md` §2.3 Not yet specified. A story left without one becomes a Q, asked before step 5. Every US-id now in this slice's `slice.md` is carried by a unit in §3.n.9, walked if that unit is in the *Walk* scope.
 
 Then cold-read the slice folder and show the checkpoint card ([`shared/rounds.md`](shared/rounds.md)).
@@ -75,5 +75,5 @@ A lookup printing `none` or the default → nothing to do for it; say so on the 
 
 ## 6. Close
 
-1. Update README §0.1 so a cold reader can continue: the next action (build `U<n>.1`, or the next slice to design), and who or what it waits on.
+1. Update README §0.1 so a cold reader can continue: the next action (build `U<n>.1` for a newly designed slice, the existing next unfinished unit for an `in progress` one, or the next slice to design), and who or what it waits on.
 2. Report the Ds made this session and every file written, and the ignore line if the opening added one.

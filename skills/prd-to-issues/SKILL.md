@@ -18,7 +18,7 @@ Each `../<skill>/` path is relative to this skill's real directory: resolve it w
 
 ### 1. Locate the PRD
 
-Ask the user where the PRD is: a `prd.md` path or plan folder, or a link to a published PRD. A published PRD made by `write-a-prd` is a short view linking to its `prd.md`: follow the link and use that file and its plan folder. Only a published PRD with no such link is the PRD itself; read it with the tool the link belongs to, including its comments.
+Ask the user where the PRD is: a `prd.md` path or plan folder, a link to a published PRD, or a PRD already in the conversation or pasted (as with `docs: none` and no publishing). A published PRD made by `write-a-prd` is a short view linking to its `prd.md`: follow the link and use that file and its plan folder. Only a published PRD with no such link is the PRD itself; read it with the tool the link belongs to, including its comments.
 
 The slices go in the PRD's plan folder. A PRD outside any plan folder gets one, found as [`../write-a-prd/SKILL.md`](../write-a-prd/SKILL.md) step 5 does.
 
@@ -63,7 +63,7 @@ Iterate until the user approves the breakdown.
 
 ### 5. Write the slice files
 
-- Standalone: run `~/.config/devkit/bin/devkit-config docs` first, wherever the PRD lives. With `none`, show each slice in the conversation instead of writing files. Otherwise create `slices/S<n>-<name>/slice.md` per approved slice, numbered in dependency order: a `# S<n> <title>` line (the issue's title), then the body template below.
+- Standalone: run `~/.config/devkit/bin/devkit-config docs` first, wherever the PRD lives; exit 2 → stop and show the error. Only exit 0 with a body of `none` means no files: show each slice in the conversation instead of writing files. Otherwise create `slices/S<n>-<name>/slice.md` per approved slice, numbered in dependency order: a `# S<n> <title>` line (the issue's title), then the body template below.
 - From a plan: the files exist. Check each against the template; report a missing part, and never invent one. When `prd.md` now has a `Published:` line, put that link under *Parent PRD*.
 
 <issue-template>
