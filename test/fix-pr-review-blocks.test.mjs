@@ -141,6 +141,14 @@ for (const sh of shells) {
     assert.ok(!pwned(f));
   });
 
+  // The list is one name per line, so a name holding a newline would be read as two names, and
+  // either half could be another file. Such a name is refused rather than split.
+  test(`${sh}: the commit stops when a changed file's name holds a newline`, () => {
+    const { f, out, before } = commit(sh, ['b'], (f) => fs.writeFileSync(path.join(f.wt, 'b\nq.txt'), 'n\n'));
+    assert.match(out, /STOP: .*newline/, out);
+    assert.equal(f.git(f.wt, 'rev-parse', 'HEAD'), before);
+  });
+
   test(`${sh}: the commit stops when something else is already staged`, () => {
     const { f, out, before } = commit(sh, ['b'], (f) => f.git(f.wt, 'add', 'other'));
     assert.match(out, /STOP: /, out);

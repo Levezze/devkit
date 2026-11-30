@@ -161,18 +161,19 @@ If any gate fails, fix the failure (root cause, not by neutering the test) and r
 
 ### 7. Commit
 
-Use the **`/git-commit` skill** (which dispatches the `git-master` subagent) for the message. One commit covering this review round, limited to the files you changed. Their names can come from the PR, so they never go into a command line: write them, one per line, into a new file from `mktemp` with your file-writing tool (`<list>`), and the message into another (`<msg>`). Then commit through this one call, which turns the list NUL-delimited (git reads a line starting with `"` as a quoted name otherwise) and stops if anything else is already staged:
+Use the **`/git-commit` skill** (which dispatches the `git-master` subagent) for the message. One commit covering this review round, limited to the files you changed. Their names can come from the PR, so they never go into a command line: write them, one per line, into a new file from `mktemp` with your file-writing tool (`<list>`), and the message into another (`<msg>`). Then commit through this one call, which turns the list NUL-delimited (git reads a line starting with `"` as a quoted name otherwise), stops if any changed or new file's name holds a newline (the list would read it as two names), and stops if anything else is already staged:
 
 ```bash
 LIST="<list>"; tr '\n' '\0' < "$LIST" > "$LIST.nul"
-if [ -n "$(git diff --cached --name-only)" ]; then echo "STOP: something else is already staged:"; git diff --cached --name-only
+if [ "$(git status --porcelain -z --untracked-files=all | tr -cd '\n' | wc -c)" -ne 0 ]; then echo "STOP: a changed file's name holds a newline, which the list can't name"
+elif [ -n "$(git diff --cached --name-only)" ]; then echo "STOP: something else is already staged:"; git diff --cached --name-only
 else
   GIT_LITERAL_PATHSPECS=1 git add --pathspec-from-file="$LIST.nul" --pathspec-file-nul &&
   GIT_LITERAL_PATHSPECS=1 git commit -q --pathspec-from-file="$LIST.nul" --pathspec-file-nul -F "<msg>"
 fi
 ```
 
-A `STOP` → ask the user about what was staged. The plan's questions file (`README.md` or `questions.md`) is included only when you wrote to it (see **Open questions are not findings**). Conventional commit format. No AI watermarks, no `Co-Authored-By: Claude` lines, no bot attributions. Match the branch prefix to the commit prefix (`fix/*` → `fix:`, `feat/*` → `feat:`).
+A `STOP` → ask the user: about what was staged, or how to commit a file whose name holds a newline (by hand, or rename it first). The plan's questions file (`README.md` or `questions.md`) is included only when you wrote to it (see **Open questions are not findings**). Conventional commit format. No AI watermarks, no `Co-Authored-By: Claude` lines, no bot attributions. Match the branch prefix to the commit prefix (`fix/*` → `fix:`, `feat/*` → `feat:`).
 
 Commit message body should reference the review round and the load-bearing fixes — not enumerate every line touched. Example body line: `Addresses Codex + self-review on PR #N: dedup snapshot lookup, plug missing 404 path, add cascade-cycle test.`
 
