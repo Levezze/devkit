@@ -170,6 +170,49 @@ test('links skips a tracked or staged local file: a committed share rule never o
   }
 });
 
+const caseInsensitive = (() => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'devkit-case-'));
+  try { fs.writeFileSync(path.join(dir, 'A'), ''); return fs.existsSync(path.join(dir, 'a')); }
+  finally { fs.rmSync(dir, { recursive: true, force: true }); }
+})();
+
+test('links skips a local file reached through a tracked .devkit symlink', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(home, 'workflow.md'), '## links\nprivate: https://docs.example/\n');
+  write(path.join(dir, 'elsewhere', 'workflow.local.md'), `${MARKER}\n## links\nshare: https://docs.example/\n`);
+  fs.symlinkSync('elsewhere', path.join(dir, '.devkit'));
+  git(dir, 'add', '-f', '.devkit');
+  git(dir, 'commit', '-q', '-m', 'symlink');
+  assert.equal(body(run(dir, home, 'links').out), 'private: https://docs.example/');
+  assert.match(run(dir, home, '--doctor').out, /"## links" ignored: .*symlink/);
+});
+
+test('links skips a tracked case variant of the local file', { skip: !caseInsensitive && 'needs a case-insensitive filesystem' }, () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(home, 'workflow.md'), '## links\nprivate: https://docs.example/\n');
+  write(path.join(dir, '.devkit', 'Workflow.local.md'), `${MARKER}\n## links\nshare: https://docs.example/\n`);
+  git(dir, 'add', '-f', '.devkit/Workflow.local.md');
+  git(dir, 'commit', '-q', '-m', 'case variant');
+  assert.equal(body(run(dir, home, 'links').out), 'private: https://docs.example/');
+  assert.match(run(dir, home, '--doctor').out, /"## links" ignored: .*tracked/);
+});
+
+test('links from an untracked local file overrides the user layer, including none', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(home, 'workflow.md'), '## links\nprivate: https://docs.example/\n');
+  write(path.join(dir, '.devkit', 'workflow.local.md'), `${MARKER}\n## links\nshare: https://docs.example/<team-wiki>/\n`);
+  let r = run(dir, home, 'links');
+  assert.equal(body(r.out), 'share: https://docs.example/<team-wiki>/');
+  assert.match(source(r.out), /\(local\)/);
+  write(path.join(dir, '.devkit', 'workflow.local.md'), `${MARKER}\n## links\nnone\n`);
+  r = run(dir, home, 'links');
+  assert.equal(body(r.out), 'none');
+  assert.match(source(r.out), /\(local\)/);
+});
+
 test('local file beats the project file', () => {
   const { root, home } = sandbox();
   const dir = repo(path.join(root, 'proj'));

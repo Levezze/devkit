@@ -76,4 +76,4 @@ A lookup printing `none` or the default → nothing to do for it; say so on the 
 ## 6. Close
 
 1. Update README §0.1 so a cold reader can continue: the next action (build `U<n>.1` for a newly designed Now slice whose blockers are done and whose not-before date has passed, otherwise the specific wait or the next eligible slice; the existing next unfinished unit for an `in progress` one, or the next slice to design), and who or what it waits on.
-2. Report the Ds made this session and every file written, and the ignore line if the opening added one.
+2. Report the Ds made this session, every file written, and every ignore line the run added (maps, `links.local.md`, `workflow.local.md`).

@@ -68,9 +68,9 @@ Each runs `devkit-config publish`. With the default, nothing leaves the folder.
 
 ## 6. Tracking
 
-Run `~/.config/devkit/bin/devkit-config tracking` and follow [`../plan-implementation/shared/views.md`](../plan-implementation/shared/views.md), which sets per-plan or per-slice items: run its *a slice is drafted* row for each slice, updating the linked item when the *Tracker* cell is filled and creating one only when it is empty.
+Run `~/.config/devkit/bin/devkit-config tracking` and follow [`../plan-implementation/shared/views.md`](../plan-implementation/shared/views.md), which sets per-plan or per-slice items: per slice, run its *a slice is drafted* row for each slice; per plan, its *each checkpoint and close* row. Update the item the cell or the library names, and create one only when neither has it.
 
 ## 7. Close
 
 1. Update README §0.1 so a cold reader can continue: the next action is `/plan-implementation <plan> S<first Now slice>`, or with no Now slice the decision that makes one (a promotion, a date, an XL fog question), and who or what it waits on.
-2. Report the Ds made this session, every file written, and the ignore line if the opening added one.
+2. Report the Ds made this session, every file written, and every ignore line the run added (maps, `links.local.md`, `workflow.local.md`).

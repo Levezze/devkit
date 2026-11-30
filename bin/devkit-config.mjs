@@ -29,16 +29,35 @@ const LOCAL_FILE = 'workflow.local.md';
 const PROJECT_FILE = 'workflow.md';
 const MACHINE_ONLY = new Set(['links']);
 // Why a layer may not decide a machine-only section: the committed project file, or a local
-// file that is tracked or staged (it ships with the repo too). Fails closed: if git can't say,
-// the local file is skipped.
+// file that could ship with the repo: tracked or staged under any case variant, a `.devkit`
+// that is a symlink, or a real path other than its literal one. Fails closed: if git or the
+// filesystem can't say, the local file is skipped.
 function untrusted(layer) {
   if (layer.label === 'project') return 'machine-only section';
   if (!layer.label.startsWith('local') || !layer.git) return null;
-  if (layer.tracked === undefined) {
-    const r = spawnSync('git', ['ls-files', '--error-unmatch', '--', layer.file], { cwd: path.dirname(path.dirname(layer.file)), stdio: 'ignore' });
-    layer.tracked = r.error || r.status !== 1;
+  if (layer.distrust === undefined) layer.distrust = checkLocal(layer.file);
+  return layer.distrust;
+}
+function checkLocal(file) {
+  const devkit = path.dirname(file);
+  const root = path.dirname(devkit);
+  try {
+    if (fs.lstatSync(devkit).isSymbolicLink()) return `${devkit} is a symlink`;
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    return `cannot check ${devkit}: ${error.message}`;
   }
-  return layer.tracked ? `${layer.file} is tracked` : null;
+  const r = spawnSync('git', ['ls-files', '-z', '--', ':(icase).devkit'], { cwd: root, encoding: 'utf8' });
+  if (r.error || r.status !== 0) return `cannot ask git whether ${file} is tracked`;
+  const hit = r.stdout.split('\0').some(f => ['.devkit', `.devkit/${LOCAL_FILE}`].includes(f.toLowerCase()));
+  if (hit) return `${file} is tracked`;
+  try {
+    const expected = path.join(fs.realpathSync.native(root), '.devkit', LOCAL_FILE);
+    if (fs.realpathSync.native(file) !== expected) return `${file} resolves to another path`;
+  } catch (error) {
+    if (error.code !== 'ENOENT') return `cannot check ${file}: ${error.message}`;
+  }
+  return null;
 }
 const skipped = (layer, name) => MACHINE_ONLY.has(name) && untrusted(layer) !== null;
 

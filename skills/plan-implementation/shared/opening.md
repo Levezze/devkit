@@ -105,7 +105,7 @@ Write them into `prd.md` §1.1–§1.5 from [`../../write-a-prd/prd-template.md`
 
 ## 4. Context map
 
-A **context map** shows the reader the code this plan touches, macro to micro, so they can ask informed questions before the second grill. It is a snapshot, so it is the one plan file that is never committed.
+A **context map** shows the reader the code this plan touches, macro to micro, so they can ask informed questions before the second grill. It is a snapshot, so like the link library it is never committed.
 
 - **Name:** `<plan>/<slug>.map.md` for the whole plan (macro), `<plan>/slices/S<n>-<name>/S<n>.map.md` for one slice (micro). `plan-implementation` entered directly writes only the micro map.
 - **Always local.** A map never goes to a hosted docs service: its code excerpts would be published there. When the plan folder is hosted, write maps to the same layout under `docs/plans/<type>/<slug>/` in the repo that owns the work, and record that path in README §0.8 so the pause and resume find them.

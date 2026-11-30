@@ -31,13 +31,13 @@ If the chosen file exists, read it whole: this run is an edit pass, per the refe
 
 ## 3. Interview
 
-Go section by section: `docs`, `tracking`, `publish`, `review-rules`, then `review-peers` only when this project needs different peers from the machine's. For each:
+Go section by section: `docs`, `tracking`, `publish`, `review-rules`, `links` for the personal file only (never offer it for the committed file, which the resolver ignores for it), then `review-peers` only when this project needs different peers from the machine's. For each:
 
 1. Run `~/.config/devkit/bin/devkit-config <section>` and tell the user what it resolves to today and from which file.
 2. Offer the shapes from the reference, then take the user's own words.
 3. The answer is one of: a value; `none`, switching the section off for this project even when a lower layer sets it; or left out, falling through to the next layer that sets it. For a left-out section, tell the user the reference's layer order rather than naming a file: the resolver shows only the current winner, so it cannot say what is underneath a section this file already sets. Step 5's doctor run shows where the section resolves once the file is written.
 
-Done when each of the five sections has one of those three answers.
+Done when each section offered has one of those three answers.
 
 ## 4. Plan the ignores
 

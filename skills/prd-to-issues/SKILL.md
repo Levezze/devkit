@@ -20,7 +20,7 @@ Each `../<skill>/` path is relative to this skill's real directory: resolve it w
 
 Ask the user where the PRD is: a `prd.md` path or plan folder, a link to a published PRD, or a PRD already in the conversation or pasted (as with `docs: none` and no publishing). A published PRD made by `write-a-prd` is a short view linking to its `prd.md`: follow the link and use that file and its plan folder. Only a published PRD with no such link is the PRD itself; read it with the tool the link belongs to, including its comments.
 
-The slices go in the PRD's plan folder. A PRD outside any plan folder gets one, found as [`../write-a-prd/SKILL.md`](../write-a-prd/SKILL.md) step 5 does.
+The slices go in the PRD's plan folder. A PRD outside any plan folder gets one, found as [`../write-a-prd/SKILL.md`](../write-a-prd/SKILL.md) step 5 does. A PRD link the user gave goes in that folder's `links.local.md` under `PRD` ([`../plan-implementation/shared/plan-folder.md`](../plan-implementation/shared/plan-folder.md) *Link library*) before step 5 writes any `slice.md`.
 
 ### 2. Explore the codebase (optional)
 
@@ -69,7 +69,7 @@ Iterate until the user approves the breakdown.
 <issue-template>
 ## Parent PRD
 
-<`PRD` when the PRD is published (its link is in the link library; a published body shows the link itself), otherwise the path to prd.md>
+<`PRD` when the PRD is published (its link is in the link library; a published body shows the link itself only on the same destination or when cleared for sharing, else the path), otherwise the path to prd.md>
 
 ## What to build
 
