@@ -44,11 +44,8 @@ if (command === 'print') {
 if (!['apply', 'remove'].includes(command) || !file) die(USAGE);
 
 const target = path.resolve(file);
-let symlinkTarget = null;
-const confirmSymlink = async (_link, real) => {
-  symlinkTarget = real;
-  return flags.has('--through-symlink');
-};
+// Asked only when a write is due, so a current file behind a link exits 0 without the flag.
+const confirmSymlink = async () => flags.has('--through-symlink');
 
 if (command === 'apply' && flags.has('--local')) {
   if (fs.existsSync(target) || isLink(target)) die(`--local only creates a new file, and ${target} exists. Write the section without --local, or pick another file.`);
@@ -69,8 +66,8 @@ switch (result.status) {
     console.log(`${result.status}: ${result.path}${result.empty ? ' (now empty)' : ''}`);
     process.exit(0);
   case 'skipped-symlink':
-    if (!symlinkTarget) die(`${target} is a symlink to a missing file`);
-    console.error(`devkit-section: ${target} is a symlink to ${symlinkTarget}, which may sit inside a git repo.`);
+    if (!result.resolved) die(result.message);
+    console.error(`devkit-section: ${target} is a symlink to ${result.resolved}, which may sit inside a git repo.`);
     console.error('Ask the user; on yes, re-run with --through-symlink to change that file.');
     process.exit(3);
   case 'legacy-link':

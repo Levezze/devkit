@@ -684,8 +684,8 @@ install_ai_config() {
     return 0
   fi
 
-  # Delegate to install.js — handles symlinks for skills/agents/CLAUDE.md,
-  # AGENTS.md, and copied settings files for the selected environments.
+  # Delegate to install.js — symlinks skills/agents, adds the devkit workflow
+  # section to CLAUDE.md/AGENTS.md, and copies settings files for the selected environments.
   if ! command -v node &> /dev/null; then
     print_warning "node not found — cannot run install.js. Install Node.js first."
     return 1

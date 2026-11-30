@@ -67,10 +67,11 @@ export function renderBody(body, url) {
   if (!url) return text;
   const source = `Source and updates: ${url}`;
   const ls = text.split('\n');
-  const h = ls.findIndex(l => /^#{1,6}\s/.test(l));
-  if (h === -1) return `${source}\n\n${text}`;
+  // Only a heading that opens the section is its heading; one further down is not.
+  const h = ls.findIndex(l => l.trim() !== '');
+  if (h === -1 || !/^#{1,6}\s/.test(ls[h])) return `${source}\n\n${text.replace(/^\n+/, '')}`;
   const rest = ls.slice(h + 1).join('\n').replace(/^\n+/, '');
-  return [...ls.slice(0, h + 1), '', source, ...(rest ? ['', rest] : [])].join('\n');
+  return [ls[h], '', source, ...(rest ? ['', rest] : [])].join('\n');
 }
 
 function block(id, body, url) {
@@ -102,11 +103,13 @@ export function removeSection(text, id) {
 // ── repository URL ───────────────────────────────────────────────────────────
 
 // An https web URL for a repository, or null. Never a local path, never userinfo.
-export function normalizeRepoUrl(raw) {
+// `shorthand` accepts npm's `owner/repo` and `github:owner/repo`, which only package.json uses;
+// anywhere else that shape is a relative local path.
+export function normalizeRepoUrl(raw, { shorthand: allowShorthand = false } = {}) {
   if (typeof raw !== 'string') return null;
   let s = raw.trim();
   if (!s) return null;
-  const shorthand = /^(?:github:)?([\w.-]+)\/([\w.-]+)$/.exec(s);
+  const shorthand = allowShorthand && /^(?:github:)?([\w.-]+)\/([\w.-]+)$/.exec(s);
   if (shorthand && !shorthand[1].startsWith('.')) {
     return `https://github.com/${shorthand[1]}/${shorthand[2].replace(/\.git$/, '')}`;
   }
@@ -133,7 +136,7 @@ function gitOrigin(rootDir) {
 export function resolveRepoUrl({ packageJson, originUrl }) {
   const repo = packageJson?.repository;
   const fromPackage = typeof repo === 'string' ? repo : repo?.url;
-  if (fromPackage) return normalizeRepoUrl(fromPackage);
+  if (fromPackage) return normalizeRepoUrl(fromPackage, { shorthand: true });
   try { return normalizeRepoUrl(originUrl()); } catch { return null; }
 }
 
@@ -148,20 +151,25 @@ export function repoUrlFor(rootDir) {
 
 // ── files ────────────────────────────────────────────────────────────────────
 
-// A link an older devkit made: the whole instruction file was a symlink to claude/CLAUDE.md.
-// Writing through it would edit devkit's own personal instructions, so it is only reported.
+// A link an older devkit made: the whole instruction file was a symlink to claude/CLAUDE.md in a
+// devkit checkout (install.js and src/packages.js beside claude/). Writing through it would edit
+// devkit's own personal instructions, so it is only reported. A link to any other
+// claude/CLAUDE.md is the user's, and an ordinary symlink.
 export function isLegacyDevkitLink(file) {
   try {
     if (!fs.lstatSync(file).isSymbolicLink()) return false;
-    const target = path.resolve(path.dirname(file), fs.readlinkSync(file));
-    return target.split(path.sep).slice(-2).join('/') === 'claude/CLAUDE.md';
+    const real = fs.realpathSync(file);
+    if (real.split(path.sep).slice(-2).join('/') !== 'claude/CLAUDE.md') return false;
+    const checkout = path.dirname(path.dirname(real));
+    return fs.existsSync(path.join(checkout, 'install.js')) && fs.existsSync(path.join(checkout, 'src', 'packages.js'));
   } catch {
     return false;
   }
 }
 
-// Where to write, or a result that stops here. A symlink is followed only on a yes.
-async function target(file, confirmSymlink) {
+// Where the bytes live, or a result that stops here. Nothing is asked yet: a symlink is
+// followed for reading, and the caller asks only when a write is due.
+function resolveTarget(file) {
   let st;
   try { st = fs.lstatSync(file); } catch { return { path: file, missing: true }; }
   if (st.isSymbolicLink()) {
@@ -173,16 +181,24 @@ async function target(file, confirmSymlink) {
     if (!fs.statSync(real).isFile()) {
       return { stop: { status: 'failed', path: file, message: `${file} links to ${real}, which is not a regular file` } };
     }
-    if (!(await confirmSymlink(file, real))) return { stop: { status: 'skipped-symlink', path: file, resolved: real } };
-    return { path: real };
+    return { path: real, link: file };
   }
   if (!st.isFile()) return { stop: { status: 'failed', path: file, message: `${file} is not a regular file` } };
   return { path: file };
 }
 
+// Write `text` to the target, asking first when it is reached through a symlink.
+async function write(t, text, confirmSymlink) {
+  if (t.link && !(await confirmSymlink(t.link, t.path))) {
+    return { status: 'skipped-symlink', path: t.link, resolved: t.path };
+  }
+  fs.writeFileSync(t.path, text);
+  return null;
+}
+
 // statuses: created | updated | unchanged | skipped-symlink | legacy-link | failed
 export async function applySectionToFile(file, { id, body, url, confirmSymlink }) {
-  const t = await target(file, confirmSymlink);
+  const t = resolveTarget(file);
   if (t.stop) return t.stop;
   try {
     if (t.missing) {
@@ -194,8 +210,7 @@ export async function applySectionToFile(file, { id, body, url, confirmSymlink }
     const before = fs.readFileSync(t.path, 'utf8');
     const after = upsertSection(before, id, body, url);
     if (after === before) return { status: 'unchanged', path: t.path };
-    fs.writeFileSync(t.path, after);
-    return { status: 'updated', path: t.path };
+    return (await write(t, after, confirmSymlink)) ?? { status: 'updated', path: t.path };
   } catch (error) {
     return { status: 'failed', path: file, message: `${t.path}: ${error.message}` };
   }
@@ -203,15 +218,14 @@ export async function applySectionToFile(file, { id, body, url, confirmSymlink }
 
 // statuses: removed | absent | skipped-symlink | legacy-link | failed
 export async function removeSectionFromFile(file, { id, confirmSymlink }) {
-  const t = await target(file, confirmSymlink);
+  const t = resolveTarget(file);
   if (t.stop) return t.stop;
   if (t.missing) return { status: 'absent', path: file };
   try {
     const before = fs.readFileSync(t.path, 'utf8');
     const { text, removed } = removeSection(before, id);
     if (!removed) return { status: 'absent', path: t.path };
-    fs.writeFileSync(t.path, text);
-    return { status: 'removed', path: t.path, empty: text === '' };
+    return (await write(t, text, confirmSymlink)) ?? { status: 'removed', path: t.path, empty: text === '' };
   } catch (error) {
     return { status: 'failed', path: file, message: `${t.path}: ${error.message}` };
   }

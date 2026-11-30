@@ -126,6 +126,9 @@ test('a body carrying a marker line is refused', () => {
 test('the source line goes under the first heading, or on top when there is none', () => {
   assert.equal(renderBody('## H\n\ntext\n', URL), `## H\n\nSource and updates: ${URL}\n\ntext`);
   assert.equal(renderBody('no heading\n', URL), `Source and updates: ${URL}\n\nno heading`);
+  // A heading further down is not the section's heading: the line stays on top.
+  assert.equal(renderBody('intro prose\n\n## Later\n\ntext\n', URL), `Source and updates: ${URL}\n\nintro prose\n\n## Later\n\ntext`);
+  assert.equal(renderBody('\n\n## H\ntext\n', URL), `## H\n\nSource and updates: ${URL}\n\ntext`);
   assert.equal(renderBody('## H\n\ntext\n', null), '## H\n\ntext');
 });
 
@@ -142,8 +145,10 @@ for (const [raw, want] of [
   ['git+https://github.com/o/r.git', 'https://github.com/o/r'],
   ['git+ssh://git@github.com/o/r.git', 'https://github.com/o/r'],
   ['git://github.com/o/r.git', 'https://github.com/o/r'],
-  ['github:o/r', 'https://github.com/o/r'],
-  ['o/r', 'https://github.com/o/r'],
+  // Shorthand is npm's `repository` syntax, read only from package.json (see below): a remote or
+  // an override shaped like it is a relative local path.
+  ['github:o/r', null],
+  ['o/r', null],
   ['file:///home/me/devkit', null],
   ['/home/me/devkit', null],
   ['../devkit', null],
@@ -159,6 +164,9 @@ for (const [raw, want] of [
 test('resolveRepoUrl prefers package.json repository, then the origin remote', () => {
   assert.equal(resolveRepoUrl({ packageJson: { repository: { url: 'git+https://h.example/o/r.git' } }, originUrl: () => 'git@x.example:a/b.git' }), 'https://h.example/o/r');
   assert.equal(resolveRepoUrl({ packageJson: { repository: 'h.example/o/r' }, originUrl: () => null }), null, 'a bare host path is not a GitHub shorthand');
+  assert.equal(resolveRepoUrl({ packageJson: { repository: 'o/r' }, originUrl: () => null }), 'https://github.com/o/r');
+  assert.equal(resolveRepoUrl({ packageJson: { repository: 'github:o/r' }, originUrl: () => null }), 'https://github.com/o/r');
+  assert.equal(resolveRepoUrl({ packageJson: {}, originUrl: () => 'repos/devkit' }), null, 'a relative local remote became a GitHub URL');
   assert.equal(resolveRepoUrl({ packageJson: {}, originUrl: () => 'git@x.example:a/b.git' }), 'https://x.example/a/b');
   assert.equal(resolveRepoUrl({ packageJson: {}, originUrl: () => null }), null);
   assert.equal(resolveRepoUrl({ packageJson: {}, originUrl: () => { throw new Error('no git'); } }), null);
@@ -239,11 +247,20 @@ test('a symlinked target is skipped when the answer is no, and written through o
   assert.equal(fs.readFileSync(real, 'utf8'), upsertSection('shared\n', 'workflow', BODY, URL));
 });
 
-test('an old devkit link to claude/CLAUDE.md is reported and never written through', async () => {
-  const d = tmp();
+// A devkit checkout elsewhere: install.js and src/packages.js beside claude/.
+function fakeCheckout(d) {
   const personal = path.join(d, 'devkit', 'claude', 'CLAUDE.md');
   fs.mkdirSync(path.dirname(personal), { recursive: true });
+  fs.mkdirSync(path.join(d, 'devkit', 'src'));
+  fs.writeFileSync(path.join(d, 'devkit', 'install.js'), '');
+  fs.writeFileSync(path.join(d, 'devkit', 'src', 'packages.js'), '');
   fs.writeFileSync(personal, 'personal\n');
+  return personal;
+}
+
+test('an old devkit link to claude/CLAUDE.md is reported and never written through', async () => {
+  const d = tmp();
+  const personal = fakeCheckout(d);
   const link = path.join(d, 'AGENTS.md');
   fs.symlinkSync(personal, link);
   let asked = false;
@@ -261,4 +278,32 @@ test('a dangling symlink is skipped, not followed into a new file', async () => 
   const r = await applySectionToFile(link, opts({ confirmSymlink: async () => true }));
   assert.equal(r.status, 'skipped-symlink');
   assert.equal(fs.existsSync(path.join(d, 'missing.md')), false);
+});
+
+test('a link to some other claude/CLAUDE.md is an ordinary symlink, offered for writing through', async () => {
+  const d = tmp();
+  const mine = path.join(d, 'dotfiles', 'claude', 'CLAUDE.md');
+  fs.mkdirSync(path.dirname(mine), { recursive: true });
+  fs.writeFileSync(mine, 'my dotfiles\n');
+  const link = path.join(d, 'CLAUDE.md');
+  fs.symlinkSync(mine, link);
+  const asked = [];
+  const r = await applySectionToFile(link, opts({ confirmSymlink: async (p, t) => { asked.push(t); return false; } }));
+  assert.equal(r.status, 'skipped-symlink');
+  assert.deepEqual(asked, [mine]);
+});
+
+test('a symlinked target already current is not asked about again', async () => {
+  const d = tmp();
+  const real = path.join(d, 'real.md');
+  fs.writeFileSync(real, 'x\n');
+  const link = path.join(d, 'AGENTS.md');
+  fs.symlinkSync(real, link);
+  await applySectionToFile(link, opts({ confirmSymlink: async () => true }));
+  const never = async () => { throw new Error('asked about a file that needs no write'); };
+  assert.equal((await applySectionToFile(link, opts({ confirmSymlink: never }))).status, 'unchanged');
+  assert.equal((await removeSectionFromFile(path.join(d, 'other-link.md'), opts({ confirmSymlink: never }))).status, 'absent');
+  fs.writeFileSync(path.join(d, 'plain.md'), 'none\n');
+  fs.symlinkSync(path.join(d, 'plain.md'), path.join(d, 'plain-link.md'));
+  assert.equal((await removeSectionFromFile(path.join(d, 'plain-link.md'), opts({ confirmSymlink: never }))).status, 'absent');
 });

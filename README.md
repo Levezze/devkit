@@ -153,14 +153,15 @@ Source and updates: https://github.com/<owner>/devkit
 
 #### Migrating from the instruction symlinks
 
-Older installs symlinked the whole of `claude/CLAUDE.md` over `~/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.cursor/AGENTS.md`, `~/.cursor/CLAUDE.md` and `~/.gemini/AGENTS.md`. The installer leaves such a link in place, never writes through it (that would edit devkit's own file), and reports it. To migrate:
+Older installs symlinked the whole of `claude/CLAUDE.md` over `~/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.cursor/AGENTS.md`, `~/.cursor/CLAUDE.md` and `~/.gemini/AGENTS.md`. The installer recognises a link that resolves to `claude/CLAUDE.md` inside a devkit checkout, leaves it in place, never writes through it (that would edit devkit's own file), and reports it. A link to some other `claude/CLAUDE.md` is yours, and gets the symlink prompt above. To migrate:
 
 1. Decide whether you want the personal instructions. If you do, opt in as above.
-2. Remove the old links. Each is only a link, so nothing of yours is lost:
+2. Remove the old links. Set `DEVKIT` to your devkit checkout; the loop removes only a link that resolves to that checkout's `claude/CLAUDE.md`, so nothing of yours is lost:
 
    ```bash
+   DEVKIT=~/devkit
    for f in ~/CLAUDE.md ~/.codex/AGENTS.md ~/.cursor/AGENTS.md ~/.cursor/CLAUDE.md ~/.gemini/AGENTS.md; do
-     [ -L "$f" ] && case "$(readlink "$f")" in */claude/CLAUDE.md) rm "$f" ;; esac
+     [ -L "$f" ] && [ "$(realpath "$f")" = "$(realpath "$DEVKIT/claude/CLAUDE.md")" ] && rm "$f"
    done
    ```
 
@@ -378,7 +379,7 @@ node install.js     # AI coding config only
 
 Choose "Overwrite all remaining" if you want the installer to refresh every managed file. Instruction files never prompt: their devkit sections are refreshed in place.
 
-`git pull` alone updates skills, since they are symlinks, but a file the installer newly places (such as `~/.config/devkit/share/workflow-setup.md`, which `/setup-devkit` and `/setup-project` read) appears only after `node install.js` with its skills: choose Full, or Categories with Skills selected. In Manual mode, picking either setup skill brings the resolver and that file along.
+`git pull` alone updates skills, since they are symlinks, but a file the installer newly places (such as `~/.config/devkit/share/workflow-setup.md`, which `/setup-devkit` and `/setup-project` read, or `~/.config/devkit/bin/devkit-section`, which `/setup-project` runs) appears only after `node install.js` with its skills: choose Full, or Categories with Skills selected. In Manual mode, picking either setup skill brings the resolver and that file along. The workflow section in your instruction files is a copy, so a change to it reaches them only when `node install.js` runs again.
 
 ## Testing The Installer
 
