@@ -1,0 +1,46 @@
+# sync-skills replicate list (example)
+#
+# Copy this file to `sync-skills.replicate` (same directory) and list skills that
+# ANOTHER tool installs into the Claude Code user scope (~/.claude/skills/<name>)
+# and that you want devkit to fan OUT to every other AI environment it manages:
+# Codex, Cursor, and Antigravity (including T3 Code).
+#
+# devkit does NOT own or import these skills — the owning tool installs and updates
+# them. /sync-skills only symlinks ~/.codex/skills/<name>, ~/.cursor/skills/<name>
+# and ~/.gemini/config/skills/<name> to the owner copy at ~/.claude/skills/<name>,
+# so a skill the owner ships once is reachable from every agent. With
+# --envs=<list> (or DEVKIT_AI_ENVS) only the selected non-Claude environments get a
+# link. Listing a skill here also stops /sync-skills from flagging it as "installed
+# but not present in devkit".
+#
+# If the owner copy isn't installed, the entry is inert — nothing happens. An empty
+# or absent list is a complete no-op: devkit has zero dependency on any owning tool.
+# If this file exists but can't be read, /sync-skills stops before changing anything.
+#
+# The owner copy must be a real directory (not a symlink) whose SKILL.md is a
+# regular file (not a symlink); anything else is reported and skipped. A name that
+# is also a devkit skill (in devkit/skills, or passed to --force-import) is reported
+# as an ownership conflict and linked nowhere until you remove it from one side.
+# Names are compared by filesystem identity (foo and FOO, or straße and STRASSE,
+# are the same directory on a default macOS volume), else case-insensitively.
+# Upgrading from the cbc skill devkit used to bundle: see "Upgrading from the
+# formerly bundled cbc skill" in skills/sync-skills/SKILL.md.
+#
+# `sync-skills.replicate` is gitignored — your entries stay local and never reach
+# this public repo. Only this .example file is committed.
+#
+# Caveat: replicated skills get the symlink only, not a generated Codex
+# agents/openai.yaml (that's generated for devkit-owned skills). Codex still loads
+# the skill; it just lacks the generated `interface:` metadata.
+#
+# Format: one bare skill name per line. Blank lines and `#` comments are ignored;
+# a `#` after an entry starts a trailing comment (stripped). An entry that is not a
+# single name (contains `/` or `\`, starts with `.`) is rejected as an error.
+# Duplicate entries are collapsed.
+#
+# Example (the cbc binary installs these into ~/.claude/skills):
+# cbc
+# cbc-orchestrator
+# cbc-worker
+# cbc-peer
+# cbc-recap
