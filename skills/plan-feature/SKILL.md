@@ -1,31 +1,31 @@
 ---
 name: plan-feature
-description: "Plan multi-slice or foggy work: intent grill, context map and read-and-ask pause, full grill, living PRD with user stories, Now/Next/Later roadmap, then draft slices."
+description: "Plan multi-slice or foggy work: intent grill, context map and read-and-ask pause, full grill, living PRD with user stories, draft slices, then a Now/Next/Later roadmap."
 disable-model-invocation: true
 ---
 
 # Plan feature
 
-Plan work too big or too foggy for one slice. The result is a **living PRD** with stable user stories, a **roadmap** of slices, and one `slice.md` per slice, all in the plan folder. Each slice then goes to `plan-implementation`, one at a time, when it is next.
+Plan work too big or too foggy for one slice. The result is a **living PRD** with stable user stories, one `slice.md` per slice, and a **roadmap** of those slices, all in the plan folder. Each slice then goes to `plan-implementation`, one at a time, when it is next.
 
 Invocations:
 
 - `/plan-feature <idea>` — a new plan. Steps 0–7.
 - `/plan-feature resume <slug or path>` — see [`../plan-implementation/shared/resume.md`](../plan-implementation/shared/resume.md).
 
-The shared procedure lives in `plan-implementation`, read from here as `../plan-implementation/shared/<file>`: installed skills are sibling directories, so the path resolves after install. Single-slice work belongs in `/plan-implementation` directly; this skill is for several slices.
+**Sibling paths.** The shared procedure lives in `plan-implementation`, read from here as `../plan-implementation/shared/<file>`. Every `../<skill>/` path is relative to this skill's **real** directory: resolve it with `realpath` first (an installed skill is a symlink into the devkit checkout), then read the sibling from there. Single-slice work belongs in `/plan-implementation` directly; this skill is for several slices.
 
 ## 0. Opening
 
 Follow [`../plan-implementation/shared/opening.md`](../plan-implementation/shared/opening.md) in full: orient, scale questions, start card, short intent grill, the macro context map `<slug>.map.md`, and the pause.
 
 - The card's route is `plan-feature`, or `plan-feature XL` for foggy, months-long or architectural work: then also follow [`xl.md`](xl.md).
-- If the answers say one slice, recommend `/plan-implementation` before the card. Switching after the card means the opening is already paid; carry the plan folder over and enter `plan-implementation` as *slice of a plan* for `S1`.
-- *Ends when* on the card: `PRD → roadmap → slices → published per config → views updated`.
+- If the answers say one slice, recommend `/plan-implementation` before the card. After the card, switching follows the opening's §2 *Switching planners*.
+- *Ends when* on the card: `PRD → slices → roadmap → published per config → views updated`.
 
 ## 1. Full grill
 
-The second grill, after the pause. Read and follow [`../grilling/SKILL.md`](../grilling/SKILL.md), with IDs, transcript and bounds from [`../plan-implementation/shared/rounds.md`](../plan-implementation/shared/rounds.md). If `domain-modeling` is installed (`../domain-modeling/SKILL.md`), follow it alongside, so terms the grill settles land in the glossary and hard-to-reverse choices become ADRs; without it, record terms in PRD §1.12.
+The second grill, after the pause. With a Skill tool, call it for `grilling` and for `domain-modeling`. Without one, read [`../grilling/SKILL.md`](../grilling/SKILL.md) and [`../domain-modeling/SKILL.md`](../domain-modeling/SKILL.md) from this skill's real directory and follow both. IDs, transcript and bounds come from [`../plan-implementation/shared/rounds.md`](../plan-implementation/shared/rounds.md). `domain-modeling` lands the terms the grill settles in the glossary and turns hard-to-reverse choices into ADRs; if it isn't installed, record terms in PRD §1.12.
 
 Topics, beyond the opening's intent:
 
@@ -45,15 +45,15 @@ Fill the rest of `prd.md` from [`../write-a-prd/prd-template.md`](../write-a-prd
 
 Cold-read it and show the checkpoint card ([`../plan-implementation/shared/rounds.md`](../plan-implementation/shared/rounds.md)).
 
-## 3. Roadmap
+## 3. Draft slices
 
-Follow [`roadmap.md`](roadmap.md): README §0.3 Now / Next / Later, and §0.4 Frozen scope for everything date-gated.
+Break the stories into **tracer-bullet** slices with the vertical-slice rules in [`../prd-to-issues/SKILL.md`](../prd-to-issues/SKILL.md) step 3, and quiz the user on the breakdown as its step 4 does, in a round. The quiz also asks each slice's bucket (Now / Next / Later, [`roadmap.md`](roadmap.md)). XL: slice only what [`xl.md`](xl.md) says is specifiable.
 
-## 4. Draft slices
+For each approved slice `S<n>`, create `slices/S<n>-<name>/slice.md` as prd-to-issues step 5 writes it. Every US-id is covered by a slice, frozen, out of scope, or (XL) in `destination.md` §2.3 Not yet specified.
 
-Break the stories into **tracer-bullet** slices with the vertical-slice rules in [`../prd-to-issues/SKILL.md`](../prd-to-issues/SKILL.md) step 3, and quiz the user on the breakdown as its step 4 does, in a round. XL: slice only what [`xl.md`](xl.md) says is specifiable.
+## 4. Roadmap
 
-For each approved slice `S<n>`, create `slices/S<n>-<name>/slice.md` as prd-to-issues step 5 writes it, and its row in the roadmap table. Every US-id is covered by a slice, frozen, or out of scope.
+Follow [`roadmap.md`](roadmap.md). It owns the roadmap: from the approved slices it writes README §0.3 (the mermaid and one table row per slice) and §0.4 Frozen scope for everything date-gated.
 
 Cold-read and show the checkpoint card.
 
@@ -62,7 +62,7 @@ Cold-read and show the checkpoint card.
 Read and follow, each in **from-plan** mode, which skips its interview:
 
 1. [`../write-a-prd/SKILL.md`](../write-a-prd/SKILL.md) for `prd.md`;
-2. [`../prd-to-issues/SKILL.md`](../prd-to-issues/SKILL.md) for the Now slices. Next and Later slices are published when they become Now, so their issues are not stale before anyone builds them.
+2. [`../prd-to-issues/SKILL.md`](../prd-to-issues/SKILL.md) for the **Now** slices only. Next and Later slices are published when they are promoted to Now ([`../plan-implementation/shared/resume.md`](../plan-implementation/shared/resume.md)), so their issues are not stale before anyone builds them.
 
 Each runs `devkit-config publish`. With the default, nothing leaves the folder.
 

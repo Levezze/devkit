@@ -6,7 +6,7 @@
 - **Next action:** <exact next step>. Resume with `/plan-feature resume <slug>` or `/plan-implementation resume <slug>`.
 - **Waiting on:** <the user: Q-ids / approvals | other work: what, whose | nothing>
 - **Slices still needing a design:** <S-ids | none | not drafted yet>
-- **Views:** <none | tracking: … · publish: … | pending: what and why>
+- **Views:** <none | tracking: … · publish: … | pending: what and why>. Per-slice links are in the §0.3 table; the PRD's is its `Published:` line.
 
 ## §0.2 Card
 
@@ -23,11 +23,11 @@ flowchart TD
   end
 ```
 
-| Slice | Bucket | Stories | Blocked by | Status | View |
-|---|---|---|---|---|---|
-| S1 <name> | Now | US-1, US-2 | — | planned | |
+| Slice | Bucket | Stories | Blocked by | Status | Tracker | Published |
+|---|---|---|---|---|---|---|
+| S1 <name> | Now | US-1, US-2 | — | planned | | |
 
-Status is one of: `planned` · `designed` · `in progress` · `done` · `dropped (D-n)`.
+Status is one of: `planned` · `designed` · `in progress` · `done` · `dropped (D-n)`. *Tracker* holds the tracking item's link and *Published* the published issue or page; empty means not created yet, `—` means not configured. Who writes each cell: `plan-feature/roadmap.md` *Table*.
 
 ## §0.4 Frozen scope
 
@@ -60,4 +60,4 @@ In scope, but not to be built before its date. `implement` treats every row whos
 - `destination.md` — §2 (XL only)
 - `slices/S<n>-<name>/slice.md` — what to build · `design.md` — §3.n · `walkthrough.md` — §4.n
 - `transcript.md` — every round, verbatim
-- `*.map.md` — context maps, never committed; regenerate on resume
+- `*.map.md` — context maps of committed code, never committed; regenerated on resume through the opening's §4

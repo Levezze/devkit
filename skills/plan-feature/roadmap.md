@@ -26,7 +26,19 @@ flowchart TD
   now --> next --> later
 ```
 
-Below it, the roadmap table from the README template: one row per slice, with *Bucket*, *Stories*, *Blocked by*, *Status* and *View*.
+## Table
+
+Below the diagram, the roadmap table from the README template. This file owns the rows: `plan-feature` step 4 writes one row per approved slice, and later steps change only the cells named below.
+
+| Column | Written by |
+|---|---|
+| *Slice*, *Bucket*, *Blocked by* | this step; a later change is a D |
+| *Stories* | this step, from the slice's `slice.md`; `plan-implementation` step 4 edits it when a design moves a story |
+| *Status* | `planned` here; `plan-implementation` sets `designed`, the build sets the rest |
+| *Tracker* | the tracking step, with the item's link ([`../plan-implementation/shared/views.md`](../plan-implementation/shared/views.md)) |
+| *Published* | the publish step, with the issue or page link ([`../write-a-prd/publishing.md`](../write-a-prd/publishing.md)) |
+
+An empty *Tracker* or *Published* cell means that view does not exist yet; `—` means it is not configured.
 
 ## Frozen scope
 
@@ -42,4 +54,4 @@ Some work is in scope but must not be built before a date: a contract that isn't
 
 ## Moving slices
 
-A slice changes bucket only by a D. When Now ships, the next session's resume moves Next slices up with the user, publishes them (`prd-to-issues` from-plan) and gives them their `plan-implementation` run.
+A slice changes bucket only by a D. When every Now slice is done, the next resume promotes Next slices with the user ([`../plan-implementation/shared/resume.md`](../plan-implementation/shared/resume.md) step 6): a new due date, a D, publishing (`prd-to-issues` from-plan), tracking, and then their `plan-implementation` runs.

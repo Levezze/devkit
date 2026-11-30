@@ -17,16 +17,18 @@ A slice entered directly in `plan-implementation` has no roadmap step: its basel
 
 Add *Baseline*, *Estimate* and *Actual* columns to the README §0.3 roadmap table and an *Estimate* column to each design doc's units table, plus two rows at the foot of the roadmap table:
 
-| Slice | Bucket | Stories | Baseline | Estimate | Actual | Status | View |
-|---|---|---|---|---|---|---|---|
-| S1 signed uploads (api) | Now | US-1, US-2 | 4 d | 4.5 d | | designed | |
-| S2 gallery card (web) | Next | US-3 | 3 d | | | planned | |
-| Buffer (30%) | | | | 2.3 d | | | |
-| Total | | | | 9.8 d | | ✅ / ⚠ accepted (D-n) | |
+An L plan, so the buffer is 40%; S2 is Next, so neither the buffer nor the total counts it:
+
+| Slice | Bucket | Stories | Blocked by | Baseline | Estimate | Actual | Status | Tracker | Published |
+|---|---|---|---|---|---|---|---|---|---|
+| S1 signed uploads (api) | Now | US-1, US-2 | — | 4 d | 4.5 d | | designed | | |
+| S2 gallery card (web) | Next | US-3 | S1 | 3 d | | | planned | | |
+| Buffer (40%, Now only) | | | | | 1.8 d | | | | |
+| Total (Now) | | | | | 6.3 d | | ✅ / ⚠ accepted (D-n) | | |
 
 ## Buffer
 
-`buffer = size% × sum(slice estimates)`, with S 20, M 30, L 40, XL 40 of the Now slices. During planning it is recomputed whenever estimates change. Once the build starts it is **fixed**, and overruns draw it down: `buffer left = buffer − Σ(actual − estimate)` over finished units.
+`buffer = size% × Σ over Now slices of (estimate, or baseline while the slice has no units yet)`, with size% S 20, M 30, L 40, XL 40 from the card. Next and Later slices are not counted until they are promoted. *Total (Now)* is that same sum plus the buffer. During planning both are recomputed whenever estimates change. Once the build starts it is **fixed**, and overruns draw it down: `buffer left = buffer − Σ(actual − estimate)` over finished units.
 
 ## Alignment check
 

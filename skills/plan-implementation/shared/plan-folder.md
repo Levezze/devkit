@@ -13,7 +13,7 @@ The plan is one folder, `<docs root>/<type>/<slug>/`, where `<type>` is the plur
 3. **An unusual docs structure.** A tracked folder clearly holds feature or design docs under a name or layout you don't recognise. **Ask**: show what you found, propose a path that matches its layout, and offer option 4.
 4. **Nothing found.** Propose `docs/planning/<type>/<slug>/` in the repo that owns the work (for multi-repo work, the repo that owns the parent contract), and ask.
 
-**Hosted docs** (Notion, Confluence, …) are a `docs` config value, not a default. With that config but no live connector for the service in this session, write the markdown locally and tell the user it is a working copy for them to move.
+**Hosted docs** (Notion, Confluence, …) are a `docs` config value, not a default. With that config but no live connector for the service in this session, write the markdown locally and tell the user it is a working copy for them to move. A plan written to a hosted service has its own working URLs, so nothing needs a git push before it is linked.
 
 ## Layout
 
@@ -35,4 +35,4 @@ Numbering follows [`numbering.md`](numbering.md).
 
 ## What is committed
 
-Everything except context maps. `*.map.md` files are snapshots of code that moves on; each is stamped with the commits it describes and kept out of git by `.git/info/exclude` ([`opening.md`](opening.md) §4). Committing the rest follows the repo's own workflow, and the user says when.
+Everything except context maps. `*.map.md` files are snapshots of committed code that moves on; each is stamped with the commits it describes and kept out of git by `.git/info/exclude` ([`opening.md`](opening.md) §4). Committing the rest follows the repo's own workflow, and the user says when.

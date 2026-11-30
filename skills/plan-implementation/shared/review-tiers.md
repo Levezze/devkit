@@ -8,7 +8,7 @@ Every unit gets a tier in its slice's design doc. The tier sets how the unit is 
 | **standard** | most code | the repo's normal review | ~1 h |
 | **light** | plumbing, glue, config, copy, UI polish | security and infrastructure only; code quality is not policed | ~30 min |
 
-**Walkthrough:** deep units are always walked. Standard units are walked when the card says *deep + standard*. When they are not walked, each open design choice in them becomes a Q during the code plan and is answered there. Light units are never walked.
+**Walkthrough:** the card's *Walk* line sets it. *deep units* walks deep units only; *deep + standard* adds standard units; *all* walks every unit, light ones included. A unit outside the walk has each open design choice recorded as a Q during the code plan, answered in the grill.
 
 **Security floor:** every tier checks auth, secrets, permissions, public exposure and infrastructure blast radius. A light unit that opens a bucket, a port or a credential gets a full-depth review of that part; only its code quality is reviewed lightly.
 

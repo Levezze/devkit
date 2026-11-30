@@ -18,7 +18,7 @@ Two modes:
 
 Ask the user where the PRD is: a `prd.md` path or plan folder, or a link to a published PRD. Read a published one with the tool the link belongs to, including its comments.
 
-The slices go in the PRD's plan folder. A PRD outside any plan folder gets one, found as `write-a-prd` step 5 does.
+The slices go in the PRD's plan folder. A PRD outside any plan folder gets one, found as [`../write-a-prd/SKILL.md`](../write-a-prd/SKILL.md) step 5 does.
 
 ### 2. Explore the codebase (optional)
 
@@ -43,6 +43,7 @@ Present the breakdown as a numbered list. For each slice, show:
 
 - **Title**: short descriptive name
 - **Type**: HITL / AFK
+- **Tier**: deep / standard / light, which sets how the slice's work is reviewed ([`../plan-implementation/shared/review-tiers.md`](../plan-implementation/shared/review-tiers.md) *Choosing a tier*), with your recommendation
 - **Blocked by**: which other slices (if any) must complete first
 - **User stories covered**: US-ids from the PRD
 
@@ -52,6 +53,7 @@ Ask the user:
 - Are the dependency relationships correct?
 - Should any slices be merged or split further?
 - Are the correct slices marked HITL and AFK?
+- Is each slice's tier right?
 
 Iterate until the user approves the breakdown.
 
@@ -65,7 +67,7 @@ Iterate until the user approves the breakdown.
 <issue-template>
 ## Parent PRD
 
-<published PRD link, or the path to prd.md>
+<the `Published:` link under prd.md's title if it has one, otherwise the path to prd.md>
 
 ## What to build
 

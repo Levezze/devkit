@@ -19,12 +19,14 @@ Run `~/.config/devkit/bin/devkit-config tracking` at each point below:
 |---|---|
 | start card approved | create the plan's view (one item, or one per slice, as the config says), linking to README.md |
 | a slice is drafted | add its item, linking to its `slice.md` |
-| each checkpoint and close | update status from the roadmap's *Status* column; add the view's link to that row's *View* column |
+| each checkpoint and close | update status from the roadmap's *Status* column; put the item's link in that row's *Tracker* cell |
 
 The configured tool needs a live connector or CLI in this session. Without one, tell the user and record `tracking pending — <tool> unavailable` in README §0.1, so the next session catches up.
 
 ## Publishing
 
-`write-a-prd` and `prd-to-issues` do all publishing, each running `devkit-config publish` itself. A planner calls them in **from-plan** mode, which skips their interview: the plan folder already holds the answers. Their shared rules are in [`../../write-a-prd/publishing.md`](../../write-a-prd/publishing.md).
+`write-a-prd` and `prd-to-issues` do all publishing, each running `devkit-config publish` itself. A planner calls them in **from-plan** mode, which skips their interview: the plan folder already holds the answers. Their shared rules are in [`../../write-a-prd/publishing.md`](../../write-a-prd/publishing.md). A published link goes in the row's *Published* cell, never in *Tracker*: the two are separate views and resume checks each on its own.
+
+Only the PRD and **Now** slices are published. A Next or Later slice stays local until it is promoted to Now ([`resume.md`](resume.md) step 6), so no published issue describes work nobody is about to build.
 
 The default publishes nothing: the PRD stays at `prd.md`, the slice issues at `slices/S<n>-<name>/slice.md`, and the user reads them there.

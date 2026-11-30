@@ -1,8 +1,8 @@
 # Opening
 
-The shared start of both planners, `plan-feature` and `plan-implementation`. It runs **once per plan**: a short intent grill, a context map, then a pause where the user reads the map and asks before the second grill. A slice that arrives from `plan-feature` already has its intent in `prd.md`, so it skips to [4. Context map](#4-context-map) with a micro map.
+The shared start of both planners, `plan-feature` and `plan-implementation`. It runs **once per plan**: a short intent grill, a context map, then a pause where the user reads the map and asks before the second grill. A slice that arrives from `plan-feature` already has its intent in `prd.md`, so it skips to [4. Context map](#4-context-map) with a micro map. Switching planners partway never repeats a step: see [*Switching planners*](#switching-planners).
 
-This file lives in `plan-implementation/shared/`. `plan-feature` reads it as `../plan-implementation/shared/opening.md`: installed skills are sibling directories in one skills folder, so the path resolves after install as well as in the repo.
+This file lives in `plan-implementation/shared/`. `plan-feature` reads it as `../plan-implementation/shared/opening.md`, relative to its real directory (resolve it with `realpath`: an installed skill is a symlink into the devkit checkout, and the skills sit side by side there).
 
 ## 1. Orient (facts are your job)
 
@@ -78,6 +78,15 @@ When the user approves the card:
 - A docs folder outside the current repo counts as confirmed. Committing or pushing in any repo is not implied: it follows that repo's workflow, and the user says when.
 - Tracking is configured → create the tracker view now ([`views.md`](views.md)).
 
+### Switching planners
+
+Before the card, recommending the other planner costs nothing: the user switches and this opening carries on under it. After the card, a switch (the intent grill or the map shows one slice is really several, or the reverse) keeps everything already done:
+
+1. Record a D that changes the card's *Route* and *Ends when* lines, and apply it to README §0.2.
+2. Continue under the new planner from the **first opening step that has not run**. Nothing that ran is redone: the plan folder, card, transcript, `prd.md` §1.1–§1.5 and any map stay as written.
+3. A map already shown in a pause counts as that planner's map, and the pause is never shown twice. Moving to `plan-feature` after a micro map, its full grill starts at go; moving to `plan-implementation` after the macro map, that map is the slice's map.
+4. Moving to `plan-implementation`: the plan becomes one slice, `S1-<slug>`, in Now. Write its `slice.md` and roadmap row as `plan-implementation` §0 *Entered directly* says. Moving to `plan-feature`: no slice exists yet; its step 3 drafts them.
+
 ## 3. Intent grill (short)
 
 One or two rounds, [`rounds.md`](rounds.md) format. Topics:
@@ -97,18 +106,21 @@ Write them into `prd.md` §1.1–§1.5 from [`../../write-a-prd/prd-template.md`
 A **context map** shows the reader the code this plan touches, macro to micro, so they can ask informed questions before the second grill. It is a snapshot, so it is the one plan file that is never committed.
 
 - **Name:** `<plan>/<slug>.map.md` for the whole plan (macro), `<plan>/slices/S<n>-<name>/S<n>.map.md` for one slice (micro). `plan-implementation` entered directly writes only the micro map.
-- **Ignore it first.** Before writing, in the repo that holds the plan folder:
+- **Committed code only.** A map describes each repo at its `HEAD` commit. Uncommitted changes are not in it; if `git -C <repo> status --porcelain -- <areas>` shows any, list them under the map's *Gaps* and on the MAP card, so the reader knows what the map does not show.
+- **Ignore it first.** Every write of a map, the first and every regeneration on resume, comes through here. In the repo that holds the plan folder, with the map's path relative to that repo's root:
 
   ```bash
-  git -C <repo> check-ignore -q <map path> || {
-    exclude="$(git -C <repo> rev-parse --path-format=absolute --git-path info/exclude)"
+  if ! git -C "<repo>" check-ignore -q -- "<map>"; then
+    exclude="$(git -C "<repo>" rev-parse --path-format=absolute --git-path info/exclude)"
+    mkdir -p "$(dirname "$exclude")"
+    if [ -s "$exclude" ] && [ -n "$(tail -c 1 "$exclude")" ]; then printf '\n' >> "$exclude"; fi
     printf '*.map.md\n' >> "$exclude"
-  }
-  git -C <repo> check-ignore -q <map path>   # must now succeed
+  fi
+  git -C "<repo>" check-ignore -q -- "<map>"   # must succeed before writing
   ```
 
-  If you added the line, tell the user which exclude file you changed. A plan folder outside any git repo needs nothing.
-- **Content:** follow [`../templates/context-map.md`](../templates/context-map.md). Its first line stamps every repo's commit (`snapshot of <repo>@<short sha>`) and carries the local marker, so `devkit-config --doctor` flags a map that ever stops being ignored.
+  The last line must succeed before the map is written; if it fails (a negated rule elsewhere wins, say), stop and show the user. If you added the line, tell the user which exclude file you changed. A plan folder outside any git repo needs nothing.
+- **Content:** follow [`../templates/context-map.md`](../templates/context-map.md). Line 1 is the local marker alone, so `devkit-config --doctor` flags a map that ever stops being ignored; line 2 stamps every repo's commit (`<repo>@<short sha>`).
 - In Claude Code, research subagents can gather per-repo facts in parallel; you write the map.
 
 ## 5. Pause (read and ask)

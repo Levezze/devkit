@@ -16,11 +16,11 @@ The steps below apply only when the config names a destination.
 ## Steps
 
 1. **Tool live?** The destination needs a CLI that is authenticated or a connector that is live in this session. If not, publish nothing, record `publish pending — <tool> unavailable` in the plan's README §0.1, and tell the user.
-2. **Links must resolve.** Each body links to its file and § in the plan folder, so the folder must be committed and pushed where readers can open it. If it isn't, ask the user to approve that first, or to accept links that won't resolve yet. Committing follows the repo's own workflow.
+2. **Links must resolve.** Each body links to its file and § in the plan folder. A plan folder in a git repo must be committed and pushed where readers can open it; if it isn't, ask the user to approve that first, or to accept links that won't resolve yet. Committing follows the repo's own workflow. A plan folder on a hosted docs service already has working URLs: link those, no push needed.
 3. **Draft everything** — every title, body and destination, shown as one list. Each body stays short: what a reader needs, then the link to the plan for the rest.
 4. **Labels.** If the destination uses labels, propose `review:deep|standard|light`, plus `HITL`/`AFK` if it already uses them. Create a missing label only after the user approves it. Tier and HITL/AFK appear in the body either way.
 5. **Create after approval**, blockers first, so *Blocked by* can cite real ids.
-6. **Record each view.** Put the published link directly under the source file's title (`Published: <link>`), in the plan's roadmap *View* column for slices, and in README §0.1 *Views* for the PRD.
+6. **Record each view.** Put the published link directly under the source file's title (`Published: <link>`). When the plan folder has a README (any plan a planner made), also put it in the slice's roadmap *Published* cell, or for the PRD in README §0.1 *Views*. The *Tracker* cell is for tracking, not publishing; leave it alone.
 
 **Updating.** A file that already carries `Published: <link>` updates that view in place; it never creates a second one.
 

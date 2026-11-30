@@ -3,26 +3,33 @@
 Both planners resume the same way, given a slug or a plan folder path.
 
 1. **Read** README §0.1–§0.7: where we are, the card, the roadmap, frozen scope, decisions (for the next free IDs), open questions and parked topics. Read the transcript's last round. Open other files only when a step needs them.
-2. **Re-check the maps.** For each `*.map.md` the next step relies on, compare its first-line stamp with each repo's `HEAD`. Changed files under the map's areas (`git -C <repo> diff --stat <stamp>..HEAD -- <paths>`) → refresh the map and its stamp before using it, and tell the user what moved. A missing map (it is never committed, so a fresh clone has none) is regenerated the same way.
+2. **Re-check the maps.** For each `*.map.md` the next step relies on, compare the stamp on its second line with each repo's `HEAD`.
+   - Committed changes under the map's areas (`git -C <repo> diff --stat <stamp>..HEAD -- <paths>`) → regenerate the map through [`opening.md`](opening.md) §4, ignore check first, and tell the user what moved. A missing map (it is never committed, so a fresh clone has none) is regenerated the same way.
+   - Uncommitted changes under those areas (`git -C <repo> status --porcelain -- <paths>`) → a map describes committed code only, so it does not show them. Name them on the card's *Maps* line.
 3. **Estimates on** → record actuals and run the alignment check ([`estimation.md`](estimation.md)). Overrun reports come before the card.
 4. **Show the resume card:**
 
 ```
 RESUMED     <slug> · last: <§0.1 line>                               <date>
 ─────────────────────────────────────────────────────────────────────────────
-Maps       <fresh | refreshed: <names> | regenerated: <names>>
+Maps       <fresh | regenerated: <names>> · committed code only
+           <uncommitted under mapped areas: <paths> | nothing uncommitted>
 Open       <all open Q-ids | none>
-Frozen     <IDs not before their date | none>
-Next       ✅ <open Qs | the next step | plan-implementation S<n> | views>
+Frozen     <IDs whose Not-before date is still ahead | none>
+Next       ✅ <§0.1's next action | open Qs | plan-implementation S<n> | views | promote Next>
            ❌ stop
 ```
 
 With estimates on, add the *Timeline* line above *Next*.
 
 5. **Answer open Qs** in a round, in every case. A question never waits a session for a branch that doesn't ask it.
-6. **Continue** with the first that applies:
+6. **Continue.** README §0.1's *Next action* comes first: if it is still possible, do it. Only when it is done, stale or missing, take the first of these that applies:
    - **An approved document is unwritten** (the user stopped at a checkpoint) → that step.
-   - **A view is pending** (README §0.1 says so, or a Now slice has no *View* entry while tracking or publishing is configured) → [`views.md`](views.md).
+   - **A view is pending**, checked per view ([`views.md`](views.md)):
+     - tracking configured and a slice's *Tracker* cell is empty → tracking;
+     - publish configured and `prd.md` has no `Published:` line, or a Now slice's *Published* cell is empty → publishing;
+     - README §0.1 lists a pending view → that one.
    - **A Now slice has no design doc** → `plan-implementation` for that slice.
+   - **Every Now slice is done and Next has slices** → promote. Ask which Next slices move to Now and the new due date, in a round. Record a D, update the roadmap's buckets and mermaid and the card's *Due*, then publish the promoted slices (`prd-to-issues` from-plan) and update tracking. Their `plan-implementation` runs come next.
    - **Build in progress** → nothing more; §0.1 names the next unit.
 7. **Close** as the planner's SKILL.md says, and list the Ds made this session: the resume card has no *Decided* line.

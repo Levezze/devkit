@@ -590,3 +590,26 @@ test('hashes glued to a heading name are part of the name', () => {
   assert.match(r.err, /publish#/);
   assert.equal(body(run(dir, home, 'docs').out), 'D.');
 });
+
+test('doctor catches a multi-repo context map: marker on line 1, stamps on line 2', () => {
+  // The planners' context-map shape (skills/plan-implementation/templates/context-map.md).
+  // The repo stamps live on the second line so the marker line stays short however many
+  // repos a map covers; the leak scan reads only the first 256 bytes.
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  const stamps = Array.from({ length: 12 }, (_, i) => `service-${i}@${'a'.repeat(7)}${i}`).join(', ');
+  const map = path.join(dir, 'docs', 'plans', 'features', 'acme', 'acme.map.md');
+  write(map, `${MARKER}\n<!-- snapshot of ${stamps} · 2026-11-29 · committed code only -->\n# acme — context map\n`);
+  const leaked = run(dir, home, '--doctor');
+  assert.equal(leaked.code, 1);
+  assert.match(leaked.out, /acme\.map\.md is marked/);
+  fs.appendFileSync(git(dir, 'rev-parse', '--path-format=absolute', '--git-path', 'info/exclude').trim(), '\n*.map.md\n');
+  const ignored = run(dir, home, '--doctor');
+  assert.equal(ignored.code, 0, ignored.out);
+});
+
+test('the shipped context-map template is not itself a marked file', () => {
+  const template = path.resolve(path.dirname(CLI), '..', 'skills', 'plan-implementation', 'templates', 'context-map.md');
+  const firstLine = fs.readFileSync(template, 'utf8').split('\n')[0];
+  assert.doesNotMatch(firstLine, /devkit:local/);
+});

@@ -9,7 +9,8 @@ Walk the code before writing it. For each unit of work, write pseudocode for its
 
 ## Input
 
-- **Inside a plan** (called by `plan-implementation`, or given a plan folder and slice): the units in scope come from `slices/S<n>-<name>/design.md` §3.n.9 and the card's *Walk* line. Write `slices/S<n>-<name>/walkthrough.md`, follow the plan's ID, round and transcript rules in [`../plan-implementation/shared/rounds.md`](../plan-implementation/shared/rounds.md), and take Q-ids from the plan's README §0.6.
+- **Inside a plan** (called by `plan-implementation`, or given a plan folder and slice): the units in scope come from `slices/S<n>-<name>/design.md` §3.n.9 and the card's *Walk* line. Write `slices/S<n>-<name>/walkthrough.md`, follow the plan's ID, round and transcript rules in [`../plan-implementation/shared/rounds.md`](../plan-implementation/shared/rounds.md) (relative to this skill's real directory: resolve it with `realpath`, since an installed skill is a symlink into the devkit checkout), and take Q-ids from the plan's README §0.6.
+- **Plan mode** is inside a plan *and* called by `plan-implementation`: record each question as a Q in README §0.6 and in the unit's *Questions*, and do not ask; the caller's grill asks them with its own. Given a plan folder directly, ask them here as below.
 - **Standalone:** the units are whatever the user names: a function, a change, a ticket. If they name a whole feature, split it into units first and confirm the list. Write the walk in the reply, or to a file if the user asks; number questions Q1, Q2, ….
 
 Read the code each unit touches before walking it. Name real functions, files and types.
@@ -39,6 +40,6 @@ For many units in Claude Code, a drafter subagent per group can write the first 
 
 ## Questions to the user
 
-Ask the questions as one round: the whole frontier, each with a recommendation. Wait for the answers, then apply them to the pseudocode. A question whose answer changes another unit's walk is applied there too.
+Not in plan mode: ask the questions as one round: the whole frontier, each with a recommendation. Wait for the answers, then apply them to the pseudocode. A question whose answer changes another unit's walk is applied there too.
 
-**Done when** every unit in scope has all five parts and every question is answered or parked. Inside a plan, a walk that changed the design doc is marked *revised from §4.n.u* there.
+**Done when** every unit in scope has all five parts and every question is answered or parked (in plan mode: recorded as a Q). Inside a plan, a walk that changed the design doc is marked *revised from §4.n.u* there.

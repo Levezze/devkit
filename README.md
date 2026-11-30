@@ -223,7 +223,7 @@ Start from [`workflow.example.md`](workflow.example.md). Nothing in this repo ho
 
 The planning skills read `docs`, `tracking` and `publish`: `/plan-feature` and `/plan-implementation` look up where the plan folder lives and which tracker to update, and `/write-a-prd` and `/prd-to-issues` publish only where `publish` says. With no config, nothing leaves the plan folder. Other skills start honouring their sections as they are migrated; the plan is in [`docs/plans/skill-workflow/`](docs/plans/skill-workflow/README.md).
 
-Two kinds of file stay out of git: `.devkit/workflow.local.md`, and context maps (`*.map.md`), the code snapshots the planners write for you to read. A map's first line carries the same local marker plus the commits it describes, and the planner adds `*.map.md` to `.git/info/exclude` before writing the first one. Everything else in a plan folder is meant to be committed.
+Two kinds of file stay out of git: `.devkit/workflow.local.md`, and context maps (`*.map.md`), the code snapshots the planners write for you to read. A map's first line is the same local marker and its second stamps the commits it describes (maps cover committed code only), and the planner adds `*.map.md` to `.git/info/exclude` before writing the first one. Everything else in a plan folder is meant to be committed.
 
 ## Included Agents
 
@@ -253,10 +253,10 @@ Two kinds of file stay out of git: `.devkit/workflow.local.md`, and context maps
 | `/grill-with-docs` | Grill a plan while recording ADRs and a glossary (runs `grilling` + `domain-modeling`) |
 | `/handoff` | Write a handoff document for another team, repo, or agent |
 | `/improve-codebase-architecture` | Find module-deepening architecture improvements |
-| `/pr` | Create a clean pull request description and PR |
-| `/pr-review` | Run a diligent end-of-cycle PR review |
 | `/plan-feature` | Plan multi-slice work: living PRD with user stories, Now/Next/Later roadmap, slices |
 | `/plan-implementation` | Plan one slice down to the code: context map, code plan, walkthrough, design doc |
+| `/pr` | Create a clean pull request description and PR |
+| `/pr-review` | Run a diligent end-of-cycle PR review |
 | `/prd-to-issues` | Break a PRD into vertical-slice issues, published where `publish` says |
 | `/pseudocode` | Walk a planned change as pseudocode per unit, then ask what it exposes |
 | `/review-code` | Review code quality and testing risk |
