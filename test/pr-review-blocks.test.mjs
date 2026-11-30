@@ -58,6 +58,25 @@ for (const sh of shells) {
     assert.match(setup(f, sh, f.wt), /STOP: local edit: .*b/);
   });
 
+  // The personal config file is normally untracked, so only a PR that tracks it can show an edit
+  // to it, and then the edit is to a file the reviewers read.
+  test(`${sh}: step 0 stops on an edit to workflow.local.md when the PR tracks it`, () => {
+    const f = fixture();
+    fs.mkdirSync(path.join(f.wt, '.devkit'));
+    fs.writeFileSync(path.join(f.wt, '.devkit/workflow.local.md'), '## docs\nnone\n');
+    f.git(f.wt, 'add', '.devkit/workflow.local.md'); f.git(f.wt, 'commit', '-qm', 'track it');
+    setGh(f, { headRefOid: f.git(f.wt, 'rev-parse', 'HEAD') });
+    fs.appendFileSync(path.join(f.wt, '.devkit/workflow.local.md'), 'edited\n');
+    assert.match(setup(f, sh, f.wt), /STOP: local edit: .*workflow\.local\.md/);
+  });
+
+  test(`${sh}: step 0 ignores an untracked workflow.local.md`, () => {
+    const f = fixture();
+    fs.mkdirSync(path.join(f.wt, '.devkit'));
+    fs.writeFileSync(path.join(f.wt, '.devkit/workflow.local.md'), '## docs\nnone\n');
+    assert.doesNotMatch(setup(f, sh, f.wt), /STOP/);
+  });
+
   test(`${sh}: step 0 stops when no checkout holds the PR head`, () => {
     const f = fixture();
     f.git(f.wt, 'checkout', '-q', '--detach', f.mb);

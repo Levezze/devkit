@@ -112,7 +112,8 @@ With the override, a blocker question doesn't fail the verdict. Pick the option 
    git -C "$WT" fetch -q "$SRC" "$BASE_OID" || echo "STOP: cannot fetch the base"
    [ "$(git -C "$WT" rev-parse HEAD)" = "$HEAD_OID" ] || echo "STOP: HEAD is not the PR head"
    MERGE_BASE=$(git -C "$WT" merge-base "$BASE_OID" "$HEAD_OID") || echo "STOP: no merge base"
-   git -C "$WT" status --porcelain --untracked-files=no -- . ':!.devkit/workflow.local.md' > "$RUN/pr/status" || echo "STOP: git status failed"
+   X=':!.devkit/workflow.local.md'; git -C "$WT" cat-file -e "$HEAD_OID:.devkit/workflow.local.md" 2>/dev/null && X=.
+   git -C "$WT" status --porcelain --untracked-files=no -- . "$X" > "$RUN/pr/status" || echo "STOP: git status failed"
    sed 's/^/STOP: local edit: /' "$RUN/pr/status"
    git -C "$WT" diff --name-only -z --no-renames "$MERGE_BASE" "$HEAD_OID" > "$RUN/pr/changed" || echo "STOP: cannot diff the PR"
    save() { printf '%s\n' "$2" > "$RUN/pr/$1"; }
@@ -121,7 +122,7 @@ With the override, a blocker question doesn't fail the verdict. Pick the option 
    ```
 
    - The base comes from the PR's own repository, which in a contributor's clone is often not `origin`: through the remote whose URL names it, whatever the transport, else the URL `gh` reports. `$BASE_OID` is the base commit GitHub compares against; every reviewer and the resolver use that SHA.
-   - The last checks confirm the checkout holds exactly the commit under review, with no local edits to anything a reviewer reads.
+   - The last checks confirm the checkout holds exactly the commit under review, with no local edits to anything a reviewer reads. The personal config file `.devkit/workflow.local.md` is left out of that check only when the PR doesn't track it; when the PR does, an edit to it is an edit to the PR.
    - `<run>/pr/changed` is the PR's changed-file list, NUL-separated, from the pinned diff `$MERGE_BASE..$HEAD_OID`. Every later step takes the PR's files from it or from that diff, never from `gh pr diff`, which follows the live PR. Read it with `tr '\0' '\n' < "<run>/pr/changed"`.
    - Any `STOP` line → stop and show it. For a wrong HEAD or a local edit, tell the user that you and the peers would review different code from the PR; a clean `gh pr checkout <pr>` fixes it.
 
