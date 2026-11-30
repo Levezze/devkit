@@ -118,7 +118,7 @@ Before each delegation, checkpoint the chunk's files in git's index, so the code
 exactly the unstaged diff on top of them:
 
 ```bash
-git add -- <the chunk's listed paths that exist now>   # skip if none exist yet
+git add -- <the chunk's listed paths that exist now, plus its --tdd test files>   # skip if none exist
 git status --porcelain -uall                            # note it, to spot new paths later
 ```
 
@@ -149,6 +149,8 @@ For each returned chunk, check the diff against the spec:
   hardcoded expected outputs, special-cased test inputs, `try/catch` that swallows, or a silenced/
   loosened assertion. A green suite is necessary, not sufficient — your own project rules ("never
   patch a test to pass", "green after a destructive refactor is suspicious") apply doubly here.
+- **`--tdd`: the tests are untouched.** `git diff -- <the chunk's test files>` must be empty; any
+  change there is a contract breach, so restore it and treat the chunk as failed.
 - Run the chunk's verification command yourself. Don't trust the coder's report that it passed — confirm.
   Use the chunk's targeted command: in sequential `--tdd` later chunks' tests don't exist yet, and
   the full-suite command is the final gate in Step 5.

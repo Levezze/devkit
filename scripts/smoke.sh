@@ -291,7 +291,7 @@ import('$REPO_ROOT/src/packages.js').then(m => {
   if (!files.some(f => f.dest.includes('/.cursor/agents/'))) throw new Error('Cursor-only install selected no Cursor agents');
   if (files.some(f => f.src === 'claude/agents/low-effort-coder.md')) throw new Error('Claude-only agent selected for a Cursor-only install');
 });
-" || fail "environment filter lets low-effort-coder into a Cursor-only install"
+" || fail "Cursor-only agent environment filter check failed"
 
 for instructions in "$SANDBOX/CLAUDE.md" "$SANDBOX/.codex/AGENTS.md" "$SANDBOX/.cursor/AGENTS.md" "$SANDBOX/.cursor/CLAUDE.md" "$SANDBOX/.gemini/AGENTS.md"; do
   [ -L "$instructions" ] || fail "$instructions is not a symlink"
