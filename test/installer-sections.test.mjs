@@ -406,3 +406,15 @@ test('uninstall restores a file without a final newline, whichever section came 
   assert.equal(r.status, 0, r.out);
   assert.equal(read(home, '.codex/AGENTS.md'), 'mine');
 });
+
+test('a file that fails during removal is reported once, however many sections it carries', () => {
+  const home = freshHome();
+  const file = path.join(home, '.codex', 'AGENTS.md');
+  const both = upsertSection(upsertSection('mine\n', 'personal', 'p\n', URL), 'workflow', WORKFLOW, URL);
+  write(file, both);
+  fs.chmodSync(file, 0o444);
+  const r = install(home, { args: ['--uninstall-sections', '--yes'], env: { DEVKIT_AI_ENVS: 'codex' } });
+  assert.equal(r.status, 1, r.out);
+  assert.equal(r.out.split('\n').filter(l => l.includes('✗')).length, 1, r.out);
+  assert.equal(fs.readFileSync(file, 'utf8'), both);
+});

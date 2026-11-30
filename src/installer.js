@@ -403,7 +403,7 @@ async function installSection(file, url, legacyReported) {
     const missing = missingRoutingSkills(getFilesForPackages(['skills'], file.environments), file, isLinkedFromDevkit);
     if (missing.length) {
       const names = missing.map(src => src.startsWith('skills/') ? `/${src.slice(7)}` : path.basename(src)).join(', ');
-      console.log(chalk.gray(`  ○ Skipped the devkit workflow section in ${dest}: it routes to ${names}, which come with the Skills package; install that package to add it.`));
+      console.log(chalk.gray(`  ○ Skipped the devkit workflow section in ${dest}: it routes to ${names}, which are not linked from devkit. They come with the Skills package; install it, or replace whatever sits at their place, to add the section.`));
       return { success: true, skipped: true, file };
     }
   }
@@ -487,9 +487,12 @@ export function sectionsPresent(files) {
 // Remove devkit's sections and nothing else. A file left empty is kept and reported.
 export async function uninstallSections(files) {
   const results = { removed: 0, skipped: 0, failed: 0 };
+  // A file that failed once is not tried again for its next section, so it is reported once.
+  const failedPaths = new Set();
   console.log('');
   for (const file of uniqueSections(files)) {
     const dest = expandPath(file.dest);
+    if (failedPaths.has(dest)) continue;
     const result = await removeSectionFromFile(dest, { id: file.section, confirmSymlink: confirmSymlink(file.section) });
     switch (result.status) {
       case 'removed':
@@ -509,6 +512,7 @@ export async function uninstallSections(files) {
         break;
       default:
         results.failed++;
+        failedPaths.add(dest);
         console.log(chalk.red(`  ✗ ${file.name}: ${result.message}`));
     }
   }
