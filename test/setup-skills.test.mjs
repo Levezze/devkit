@@ -14,11 +14,17 @@ import { getFilesForPackages, getAllItems, withSetupPrerequisites } from '../src
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
+const PREREQS = [
+  { src: 'bin/devkit-config.mjs', dest: '~/.config/devkit/bin/devkit-config' },
+  { src: 'share/workflow-setup.md', dest: '~/.config/devkit/share/workflow-setup.md' },
+];
 const SETUP_FILES = [
   { src: 'skills/setup-devkit', dest: '~/.claude/skills/setup-devkit' },
   { src: 'skills/setup-project', dest: '~/.claude/skills/setup-project' },
+  ...PREREQS,
 ];
-const available = (...srcs) => file => srcs.includes(file.src);
+// The prerequisites are in place unless a test says otherwise.
+const available = (...srcs) => file => srcs.includes(file.src) || PREREQS.some(p => p.src === file.src);
 
 test('the hint names both setup skills when both are available', () => {
   const text = setupHints({ installedFiles: SETUP_FILES, isAvailable: available('skills/setup-devkit', 'skills/setup-project') }).join('\n');
@@ -39,6 +45,27 @@ test('no hint when no setup skill is available', () => {
   assert.deepEqual(setupHints({ installedFiles: SETUP_FILES, isAvailable: () => false }), []);
   const files = [{ src: 'claude/CLAUDE.md', dest: '~/CLAUDE.md' }];
   assert.deepEqual(setupHints({ installedFiles: files, isAvailable: () => true }), []);
+});
+
+// Each skill stops at its first step when the resolver or the shared reference is missing,
+// so the hint must not send the user to a skill that cannot start.
+test('a missing prerequisite is named for repair instead of hinting the skills', () => {
+  for (const missing of PREREQS) {
+    const isAvailable = file => file.src !== missing.src;
+    const text = setupHints({ installedFiles: SETUP_FILES, isAvailable }).join('\n');
+    assert.ok(text.includes(missing.dest), `${missing.dest} is not named:\n${text}`);
+    assert.doesNotMatch(text, /run \/setup-/, `still tells the user to run a setup skill:\n${text}`);
+    for (const other of PREREQS.filter(p => p !== missing)) {
+      assert.ok(!text.includes(other.dest), `${other.dest} is fine but named:\n${text}`);
+    }
+  }
+});
+
+test('a prerequisite left out of the install counts as missing', () => {
+  const files = SETUP_FILES.filter(f => f.src !== 'share/workflow-setup.md');
+  const text = setupHints({ installedFiles: files, isAvailable: () => true }).join('\n');
+  assert.match(text, /workflow-setup\.md/);
+  assert.doesNotMatch(text, /run \/setup-/);
 });
 
 // Manual mode installs exactly the picked items, so a setup skill picked alone must bring

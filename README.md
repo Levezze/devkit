@@ -81,7 +81,7 @@ npm install
 node install.js
 ```
 
-Without a terminal on stdin (CI, a piped run, an agent shell), `node install.js` writes nothing: it prints what it would install and exits 0. To install unattended, pass `--yes` or set `DEVKIT_YES=1`. Every prompt then takes its default and prints one line saying so: minimal mode, all environments, existing files kept (copied or linked), API keys skipped, and `~/.claude/settings.json` left alone by the auto-compact preference. `DEVKIT_AI_ENVS` picks the environments and `DEVKIT_OPUS_200K` applies the preference.
+Without a terminal on stdin (CI, a piped run, an agent shell), `node install.js` writes nothing: it prints what it would install and exits 0. To install unattended, pass `--yes` (or `-y`), or set `DEVKIT_YES=1`. Every prompt then takes its default and prints one line saying so: minimal mode, all environments, existing files kept (copied or linked), API keys skipped, and `~/.claude/settings.json` left alone by the auto-compact preference. `DEVKIT_AI_ENVS` picks the environments and `DEVKIT_OPUS_200K` applies the preference. An unattended install exits 1 when any file fails to install.
 
 A skipped API key leaves its `__NAME__` placeholder in the installed file (for example `~/.mcp.json`). Edit that file, or put the key in devkit's `.env` and re-run in a terminal, choosing to overwrite it.
 

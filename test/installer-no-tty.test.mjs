@@ -120,3 +120,46 @@ test('a skipped API key leaves the placeholder, and the repo .env is never read'
   assert.equal(fs.existsSync(path.join(home, 'devkit.env')), false, 'a skipped key must not write the env file');
   assert.match(r.out, /\.mcp\.json/, 'the note does not say which file keeps the placeholder');
 });
+
+test('-y is the same opt-in as --yes', () => {
+  const home = freshHome();
+  const r = install(home, { args: ['-y'] });
+  assert.equal(r.status, 0, r.out);
+  assert.match(r.out, /Done!/, r.out);
+  assert.ok(fs.existsSync(path.join(home, 'CLAUDE.md')), 'nothing was installed');
+});
+
+test('DEVKIT_OPUS_200K without an opt-in still writes nothing', () => {
+  const home = freshHome();
+  seedExisting(home);
+  const before = snapshot(home);
+  const r = install(home, { env: { DEVKIT_OPUS_200K: '0' } });
+  assert.equal(r.status, 0, r.out);
+  assert.match(r.out, /would install/i, r.out);
+  assert.deepEqual(snapshot(home), before);
+});
+
+test('DEVKIT_OPUS_200K=1 with --yes sets the auto-compact window on a fresh install', () => {
+  const home = freshHome();
+  const r = install(home, { args: ['--yes'], env: { DEVKIT_OPUS_200K: '1' } });
+  assert.equal(r.status, 0, r.out);
+  const settings = JSON.parse(fs.readFileSync(path.join(home, '.claude', 'settings.json'), 'utf8'));
+  assert.equal(settings.autoCompactWindow, 233000);
+});
+
+test('a failed install exits non-zero', () => {
+  const home = freshHome();
+  write(path.join(home, '.codex'), 'a file where a directory must go\n');
+  const r = install(home, { args: ['--yes'], env: { DEVKIT_AI_ENVS: 'codex' } });
+  assert.match(r.out, /failed/, r.out);
+  assert.notEqual(r.status, 0, r.out);
+});
+
+test('a kept ~/.mcp.json is not reported as keeping a placeholder', () => {
+  const home = freshHome();
+  write(path.join(home, '.mcp.json'), '{"mine": "mcp"}\n');
+  const r = install(home, { args: ['--yes'] });
+  assert.equal(r.status, 0, r.out);
+  assert.doesNotMatch(r.out, /keeps the __CONTEXT7_API_KEY__ placeholder/, r.out);
+  assert.equal(fs.readFileSync(path.join(home, '.mcp.json'), 'utf8'), '{"mine": "mcp"}\n');
+});

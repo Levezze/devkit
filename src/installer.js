@@ -145,7 +145,12 @@ function findPlaceholders(files) {
 // Prompt user for any missing API keys before installation
 async function resolveApiKeys(files) {
   const envVars = loadEnv();
-  const needed = findPlaceholders(files);
+  // Without a terminal an existing destination is always kept, so only a file about to be
+  // copied fresh can carry a placeholder, and only those count.
+  const writable = process.stdin.isTTY === true
+    ? files
+    : files.filter(file => file.mode !== 'link' && !fileExists(expandPath(file.dest)));
+  const needed = findPlaceholders(writable);
   let changed = false;
 
   for (const [key, dests] of needed) {

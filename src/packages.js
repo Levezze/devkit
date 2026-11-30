@@ -110,7 +110,7 @@ export const packages = {
 // The setup skills cannot run without the resolver and their shared reference. Manual mode
 // installs exactly the picked items, so picking a setup skill brings both along.
 const SETUP_SKILL_SRCS = ['skills/setup-devkit', 'skills/setup-project'];
-const SETUP_PREREQUISITE_SRCS = ['bin/devkit-config.mjs', 'share/workflow-setup.md'];
+export const SETUP_PREREQUISITE_SRCS = ['bin/devkit-config.mjs', 'share/workflow-setup.md'];
 
 export function withSetupPrerequisites(items) {
   if (!items.some(item => SETUP_SKILL_SRCS.includes(item.src))) return items;

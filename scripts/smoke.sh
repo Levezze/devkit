@@ -226,7 +226,7 @@ pass "new skills are discovered and Codex metadata is generated"
 
 echo
 echo "[3/9] Run installer against sandbox HOME"
-HOME="$SANDBOX" node -e "
+HOME="$SANDBOX" DEVKIT_ENV_FILE="$SANDBOX/devkit.env" node -e "
 import('$REPO_ROOT/src/packages.js').then(async m => {
   const { installFiles } = await import('$REPO_ROOT/src/installer.js');
   const files = m.getFilesForPackages(['settings','agents','skills','plugins','shell'], ['claude','codex','cursor','antigravity']);
@@ -235,6 +235,7 @@ import('$REPO_ROOT/src/packages.js').then(async m => {
 " < /dev/null > "$SANDBOX/install.log" 2>&1 || fail "installer exited non-zero: $(tail -5 "$SANDBOX/install.log")"
 # stdin is /dev/null on purpose: with no terminal every prompt (e.g. the Context7 key) must
 # take its default instead of aborting the install, so later steps can rely on the links.
+# DEVKIT_ENV_FILE keeps a real key in the checkout's .env out of the sandbox and the prompt.
 grep -q "Done!" "$SANDBOX/install.log" || fail "installer did not finish without a terminal: $(tail -5 "$SANDBOX/install.log")"
 pass "installer ran without a terminal"
 
@@ -293,7 +294,7 @@ pass "copy-mode files preserved"
 
 echo
 echo "[7/9] Idempotent re-run"
-HOME="$SANDBOX" node -e "
+HOME="$SANDBOX" DEVKIT_ENV_FILE="$SANDBOX/devkit.env" node -e "
 import('$REPO_ROOT/src/packages.js').then(async m => {
   const { installFiles } = await import('$REPO_ROOT/src/installer.js');
   const files = m.getFilesForPackages(['skills','agents'], ['claude','codex','cursor','antigravity']);
