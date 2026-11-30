@@ -141,3 +141,10 @@ test('picking merge-pr alone brings pr-review and, through it, the resolver and 
     assert.equal(files.filter(f => f.src === src).length, 1, `merge-pr alone does not bring ${src}`);
   }
 });
+
+test('picking afk-merge alone brings the skills it runs and, through them, the resolver and rubric', () => {
+  const files = withSetupPrerequisites(getAllItems(['claude']).filter(item => item.src === 'skills/afk-merge'));
+  for (const src of ['skills/merge-pr', 'skills/fix-pr-review', 'skills/pr-review', 'bin/devkit-config.mjs', 'skills/adversarial-reviewer']) {
+    assert.equal(files.filter(f => f.src === src).length, 1, `afk-merge alone does not bring ${src}`);
+  }
+});

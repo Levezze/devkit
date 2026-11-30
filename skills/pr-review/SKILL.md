@@ -17,9 +17,9 @@ This skill **presents findings to the user**. It does not fix things.
 
 It writes in two places only:
 - its run directory under `/tmp` (below);
-- one PR comment per run holding its questions for the human (step 10).
+- one PR comment per run holding the open questions for the human not yet in the plan (step 10).
 
-`fix-pr-review` records those questions in the plan; `merge-pr` refuses to merge while the accepted review lists any.
+`fix-pr-review` records those questions in the plan; `merge-pr` refuses to merge while the accepted review lists an open one.
 
 After presenting findings, **stop and wait**. The user decides what to fix and explicitly authorizes any subsequent work. "Fix all", "address P1 and P2", "implement the cascade test" in chat is the green light. Silence, "thanks", or "noted" is not.
 
@@ -66,7 +66,7 @@ The tier sets how many peers review the PR alongside this skill's own audit:
 
 Those are the built-in counts; a configured `review-peers` section (step 4) can change them, light included. An explicit argument, `--light`, `--standard` or `--deep`, sets the tier alone. Otherwise the tier is the deeper of:
 
-- **the base tier:** a path override in the project rules (step 2), e.g. "paths under `src/billing/` are always deep"; else **standard**, or **light** when every file in `gh pr diff <pr> --name-only` is docs or copy. Instruction files an agent follows (`SKILL.md`, `CLAUDE.md`, `AGENTS.md`, prompts) are behaviour, not docs.
+- **the base tier:** a path override in the project rules (step 2), e.g. "paths under `src/billing/` are always deep"; else **standard**, or **light** when every file in `<run>/pr/changed` (step 0) is docs or copy. Instruction files an agent follows (`SKILL.md`, `CLAUDE.md`, `AGENTS.md`, prompts) are behaviour, not docs.
 - **a `Tier:` line** in the slice design doc or the PR body. The PR carries both, so this can raise the tier but never lower it.
 
 When two sources of one kind disagree (the design doc and the PR body, or two path overrides), the deeper tier wins.
@@ -75,37 +75,44 @@ A dead peer is replaced by the next available peer not yet launched, in the conf
 
 ## Process
 
-0. **Set up.** Run from a checkout of the PR's head branch: `gh pr view <pr> --json number,title,headRefName,baseRefName,baseRefOid,headRefOid,isCrossRepository,url`. If the current branch isn't `headRefName`, use the worktree `git worktree list` shows for it, or stop and ask. That checkout is `<worktree>`, and every git, file and `devkit-config` command in this skill runs in it.
+0. **Set up.** Run from the checkout of the PR's head (`gh pr checkout <pr>` makes one), or from any checkout of the repo when a worktree of it holds the head: the block finds that worktree itself. Read `gh pr view <pr> --json number,title,headRefName,baseRefName,baseRefOid,headRefOid,url` for the Output block.
 
-   Run this as one shell call, with `<pr>` the PR number and `<run>` the run directory:
+   Run this as one shell call, with `<pr>` the PR number and `<run>` the run directory. Those are the only values pasted into any block in this skill: both are yours, a number and a directory you created.
 
    ```bash
    N=<pr>; RUN="<run>"; mkdir -p "$RUN/pr"
-   WT=$(realpath "<worktree>")
    BASE=$(gh pr view "$N" --json baseRefName -q .baseRefName)
    BASE_OID=$(gh pr view "$N" --json baseRefOid -q .baseRefOid)
    HEAD_OID=$(gh pr view "$N" --json headRefOid -q .headRefOid)
    REPO=$(gh pr view "$N" --json url -q .url | sed 's#/pull/[0-9]*$##')
+   WT=$(git rev-parse --show-toplevel) || echo "STOP: not in a checkout of the repo"
+   if [ "$(git -C "$WT" rev-parse HEAD)" != "$HEAD_OID" ]; then
+     git -C "$WT" worktree list --porcelain > "$RUN/pr/worktrees"
+     W=$(awk -v h="HEAD $HEAD_OID" '/^worktree /{w=substr($0, 10)} $0 == h {print w; exit}' "$RUN/pr/worktrees")
+     [ -n "$W" ] && WT=$W
+   fi
    norm() { printf '%s\n' "$1" | sed -E 's#^[a-z+]+://##; s#^[^@/]*@##; s#^([^/:]+):#\1/#; s#\.git/*$##; s#/+$##' | tr 'A-Z' 'a-z'; }
    SRC="$REPO.git"; git -C "$WT" remote > "$RUN/pr/remotes" || echo "STOP: cannot list remotes"
    while IFS= read -r rem; do
      [ "$(norm "$(git -C "$WT" config --get "remote.$rem.url")")" = "$(norm "$REPO")" ] && { SRC=$rem; break; }
    done < "$RUN/pr/remotes"
    git -C "$WT" fetch -q "$SRC" "$BASE_OID" || echo "STOP: cannot fetch the base"
-   MERGE_BASE=$(git -C "$WT" merge-base "$BASE_OID" HEAD) || echo "STOP: no merge base"
    [ "$(git -C "$WT" rev-parse HEAD)" = "$HEAD_OID" ] || echo "STOP: HEAD is not the PR head"
+   MERGE_BASE=$(git -C "$WT" merge-base "$BASE_OID" "$HEAD_OID") || echo "STOP: no merge base"
    git -C "$WT" status --porcelain --untracked-files=no -- . ':!.devkit/workflow.local.md' > "$RUN/pr/status" || echo "STOP: git status failed"
    sed 's/^/STOP: local edit: /' "$RUN/pr/status"
+   git -C "$WT" diff --name-only -z --no-renames "$MERGE_BASE" "$HEAD_OID" > "$RUN/pr/changed" || echo "STOP: cannot diff the PR"
    save() { printf '%s\n' "$2" > "$RUN/pr/$1"; }
    save N "$N"; save WT "$WT"; save BASE "$BASE"; save BASE_OID "$BASE_OID"; save HEAD_OID "$HEAD_OID"
    save MERGE_BASE "$MERGE_BASE"
    ```
 
-   - The base comes from the PR's own repository, which in a contributor's clone is often not `origin`: through the remote whose URL names it, whatever the transport, else the URL `gh` reports. `<base>` is `$BASE_OID`, the base commit GitHub compares against; every reviewer and the resolver use that SHA.
-   - The last checks confirm `<worktree>` holds exactly the commit under review, with no local edits to anything a reviewer reads.
+   - The base comes from the PR's own repository, which in a contributor's clone is often not `origin`: through the remote whose URL names it, whatever the transport, else the URL `gh` reports. `$BASE_OID` is the base commit GitHub compares against; every reviewer and the resolver use that SHA.
+   - The last checks confirm the checkout holds exactly the commit under review, with no local edits to anything a reviewer reads.
+   - `<run>/pr/changed` is the PR's changed-file list, NUL-separated, from the pinned diff `$MERGE_BASE..$HEAD_OID`. Every later step takes the PR's files from it or from that diff, never from `gh pr diff`, which follows the live PR. Read it with `tr '\0' '\n' < "<run>/pr/changed"`.
    - Any `STOP` line → stop and show it. For a wrong HEAD or a local edit, tell the user that you and the peers would review different code from the PR; a clean `gh pr checkout <pr>` fixes it.
 
-   Shell variables don't survive between calls, and names a contributor picks (a branch, a path) can hold shell syntax (`feat/$(…)` is a valid branch name), so never paste one into a command. Each later block loads what it uses from `<run>/pr/`, e.g. `L() { cat "<run>/pr/$1"; }; WT=$(L WT); HEAD_OID=$(L HEAD_OID)`, and expands it only in double quotes. `<headRefOid>` in prose is `$HEAD_OID`.
+   Shell variables don't survive between calls, and names a contributor picks (a branch, a path, a directory) can hold shell syntax (`feat/$(…)` is a valid branch name), so never paste one into a command. Each later block loads what it uses from `<run>/pr/`, e.g. `L() { cat "<run>/pr/$1"; }; WT=$(L WT); HEAD_OID=$(L HEAD_OID)`, and expands it only in double quotes. A value you must hand a block (a plan path) goes into a file under `<run>/pr/` through your file-writing tool, never through the shell. `<headRefOid>` in prose is `$HEAD_OID`, and "the checkout" is `$WT`.
 
    Create the run directory (above), then `<run>/main.md` with this canonical skeleton — agents and the resume mechanism rely on the exact section names:
 
@@ -134,33 +141,60 @@ A dead peer is replaced by the next available peer not yet launched, in the conf
 1. **Intent sources.** Read the PR title and body, the issue it closes (`gh pr view <pr> --json number,body,closingIssuesReferences`), and the PRD the issue names. Write those bodies to `<run>/intent.md`. Then find where plans live, as the base branch says:
 
    ```
-   cd "$WT" && ~/.config/devkit/bin/devkit-config docs --project-ref "<base>"
+   cd "$(cat "<run>/pr/WT")" && ~/.config/devkit/bin/devkit-config docs --project-ref "$(cat "<run>/pr/BASE_OID")"
    ```
    - If it prints instructions, follow them exactly to find where plans live; they replace the default below.
    - If it prints `# source: default` and nothing else, plans live under `docs/plans/`.
-   - If the body is `none`, there is no plans location: use only a plan folder the PR or issue links inside `<worktree>`, and search for none.
+   - If the body is `none`, there is no plans location: use only a plan folder the PR or issue links inside the repository, and search for none.
    - If it fails (exit 2), stop and show the error.
 
-   The plan folder is the one the PR body or the issue links (a PR body's Assumptions & Deviations block names its questions file), else the one there matching the branch or the issue. From it, take the slice design doc, the PRD with its user stories (`US-n`), the decisions (`D-n`) and `questions.md`. A plan file inside `<worktree>` counts only when it is tracked at the PR head: `git -C "$WT" cat-file -e "$HEAD_OID:<path>"` succeeds, and step 0's clean check makes the checkout copy the PR's. Skip an untracked or ignored one, since it is local state rather than the PR's intent. A plan file outside `<worktree>` is beyond a sandboxed peer's reach: copy it into `<run>` and list the copy, but only when it lies under the location found above. Any other path, such as one the PR body links elsewhere, needs the user's go-ahead before you read or copy it. `<plan>` below is that folder as a normalized path relative to `<worktree>` (no `..`, no `.` segment, no leading or trailing `/`). The PR picks these paths, so if `<plan>` or any `<path>` contains `"`, `$`, a backtick, `\` or a newline, stop and show it to the user rather than put it in a command. List every path under `## Intent sources`, `<run>/intent.md` first. With no plan folder (a hotfix), `intent.md` is the whole intent.
+   The plan folder is the one the PR body or the issue links (a PR body's Assumptions & Deviations block names its questions file), else the one there matching the branch or the issue. From it, take the slice design doc, the PRD with its user stories (`US-n`), the decisions (`D-n`) and `questions.md`.
+
+   A plan inside the repository is read from the PR head's tree, never from the checkout: a tracked symlink there could point anywhere on this machine. Write its paths, relative to the repository root and one per line (a folder or a file), to `<run>/pr/PLAN` with your file-writing tool, then run this as one call. It copies each regular file (mode `100644` or `100755`) at `$HEAD_OID` into `<run>/intent/` under a name it picks, records the original path in `<run>/intent/index`, and skips a symlink, a submodule or anything else:
+
+   ```bash
+   L() { cat "<run>/pr/$1"; }; WT=$(L WT); HEAD_OID=$(L HEAD_OID); OUT="<run>/intent"; i=0; TAB=$(printf '\t')
+   mkdir -p "$OUT" && : > "$OUT/index"
+   while IFS= read -r p; do
+     [ -n "$p" ] || continue
+     GIT_LITERAL_PATHSPECS=1 git -C "$WT" ls-tree -r -z --full-tree "$HEAD_OID" -- "$p" > "<run>/pr/tree" || { echo "STOP: cannot list a plan path"; continue; }
+     [ -s "<run>/pr/tree" ] || printf 'not at the PR head: %s\n' "$p"
+     while IFS= read -r -d '' e; do
+       meta=${e%%"$TAB"*}; rel=${e#*"$TAB"}; mode=${meta%% *}; oid=${meta##* }
+       case "$mode" in
+         100644|100755) i=$((i + 1)); git -C "$WT" cat-file blob "$oid" > "$OUT/plan-$i" && printf '%s\t%s\n' "$OUT/plan-$i" "$rel" >> "$OUT/index" ;;
+         *) printf 'skipped (mode %s): %s\n' "$mode" "$rel" ;;
+       esac
+     done < "<run>/pr/tree"
+   done < "<run>/pr/PLAN"
+   ```
+
+   Read the plan only from those copies; `index` maps each copy to its path. A plan outside the repository is beyond a sandboxed peer's reach: copy it into `<run>/intent/` with your file tools (read, then write), never through a shell command, and only when it lies under the location found above. Any other path, such as one the PR body links elsewhere, needs the user's go-ahead before you read or copy it. List every path a reviewer reads under `## Intent sources`: `<run>/intent.md` first, then `<run>/intent/index` and the copies. With no plan folder (a hotfix), `intent.md` is the whole intent.
 
 2. **Project rules.** Read them as the base branch has them, so the PR under review can't rewrite the rules it is judged by:
 
    ```
-   cd "$WT" && ~/.config/devkit/bin/devkit-config review-rules --project-ref "<base>"
+   cd "$(cat "<run>/pr/WT")" && ~/.config/devkit/bin/devkit-config review-rules --project-ref "$(cat "<run>/pr/BASE_OID")"
    ```
    - If it prints instructions, follow them exactly; they add project-specific checks, grep gates and tier overrides to the rubric.
    - If it prints `# source: default` and nothing else, there are no project rules; the rubric applies alone.
    - If the body is `none`, project rules are switched off; the rubric applies alone.
    - If it fails (exit 2), stop and show the error.
 
-   Write what it printed to `<run>/rules.md`. If `gh pr diff <pr> --name-only` lists anything under `.devkit/`, add a Note: "review-rules read from `<base>`; this PR's `.devkit/` changes take effect after merge."
+   Write what it printed to `<run>/rules.md`. If `<run>/pr/changed` lists anything under `.devkit/`, add a Note: "review-rules read from the base commit; this PR's `.devkit/` changes take effect after merge."
 
 3. **Tier.** Apply the precedence in **Tiers** and record the tier and the rule that chose it under `## Tier and peers`.
 
-4. **Peers.** Run this on every tier, light included:
+4. **Peers.** First copy the rubric into the run directory from this skill's real folder, so a symlinked install still finds its sibling. Every tier needs it, light included: the sub-agent (step 6) reads it too.
 
    ```
-   cd "$WT" && ~/.config/devkit/bin/devkit-config review-peers
+   cp "$(dirname "$(realpath "<this SKILL.md>")")/../adversarial-reviewer/SKILL.md" "<run>/rubric.md"
+   ```
+
+   `<this SKILL.md>` is this file's path in your own skills install, not a value from the PR; if it contains `"`, `$`, a backtick, `\` or a newline, copy the rubric with your file tools instead. Then run this on every tier:
+
+   ```
+   cd "$(cat "<run>/pr/WT")" && ~/.config/devkit/bin/devkit-config review-peers
    ```
    - If it prints instructions, follow them exactly: they name the peers, their order, their invocations, their liveness checks and the peers per tier, replacing the default below.
    - If it prints `# source: default` and nothing else, read [`PEERS.md`](PEERS.md) in this folder now and follow it.
@@ -169,20 +203,20 @@ A dead peer is replaced by the next available peer not yet launched, in the conf
 
    The tier's peer count comes from what that printed. When it is 0, launch nothing and go to step 5.
 
-   Copy the rubric into the run directory from this skill's real folder, so a symlinked install still finds its sibling: `cp "$(dirname "$(realpath <this SKILL.md>)")/../adversarial-reviewer/SKILL.md" "<run>/rubric.md"`. Fill these placeholders in every launch line and liveness check, in a configured section as in `PEERS.md`. If a value contains `"`, `$`, a backtick, `\` or a newline, stop and show it to the user instead: inside the launch line it would run as shell.
+   Fill the placeholders in every launch line and liveness check, in a configured section as in `PEERS.md`, the way `PEERS.md`'s **Placeholders** section says: each line runs as one call after its preamble, which loads the checkout and the two commits from `<run>/pr/`, and `<worktree>`, `<base>` and `<head>` become `$WT`, `$BASE_OID` and `$HEAD_OID`. The other placeholders are paths in `<run>`, all named by you. Every placeholder must sit inside double quotes; a configured line that puts one anywhere else, stop and show it to the user.
 
    | placeholder | value |
    |---|---|
-   | `<worktree>` | the checkout from step 0 |
+   | `<worktree>` | `$WT`, the checkout from step 0 |
    | `<base>` | `$BASE_OID` from step 0 |
-   | `<head>` | `headRefOid` from step 0 |
+   | `<head>` | `$HEAD_OID` from step 0 |
    | `<output-file>` | `<run>/<peer>.md` |
    | `<rubric>` | `<run>/rubric.md` |
-   | `<intent>` | every path under `## Intent sources`, plus `<run>/rules.md`, comma-separated |
+   | `<intent>` | every path under `## Intent sources`, plus `<run>/rules.md`, comma-separated: all in `<run>` |
 
    Launch the tier's peer count from the available peers, first in order first, all in the background so they work while you audit. Record each launched peer and its output path under `## Tier and peers`.
 
-5. **Read the diff in full** (`gh pr diff <pr>`), then the touched files in full: diffs hide context.
+5. **Read the diff in full**, pinned to the commits under review: `L() { cat "<run>/pr/$1"; }; git -C "$(L WT)" diff --no-renames "$(L MERGE_BASE)" "$(L HEAD_OID)"`. Then read the touched files in full: diffs hide context. Open a touched file only when `git -C "$(L WT)" diff --raw --no-renames "$(L MERGE_BASE)" "$(L HEAD_OID)"` shows its new mode as `100644` or `100755`; a symlink (`120000`) or a submodule (`160000`) is reviewed from the diff and never followed.
 
 6. **Sub-agent audit** (Claude Code: the `code-reviewer` agent; in a harness without subagents, skip this step and let your own audit cover it). Run it in parallel with steps 7–8. The brief MUST include:
    - the rubric path, the intent paths and `<run>/rules.md`;
@@ -192,14 +226,14 @@ A dead peer is replaced by the next available peer not yet launched, in the conf
 7. **Grep gates.** Append a one-line result for each gate to `## Grep gates` as it runs; do not batch.
    - **File-size gate (always run).** Flag any file the PR pushes *across* ~1000 lines (≤1000 on the base ref, >1000 on the head ref), and any already-oversized file it grows. Crossing is a decomposition smell, not an auto-fail: "this file crossed ~1k lines; decompose first, or is there a structural reason to keep it whole?"
      ```bash
-     L() { cat "<run>/pr/$1"; }; WT=$(L WT); BASE_OID=$(L BASE_OID)
-     gh pr diff "$(L N)" --name-only | while IFS= read -r f; do
-       [ -f "$WT/$f" ] || continue   # skip deletions
-       before=$(git -C "$WT" show "$BASE_OID:$f" 2>/dev/null | wc -l | tr -d ' ')
-       after=$(wc -l < "$WT/$f" | tr -d ' ')
-       awk -v b="${before:-0}" -v a="$after" -v f="$f" \
-         'BEGIN{ if (a>1000) printf "%s: %d -> %d%s\n", f, b, a, (b<=1000?"  <-- CROSSED 1k":"") }'
-     done
+     L() { cat "<run>/pr/$1"; }; WT=$(L WT); MB=$(L MERGE_BASE); H=$(L HEAD_OID)
+     while IFS= read -r -d '' f; do
+       git -C "$WT" cat-file -e "$H:$f" 2>/dev/null || continue   # skip deletions
+       before=$(git -C "$WT" cat-file blob "$MB:$f" 2>/dev/null | wc -l | tr -d ' ')
+       after=$(git -C "$WT" cat-file blob "$H:$f" 2>/dev/null | wc -l | tr -d ' ')
+       msg=$(awk -v b="${before:-0}" -v a="${after:-0}" 'BEGIN{ if (a>1000) printf "%d -> %d%s", b, a, (b<=1000?"  <-- CROSSED 1k":"") }')
+       [ -z "$msg" ] || printf '%s: %s\n' "$f" "$msg"
+     done < "<run>/pr/changed"
      ```
    - **Project gates.** Run every grep gate the project rules name.
 
@@ -210,13 +244,23 @@ A dead peer is replaced by the next available peer not yet launched, in the conf
    - **Live run:** fold its findings in, deduped against your own, the sub-agent's and the other peers', and labelled by source. Independent agreement is strong signal. A single-source finding still gets the same scrutiny: read the file before agreeing. A peer whose output format has no Intent conformance or Questions block (codex's review mode) still counts; your own audit fills those blocks.
    - Count the live peers against the tier. Short after fallback → `FAIL (peer shortfall)` (see **Tiers**).
 
-10. **Questions.** Collect the questions for the human from your audit, the `## Questions` section of `<run>/subagent.md`, and every live peer. Drop any already in the plan's `questions.md`. Write the rest to `<run>/questions.md`: a line `pr-review on <headRefOid>`, then `## Questions for the human` with one `- <question> — options: <a> / <b> (raised by <source>)` line each. Copy that section into the Output block. When there are any, post the file as one PR comment:
+10. **Questions.** A question stays in the review until an answer is recorded, so `## Questions for the human` lists every question this PR has raised, not only new ones:
+    - **Carried forward:** the entries under `## From pr-review — PR #<this PR>` headings in the plan's `questions.md`, read from its step 1 copy (never the checkout). An entry is answered when its `answer:` line is non-empty. With no plan folder, carry forward the open questions of this PR's previous review in this conversation, when there is one.
+    - **New:** the questions from your audit, the `## Questions` section of `<run>/subagent.md`, and every live peer, not already carried forward.
+    - **Answered in this conversation:** a question the user answered here counts as answered; quote the answer.
+
+    Write `<run>/questions.md`: a line `pr-review on <headRefOid>`, then `## Questions for the human` with one line per question, and nothing else in the section:
+    - an open one: `- <question> — options: <a> / <b> (raised by <source>)`;
+    - an answered one: `- answered: <question> — <answer> (recorded in questions.md | answered in this conversation)`;
+    - with neither, the single line `- none`.
+
+    Copy that section into the Output block unchanged: `merge-pr` blocks on any line that isn't `- none` or `- answered: `. Never drop a question from it because it was asked before. Only the PR comment is deduplicated: write `<run>/comment.md`, the line `pr-review on <headRefOid>` and then the open questions not yet in `questions.md`. When it has any, post it as one PR comment:
 
     ```bash
-    gh pr comment "$(cat "<run>/pr/N")" --body-file "<run>/questions.md"
+    gh pr comment "$(cat "<run>/pr/N")" --body-file "<run>/comment.md"
     ```
 
-    If the comment fails, say so in Notes and carry on. Nothing else records them: `fix-pr-review` appends them to the plan, and `merge-pr` won't merge on a review that lists any.
+    If the comment fails, say so in Notes and carry on. `fix-pr-review` records new questions in the plan, and an answer given in chat on the `answer:` line; `merge-pr` won't merge on a review that lists an open one.
 
 11. **Synthesize.** Read `<run>/main.md`, `<run>/subagent.md` and the live peers' files from disk. Write the Output block to `<run>/final.md`, then echo it to chat. The verdict is:
     - `FAIL (peer shortfall)` when the tier's peer count wasn't met after fallback, whatever else was found;
@@ -291,7 +335,7 @@ Intent conformance:
 - Unrecorded deviations: <or "none">
 
 ## Questions for the human
-- [new questions, or "none"]
+- [one line per question (step 10): `- <question> — options: …` while open, `- answered: <question> — <answer> (<where>)` once answered; or the single line `- none`]
 
 Notes:
 - [peer status lines]

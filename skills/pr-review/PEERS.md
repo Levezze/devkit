@@ -14,14 +14,22 @@ To run both peers on a standard review, put a `## review-peers` section in `~/.c
 
 `pr-review` fills these into each launch line and liveness check before running it. A configured `review-peers` section uses the same names.
 
-| placeholder | value |
+The checkout path is a directory name and can hold shell syntax, so it is never pasted into a line. Each launch line and each liveness check runs as one call, after this preamble:
+
+```bash
+L() { cat "<run>/pr/$1"; }; WT=$(L WT); BASE_OID=$(L BASE_OID); HEAD_OID=$(L HEAD_OID);
+```
+
+| placeholder | becomes |
 |---|---|
-| `<worktree>` | absolute path of the checkout under review (the PR's head branch) |
-| `<base>` | the PR's base commit, `$BASE_OID` from step 0 |
-| `<head>` | `headRefOid` of the PR, the commit under review |
+| `<worktree>` | `$WT` — absolute path of the checkout under review (the PR's head branch) |
+| `<base>` | `$BASE_OID` — the PR's base commit, from step 0 |
+| `<head>` | `$HEAD_OID` — `headRefOid` of the PR, the commit under review |
 | `<output-file>` | `<run>/<peer>.md` in the review's run directory |
 | `<rubric>` | `<run>/rubric.md`, the copy of the adversarial-reviewer rubric |
-| `<intent>` | the intent-source paths plus `<run>/rules.md`, comma-separated |
+| `<intent>` | the intent-source paths plus `<run>/rules.md`, comma-separated; all in `<run>`, named by `pr-review` |
+
+Every placeholder sits inside double quotes, so each expands once, as data.
 
 `<run>` is the review's private run directory under `/tmp` (pr-review step 0). Both peers' sandboxes can read `/tmp`, so every path a peer needs lives there.
 

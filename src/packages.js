@@ -110,7 +110,8 @@ export const packages = {
 // Manual mode installs exactly the picked items, so a picked skill brings what it cannot run
 // without: the setup skills need the resolver and their shared reference, the review skills
 // need the resolver, pr-review copies the adversarial-reviewer rubric from its sibling, and
-// merge-pr's gate needs a pr-review run. Prerequisites are followed transitively.
+// merge-pr's gate needs a pr-review run, and afk-merge runs merge-pr and fix-pr-review.
+// Prerequisites are followed transitively.
 export const SETUP_PREREQUISITE_SRCS = ['bin/devkit-config.mjs', 'share/workflow-setup.md'];
 const PREREQUISITES = {
   'skills/setup-devkit': SETUP_PREREQUISITE_SRCS,
@@ -119,6 +120,7 @@ const PREREQUISITES = {
   'skills/fix-pr-review': ['bin/devkit-config.mjs'],
   'skills/adversarial-reviewer': ['bin/devkit-config.mjs'],
   'skills/merge-pr': ['skills/pr-review'],
+  'skills/afk-merge': ['skills/merge-pr', 'skills/fix-pr-review'],
 };
 
 export function withSetupPrerequisites(items) {

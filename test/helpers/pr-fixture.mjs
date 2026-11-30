@@ -1,0 +1,96 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+
+// Names a contributor picks. Git accepts both; a shell that evaluated either would create PWNED.
+export const HOSTILE = 'feat/$(touch${IFS}PWNED)"x';
+export const HOSTILE_DIR = 'wt$(touch${IFS}PWNED)';
+export const HOSTILE_FILE = 'big$(touch${IFS}PWNED).txt';
+
+export const shells = ['bash', 'zsh'].filter((sh) => spawnSync(sh, ['-c', 'true']).status === 0);
+
+export function gitIn(env) {
+  return (cwd, ...args) => {
+    const r = spawnSync('git', args, { cwd, env, encoding: 'utf8' });
+    assert.equal(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`);
+    return r.stdout.trim();
+  };
+}
+
+// A PR #7 whose head branch, worktree directory and one changed file carry hostile names, in a
+// repository reachable only through a remote whose URL uses another transport than the one gh
+// reports. bin/gh answers `gh pr view` from gh.<field> files.
+export function prFixture(env) {
+  const git = gitIn(env);
+  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pr-fixture-')));
+  const src = path.join(d, 'src');
+  fs.mkdirSync(path.join(src, 'docs/plans/x'), { recursive: true });
+  git(d, 'init', '-q', '-b', 'main', src);
+  fs.writeFileSync(path.join(src, 'docs/plans/x/questions.md'), '# Q\n');
+  fs.writeFileSync(path.join(src, 'docs/plans/x/prd.md'), '# PRD\n');
+  fs.writeFileSync(path.join(src, 'secret'), 'outside the plan\n');
+  git(src, 'add', '-A'); git(src, 'commit', '-qm', 'A');
+  git(src, 'checkout', '-qb', HOSTILE);
+  fs.writeFileSync(path.join(src, 'b'), 'b\n');
+  fs.writeFileSync(path.join(src, HOSTILE_FILE), 'x\n'.repeat(1001));
+  fs.writeFileSync(path.join(src, 'docs/plans/x/$(touch${IFS}PWNED).md'), 'hostile name\n');
+  fs.symlinkSync('../../../secret', path.join(src, 'docs/plans/x/design.md'));
+  git(src, 'add', '-A'); git(src, 'commit', '-qm', 'B');
+  const head = git(src, 'rev-parse', 'HEAD');
+  git(src, 'checkout', '-q', 'main');
+  const mb = git(src, 'merge-base', 'main', head);
+  const bare = path.join(d, 'acme/web.git');
+  fs.mkdirSync(path.join(d, 'acme'));
+  git(d, 'clone', '-q', '--bare', src, bare);
+  git(bare, 'update-ref', 'refs/pull/7/head', head);
+  git(bare, 'config', 'uploadpack.allowReachableSHA1InWant', 'true');
+  const g = path.join(d, 'g');
+  git(d, 'clone', '-q', bare, g);
+  git(g, 'remote', 'set-url', 'origin', 'git@example.invalid:acme/web.git');
+  git(g, 'config', `url.file://${d}/acme/.insteadOf`, 'git@example.invalid:acme/');
+  const wt = path.join(d, HOSTILE_DIR);
+  git(g, 'worktree', 'add', '-q', '-b', HOSTILE, wt, `origin/${HOSTILE}`);
+  fs.mkdirSync(path.join(d, 'bin'));
+  fs.writeFileSync(path.join(d, 'bin/gh'), `#!/bin/sh\nfor a in "$@"; do [ -f "${d}/gh.$a" ] && exec cat "${d}/gh.$a"; done\nexit 1\n`, { mode: 0o755 });
+  const f = { d, src, bare, g, wt, head, mb, base: git(src, 'rev-parse', 'main'), git, env };
+  setGh(f, { headRefOid: head, headRefName: HOSTILE, baseRefName: 'main', baseRefOid: f.base, url: 'https://example.invalid/acme/web/pull/7' });
+  return f;
+}
+
+export function setGh(f, values) {
+  for (const [k, v] of Object.entries(values)) fs.writeFileSync(path.join(f.d, `gh.${k}`), `${v}\n`);
+}
+
+// A commit on `branch` of the PR's repository, pushed to `ref` there.
+export function pushCommit(f, branch, ref, file) {
+  f.git(f.src, 'checkout', '-q', branch);
+  fs.writeFileSync(path.join(f.src, file), `${file}\n`);
+  f.git(f.src, 'add', '-A'); f.git(f.src, 'commit', '-qm', file);
+  const sha = f.git(f.src, 'rev-parse', 'HEAD');
+  f.git(f.src, 'checkout', '-q', 'main');
+  f.git(f.src, 'push', '-q', '--force', f.bare, `${sha}:${ref}`);
+  return sha;
+}
+
+export function runScript(f, sh, name, script, cwd) {
+  const file = path.join(f.d, name);
+  fs.writeFileSync(file, script);
+  const r = spawnSync(sh, [file], { cwd, env: { ...f.env, PATH: `${f.d}/bin:${f.env.PATH}` }, encoding: 'utf8' });
+  return `${r.stdout}${r.stderr}`;
+}
+
+export function pwned(f) {
+  const dirs = [f.d, f.g, f.wt, f.src];
+  return dirs.some((p) => fs.existsSync(path.join(p, 'PWNED')));
+}
+
+// The bash block of a skill's numbered step, dedented as the agent runs it.
+export function stepBlock(doc, from, to, index = 0) {
+  const section = doc.slice(doc.indexOf(from), doc.indexOf(to));
+  assert.ok(doc.includes(from) && doc.includes(to), `missing anchors ${from} / ${to}`);
+  const blocks = [...section.matchAll(/```bash\n([\s\S]*?)```/g)];
+  assert.ok(blocks[index], `no bash block ${index} between ${from} and ${to}`);
+  return blocks[index][1].replace(/^ {3,4}/gm, '');
+}

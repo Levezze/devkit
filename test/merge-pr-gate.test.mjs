@@ -1,117 +1,114 @@
-import { test } from 'node:test';
+import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { isolatedGitEnv } from './helpers/git-env.mjs';
+import { prFixture, setGh, pushCommit, runScript, pwned, shells, stepBlock, HOSTILE } from './helpers/pr-fixture.mjs';
 
 const skill = fs.readFileSync(process.env.MERGE_PR_SKILL || new URL('../skills/merge-pr/SKILL.md', import.meta.url), 'utf8');
-const review = fs.readFileSync(process.env.PR_REVIEW_SKILL || new URL('../skills/pr-review/SKILL.md', import.meta.url), 'utf8');
 
-// The documented gate block, run as an agent runs it: one shell call with <N> and <final.md> filled in.
-function gateScript(finalMd) {
-  const section = skill.slice(skill.indexOf('**Review passed on this head.**'), skill.indexOf('4. **Local production-build gate'));
-  const blocks = [...section.matchAll(/```bash\n([\s\S]*?)```/g)];
-  assert.equal(blocks.length, 1, 'the gate is one block');
-  return blocks[0][1].replace(/^ {3}/gm, '').replaceAll('<N>', '7').replaceAll('<final.md>', finalMd);
+const isolated = isolatedGitEnv('merge-gate-home-');
+const fixtures = [];
+after(() => { isolated.cleanup(); for (const f of fixtures) fs.rmSync(f.d, { recursive: true, force: true }); });
+
+function fixture() {
+  const f = prFixture(isolated.env);
+  fixtures.push(f);
+  return f;
 }
 
-const HOSTILE = 'feat/$(touch${IFS}PWNED)"x';
-const env = {
-  ...process.env,
-  GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com',
-  GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_NOSYSTEM: '1',
-};
-
-function git(cwd, ...args) {
-  const r = spawnSync('git', args, { cwd, env, encoding: 'utf8' });
-  assert.equal(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`);
-  return r.stdout.trim();
+// The review file merge-pr reads. Each part can be overridden to model a stale or malformed review.
+function writeFinal(f, { verdict = 'Verdict: PASS', head = f.head, base = `Base: main @ ${f.mb}`, questions = '## Questions for the human\n- none\n', before = '' } = {}) {
+  const finalMd = path.join(f.d, 'final.md');
+  fs.writeFileSync(finalMd, `PR #7 — Review\n\n${verdict}\n\nReviewed head: ${head}\n\n${base}\n\nRe-review: REDUNDANT — x\n\nCritical (must fix before merge):\n${before}\n${questions}\nNotes:\n- codex: 0 findings folded\n`);
+  return finalMd;
 }
 
-function fixture(questions = '- none') {
-  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'merge-gate-')));
-  const src = path.join(d, 'src');
-  fs.mkdirSync(path.join(src, 'docs/plans/x'), { recursive: true });
-  git(d, 'init', '-q', '-b', 'main', src);
-  fs.writeFileSync(path.join(src, 'docs/plans/x/questions.md'), '# Q\n');
-  git(src, 'add', '-A'); git(src, 'commit', '-qm', 'A');
-  git(src, 'checkout', '-qb', HOSTILE);
-  fs.writeFileSync(path.join(src, 'b'), 'b\n');
-  git(src, 'add', '-A'); git(src, 'commit', '-qm', 'B');
-  const head = git(src, 'rev-parse', 'HEAD');
-  git(src, 'checkout', '-q', 'main');
-  const mb = git(src, 'merge-base', 'main', head);
-  // The PR's repository is reachable only through a remote whose URL uses another transport
-  // than the one gh reports, so the gate passes only if it fetches through that remote.
-  fs.mkdirSync(path.join(d, 'acme'));
-  git(d, 'clone', '-q', '--bare', src, path.join(d, 'acme/web.git'));
-  git(path.join(d, 'acme/web.git'), 'update-ref', 'refs/pull/7/head', head);
-  git(path.join(d, 'acme/web.git'), 'config', 'uploadpack.allowReachableSHA1InWant', 'true');
-  const g = path.join(d, 'g');
-  git(d, 'clone', '-q', path.join(d, 'acme/web.git'), g);
-  git(g, 'remote', 'set-url', 'origin', 'git@example.invalid:acme/web.git');
-  git(g, 'config', `url.file://${d}/acme/.insteadOf`, 'git@example.invalid:acme/');
-  git(g, 'worktree', 'add', '-q', '-b', HOSTILE, path.join(d, 'wt'), `origin/${HOSTILE}`);
-  const values = { headRefOid: head, headRefName: HOSTILE, baseRefName: 'main', baseRefOid: git(src, 'rev-parse', 'main'), url: 'https://example.invalid/acme/web/pull/7', isCrossRepository: 'false' };
-  fs.mkdirSync(path.join(d, 'bin'));
-  for (const [k, v] of Object.entries(values)) fs.writeFileSync(path.join(d, `gh.${k}`), `${v}\n`);
-  fs.writeFileSync(path.join(d, 'bin/gh'), `#!/bin/sh\nfor a in "$@"; do [ -f "${d}/gh.$a" ] && exec cat "${d}/gh.$a"; done\nexit 1\n`, { mode: 0o755 });
-  const finalMd = path.join(d, 'final.md');
-  fs.writeFileSync(finalMd, `PR #7 — Review\n\nVerdict: PASS\n\nReviewed head: ${head}\n\nBase: main @ ${mb}\n\nRe-review: REDUNDANT — x\n\n## Questions for the human\n${questions}\n\nNotes:\n- codex: 0 findings folded\n`);
-  return { d, g, wt: path.join(d, 'wt'), head, finalMd };
+// The documented gate, run as an agent runs it: one shell call with <N> and <final.md> filled in.
+function gate(f, sh, opts) {
+  const finalMd = writeFinal(f, opts);
+  const block = stepBlock(skill, '**Review passed on this head.**', '4. **Local production-build gate');
+  assert.equal([...skill.slice(skill.indexOf('**Review passed on this head.**'), skill.indexOf('4. **Local production-build gate')).matchAll(/```bash/g)].length, 1, 'the gate is one block');
+  return runScript(f, sh, 'gate.sh', block.replaceAll('<N>', '7').replaceAll('<final.md>', finalMd), f.g);
 }
 
-const shells = ['bash', 'zsh'].filter((sh) => spawnSync(sh, ['-c', 'true']).status === 0);
-
-function runGate(f, sh) {
-  const script = path.join(f.d, 'gate.sh');
-  fs.writeFileSync(script, gateScript(f.finalMd));
-  const r = spawnSync(sh, [script], { cwd: f.g, env: { ...env, PATH: `${f.d}/bin:${env.PATH}` }, encoding: 'utf8' });
-  return `${r.stdout}${r.stderr}`;
+function accepted(out, f) {
+  assert.match(out, new RegExp(`accepted head: ${f.head}`), out);
+  assert.doesNotMatch(out, /STOP/, out);
 }
 
-function pwned(f) {
-  return ['', 'g', 'wt'].some((p) => fs.existsSync(path.join(f.d, p, 'PWNED')));
+function refused(out, why) {
+  assert.match(out, why, out);
+  assert.doesNotMatch(out, /accepted head/, out);
 }
 
 for (const sh of shells) {
   test(`${sh}: a hostile branch name is data, and the PR repo is fetched through its matching remote`, () => {
     const f = fixture();
-    const out = runGate(f, sh);
-    assert.match(out, new RegExp(`accepted head: ${f.head}`), out);
-    assert.doesNotMatch(out, /STOP/, out);
+    accepted(gate(f, sh), f);
     assert.ok(!pwned(f), 'the branch name ran as shell');
   });
 
-  test(`${sh}: merge-pr stops when the review lists questions for the human`, () => {
-    const f = fixture('- Should retries cap at 3 or 5? — options: 3 / 5 (raised by agy)');
-    const out = runGate(f, sh);
-    assert.match(out, /STOP: the review left questions for the human/, out);
-    assert.match(out, /Should retries cap at 3 or 5\?/, out);
-    assert.doesNotMatch(out, /accepted head/, out);
-  });
-}
-
-// pr-review step 0, run as one call with <pr>, <run> and <worktree> filled in.
-function setupScript(run, wt) {
-  const section = review.slice(review.indexOf('0. **Set up.**'), review.indexOf('1. **Intent sources.**'));
-  const block = section.match(/```bash\n([\s\S]*?)```/)[1];
-  return block.replace(/^ {3}/gm, '').replaceAll('<pr>', '7').replaceAll('<run>', run).replaceAll('<worktree>', wt);
-}
-
-for (const sh of shells) {
-  test(`${sh}: pr-review step 0 fetches through the matching remote and saves its values for later blocks`, () => {
+  test(`${sh}: questions recorded as answered pass the gate`, () => {
     const f = fixture();
-    const run = path.join(f.d, 'run');
-    fs.mkdirSync(run);
-    const script = path.join(f.d, 'setup.sh');
-    fs.writeFileSync(script, setupScript(run, f.wt));
-    const r = spawnSync(sh, [script], { cwd: f.wt, env: { ...env, PATH: `${f.d}/bin:${env.PATH}` }, encoding: 'utf8' });
-    const out = `${r.stdout}${r.stderr}`;
-    assert.doesNotMatch(out, /STOP/, out);
-    assert.equal(fs.readFileSync(path.join(run, 'pr/WT'), 'utf8'), `${f.wt}\n`);
-    assert.equal(fs.readFileSync(path.join(run, 'pr/HEAD_OID'), 'utf8'), `${f.head}\n`);
-    assert.ok(!pwned(f), 'the branch name ran as shell');
+    accepted(gate(f, sh, { questions: '## Questions for the human\n- answered: Cap retries at 3 or 5? — 3 (recorded in questions.md)\n' }), f);
+  });
+
+  test(`${sh}: an unrelated commit on the base branch does not stale the review`, () => {
+    const f = fixture();
+    setGh(f, { baseRefOid: pushCommit(f, 'main', 'refs/heads/main', 'unrelated') });
+    accepted(gate(f, sh), f);
+  });
+
+  test(`${sh}: a head that moved after the review is a hard stop, even with every question answered`, () => {
+    const f = fixture();
+    setGh(f, { headRefOid: pushCommit(f, HOSTILE, 'refs/pull/7/head', 'late') });
+    refused(gate(f, sh, { questions: '## Questions for the human\n- answered: q — a\n' }), /STOP: the code changed after the review/);
+  });
+
+  test(`${sh}: a base that changed after the review is a hard stop`, () => {
+    const f = fixture();
+    refused(gate(f, sh, { base: `Base: main @ ${f.base.replace(/^./, (c) => (c === '0' ? '1' : '0'))}` }), /STOP: the base changed after the review/);
+  });
+
+  test(`${sh}: a FAIL verdict is a hard stop`, () => {
+    const f = fixture();
+    refused(gate(f, sh, { verdict: 'Verdict: FAIL' }), /STOP: the review's verdict is not PASS/);
+  });
+
+  test(`${sh}: merge-pr stops when the review lists open questions, and lists them`, () => {
+    const f = fixture();
+    const out = gate(f, sh, { questions: '## Questions for the human\n- Should retries cap at 3 or 5? — options: 3 / 5 (raised by agy)\n- answered: q — a\n' });
+    refused(out, /STOP: the review left questions for the human/);
+    assert.match(out, /Should retries cap at 3 or 5\?/, out);
+    assert.doesNotMatch(out, /the code changed|the base changed/, out);
+  });
+
+  for (const [name, entry] of [['a star bullet', '* q?'], ['a numbered item', '1. q?'], ['a bare line', 'q?']]) {
+    test(`${sh}: ${name} in the questions section counts as an open question`, () => {
+      const f = fixture();
+      refused(gate(f, sh, { questions: `## Questions for the human\n${entry}\n` }), /STOP: the review left questions for the human/);
+    });
+  }
+
+  test(`${sh}: a review without a questions section is refused`, () => {
+    const f = fixture();
+    refused(gate(f, sh, { questions: '' }), /STOP: the review has no Questions for the human section/);
+  });
+
+  test(`${sh}: an empty questions section is refused`, () => {
+    const f = fixture();
+    refused(gate(f, sh, { questions: '## Questions for the human\n\n' }), /STOP: the Questions for the human section is empty or malformed/);
+  });
+
+  test(`${sh}: "none" beside entries is refused`, () => {
+    const f = fixture();
+    refused(gate(f, sh, { questions: '## Questions for the human\n- none\n- answered: q — a\n' }), /STOP: the Questions for the human section is empty or malformed/);
+  });
+
+  test(`${sh}: the questions heading quoted earlier in the review does not count`, () => {
+    const f = fixture();
+    const before = '- file:x.md:1 — Smell — the template prints\n## Questions for the human\n- quoted, not asked\n';
+    accepted(gate(f, sh, { before }), f);
   });
 }

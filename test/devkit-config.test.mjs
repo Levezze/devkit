@@ -11,25 +11,16 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { isolatedGitEnv } from './helpers/git-env.mjs';
 
 const CLI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'devkit-config.mjs');
 const MARKER = '<!-- devkit:local — never commit -->';
 
-// Fixtures and the CLI run with an isolated git config, so the developer's global
-// excludes, hooks or commit signing can't change what a test observes.
-const ISOLATED = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'devkit-config-home-')));
-// Repository overrides from the caller (GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE, ...) would
-// redirect fixture commits into a real repo, so none are inherited.
-const INHERITED = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')));
-const GIT_ENV = {
-  ...INHERITED,
-  HOME: ISOLATED,
-  XDG_CONFIG_HOME: path.join(ISOLATED, '.config'),
-  GIT_CONFIG_GLOBAL: path.join(ISOLATED, 'gitconfig'),
-  GIT_CONFIG_NOSYSTEM: '1',
-};
-fs.writeFileSync(GIT_ENV.GIT_CONFIG_GLOBAL, '');
-after(() => fs.rmSync(ISOLATED, { recursive: true, force: true }));
+// Fixtures and the CLI run with an isolated git environment (test/helpers/git-env.mjs), so the
+// developer's global excludes, hooks, signing or a caller's GIT_DIR can't change what a test observes.
+const isolated = isolatedGitEnv('devkit-config-home-');
+const GIT_ENV = isolated.env;
+after(isolated.cleanup);
 
 const sandboxes = [];
 afterEach(() => {

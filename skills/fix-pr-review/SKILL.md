@@ -28,7 +28,27 @@ NEVER commit or push to `main`, `production`, or another protected branch. If `g
 
 ## Open questions are not findings
 
-`<plan>/questions.md` holds the user's open questions. This skill never answers, resolves, edits or deletes an entry in it. It does record a review's new ones: when the review has a `## Questions for the human` section with questions, `devkit-config docs` isn't `none`, and the plan folder exists in this checkout, append them to `<plan>/questions.md` under `## From pr-review — PR #<n>, <date>`, unchanged, and include that file in step 7's commit. Without a plan folder, leave them in the PR comment the review posted and say so in the summary.
+`<plan>/questions.md` holds the user's questions. This skill never answers one itself and never resolves, rewords or deletes an entry. It writes there in two cases only:
+- **A review's new questions.** When the review's `## Questions for the human` lists open questions not yet in the file, append them under `## From pr-review — PR #<n>, <date>`, each as `- <question> — options: <a> / <b> (raised by <source>)` followed by an indented `  answer:` line left empty.
+- **The user's answer.** When the user answers one, in this conversation or by pointing at their answer, write it verbatim after that entry's `answer:`, quote it back, and commit it.
+
+The next `/pr-review` lists an entry with a non-empty `answer:` as answered, and `merge-pr` merges only on a review with no open question.
+
+Find the plans location as the base branch says: `cd` to the checkout, then run `~/.config/devkit/bin/devkit-config docs --project-ref "$(gh pr view <pr> --json baseRefOid -q .baseRefOid)"`, with the base fetched as `pr-review` step 0 fetches it. If it prints `none`, or the plan folder doesn't exist in this checkout, write nothing: the questions stay in the PR comment the review posted, and the summary says so.
+
+The PR names the plan folder, so check the file before writing it. Write its path, relative to the repository root, into a new file from `mktemp` with your file-writing tool; `<qfile>` is that file's path. Run this as one call; any `STOP` line → write nothing and show it:
+
+```bash
+Q=$(cat "<qfile>"); TOP=$(cd "$(git rev-parse --show-toplevel)" && pwd -P)
+[ "$(wc -l < "<qfile>")" -le 1 ] || echo "STOP: one path only"
+case "$Q" in *'"'*|*'$'*|*'`'*|*'\'*) echo "STOP: shell metacharacters in the path" ;; esac
+case "/$Q/" in //*|*/../*|*/./*) echo "STOP: not a normalized path inside the checkout" ;; esac
+D=$(cd "$TOP" && cd "$(dirname "$Q")" 2>/dev/null && pwd -P) || echo "STOP: no such plan folder"
+case "$D/" in "$TOP"/*) ;; *) echo "STOP: the plan folder resolves outside the checkout" ;; esac
+[ ! -L "$TOP/$Q" ] && { [ ! -e "$TOP/$Q" ] || [ -f "$TOP/$Q" ]; } || echo "STOP: questions.md is not a regular file"
+```
+
+Then append with your file-editing tool, never through the shell, and include the file in step 7's commit.
 
 ## Process
 
@@ -42,9 +62,9 @@ If the review's verdict is `FAIL (peer shortfall)`, report that first: no fix ro
 - **Project rules.** The review's `Full review: <run>/final.md` line names its run directory. Read `<run>/rules.md` from that same directory: those are the rules the review applied. Never pick a rules file by PR number alone; another repo's PR can share the number. If the review names no run directory or its `rules.md` is gone, run:
 
   ```
-  ~/.config/devkit/bin/devkit-config review-rules --project-ref "<base>"
+  ~/.config/devkit/bin/devkit-config review-rules --project-ref "$(gh pr view <pr> --json baseRefOid -q .baseRefOid)"
   ```
-  `<base>` is the PR's `baseRefOid`, fetched as `pr-review` step 0 fetches it.
+  That is the PR's base commit, fetched as `pr-review` step 0 fetches it.
   - If it prints instructions, follow them exactly; they are the project rules the findings are judged against.
   - If it prints `# source: default` and nothing else, there are no project rules beyond the repo's own `CLAUDE.md` / `AGENTS.md` and recorded decisions.
   - If the body is `none`, project rules are switched off; judge against the repo's instructions and recorded decisions only.
@@ -132,7 +152,7 @@ If any gate fails, fix the failure (root cause, not by neutering the test) and r
 
 ### 7. Commit
 
-Use the **`/git-commit` skill** (which dispatches the `git-master` subagent). One commit covering this review round, limited to the files you changed: `git add -- <paths>`, then `git commit -- <paths>`, so nothing else already staged rides along. If `git diff --cached --name-only` lists any other path first, stop and ask the user about it. `<plan>/questions.md` is included only for the questions you appended (see **Open questions are not findings**). Conventional commit format. No AI watermarks, no `Co-Authored-By: Claude` lines, no bot attributions. Match the branch prefix to the commit prefix (`fix/*` → `fix:`, `feat/*` → `feat:`).
+Use the **`/git-commit` skill** (which dispatches the `git-master` subagent). One commit covering this review round, limited to the files you changed. Their names can come from the PR, so they never go into a command line: write them, one per line, into a new file from `mktemp` with your file-writing tool, then run `GIT_LITERAL_PATHSPECS=1 git add --pathspec-from-file="<list>"` and commit with the same `--pathspec-from-file="<list>"`, so nothing else already staged rides along. If `git diff --cached --name-only` lists any other path first, stop and ask the user about it. `<plan>/questions.md` is included only for the questions or answers you wrote (see **Open questions are not findings**). Conventional commit format. No AI watermarks, no `Co-Authored-By: Claude` lines, no bot attributions. Match the branch prefix to the commit prefix (`fix/*` → `fix:`, `feat/*` → `feat:`).
 
 Commit message body should reference the review round and the load-bearing fixes — not enumerate every line touched. Example body line: `Addresses Codex + self-review on PR #N: dedup snapshot lookup, plug missing 404 path, add cascade-cycle test.`
 

@@ -65,20 +65,20 @@ The pointer sentence names only the covered peers the user kept. When the sectio
 
 The user may raise standard to 2. To switch peers off, write `none` as the whole body.
 
-A peer `PEERS.md` does not cover, or a covered peer the user wants with a different model or flags, gets its own `### <cli>` block in the section, after the lines above, with a model, a launch line and a liveness check. The placeholders are `PEERS.md`'s, which `pr-review` fills in before running a line; use these and no others:
+A peer `PEERS.md` does not cover, or a covered peer the user wants with a different model or flags, gets its own `### <cli>` block in the section, after the lines above, with a model, a launch line and a liveness check. The placeholders are `PEERS.md`'s, which `pr-review` fills in before running a line, as `PEERS.md`'s **Placeholders** section says: the line runs after a preamble that loads the checkout and the commits from the review's run directory, so the first three become shell variables, never pasted text. Use these and no others:
 
 | placeholder | `pr-review` fills in |
 |---|---|
-| `<worktree>` | absolute path of the checkout under review |
-| `<base>` | the PR's base commit (`baseRefOid`), fetched from the base repository |
-| `<head>` | `headRefOid` of the PR, the commit under review |
+| `<worktree>` | `$WT`, the absolute path of the checkout under review |
+| `<base>` | `$BASE_OID`, the PR's base commit (`baseRefOid`), fetched from the base repository |
+| `<head>` | `$HEAD_OID`, the `headRefOid` of the PR, the commit under review |
 | `<output-file>` | `<run>/<peer>.md`, in the review's private run directory under `/tmp` |
 | `<rubric>` | the run directory's copy of the adversarial-reviewer rubric |
 | `<intent>` | the intent-source paths plus `<run>/rules.md`, comma-separated |
 
 Rules for a launch line:
 
-- Write every path placeholder in double quotes, `"<worktree>"`, `"<base>"`, `"<output-file>"`, so a checkout path with spaces stays one argument. `<rubric>` and `<intent>` go inside the peer's quoted prompt.
+- Write every placeholder inside double quotes, `"<worktree>"`, `"<base>"`, `"<output-file>"`, or inside the peer's double-quoted prompt (`<rubric>`, `<intent>`), so each expands once, as data. `pr-review` refuses a line with a placeholder anywhere else.
 - `cd "<worktree>"` first, then the CLI's read-only review of `<base>...HEAD`, redirected with `> "<output-file>" 2>&1`, then `; printf '\ndevkit-exit: %s\n' "$?" >> "<output-file>"`, so the sentinel lands on its own line.
 - Hand the peer `<rubric>` and `<intent>` the way that CLI accepts them, usually in its prompt.
 - Ask for evidence the liveness check can read: a first line `Reviewed HEAD: ` followed by the output of `git rev-parse HEAD`, and a last line `Verdict: PASS` or `Verdict: FAIL`, optionally with a ` — <basis>` tail.

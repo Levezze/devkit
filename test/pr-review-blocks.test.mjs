@@ -1,0 +1,96 @@
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { isolatedGitEnv } from './helpers/git-env.mjs';
+import { prFixture, runScript, pwned, shells, stepBlock, HOSTILE_FILE } from './helpers/pr-fixture.mjs';
+
+const review = fs.readFileSync(process.env.PR_REVIEW_SKILL || new URL('../skills/pr-review/SKILL.md', import.meta.url), 'utf8');
+
+const isolated = isolatedGitEnv('pr-review-home-');
+const fixtures = [];
+after(() => { isolated.cleanup(); for (const f of fixtures) fs.rmSync(f.d, { recursive: true, force: true }); });
+
+function fixture() {
+  const f = prFixture(isolated.env);
+  fixtures.push(f);
+  f.run = path.join(f.d, 'run');
+  fs.mkdirSync(f.run);
+  return f;
+}
+
+// Blocks are run as documented: <pr> and <run> are the only values pasted in, and both are the
+// agent's own (a number, and a directory it created).
+const fill = (block, f) => block.replaceAll('<pr>', '7').replaceAll('<run>', f.run);
+const setup = (f, sh, cwd) => runScript(f, sh, 'setup.sh', fill(stepBlock(review, '0. **Set up.**', '1. **Intent sources.**'), f), cwd);
+const saved = (f, name) => fs.readFileSync(path.join(f.run, 'pr', name), 'utf8');
+
+for (const sh of shells) {
+  test(`${sh}: step 0 run inside a hostile worktree directory saves its values as data`, () => {
+    const f = fixture();
+    const out = setup(f, sh, f.wt);
+    assert.doesNotMatch(out, /STOP/, out);
+    assert.equal(saved(f, 'WT'), `${f.wt}\n`);
+    assert.equal(saved(f, 'HEAD_OID'), `${f.head}\n`);
+    assert.equal(saved(f, 'MERGE_BASE'), `${f.mb}\n`);
+    assert.ok(!pwned(f), 'the worktree path or branch name ran as shell');
+  });
+
+  test(`${sh}: step 0 run from another checkout finds the worktree holding the PR head`, () => {
+    const f = fixture();
+    const out = setup(f, sh, f.g);
+    assert.doesNotMatch(out, /STOP/, out);
+    assert.equal(saved(f, 'WT'), `${f.wt}\n`);
+    assert.ok(!pwned(f));
+  });
+
+  test(`${sh}: step 0 stops on a tracked local edit`, () => {
+    const f = fixture();
+    fs.appendFileSync(path.join(f.wt, 'b'), 'local\n');
+    assert.match(setup(f, sh, f.wt), /STOP: local edit: .*b/);
+  });
+
+  test(`${sh}: step 0 stops when no checkout holds the PR head`, () => {
+    const f = fixture();
+    f.git(f.wt, 'checkout', '-q', '--detach', f.mb);
+    assert.match(setup(f, sh, f.wt), /STOP: HEAD is not the PR head/);
+  });
+
+  test(`${sh}: step 1 copies plan files from the PR head as regular blobs only`, () => {
+    const f = fixture();
+    assert.doesNotMatch(setup(f, sh, f.wt), /STOP/);
+    fs.writeFileSync(path.join(f.run, 'pr/PLAN'), 'docs/plans/x\n');
+    // The checkout's copy differs from the head: only the head's blob may be read.
+    fs.writeFileSync(path.join(f.wt, 'docs/plans/x/prd.md'), '# edited in the checkout\n');
+    const out = runScript(f, sh, 'plan.sh', fill(stepBlock(review, '1. **Intent sources.**', '2. **Project rules.**'), f), f.wt);
+    const index = fs.readFileSync(path.join(f.run, 'intent/index'), 'utf8');
+    const copies = Object.fromEntries(index.trim().split('\n').map((l) => l.split('\t').reverse()));
+    assert.deepEqual(Object.keys(copies).sort(), ['docs/plans/x/$(touch${IFS}PWNED).md', 'docs/plans/x/prd.md', 'docs/plans/x/questions.md'], index);
+    assert.equal(fs.readFileSync(copies['docs/plans/x/prd.md'], 'utf8'), '# PRD\n');
+    for (const copy of Object.values(copies)) assert.ok(copy.startsWith(path.join(f.run, 'intent/')) && !/[$`"\\]/.test(copy), copy);
+    assert.match(out, /skipped \(mode 120000\): docs\/plans\/x\/design\.md/, out);
+    assert.ok(!pwned(f));
+  });
+
+  test(`${sh}: the file-size gate reads the pinned diff, not the checkout, and survives hostile names`, () => {
+    const f = fixture();
+    assert.doesNotMatch(setup(f, sh, f.wt), /STOP/);
+    fs.writeFileSync(path.join(f.wt, HOSTILE_FILE), 'short\n');
+    const block = stepBlock(review, '7. **Grep gates.**', '8. **Own audit.**');
+    const out = runScript(f, sh, 'size.sh', fill(block, f), f.wt);
+    assert.ok(out.includes(`${HOSTILE_FILE}: 0 -> 1001  <-- CROSSED 1k`), out);
+    assert.ok(!pwned(f));
+  });
+}
+
+test('step 0 has no checkout-path placeholder: the worktree comes from git inside the block', () => {
+  const block = stepBlock(review, '0. **Set up.**', '1. **Intent sources.**');
+  assert.doesNotMatch(block, /<worktree>/);
+  assert.match(block, /git rev-parse --show-toplevel/);
+});
+
+test('the rubric is copied before the peer count can skip the launches', () => {
+  const copy = review.indexOf('/../adversarial-reviewer/SKILL.md');
+  assert.ok(copy > 0 && copy < review.indexOf('When it is 0, launch nothing'), 'rubric copy precedes the zero-peer skip');
+  assert.match(review, /realpath "<this SKILL\.md>"/);
+});

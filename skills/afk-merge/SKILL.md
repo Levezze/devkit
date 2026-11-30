@@ -32,7 +32,7 @@ The sub-skills' remaining hard gates are **NOT overridden** because they cannot 
 This skill writes a run-state file so a fresh agent can resume after a `/compact` without losing position or re-asking for authorization.
 
 **Path:** `/tmp/afk-merge-<repo>-PR<N>.md`  
-where `<repo>` = `basename $(git rev-parse --show-toplevel)` and `<N>` = PR number.
+where `<repo>` is the repository name P0 computes (letters, digits, `.`, `_` and `-` only) and `<N>` = PR number.
 
 **Written at:** P0 (before any mutation). Updated at each step. Marked `status: DONE` at Step 5.
 
@@ -78,7 +78,7 @@ ls /tmp/afk-merge-*.md 2>/dev/null
 ```
 
 If a file is found, read it. Run the **liveness guard** (same as CLAUDE.md's Resumable procedures rule):
-1. Read `worktree:` field (if present). Run `git -C <worktree-path> branch --show-current` (or bare `git branch --show-current` if no `worktree:` field) — does it match `branch:` in the file?
+1. Read `worktree:` field (if present). Its value is a directory name and `branch:` a name the contributor picked, so neither goes into a command: run `W=$(sed -n 's/^worktree: //p' "<state-file>"); git -C "${W:-.}" branch --show-current`, with `<state-file>` the path `ls` printed — does it match `branch:` in the file?
 2. `gh pr view <N> --json state -q .state` returns `OPEN`
 
 **If both pass:** you are resuming. Do NOT re-run pre-flight. Do NOT re-present review findings. Jump directly to `next-action` in the file. Honor only authorizations in the `authorizations:` block — never re-derive a "go" from context, memory, or summary. Every sub-skill's stop-and-wait default is VOID for this run.
@@ -112,7 +112,8 @@ Gather information without changing anything. Run steps P1–P4 in parallel wher
 WORKTREE=$(git rev-parse --show-toplevel)
 # In a git worktree, --show-toplevel returns the worktree path (not the main repo root) — correct behavior
 # Use remote URL to get the canonical repo name (worktree basename would be the worktree dir name, not the repo)
-REPO=$(git remote get-url origin 2>/dev/null | sed 's|.*/||;s|\.git$||' || basename "$WORKTREE")
+REPO=$(git remote get-url origin 2>/dev/null | sed 's|.*/||;s|\.git$||'); [ -n "$REPO" ] || REPO=$(basename "$WORKTREE")
+REPO=$(printf '%s' "$REPO" | tr -c 'A-Za-z0-9._-' '_')   # the state-file path is pasted into later commands
 # path: /tmp/afk-merge-${REPO}-PR<N>.md  (N from P1 — write placeholder, update after P1)
 ```
 
@@ -121,7 +122,7 @@ Write the file with `status: ACTIVE`, `step: preflight`, `next-action: complete 
 ### P1 — PR existence
 
 ```bash
-gh pr list --head $(git branch --show-current) --json number,title,baseRefName,url
+gh pr list --head "$(git branch --show-current)" --json number,title,baseRefName,url
 ```
 
 - **PR exists**: capture PR number and URL. Verify base is `main` (or repo default). Base is not `main` → stop; wrong target, PRs to non-default branches are forbidden. Update `pr:` in the run-state file.
@@ -130,7 +131,7 @@ gh pr list --head $(git branch --show-current) --json number,title,baseRefName,u
 ### P2 — CI state
 
 ```bash
-gh run list --branch $(git branch --show-current) --limit 5
+gh run list --branch "$(git branch --show-current)" --limit 5
 ```
 
 Classify the latest run for the PR's head SHA:
@@ -280,8 +281,12 @@ loop:
     ## Questions for the human lists any question
       → Update run-state: review-verdict=<verdict>, review-findings-file=<run>/final.md, next-action=STOPPED — review left questions for the human; wait for the user
         to answer them, then re-run /pr-review
-      → STOP → hand back: "The review needs answers before merge: <questions>. Answer them in the PR
-        or update the plan, then resume." Only the user answers them; never pick an option yourself.
+      → STOP → hand back: "The review needs answers before merge: <questions>. Record each answer
+        on its `answer:` line in the plan's questions.md, or tell me and I'll record it there
+        verbatim in the PR's checkout and commit it; with no plan folder, answer here. Then resume."
+        An answer posted only as a PR comment is never read. Only the user answers; never pick an
+        option yourself. On resume, record any answer given here, then re-run /pr-review: it lists
+        answered questions as `- answered: …`, and the hard stop clears only when none is open.
     These stops hold on a resumed run too: they are not a sub-skill's stop-and-wait. A resumed run
     whose next-action starts STOPPED does nothing until the user says the cause is fixed.
 
