@@ -334,3 +334,38 @@ test('remove of a hard-linked file says to delete the marked lines, with no poin
   assert.match(r.out, /deleting the lines/);
   assert.doesNotMatch(r.out, /print workflow|past/);
 });
+
+test('apply --local checks the approved target before refusing an existing file', () => {
+  const d = tmp();
+  const proj = path.join(d, 'proj');
+  const first = path.join(d, 'first');
+  const second = path.join(d, 'second');
+  for (const dir of [proj, first, second]) fs.mkdirSync(dir);
+  const theirs = path.join(second, 'CLAUDE.md');
+  fs.writeFileSync(theirs, 'theirs\n');
+  const docs = path.join(proj, 'docs');
+  fs.symlinkSync(first, docs);
+  const local = args => cli(['apply', 'workflow', 'docs/CLAUDE.md', '--local', ...args], { cwd: proj });
+  const asked = local([]);
+  assert.equal(asked.status, 3, asked.out);
+  assert.ok(asked.out.includes(`--through-symlink=${path.join(first, 'CLAUDE.md')}`), asked.out);
+  fs.rmSync(docs);
+  fs.symlinkSync(second, docs);
+  const moved = local([`--through-symlink=${path.join(first, 'CLAUDE.md')}`]);
+  assert.equal(moved.status, 3, moved.out);
+  assert.ok(moved.out.includes(`now resolves to ${theirs}`), moved.out);
+  assert.doesNotMatch(moved.out, /--local only creates/);
+  const same = local([`--through-symlink=${theirs}`]);
+  assert.equal(same.status, 2, same.out);
+  assert.match(same.out, /--local only creates a new file/);
+  assert.equal(local([]).status, 2);
+  fs.rmSync(docs);
+  fs.mkdirSync(docs);
+  fs.writeFileSync(path.join(docs, 'CLAUDE.md'), 'mine\n');
+  const replaced = local([`--through-symlink=${theirs}`]);
+  assert.equal(replaced.status, 3, replaced.out);
+  assert.match(replaced.out, /no longer a link/);
+  assert.equal(fs.readFileSync(theirs, 'utf8'), 'theirs\n');
+  assert.equal(fs.readFileSync(path.join(docs, 'CLAUDE.md'), 'utf8'), 'mine\n');
+  assert.equal(fs.existsSync(path.join(first, 'CLAUDE.md')), false);
+});

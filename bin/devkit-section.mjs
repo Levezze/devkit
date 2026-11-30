@@ -8,7 +8,8 @@
 //
 // --local creates a missing file with the devkit:local marker as its first line (the personal
 // file rule), in the same write as the section; it is refused for an existing file, since the
-// marker would sit outside the section. Arguments come first, then the command's own flags.
+// marker would sit outside the section, after the approval below is checked: a file that no longer
+// resolves to the approved path exits 3. Arguments come first, then the command's own flags.
 // --through-symlink=<resolved path> writes through a symlink only while it still resolves to
 // that path, the one exit 3 named and the user approved; bare --through-symlink accepts any.
 // Exit: 0 done, 2 error (nothing written), 3 the file is a symlink (re-run with the
@@ -19,7 +20,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import {
-  applySectionToFile, removeSectionFromFile, upsertSection, repoUrlFor,
+  applySectionToFile, removeSectionFromFile, upsertSection, repoUrlFor, approvalMoved,
 } from '../src/managed-section.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -73,17 +74,19 @@ const approvedPath = approved ?? undefined;
 // above them, such as macOS /var → /private/var, is not asked about.
 const roots = [process.env.HOME, process.env.PWD, process.cwd()].filter(Boolean);
 
-// --local writes the marker and the section in one go, so a failure leaves no file behind.
+// --local writes the marker and the section in one go, so a failure leaves no file behind. An
+// approval is checked first: a file that now resolves elsewhere is a new question for the user,
+// not an existing file to refuse.
 let prefix = '';
-if (flags.has('--local')) {
+let result = flags.has('--local') ? approvalMoved(target, { roots, approvedPath }) : null;
+if (flags.has('--local') && !result) {
   if (fs.existsSync(target) || isLink(target)) die(`--local only creates a new file, and ${target} exists. Write the section without --local, or pick another file.`);
   prefix = `${LOCAL_MARKER_LINE}\n`;
 }
 
-let result;
-if (command === 'apply') result = await applySectionToFile(target, { id, body, url, confirmSymlink, prefix, roots, approvedPath });
-else if (command === 'remove') result = await removeSectionFromFile(target, { id, confirmSymlink, roots, approvedPath });
-else die(`unknown command "${command}"\n${USAGE}`);
+if (!result && command === 'apply') result = await applySectionToFile(target, { id, body, url, confirmSymlink, prefix, roots, approvedPath });
+else if (!result && command === 'remove') result = await removeSectionFromFile(target, { id, confirmSymlink, roots, approvedPath });
+else if (!result) die(`unknown command "${command}"\n${USAGE}`);
 
 switch (result.status) {
   case 'created':

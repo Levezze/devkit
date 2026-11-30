@@ -597,6 +597,15 @@ function movedTo(file, t, roots) {
 // `prefix` is the text a new file starts with, ahead of the section. With `approvedPath`, every
 // write must land on exactly that path, link or not.
 // A rejected confirmSymlink (Ctrl-C at the prompt) propagates to the caller.
+// The result a write would give because the file no longer resolves to the path the user
+// approved, or null when it still does, nothing was approved, or the file cannot be resolved
+// (the write reports that itself). Lets a caller check the approval before its own checks.
+export function approvalMoved(file, { roots, approvedPath }) {
+  if (approvedPath === undefined) return null;
+  const t = resolveTarget(file, roots);
+  return !t.stop && t.path !== approvedPath ? retargeted(file, t.path, undefined) : null;
+}
+
 export async function applySectionToFile(file, { id, body, url, confirmSymlink, prefix = '', roots, approvedPath }) {
   const t = resolveTarget(file, roots);
   if (t.stop) return t.stop;
