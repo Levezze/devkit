@@ -80,7 +80,7 @@ Every question a review raises is marked `blocker: true` or `blocker: false`, as
 - A non-blocker doesn't affect the verdict. It is listed in the review and the PR comment, and `merge-pr` puts it to the user after the merge.
 
 **The no-block override** lets blocker questions through. Either of these sets it:
-- a line `Questions: do not block merge`, on a line of its own, in a plan or slice doc read at step 1;
+- a line `Questions: do not block merge`, on a line of its own, in a plan or slice doc read at step 1. On a cross-repository (fork) PR, or when `gh` can't say which it is, the line is ignored: the fork's author wrote it, so there only the argument counts;
 - the argument `--no-question-block` (`/pr-review --no-question-block`; `/afk-merge` passes it on when it has it).
 
 With the override, a blocker question doesn't fail the verdict. Pick the option you judge best, record it under the question as `  assumed: <the option> — <why>`, and carry on. Notes say the override was on and what set it. An implementation skill will write the plan line when the user asks for an unattended run; until one does, add it by hand.
@@ -97,6 +97,7 @@ With the override, a blocker question doesn't fail the verdict. Pick the option 
    BASE_OID=$(gh pr view "$N" --json baseRefOid -q .baseRefOid)
    HEAD_OID=$(gh pr view "$N" --json headRefOid -q .headRefOid)
    REPO=$(gh pr view "$N" --json url -q .url | sed 's#/pull/[0-9]*$##')
+   CROSS=$(gh pr view "$N" --json isCrossRepository -q .isCrossRepository)
    WT=$(git rev-parse --show-toplevel) || echo "STOP: not in a checkout of the repo"
    if [ "$(git -C "$WT" rev-parse HEAD)" != "$HEAD_OID" ]; then
      git -C "$WT" worktree list --porcelain > "$RUN/pr/worktrees"
@@ -116,7 +117,7 @@ With the override, a blocker question doesn't fail the verdict. Pick the option 
    git -C "$WT" diff --name-only -z --no-renames "$MERGE_BASE" "$HEAD_OID" > "$RUN/pr/changed" || echo "STOP: cannot diff the PR"
    save() { printf '%s\n' "$2" > "$RUN/pr/$1"; }
    save N "$N"; save WT "$WT"; save BASE "$BASE"; save BASE_OID "$BASE_OID"; save HEAD_OID "$HEAD_OID"
-   save MERGE_BASE "$MERGE_BASE"
+   save MERGE_BASE "$MERGE_BASE"; save CROSS "$CROSS"
    ```
 
    - The base comes from the PR's own repository, which in a contributor's clone is often not `origin`: through the remote whose URL names it, whatever the transport, else the URL `gh` reports. `$BASE_OID` is the base commit GitHub compares against; every reviewer and the resolver use that SHA.
@@ -160,7 +161,7 @@ With the override, a blocker question doesn't fail the verdict. Pick the option 
    - If the body is `none`, there is no plans location: use only a plan folder the PR or issue links inside the repository, and search for none.
    - If it fails (exit 2), stop and show the error.
 
-   The plan folder is the one the PR body or the issue links (a PR body's Assumptions & Deviations block names its questions file), else the one there matching the branch or the issue. From it, take the slice design doc, the PRD with its user stories (`US-n`), the decisions (`D-n`) and `questions.md`.
+   The plan folder is the one the PR body or the issue links (a PR body's Assumptions & Deviations block names its questions file), else the one there matching the branch or the issue. From it, take the slice design doc, the PRD with its user stories (`US-n`), the decisions (`D-n`) and the plan's open questions: README §0.6 or `questions.md` (read both when both exist).
 
    A plan inside the repository is read from the PR head's tree, never from the checkout: a tracked symlink there could point anywhere on this machine. Write its paths, relative to the repository root and one per line (a folder or a file), to `<run>/pr/PLAN` with your file-writing tool, then run this as one call. It copies each regular file (mode `100644` or `100755`) at `$HEAD_OID` into `<run>/intent/` under a name it picks, records the original path in `<run>/intent/index`, and skips a symlink, a submodule or anything else:
 
@@ -180,11 +181,13 @@ With the override, a blocker question doesn't fail the verdict. Pick the option 
      done < "<run>/pr/tree"
    done < "<run>/pr/PLAN"
    while IFS="$TAB" read -r c rel; do
-     grep -q -x -F 'Questions: do not block merge' "$c" && printf 'no-block override: plan line in %s\n' "$rel"
+     grep -q -x -F 'Questions: do not block merge' "$c" || continue
+     if [ "$(L CROSS)" = false ]; then printf 'no-block override: plan line in %s\n' "$rel"
+     else printf 'plan line ignored (not a same-repository PR): %s\n' "$rel"; fi
    done < "$OUT/index"
    ```
 
-   Read the plan only from those copies; `index` maps each copy to its path. A `no-block override` line means a copy holds the plan line (see **Questions**): note it under `## Intent sources`. A plan outside the repository is beyond a sandboxed peer's reach: copy it into `<run>/intent/` with your file tools (read, then write), never through a shell command, and only when it lies under the location found above. Any other path, such as one the PR body links elsewhere, needs the user's go-ahead before you read or copy it. List every path a reviewer reads under `## Intent sources`: `<run>/intent.md` first, then `<run>/intent/index` and the copies. With no plan folder (a hotfix), `intent.md` is the whole intent.
+   Read the plan only from those copies; `index` maps each copy to its path. A `no-block override` line means a copy holds the plan line (see **Questions**): note it under `## Intent sources`. A `plan line ignored` line means the PR is from a fork, or `gh` couldn't tell: the plan line doesn't count, so say so in Notes. A plan outside the repository is beyond a sandboxed peer's reach: copy it into `<run>/intent/` with your file tools (read, then write), never through a shell command, and only when it lies under the location found above. Any other path, such as one the PR body links elsewhere, needs the user's go-ahead before you read or copy it. List every path a reviewer reads under `## Intent sources`: `<run>/intent.md` first, then `<run>/intent/index` and the copies. With no plan folder (a hotfix), `intent.md` is the whole intent.
 
 2. **Project rules.** Read them as the base branch has them, so the PR under review can't rewrite the rules it is judged by:
 
@@ -259,14 +262,14 @@ With the override, a blocker question doesn't fail the verdict. Pick the option 
    - **Live run:** fold its findings in, deduped against your own, the sub-agent's and the other peers', and labelled by source. Independent agreement is strong signal. A single-source finding still gets the same scrutiny: read the file before agreeing. A peer whose output format has no Intent conformance or Questions block (codex's review mode) still counts; your own audit fills those blocks.
    - Count the live peers against the tier. Short after fallback → `FAIL (peer shortfall)` (see **Tiers**).
 
-10. **Questions.** Gather the questions from your audit, the `## Questions` section of `<run>/subagent.md` and every live peer, deduped. Drop one the user has answered, in the plan's `questions.md` (its step 1 copy, never the checkout), as a decision, or in this conversation. Mark each `blocker: true|false` as **Questions** defines; when sources disagree, it is a blocker.
+10. **Questions.** Gather the questions from your audit, the `## Questions` section of `<run>/subagent.md` and every live peer, deduped. Drop one the user has answered, in the plan's open questions (README §0.6 or `questions.md`, their step 1 copies, never the checkout), as a decision, or in this conversation. Mark each `blocker: true|false` as **Questions** defines; when sources disagree, it is a blocker.
 
     Write `<run>/questions.md`: a line `pr-review on <headRefOid>`, then `## Questions for the human` with one line per question, and nothing else in the section:
     - `- blocker: true|false — <question> — options: <a> / <b> (raised by <source>)`;
     - with the no-block override, under each blocker, `  assumed: <the option> — <why>`;
     - with none, the single line `- none`.
 
-    Copy that section into the Output block unchanged. Write `<run>/comment.md`: the line `pr-review on <headRefOid>`, then the questions not already in the plan's `questions.md` (its step 1 copy). When it has any, post it as one PR comment:
+    Copy that section into the Output block unchanged. Write `<run>/comment.md`: the line `pr-review on <headRefOid>`, then the questions not already in the plan's open questions (README §0.6 or `questions.md`, their step 1 copies). When it has any, post it as one PR comment:
 
     ```bash
     gh pr comment "$(cat "<run>/pr/N")" --body-file "<run>/comment.md"

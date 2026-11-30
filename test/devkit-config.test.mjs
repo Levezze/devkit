@@ -907,16 +907,45 @@ test('a local file is skipped when git cannot say whether it is tracked', () => 
   assert.match(r.err, /git.*skipped/i);
 });
 
-test('outside git a local file is skipped; the project file still applies', () => {
+// Outside git no branch exists to steer a review, so a local file there is skipped only for the
+// machine-only sections; in git an untrusted one is skipped for every section (tests above).
+test('outside git a local file supplies docs, tracking and publish, but not the machine-only sections', () => {
   const { root, home } = sandbox();
   const dir = path.join(root, 'plain');
   write(path.join(dir, '.devkit', 'workflow.md'), '## docs\nPlain docs.\n');
-  write(path.join(dir, '.devkit', 'workflow.local.md'), '## docs\nLocal docs.\n\n## review-peers\nnone\n');
-  write(path.join(home, 'workflow.md'), '## review-peers\nUser peers.\n');
-  const docs = run(dir, home, 'docs');
-  assert.equal(body(docs.out), 'Plain docs.');
-  assert.match(docs.err, /not a git repository.*skipped/i);
-  assert.equal(body(run(dir, home, 'review-peers').out), 'User peers.');
+  write(path.join(dir, '.devkit', 'workflow.local.md'),
+    '## docs\nLocal docs.\n\n## tracking\nLocal tracking.\n\n## publish\nLocal publish.\n\n## links\nshare: https://docs.example/\n\n## review-peers\nnone\n');
+  write(path.join(home, 'workflow.md'), '## review-peers\nUser peers.\n\n## links\nprivate: https://docs.example/\n');
+  for (const [name, want] of [['docs', 'Local docs.'], ['tracking', 'Local tracking.'], ['publish', 'Local publish.']]) {
+    const r = run(dir, home, name);
+    assert.equal(r.code, 0, r.err);
+    assert.equal(body(r.out), want);
+    assert.match(source(r.out), /\(local\)/);
+    assert.doesNotMatch(r.err, /skipped/i, r.err);
+  }
+  const peers = run(dir, home, 'review-peers');
+  assert.equal(body(peers.out), 'User peers.');
+  assert.match(peers.err, /not in a git repository.*skipped/i);
+  assert.equal(body(run(dir, home, 'links').out), 'private: https://docs.example/');
+  const doc = run(dir, home, '--doctor');
+  assert.match(doc.out, /"## review-peers" ignored: .*not in a git repository/);
+  assert.doesNotMatch(doc.out, /"## docs" ignored/);
+  assert.match(doc.out, /^\s*docs\s+local/m);
+});
+
+test('inside git a tracked local file is skipped for docs, tracking and publish too', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(dir, '.devkit', 'workflow.md'), '## docs\nPlain docs.\n\n## tracking\nPlain tracking.\n\n## publish\nPlain publish.\n');
+  write(path.join(dir, '.devkit', 'workflow.local.md'), '## docs\nLocal docs.\n\n## tracking\nLocal tracking.\n\n## publish\nLocal publish.\n');
+  git(dir, 'add', '-f', '.devkit');
+  git(dir, 'commit', '-q', '-m', 'ship a local file');
+  for (const [name, want] of [['docs', 'Plain docs.'], ['tracking', 'Plain tracking.'], ['publish', 'Plain publish.']]) {
+    const r = run(dir, home, name);
+    assert.equal(body(r.out), want);
+    assert.match(source(r.out), /\(project\)/);
+    assert.match(r.err, /tracked by git.*skipped/i);
+  }
 });
 
 test('a linked worktree skips a main-checkout local file that main tracks', () => {

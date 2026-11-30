@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isolatedGitEnv } from './helpers/git-env.mjs';
-import { prFixture, runScript, pwned, shells, stepBlock, HOSTILE_FILE } from './helpers/pr-fixture.mjs';
+import { prFixture, runScript, pwned, shells, stepBlock, setGh, HOSTILE_FILE } from './helpers/pr-fixture.mjs';
 
 const review = fs.readFileSync(process.env.PR_REVIEW_SKILL || new URL('../skills/pr-review/SKILL.md', import.meta.url), 'utf8');
 
@@ -80,6 +80,27 @@ for (const sh of shells) {
     const out = runScript(f, sh, 'plan.sh', fill(stepBlock(review, '1. **Intent sources.**', '2. **Project rules.**'), f), f.wt);
     assert.match(out, /^no-block override: plan line in docs\/plans\/auto\/slice\.md$/m, out);
   });
+
+  test(`${sh}: step 0 saves whether the PR comes from a fork`, () => {
+    const f = fixture();
+    assert.doesNotMatch(setup(f, sh, f.wt), /STOP/);
+    assert.equal(saved(f, 'CROSS'), 'false\n');
+  });
+
+  // A fork's author writes the plan in their own branch, so its plan line can't switch off the
+  // block; only the user's --no-question-block can.
+  for (const [cross, why] of [['true', 'a fork PR'], [null, 'a PR gh cannot classify']]) {
+    test(`${sh}: step 1 ignores the plan line on ${why}`, () => {
+      const f = fixture();
+      if (cross) setGh(f, { isCrossRepository: cross });
+      else fs.rmSync(path.join(f.d, 'gh.isCrossRepository'));
+      assert.doesNotMatch(setup(f, sh, f.wt), /STOP/);
+      fs.writeFileSync(path.join(f.run, 'pr/PLAN'), 'docs/plans/auto\n');
+      const out = runScript(f, sh, 'plan.sh', fill(stepBlock(review, '1. **Intent sources.**', '2. **Project rules.**'), f), f.wt);
+      assert.doesNotMatch(out, /^no-block override/m, out);
+      assert.match(out, /^plan line ignored \(not a same-repository PR\): docs\/plans\/auto\/slice\.md$/m, out);
+    });
+  }
 
   test(`${sh}: step 1 reads a plan path list whose last line has no newline`, () => {
     const f = fixture();

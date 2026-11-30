@@ -28,7 +28,7 @@ function check(sh, dir, prepare) {
   return { f, out: runScript(f, sh, 'q.sh', block.replaceAll('<pfile>', pfile), f.wt) };
 }
 
-const ok = (out) => { assert.match(out, /^questions file ok$/m, out); assert.doesNotMatch(out, /STOP/, out); };
+const ok = (out, target = 'questions.md') => { assert.match(out, new RegExp(`^questions file ok: ${target.replace('.', '\\.')}$`, 'm'), out); assert.doesNotMatch(out, /STOP/, out); };
 const refused = (out, why = /STOP: /) => { assert.match(out, why, out); assert.doesNotMatch(out, /questions file ok/, out); };
 
 for (const sh of shells) {
@@ -47,6 +47,29 @@ for (const sh of shells) {
       fs.mkdirSync(path.join(f.wt, 'docs/plans/z'));
       fs.symlinkSync('../../../secret', path.join(f.wt, 'docs/plans/z/questions.md'));
     }).out, /STOP: .*not a regular file/);
+  });
+
+  // A planner plan keeps its open questions in README §0.6; the review's questions go there.
+  const readme = (f, dir, text) => {
+    fs.mkdirSync(path.join(f.wt, dir), { recursive: true });
+    fs.writeFileSync(path.join(f.wt, dir, 'README.md'), text);
+  };
+  const plannerReadme = '# Plan\n\n## §0.5 Decisions\n\n## §0.6 Open questions\n\n| ID | Question | Asked in | Status |\n|---|---|---|---|\n| Q-1 | Which store? | R-1 | open |\n';
+
+  test(`${sh}: a plan README with §0.6 Open questions is the questions file`, () => {
+    ok(check(sh, 'docs/plans/p', (f) => readme(f, 'docs/plans/p', plannerReadme)).out, 'README.md');
+  });
+
+  test(`${sh}: a plan README without §0.6 leaves questions.md the questions file`, () => {
+    ok(check(sh, 'docs/plans/x', (f) => readme(f, 'docs/plans/x', '# Plan\n\n## §0.5 Decisions\n')).out);
+  });
+
+  test(`${sh}: a symlinked plan README is refused`, () => {
+    refused(check(sh, 'docs/plans/s', (f) => {
+      fs.writeFileSync(path.join(f.d, 'outside.md'), plannerReadme);
+      fs.mkdirSync(path.join(f.wt, 'docs/plans/s'), { recursive: true });
+      fs.symlinkSync(path.join(f.d, 'outside.md'), path.join(f.wt, 'docs/plans/s/README.md'));
+    }).out, /STOP: .*README\.md is not a regular file/);
   });
 
   test(`${sh}: a trailing slash, a leading dash or a newline in the folder is refused`, () => {

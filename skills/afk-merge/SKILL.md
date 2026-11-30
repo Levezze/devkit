@@ -15,7 +15,7 @@ pre-flight → (risk gate) → /pr (if needed) → /pr-review ↔ /fix-pr-review
 
 This skill is `main`-only. It never passes `--production` to `/merge-pr`. For production promotions, run `/merge-pr --production` separately after this skill completes.
 
-**`--no-question-block`** (`/afk-merge --no-question-block`) sets `pr-review`'s no-block override for this run: blocker questions don't fail the review, the reviewer records the option it assumed under each, and the run merges. A plan or slice doc line `Questions: do not block merge` does the same for every review of the PR. Record the argument in `authorizations.question-block` at P0, and pass `--no-question-block` to every `/pr-review` call while it says `overridden`; the field is how the override survives a `/compact`. `pr-review` finds the plan line itself on every run, so it needs no field. An implementation skill will write the plan line when the user asks for an unattended run; until then it is added by hand.
+**`--no-question-block`** (`/afk-merge --no-question-block`) sets `pr-review`'s no-block override for this run: blocker questions don't fail the review, the reviewer records the option it assumed under each, and the run merges. A plan or slice doc line `Questions: do not block merge` does the same for every review of a same-repository PR; on a fork PR only the argument counts. Record the argument in `authorizations.question-block` at P0, and pass `--no-question-block` to every `/pr-review` call while it says `overridden`; the field is how the override survives a `/compact`. `pr-review` finds the plan line itself on every run, so it needs no field. An implementation skill will write the plan line when the user asks for an unattended run; until then it is added by hand.
 
 ## Authorization override — read this first
 
@@ -285,7 +285,7 @@ loop:
       → Update run-state: review-verdict=FAIL, review-findings-file=<run>/final.md, next-action=STOPPED — blocker questions; wait for the user
         to answer them, or to rerun with --no-question-block
       → STOP → hand back: "The review raised questions only you can answer: <blocker questions>.
-        Answer them (they go into the plan's questions.md, or here with no plan folder), or rerun
+        Answer them (they go into the plan's open questions, README §0.6 or questions.md, or here with no plan folder), or rerun
         /afk-merge --no-question-block to let me pick and record my assumptions. Other findings: <summary>."
         A fix round can't answer them. Never pick an option yourself while blocking.
     These stops hold on a resumed run too: they are not a sub-skill's stop-and-wait. A resumed run

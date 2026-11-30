@@ -28,16 +28,18 @@ NEVER commit or push to `main`, `production`, or another protected branch. If `g
 
 ## Open questions are not findings
 
-A review's questions are for the user. This skill never answers one, never picks an option, and never rewords or deletes an entry in the plan's `questions.md`. A blocker question fails the review until the user answers it (see `pr-review`'s **Questions**); no fix here clears it.
+A review's questions are for the user. This skill never answers one, never picks an option, and never rewords or deletes an entry in the plan's open questions. A blocker question fails the review until the user answers it (see `pr-review`'s **Questions**); no fix here clears it.
 
-It may record the review's questions in the plan, at `<plan dir>/questions.md` and nowhere else: append those not yet there under `## From pr-review — PR #<n>, <date>`, as the review wrote them (`- blocker: true|false — <question> — options: …`, with any `assumed:` line). When the user answers one, write their words verbatim under it as `  answer: <their words>`, quote it back, and commit it.
+It may record the review's questions in the plan, where the plan keeps its open questions, and nowhere else. The block below picks the file:
+- **`README.md`**, when the plan folder's README has a `## §0.6 Open questions` heading (a planner plan). Append one row per question not yet there to that section's table, in its format: `| Q-<n> | <question> (blocker: true|false; options: …; assumed: … if any) | pr-review, PR #<n> | open |`. `Q-<n>` is the next free ID: one more than the highest `Q-` number anywhere in the README; never reuse one. When the user answers one, put their words verbatim in its Status cell, quote it back, and commit it; a planner round later turns it into a decision (`→ D-n`).
+- **`questions.md`** otherwise. Append the questions not yet there under `## From pr-review — PR #<n>, <date>`, as the review wrote them (`- blocker: true|false — <question> — options: …`, with any `assumed:` line). When the user answers one, write their words verbatim under it as `  answer: <their words>`, quote it back, and commit it.
 
 Find the plan folder as `pr-review` step 1 does: `cd` to the checkout and run `~/.config/devkit/bin/devkit-config docs --project-ref "$(gh pr view <pr> --json baseRefOid -q .baseRefOid)"`, with the base fetched as `pr-review` step 0 fetches it. The plan folder is the one the PR body or the issue links, else the one under that location matching the branch or the issue. If it prints `none`, use only a plan folder the PR or issue links inside the repository. With no plan folder, write nothing: the questions stay in the PR comment the review posted, and the summary says so.
 
-The PR names the plan folder, so check it before writing. Write the folder's path, relative to the repository root, with no trailing slash, into a new file from `mktemp` with your file-writing tool; `<pfile>` is that file's path. The questions file is always that folder's `questions.md`, never a path from the PR. Run this as one call; any `STOP` line → write nothing and show it:
+The PR names the plan folder, so check it before writing. Write the folder's path, relative to the repository root, with no trailing slash, into a new file from `mktemp` with your file-writing tool; `<pfile>` is that file's path. The questions file is always that folder's `README.md` or `questions.md`, as the block picks, never a path from the PR. Run this as one call; any `STOP` line → write nothing and show it:
 
 ```bash
-P=$(cat "<pfile>"); TOP=$(cd "$(git rev-parse --show-toplevel)" && pwd -P); D=
+P=$(cat "<pfile>"); TOP=$(cd "$(git rev-parse --show-toplevel)" && pwd -P); D=; F=
 stop() { echo "STOP: $*"; }
 if [ -z "$P" ] || [ "$(printf '%s' "$P" | wc -l)" -ne 0 ]; then stop "one plan folder, on one line"
 elif case "$P" in -*|*/) true ;; *) false ;; esac; then stop "a leading dash or a trailing slash"
@@ -45,12 +47,17 @@ elif case "$P" in *'"'*|*'$'*|*'`'*|*'\'*) true ;; *) false ;; esac; then stop "
 elif case "/$P/" in //*|*/../*|*/./*|*//*) true ;; *) false ;; esac; then stop "not a normalized path inside the checkout"
 elif ! D=$(cd "$TOP/$P" 2>/dev/null && pwd -P); then stop "no such plan folder"
 elif [ "$D" != "$TOP/$P" ]; then stop "the plan folder is reached through a symlink"
+elif [ -L "$D/README.md" ] || { [ -e "$D/README.md" ] && [ ! -f "$D/README.md" ]; }; then stop "README.md is not a regular file"
+elif [ -f "$D/README.md" ] && grep -q -E '^## §0\.6( |$)' "$D/README.md"; then F=README.md
 elif [ -L "$D/questions.md" ] || { [ -e "$D/questions.md" ] && [ ! -f "$D/questions.md" ]; }; then stop "questions.md is not a regular file"
-elif [ "$(cd "$(dirname "$D/questions.md")" && pwd -P)" != "$D" ]; then stop "questions.md resolves outside the plan folder"
-else echo "questions file ok"; fi
+else F=questions.md; fi
+if [ -n "$F" ]; then
+  if [ "$(cd "$(dirname "$D/$F")" && pwd -P)" != "$D" ]; then stop "$F resolves outside the plan folder"
+  else echo "questions file ok: $F"; fi
+fi
 ```
 
-Then write `<plan dir>/questions.md` with your file-editing tool, never through the shell, and include it in step 7's commit.
+It prints `questions file ok: <file>`. Write `<plan dir>/<file>` with your file-editing tool, never through the shell, and include it in step 7's commit. A symlinked or irregular `README.md` stops the check even when it has no §0.6: the folder isn't plainly the plan's.
 
 ## Process
 
@@ -165,7 +172,7 @@ else
 fi
 ```
 
-A `STOP` → ask the user about what was staged. `<plan dir>/questions.md` is included only when you wrote to it (see **Open questions are not findings**). Conventional commit format. No AI watermarks, no `Co-Authored-By: Claude` lines, no bot attributions. Match the branch prefix to the commit prefix (`fix/*` → `fix:`, `feat/*` → `feat:`).
+A `STOP` → ask the user about what was staged. The plan's questions file (`README.md` or `questions.md`) is included only when you wrote to it (see **Open questions are not findings**). Conventional commit format. No AI watermarks, no `Co-Authored-By: Claude` lines, no bot attributions. Match the branch prefix to the commit prefix (`fix/*` → `fix:`, `feat/*` → `feat:`).
 
 Commit message body should reference the review round and the load-bearing fixes — not enumerate every line touched. Example body line: `Addresses Codex + self-review on PR #N: dedup snapshot lookup, plug missing 404 path, add cascade-cycle test.`
 

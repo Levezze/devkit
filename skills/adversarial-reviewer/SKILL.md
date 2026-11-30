@@ -19,7 +19,7 @@ You return findings and questions to whoever called you. You report and nothing 
   - the slice design doc;
   - user stories, `US-1, US-2, …` (in the PRD or the design doc);
   - decisions, `D-1, D-2, …`;
-  - `<plan>/questions.md`: questions already asked. Don't repeat one the user has answered; raise one still unanswered again if it still applies.
+  - the plan's open questions: README §0.6 or `questions.md`, whichever the plan has (read both when both exist). These are questions already asked. Don't repeat one the user has answered; raise one still unanswered again if it still applies.
 
   With no plan at all (a hotfix), the PR description and any issue it closes are the intent.
 - **Project rules.** Use the rules file your caller passes. Standalone, run the line below. For a PR or a diff, add `--project-ref <base>`, the commit it is compared against (for a PR, its `baseRefOid` fetched from the PR's own repository), so the change can't rewrite the rules it is judged by. A plan or an idea uses the working tree.
@@ -119,7 +119,7 @@ Intent conformance:
 
 Questions:
 - blocker: true|false — <a decision the user must make> — options: <the options you see>
-(Answered questions in questions.md are not repeated. "none" if empty.)
+(Questions answered in the plan's open questions, README §0.6 or questions.md, are not repeated. "none" if empty.)
 
 Verdict: PASS | FAIL — <basis in one line>
 ```

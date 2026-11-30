@@ -17,10 +17,12 @@
 // The branch under review must not steer its own review, so two layers are skipped before
 // they are read:
 //   - a machine-only section (`review-peers`, `links`) is never taken from the project layer;
-//   - a local file is trusted only inside git, when it belongs to this repository (not a
+//   - inside git, a local file is trusted only when it belongs to this repository (not a
 //     submodule), neither the index nor HEAD has it under any case variant, `.devkit` is not a
 //     symlink, and its real path is its literal path. Anything else is skipped with a warning,
-//     never an error, for every section.
+//     never an error, for every section;
+//   - outside git no branch exists to steer anything, so a local file there is skipped only for
+//     the machine-only sections.
 // `--project-ref <rev>` reads the project layer from that commit instead of the working tree,
 // so a review can take its rules from the PR's base branch rather than from the PR itself.
 // Exit codes: 0 resolved (including default), 1 doctor found problems, 2 usage or read error.
@@ -187,7 +189,10 @@ function localSkip(layer) {
     if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return 'absent';
     return `cannot inspect ${file} (${error.message})`;
   }
-  if (!layer.repoRoot) return `${file} is not in a git repository (git: "not a git repository"), so git cannot vouch that it is untracked`;
+  if (!layer.repoRoot) {
+    layer.skipMachineOnly = true;
+    return `${file} is not in a git repository (git: "not a git repository"), so git cannot vouch that it is untracked`;
+  }
   const devkit = path.dirname(file);
   try {
     if (fs.lstatSync(devkit).isSymbolicLink()) return `${devkit} is a symlink`;
@@ -217,6 +222,7 @@ const MACHINE_ONLY_WHY = 'machine-only section';
 export function skipReason(layer, name) {
   if (layer.label.startsWith('local')) {
     if (layer.skip === undefined) layer.skip = localSkip(layer);
+    if (layer.skipMachineOnly && !MACHINE_ONLY.has(name)) return null;
     return layer.skip;
   }
   if (layer.label === 'project' && MACHINE_ONLY.has(name)) return MACHINE_ONLY_WHY;
@@ -431,6 +437,11 @@ function doctor(cwd) {
 
   for (const layer of loaded) for (const w of layer.warnings) notes.push(`${layer.file}: ${w}`);
   for (const layer of skipped) for (const name of sectionsOf(layer.file)) notes.push(`${layer.file}: "## ${name}" ignored: ${layer.why}`);
+  for (const layer of loaded) {
+    for (const name of MACHINE_ONLY) {
+      if (layer.skipMachineOnly && layer.sections.has(name)) notes.push(`${layer.file}: "## ${name}" ignored: ${layer.skip}`);
+    }
+  }
   if (project.mainUnknown) notes.push(MAIN_UNKNOWN);
 
   if (project.isGit) {

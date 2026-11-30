@@ -222,7 +222,7 @@ and follows what it prints, or its built-in default when it prints `# source: de
 3. `~/.config/devkit/workflow.md`: yours, for every project (`$DEVKIT_CONFIG_HOME/workflow.md` or `$XDG_CONFIG_HOME/devkit/workflow.md` when set)
 4. the skill's default
 
-Sections are `docs`, `tracking`, `publish`, `links`, `review-peers` and `review-rules`. A section is replaced whole, never merged, so an agent never reads two competing versions. `none` switches a section off. Two layers are skipped unread, because the branch under review could control them: a project file for the machine-only sections, `review-peers` and `links` (set them in your own file), and any `workflow.local.md` that is not plainly yours: outside git, in a submodule, tracked by git (in the index or HEAD, under any case variant), reached through a symlink or a case variant, or not a regular file. A skipped local file gets a one-line warning, and `--doctor` names the reason. For the same reason `pr-review` reads `docs` and `review-rules` with `--project-ref <base>`, which takes the project file as the PR's base commit has it, fetched from the PR's own repository. Local-only files start with `<!-- devkit:local — never commit -->`, and `~/.config/devkit/bin/devkit-config --doctor` fails if any marked file is not ignored by git.
+Sections are `docs`, `tracking`, `publish`, `links`, `review-peers` and `review-rules`. A section is replaced whole, never merged, so an agent never reads two competing versions. `none` switches a section off. Two layers are skipped unread, because the branch under review could control them: a project file for the machine-only sections, `review-peers` and `links` (set them in your own file), and any `workflow.local.md` that is not plainly yours: in a submodule, tracked by git (in the index or HEAD, under any case variant), reached through a symlink or a case variant, or not a regular file. Outside git no branch exists to steer anything, so there a local file is skipped only for the machine-only sections. A skipped local file gets a one-line warning, and `--doctor` names the reason. For the same reason `pr-review` reads `docs` and `review-rules` with `--project-ref <base>`, which takes the project file as the PR's base commit has it, fetched from the PR's own repository. Local-only files start with `<!-- devkit:local — never commit -->`, and `~/.config/devkit/bin/devkit-config --doctor` fails if any marked file is not ignored by git.
 
 Two skills write these files for you, by interview. Each shows the whole file and asks before writing, and re-running one edits the existing file section by section:
 
@@ -260,14 +260,14 @@ A link no rule matches stays in `links.local.md`, and the planner asks: commit i
 
 ### Review questions
 
-Every question a review raises is marked a blocker or not. A blocker is a question without whose answer the reviewer can't tell whether the change meets your intent, a user story or an acceptance criterion; it fails the review until you answer it. Everything else (polish, follow-ups, small calls) is listed in the review and the PR comment, doesn't hold the merge, and `merge-pr` asks you about it after the merge.
+Every question a review raises is marked a blocker or not. A blocker is a question without whose answer the reviewer can't tell whether the change meets your intent, a user story or an acceptance criterion; it fails the review until you answer it. Everything else (polish, follow-ups, small calls) is listed in the review and the PR comment, doesn't hold the merge, and `merge-pr` asks you about it after the merge. `fix-pr-review` records the questions where the plan keeps its open questions: README §0.6 in a planner plan, else `questions.md`.
 
 To let blockers through for an unattended run, use either:
 
-- the line `Questions: do not block merge`, on a line of its own, in the plan or slice doc;
+- the line `Questions: do not block merge`, on a line of its own, in the plan or slice doc (ignored on a fork PR, whose author wrote it);
 - the argument `/pr-review --no-question-block` or `/afk-merge --no-question-block`.
 
-The reviewer then picks the option it judges best, records it under the question as `assumed:`, and the merge proceeds; `afk-merge` lists those questions first in its report, as decisions it made without you. The plan line is read from the PR's own head, so a PR can switch its own question blocking off. The implementation skill will write that line when you ask it for an unattended run; until then, add it by hand.
+The reviewer then picks the option it judges best, records it under the question as `assumed:`, and the merge proceeds; `afk-merge` lists those questions first in its report, as decisions it made without you. The plan line is read from the PR's own head, so a same-repository PR can switch its own question blocking off; a fork can't. The implementation skill will write that line when you ask it for an unattended run; until then, add it by hand.
 
 ## Included Agents
 
