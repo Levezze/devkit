@@ -157,11 +157,11 @@ for (const sh of shells) {
     assert.match(index, /\tdocs\/plans\/x\/questions\.md\n/, index);
   });
 
-  test(`${sh}: step 5 copies touched regular files from the PR head and never follows a symlink`, () => {
+  test(`${sh}: step 4 copies touched regular files from the PR head and never follows a symlink`, () => {
     const f = fixture();
     assert.doesNotMatch(setup(f, sh, f.wt), /STOP/);
     fs.writeFileSync(path.join(f.wt, 'b'), 'edited in the checkout\n');
-    const out = runScript(f, sh, 'files.sh', fill(stepBlock(review, '5. **Read the diff in full**', '6. **Sub-agent audit**'), f), f.wt);
+    const out = runScript(f, sh, 'files.sh', fill(stepBlock(review, '4. **Peers.**', '5. **Read the diff in full**'), f), f.wt);
     const index = fs.readFileSync(path.join(f.run, 'head/index'), 'utf8');
     const copies = Object.fromEntries(index.trim().split('\n').map((l) => l.split('\t').reverse()));
     assert.equal(fs.readFileSync(copies.b, 'utf8'), 'b\n', 'read from the PR head, not the checkout');
@@ -212,6 +212,13 @@ test('the rubric is copied before the peer count can skip the launches', () => {
   const copy = review.indexOf('/../adversarial-reviewer/SKILL.md');
   assert.ok(copy > 0 && copy < review.indexOf('When it is 0, launch nothing'), 'rubric copy precedes the zero-peer skip');
   assert.match(review, /realpath "<this SKILL\.md>"/);
+});
+
+// Peers launch at step 4 and read touched files from <files>, so the copies exist before any launch.
+test('the touched files are copied before the peer count can skip the launches', () => {
+  const copy = review.indexOf('OUT="<run>/head"');
+  assert.ok(copy > 0 && copy < review.indexOf('When it is 0, launch nothing'), 'the copies precede the launches');
+  assert.match(review, /^\s*\| `<files>` \| `<run>\/head\/index`/m);
 });
 
 test('the plan line implement writes, under its marker, still matches step 1\'s exact-line grep', () => {

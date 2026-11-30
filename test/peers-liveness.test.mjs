@@ -44,6 +44,20 @@ test('every launch line puts the exit sentinel on a line of its own', () => {
   for (const l of launches) assert.match(l, /; printf '\\ndevkit-exit: %s\\n' "\$\?" >> "<output-file>"$/);
 });
 
+// A touched path comes from the PR, so a peer reads the copies pr-review made, never a path it pastes.
+test('every launch line hands the peer the touched-file copies and pastes no touched path', () => {
+  for (const name of ['codex', 'agy']) assert.match(peerBlocks(name)[0], /<files>/, name);
+  assert.doesNotMatch(peers, /<path>/);
+  assert.match(peers, /^\| `<files>` \|/m);
+});
+
+test('the rubric never puts a touched path inside double quotes in a command', () => {
+  const rubric = fs.readFileSync(new URL('../skills/adversarial-reviewer/SKILL.md', import.meta.url), 'utf8');
+  const section = rubric.slice(rubric.indexOf('## Reading touched files'), rubric.indexOf('## Procedure'));
+  assert.doesNotMatch(section, /"[^"\n]*<path>[^"\n]*"/);
+  assert.match(section, /<files>|index/);
+});
+
 // Launch lines and liveness checks, filled the way PEERS.md says: the preamble loads the
 // checkout and commits from <run>/pr/, and those placeholders become variable references.
 import os from 'node:os';
@@ -95,7 +109,7 @@ function world(sh, name) {
     fs.writeFileSync(path.join(d, 'bin', cli), `#!/bin/sh\n[ -z "$MOVE_LIVE" ] || git -C "$MOVE_LIVE" checkout -q --detach HEAD~1\nprintf '%s\\n' "$@" > "${d}/args"\npwd > "${d}/cwd"\ngit rev-parse HEAD > "${d}/seen"\nprintf 'workdir: %s\\ncodex\\nThe change looks fine.\\n' "$(pwd)"\n`, { mode: 0o755 });
   }
   const snapshot = path.join(run, `${name}-head`);
-  const values = { '<output-file>': path.join(run, `${name}.md`), '<rubric>': path.join(run, 'rubric.md'), '<intent>': `${run}/intent.md,${run}/rules.md`, '<snapshot>': snapshot };
+  const values = { '<output-file>': path.join(run, `${name}.md`), '<rubric>': path.join(run, 'rubric.md'), '<intent>': `${run}/intent.md,${run}/rules.md`, '<snapshot>': snapshot, '<files>': path.join(run, 'head/index') };
   const exec = (block, env = {}) => {
     const r = spawnSync(sh, ['-c', filler()(block, run, values)], { env: { ...isolated.env, ...env, PATH: `${d}/bin:${isolated.env.PATH}` }, encoding: 'utf8' });
     return `${r.stdout}${r.stderr}`;

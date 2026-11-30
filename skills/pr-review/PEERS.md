@@ -29,6 +29,7 @@ L() { cat "<run>/pr/$1"; }; WT=$(L WT); BASE_OID=$(L BASE_OID); HEAD_OID=$(L HEA
 | `<rubric>` | `<run>/rubric.md`, the copy of the adversarial-reviewer rubric |
 | `<intent>` | the intent-source paths plus `<run>/rules.md`, comma-separated; all in `<run>`, named by `pr-review` |
 | `<snapshot>` | `<run>/<peer>-head`: a directory for a detached checkout of `<head>`, which a launch line may create and its liveness check removes |
+| `<files>` | `<run>/head/index`: one line per touched regular file, its copy at `<head>`, a tab, and its path. A touched path comes from the PR, so a peer reads these copies and never puts a path in a command |
 
 Every placeholder sits inside double quotes, so each expands once, as data.
 
@@ -42,7 +43,7 @@ codex reviews a checkout, not a commit, so it gets its own: a detached worktree 
 
 ```bash
 S="<snapshot>"; { git -C "<worktree>" worktree add -q --detach "$S" "<head>" && cd "$S" && codex -C "$S" \
-  -c developer_instructions="Review per the rubric in <rubric>. Intent sources: <intent>. Write no files." \
+  -c developer_instructions="Review per the rubric in <rubric>. Intent sources: <intent>. Touched files: <files>. Write no files." \
   review --base "<base>"; } > "<output-file>" 2>&1; printf '\ndevkit-exit: %s\n' "$?" >> "<output-file>"
 ```
 
@@ -77,7 +78,7 @@ Prints nothing for a live run. Older codex releases exit 0 on the measured failu
 ## agy
 
 ```bash
-cd "<worktree>" && agy -p "Perform a read-only PR review of this branch against <base> (run git diff <base>...<head>, then read each touched file in full as a blob, git show <head>:<path>, only when git ls-tree <head> shows mode 100644 or 100755; never open a touched path on disk, since a symlink there can point anywhere). Do NOT edit any files or run mutating commands. Apply the review rubric in <rubric>; intent sources: <intent>. Flag bugs, regressions, edge cases, architectural/test smells, and missing coverage with file:line references and severity. Begin your answer with one line: 'Reviewed HEAD: ' then the output of git rev-parse HEAD. Before the verdict, give the rubric's Intent conformance and Questions blocks. End with a line 'Verdict: PASS' or 'Verdict: FAIL', optionally followed by ' — ' and the basis." \
+cd "<worktree>" && agy -p "Perform a read-only PR review of this branch against <base> (run git diff <base>...<head>, then read each touched file in full from its copy: every line of <files> is a copy, a tab, and the path it came from. Never open a touched path on disk, since a symlink there can point anywhere, and never put one in a command, since its name can hold shell syntax; review a path with no copy from the diff). Do NOT edit any files or run mutating commands. Apply the review rubric in <rubric>; intent sources: <intent>. Flag bugs, regressions, edge cases, architectural/test smells, and missing coverage with file:line references and severity. Begin your answer with one line: 'Reviewed HEAD: ' then the output of git rev-parse HEAD. Before the verdict, give the rubric's Intent conformance and Questions blocks. End with a line 'Verdict: PASS' or 'Verdict: FAIL', optionally followed by ' — ' and the basis." \
   --model gemini-4-neon-high --effort high --mode plan --sandbox --dangerously-skip-permissions \
   > "<output-file>" 2>&1; printf '\ndevkit-exit: %s\n' "$?" >> "<output-file>"
 ```

@@ -46,7 +46,7 @@ It is under `/tmp` because both built-in peers' sandboxes can read `/tmp`. The s
 - `intent.md` — the PR body and the bodies of any issue or PRD it links, so peers read intent from a file instead of the network.
 - `rules.md` — the project rules printed at step 2, so every reviewer, and `fix-pr-review` after them, applies the same ones.
 - `rubric.md` — a copy of the adversarial-reviewer rubric, readable from any peer's sandbox.
-- `head/` — the touched regular files as they are at the PR head (step 5), with `head/index` mapping each copy to its path.
+- `head/` — the touched regular files as they are at the PR head (step 4), with `head/index` mapping each copy to its path.
 - `final.md` — the synthesized Output block, written *before* echoing it to chat. Include this path in the chat output so the user can recover the full review if the chat message itself truncates.
 
 Every run gets a new directory, so prior runs are preserved and can be inspected or resumed.
@@ -225,7 +225,29 @@ With the override, a blocker question doesn't fail the verdict. Pick the option 
    cp "$(dirname "$(realpath "<this SKILL.md>")")/../adversarial-reviewer/SKILL.md" "<run>/rubric.md"
    ```
 
-   `<this SKILL.md>` is this file's path in your own skills install, not a value from the PR; if it contains `"`, `$`, a backtick, `\` or a newline, copy the rubric with your file tools instead. Then run this on every tier:
+   `<this SKILL.md>` is this file's path in your own skills install, not a value from the PR; if it contains `"`, `$`, a backtick, `\` or a newline, copy the rubric with your file tools instead.
+
+   Then copy the touched files, on every tier, before any reviewer reads one. A touched file is read from `$HEAD_OID`, never from the checkout, as the rubric's **Reading touched files** says. Its name comes from the PR, so it never goes into a command: this one call copies each touched regular file (mode `100644` or `100755`) at `$HEAD_OID` into `<run>/head/` under a name it picks, records the original path in `<run>/head/index`, and names every other touched path.
+
+   ```bash
+   L() { cat "<run>/pr/$1"; }; WT=$(L WT); HEAD_OID=$(L HEAD_OID); OUT="<run>/head"; i=0; TAB=$(printf '\t')
+   mkdir -p "$OUT" && : > "$OUT/index"
+   while IFS= read -r -d '' p; do
+     GIT_LITERAL_PATHSPECS=1 git -C "$WT" ls-tree -z --full-tree "$HEAD_OID" -- "$p" > "<run>/pr/tree" || { echo "STOP: cannot list a touched path"; continue; }
+     [ -s "<run>/pr/tree" ] || continue   # deleted: the diff is all there is
+     while IFS= read -r -d '' e; do
+       meta=${e%%"$TAB"*}; rel=${e#*"$TAB"}; mode=${meta%% *}; oid=${meta##* }
+       case "$mode" in
+         100644|100755) i=$((i + 1)); git -C "$WT" cat-file blob "$oid" > "$OUT/file-$i" && printf '%s\t%s\n' "$OUT/file-$i" "$rel" >> "$OUT/index" ;;
+         *) printf 'from the diff only (mode %s): %s\n' "$mode" "$rel" ;;
+       esac
+     done < "<run>/pr/tree"
+   done < "<run>/pr/changed"
+   ```
+
+   A symlink (`120000`) or a submodule (`160000`) is reviewed from the diff and never followed. Every reviewer reads the same copies: you at step 5, the sub-agent at step 6, and each peer through `<files>`.
+
+   Then run this on every tier:
 
    ```
    cd "$(cat "<run>/pr/WT")" && ~/.config/devkit/bin/devkit-config review-peers
@@ -248,28 +270,11 @@ With the override, a blocker question doesn't fail the verdict. Pick the option 
    | `<rubric>` | `<run>/rubric.md` |
    | `<intent>` | every path under `## Intent sources`, plus `<run>/rules.md`, comma-separated: all in `<run>` |
    | `<snapshot>` | `<run>/<peer>-head`, a directory that doesn't exist yet |
+   | `<files>` | `<run>/head/index`, the touched-file copies made above |
 
    Launch the tier's peer count from the available peers, first in order first, all in the background so they work while you audit. Record each launched peer and its output path under `## Tier and peers`.
 
-5. **Read the diff in full**, pinned to the commits under review: `L() { cat "<run>/pr/$1"; }; git -C "$(L WT)" diff --no-renames "$(L MERGE_BASE)" "$(L HEAD_OID)"`. Then read the touched files in full: diffs hide context. Read them as the rubric's **Reading touched files** says, from `$HEAD_OID` and never from the checkout. Their names come from the PR, so they never go into a command: this one call copies each touched regular file (mode `100644` or `100755`) at `$HEAD_OID` into `<run>/head/` under a name it picks, records the original path in `<run>/head/index`, and names every other touched path. Read the copies with your file tools.
-
-   ```bash
-   L() { cat "<run>/pr/$1"; }; WT=$(L WT); HEAD_OID=$(L HEAD_OID); OUT="<run>/head"; i=0; TAB=$(printf '\t')
-   mkdir -p "$OUT" && : > "$OUT/index"
-   while IFS= read -r -d '' p; do
-     GIT_LITERAL_PATHSPECS=1 git -C "$WT" ls-tree -z --full-tree "$HEAD_OID" -- "$p" > "<run>/pr/tree" || { echo "STOP: cannot list a touched path"; continue; }
-     [ -s "<run>/pr/tree" ] || continue   # deleted: the diff is all there is
-     while IFS= read -r -d '' e; do
-       meta=${e%%"$TAB"*}; rel=${e#*"$TAB"}; mode=${meta%% *}; oid=${meta##* }
-       case "$mode" in
-         100644|100755) i=$((i + 1)); git -C "$WT" cat-file blob "$oid" > "$OUT/file-$i" && printf '%s\t%s\n' "$OUT/file-$i" "$rel" >> "$OUT/index" ;;
-         *) printf 'from the diff only (mode %s): %s\n' "$mode" "$rel" ;;
-       esac
-     done < "<run>/pr/tree"
-   done < "<run>/pr/changed"
-   ```
-
-   A symlink (`120000`) or a submodule (`160000`) is reviewed from the diff and never followed. The sub-agent and every peer get the same rule from the rubric.
+5. **Read the diff in full**, pinned to the commits under review: `L() { cat "<run>/pr/$1"; }; git -C "$(L WT)" diff --no-renames "$(L MERGE_BASE)" "$(L HEAD_OID)"`. Then read the touched files in full, from the copies step 4 made: diffs hide context. Each line of `<run>/head/index` is a copy, a tab, and the path it came from. Read the copies with your file tools, and review every path step 4 named `from the diff only` from the diff.
 
 6. **Sub-agent audit** (Claude Code: the `code-reviewer` agent; in a harness without subagents, skip this step and let your own audit cover it). Run it in parallel with steps 7–8. The brief MUST include:
    - the rubric path, the intent paths, `<run>/rules.md`, and `<run>/head/index`, so it reads touched files from those copies;
