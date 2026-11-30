@@ -33,14 +33,14 @@ function repo(branch = 'feat/x') {
   return { d, r };
 }
 
-function commit(sh, r, d, files, message = 'fix: change a\n') {
+function commit(sh, r, d, files, message = 'fix: change a\n', cwd = r) {
   const list = path.join(d, 'list');
   const msg = path.join(d, 'msg');
   fs.writeFileSync(list, files.map(f => `${f}\n`).join(''));
   fs.writeFileSync(msg, message);
   const script = path.join(d, 'commit.sh');
   fs.writeFileSync(script, block.replaceAll('<list>', list).replaceAll('<msg>', msg));
-  const res = spawnSync(sh, [script], { cwd: r, env, encoding: 'utf8' });
+  const res = spawnSync(sh, [script], { cwd, env, encoding: 'utf8' });
   return `${res.stdout}${res.stderr}`;
 }
 
@@ -70,6 +70,7 @@ for (const sh of shells) {
 
   test(`${sh}: on the remote's default branch under another name it stops`, () => {
     const { d, r } = repo('trunk');
+    git(r, 'remote', 'add', 'origin', path.join(d, 'missing.git'));
     git(r, 'update-ref', 'refs/remotes/origin/trunk', 'HEAD');
     git(r, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/trunk');
     const out = commit(sh, r, d, ['a']);
@@ -134,6 +135,7 @@ for (const sh of shells) {
 
   test(`${sh}: the remote's default is read from its full ref, even beside a local branch named origin/<it>`, () => {
     const { d, r } = repo('trunk');
+    git(r, 'remote', 'add', 'origin', path.join(d, 'missing.git'));
     git(r, 'update-ref', 'refs/remotes/origin/trunk', 'HEAD');
     git(r, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/trunk');
     git(r, 'branch', 'origin/trunk');
@@ -197,6 +199,93 @@ for (const sh of shells) {
     assert.match(out, /^STOP: /m, out);
     assert.equal(commits(r), 1, out);
     assert.equal(git(r, 'diff', '--cached', '--name-only'), '', 'the failed add left files staged');
+  });
+
+  test(`${sh}: a pending merge stops it before staging, and keeps MERGE_HEAD`, () => {
+    const { d, r } = repo();
+    git(r, 'checkout', '-q', 'main');
+    git(r, 'checkout', '-qb', 'side');
+    git(r, 'commit', '-q', '--allow-empty', '-m', 'side');
+    git(r, 'checkout', '-q', 'feat/x');
+    git(r, 'stash', 'push', '-q', '-m', 'keep');
+    git(r, 'merge', '-q', '--no-ff', '--no-commit', 'side');
+    git(r, 'stash', 'pop', '-q');
+    const out = commit(sh, r, d, ['a']);
+    assert.match(out, /^STOP: .*in progress.*MERGE_HEAD/m, out);
+    assert.equal(commits(r), 1);
+    assert.ok(fs.existsSync(path.join(r, '.git', 'MERGE_HEAD')), 'MERGE_HEAD was cleared');
+  });
+
+  // An intent-to-add entry passes the staged check (diff --cached doesn't show it), so it is index
+  // state the cleanup after a failed commit must leave alone.
+  test(`${sh}: a failed commit unstages only the listed paths`, () => {
+    const { d, r } = repo();
+    fs.writeFileSync(path.join(r, 'newf'), 'n\n');
+    git(r, 'add', '-N', 'newf');
+    fs.writeFileSync(path.join(r, '.git', 'hooks', 'pre-commit'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    const out = commit(sh, r, d, ['a']);
+    assert.match(out, /^STOP: git add or git commit failed/m, out);
+    assert.equal(git(r, 'ls-files', 'newf'), 'newf', 'the cleanup reached past the listed paths');
+    assert.equal(git(r, 'diff', '--cached', '--name-only'), '');
+  });
+
+  test(`${sh}: run from a subdirectory, it reads the list from the repository root`, () => {
+    const { d, r } = repo();
+    fs.mkdirSync(path.join(r, 'src', 'src'), { recursive: true });
+    fs.writeFileSync(path.join(r, 'src', 'a'), '1\n');
+    fs.writeFileSync(path.join(r, 'src', 'src', 'a'), '1\n');
+    const out = commit(sh, r, d, ['src/a'], 'fix: change src/a\n', path.join(r, 'src'));
+    assert.doesNotMatch(out, /STOP|fatal/, out);
+    assert.deepEqual(committed(r), ['src/a']);
+  });
+
+  test(`${sh}: a newline path outside the current directory still stops it`, () => {
+    const { d, r } = repo();
+    fs.mkdirSync(path.join(r, 'src'));
+    fs.writeFileSync(path.join(r, 'two\nlines'), 'x\n');
+    const out = commit(sh, r, d, ['a'], 'fix: change a\n', path.join(r, 'src'));
+    assert.match(out, /^STOP: .*newline/m, out);
+  });
+
+  test(`${sh}: a remote not named origin still protects its default branch`, () => {
+    const { d, r } = repo('trunk');
+    const bare = path.join(d, 'up.git');
+    git(d, 'init', '-q', '--bare', '-b', 'trunk', bare);
+    git(r, 'push', '-q', bare, 'HEAD:refs/heads/trunk');
+    const c = path.join(d, 'c');
+    git(d, 'clone', '-q', '-o', 'upstream', bare, c);
+    fs.writeFileSync(path.join(c, 'a'), '3\n');
+    const out = commit(sh, c, d, ['a'], 'fix: change a\n', c);
+    assert.match(out, /^STOP: trunk is protected/m, out);
+    assert.equal(commits(c), 1);
+  });
+
+  test(`${sh}: with several remotes and none configured for the branch, it falls back to origin`, () => {
+    const { d, r } = repo('feat/y');
+    const bare = path.join(d, 'o.git');
+    git(d, 'init', '-q', '--bare', '-b', 'trunk', bare);
+    git(r, 'push', '-q', bare, 'HEAD:refs/heads/trunk');
+    git(r, 'remote', 'add', 'origin', bare);
+    git(r, 'remote', 'add', 'fork', path.join(d, 'missing.git'));
+    git(r, 'checkout', '-qb', 'trunk');
+    const out = commit(sh, r, d, ['a']);
+    assert.match(out, /^STOP: trunk is protected/m, out);
+  });
+
+  test(`${sh}: with several remotes, no origin and none configured for the branch, it stops`, () => {
+    const { d, r } = repo();
+    git(r, 'remote', 'add', 'one', path.join(d, 'one.git'));
+    git(r, 'remote', 'add', 'two', path.join(d, 'two.git'));
+    const out = commit(sh, r, d, ['a']);
+    assert.match(out, /^STOP: .*default branch/m, out);
+    assert.equal(commits(r), 1);
+  });
+
+  test(`${sh}: a repository with no remote commits as before`, () => {
+    const { d, r } = repo('trunk');
+    const out = commit(sh, r, d, ['a']);
+    assert.doesNotMatch(out, /STOP/, out);
+    assert.equal(commits(r), 2);
   });
 
   test(`${sh}: a deleted file is committed as a deletion`, () => {

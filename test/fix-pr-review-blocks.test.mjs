@@ -6,6 +6,7 @@ import { isolatedGitEnv } from './helpers/git-env.mjs';
 import { prFixture, runScript, pwned, shells, stepBlock } from './helpers/pr-fixture.mjs';
 
 const skill = fs.readFileSync(process.env.FIX_PR_REVIEW_SKILL || new URL('../skills/fix-pr-review/SKILL.md', import.meta.url), 'utf8');
+const gitCommit = fs.readFileSync(new URL('../skills/git-commit/SKILL.md', import.meta.url), 'utf8');
 
 const isolated = isolatedGitEnv('fix-review-home-');
 const fixtures = [];
@@ -101,6 +102,14 @@ for (const sh of shells) {
     assert.ok(!pwned(f));
   });
 
+  // Step 7 commits through git-commit's guarded fallback when git-master can't be dispatched, so
+  // the two never drift into different staging and cleanup rules.
+  test(`${sh}: step 7 has no commit block of its own and names git-commit's fallback`, () => {
+    const step = skill.slice(skill.indexOf('### 7. Commit'), skill.indexOf('### 8. Push'));
+    assert.doesNotMatch(step, /```bash/, step);
+    assert.match(step, /\*Without git-master\* block/, step);
+  });
+
   // The commit takes the changed files from a list file; a name starting with `"` is a C-quoted
   // pathspec to git unless the list is NUL-delimited.
   function commit(sh, names, prepare = () => {}) {
@@ -114,7 +123,7 @@ for (const sh of shells) {
     const msg = path.join(f.d, 'msg');
     fs.writeFileSync(list, names.map((n) => `${n}\n`).join(''));
     fs.writeFileSync(msg, 'fix: review round\n');
-    const block = stepBlock(skill, '### 7. Commit', '### 8. Push');
+    const block = stepBlock(gitCommit, '## Without git-master', 'Additional details:');
     const before = f.git(f.wt, 'rev-parse', 'HEAD');
     const out = runScript(f, sh, 'commit.sh', block.replaceAll('<list>', list).replaceAll('<msg>', msg), f.wt);
     return { f, out, before };
