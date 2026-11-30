@@ -1,0 +1,30 @@
+# Views: tracking and publishing
+
+The plan folder is the source of truth. Everything outside it is a **view** that links back to a § in it, never a wholesale copy, because copies drift. There are two kinds, set separately:
+
+- **Tracking** — where the work is *managed*: a board, a project, a ticket per slice with a status.
+- **Publishing** — where *finished* PRDs and slice issues go for others to read.
+
+Publishing somewhere does not imply tracking there. A team can publish slice issues to GitHub and manage the work in another tool, or not track at all.
+
+## Tracking
+
+Run `~/.config/devkit/bin/devkit-config tracking` at each point below:
+
+- Instructions printed → follow them exactly.
+- `# source: default`, or a body of `none` → no tracker. README §0.1 is the status; do nothing outside the folder.
+- Exit 2 → stop and show the error.
+
+| When | What |
+|---|---|
+| start card approved | create the plan's view (one item, or one per slice, as the config says), linking to README.md |
+| a slice is drafted | add its item, linking to its `slice.md` |
+| each checkpoint and close | update status from the roadmap's *Status* column; add the view's link to that row's *View* column |
+
+The configured tool needs a live connector or CLI in this session. Without one, tell the user and record `tracking pending — <tool> unavailable` in README §0.1, so the next session catches up.
+
+## Publishing
+
+`write-a-prd` and `prd-to-issues` do all publishing, each running `devkit-config publish` itself. A planner calls them in **from-plan** mode, which skips their interview: the plan folder already holds the answers. Their shared rules are in [`../../write-a-prd/publishing.md`](../../write-a-prd/publishing.md).
+
+The default publishes nothing: the PRD stays at `prd.md`, the slice issues at `slices/S<n>-<name>/slice.md`, and the user reads them there.

@@ -221,7 +221,9 @@ Sections are `docs`, `tracking`, `publish`, `review-peers` and `review-rules`. A
 
 Start from [`workflow.example.md`](workflow.example.md). Nothing in this repo holds anyone's actual workflow.
 
-This release installs the resolver only. No skill reads it yet: `write-a-prd` and `prd-to-issues`, for example, still create GitHub issues whatever `publish` says. Skills start honouring each section as they are migrated; the plan is in [`docs/plans/skill-workflow/`](docs/plans/skill-workflow/README.md).
+The planning skills read `docs`, `tracking` and `publish`: `/plan-feature` and `/plan-implementation` look up where the plan folder lives and which tracker to update, and `/write-a-prd` and `/prd-to-issues` publish only where `publish` says. With no config, nothing leaves the plan folder. Other skills start honouring their sections as they are migrated; the plan is in [`docs/plans/skill-workflow/`](docs/plans/skill-workflow/README.md).
+
+Two kinds of file stay out of git: `.devkit/workflow.local.md`, and context maps (`*.map.md`), the code snapshots the planners write for you to read. A map's first line carries the same local marker plus the commits it describes, and the planner adds `*.map.md` to `.git/info/exclude` before writing the first one. Everything else in a plan folder is meant to be committed.
 
 ## Included Agents
 
@@ -251,12 +253,15 @@ This release installs the resolver only. No skill reads it yet: `write-a-prd` an
 | `/improve-codebase-architecture` | Find module-deepening architecture improvements |
 | `/pr` | Create a clean pull request description and PR |
 | `/pr-review` | Run a diligent end-of-cycle PR review |
-| `/prd-to-issues` | Break a PRD into vertical-slice GitHub issues |
+| `/plan-feature` | Plan multi-slice work: living PRD with user stories, Now/Next/Later roadmap, slices |
+| `/plan-implementation` | Plan one slice down to the code: context map, code plan, walkthrough, design doc |
+| `/prd-to-issues` | Break a PRD into vertical-slice issues, published where `publish` says |
+| `/pseudocode` | Walk a planned change as pseudocode per unit, then ask what it exposes |
 | `/review-code` | Review code quality and testing risk |
 | `/sync-skills` | Audit and repair Claude Code, Codex, Cursor, and Antigravity skill synchronization |
 | `/tdd` | Build with a red-green-refactor loop |
 | `/ubiquitous-language` | Extract a DDD-style domain glossary |
-| `/write-a-prd` | Interview, explore, and write a product requirements document |
+| `/write-a-prd` | Interview, explore, and write a PRD, published where `publish` says |
 
 ## Updating
 

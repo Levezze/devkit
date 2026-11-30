@@ -1,4 +1,4 @@
 interface:
   display_name: "PRD To Issues"
-  short_description: "Break a PRD into independently-grabbable GitHub issues using tracer-bullet vertical slices."
-  default_prompt: "Use the /prd-to-issues skill: Break a PRD into independently-grabbable GitHub issues using tracer-bullet vertical slices."
+  short_description: "Break a PRD into independently-grabbable issues using tracer-bullet vertical slices, kept in the plan folder and published where the workflow config says."
+  default_prompt: "Use the /prd-to-issues skill: Break a PRD into independently-grabbable issues using tracer-bullet vertical slices, kept in the plan folder and published where the workflow config says."

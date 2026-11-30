@@ -1,0 +1,129 @@
+# Opening
+
+The shared start of both planners, `plan-feature` and `plan-implementation`. It runs **once per plan**: a short intent grill, a context map, then a pause where the user reads the map and asks before the second grill. A slice that arrives from `plan-feature` already has its intent in `prd.md`, so it skips to [4. Context map](#4-context-map) with a micro map.
+
+This file lives in `plan-implementation/shared/`. `plan-feature` reads it as `../plan-implementation/shared/opening.md`: installed skills are sibling directories in one skills folder, so the path resolves after install as well as in the repo.
+
+## 1. Orient (facts are your job)
+
+Look these up before asking anything. A question whose answer is on disk wastes a round.
+
+- **Does it already exist?** Survey the current state per likely repo: relevant code, data, contracts, tests, recent PRs. Partial or complete support changes the scope, so the survey comes **before** the scale questions. In Claude Code, dispatch one research subagent per repo in parallel; elsewhere, survey each repo yourself in turn.
+- **Where the plan lives:** follow [`plan-folder.md`](plan-folder.md). The result is a proposed folder plus the reason.
+- **Existing plan:** if a plan with this slug already exists there, offer `resume` instead ([`resume.md`](resume.md)).
+- **Conventions:** each repo's `CLAUDE.md` / `AGENTS.md`.
+- **Product heart:** the logic the repo exists for. This becomes the proposed deep review tier ([`review-tiers.md`](review-tiers.md)).
+
+If the survey changes what the idea means (for example, half of it has already shipped), say so in one paragraph before the scale questions.
+
+## 2. Scale questions and start card
+
+Ask one round in the [`rounds.md`](rounds.md) format, Q-1 to Q-4 at most, each with your recommendation:
+
+1. **Type** — feature, architecture, refactor, migration, or other. This names the folder (`features/`, `architecture/`, `refactors/`, `migrations/`, or the plural of what the user says).
+2. **Repos** — which repos this touches.
+3. **Due** — the date the Now work must ship by, or none.
+4. **Slice** — one slice, or several?
+
+Pick a **size** and the route it implies. When the size says the other planner, recommend switching before the card; the user decides.
+
+| Size | Looks like | Route | Walkthrough covers |
+|---|---|---|---|
+| S | one module, one repo | `plan-implementation` | deep units |
+| M | a few modules, one slice | `plan-implementation` | deep units |
+| L | several slices, or several repos | `plan-feature` | deep + standard |
+| XL | foggy, architectural, built over months | `plan-feature`, XL mode | deep + standard |
+
+Then look up the three settings the card shows. Each uses the same hook:
+
+```
+Run: ~/.config/devkit/bin/devkit-config <section>
+- Instructions printed → follow them exactly; they replace the default.
+- `# source: default` and nothing else → use the default.
+- A body of `none` → switched off by config; skip what the section drives.
+- Exit 2 → stop and show the error.
+```
+
+- `docs` → the *Docs* line. Default and `none`: the detection in [`plan-folder.md`](plan-folder.md).
+- `tracking` → the *Tracking* line. Default: none, the plan folder's README §0.1 is the status.
+- `publish` → the *Publish* line. Default: nothing leaves the plan folder.
+
+Show the start card **exactly in this format**: every line present, in this order, with only the `<values>` changing. A value that doesn't fit continues on the next line, indented to the value column. Ask the user to approve it or edit specific lines.
+
+```
+PLAN  <slug>                          <type> · size <S|M|L|XL> (<guess|ok>)
+─────────────────────────────────────────────────────────────────────────────
+Route      <plan-implementation | plan-feature | plan-feature XL>
+Due        <YYYY-MM-DD | none>
+Repos      <repo-a>, <repo-b>                   (from: <request | survey>)
+Exists     <nothing yet | what the survey found, one line>
+
+Docs       <plan folder>   (<config | detected: reason>) · alt: <second option>
+Tracking   <none | one line from config>
+Publish    <plan folder only | one line from config>
+Review     deep: <proposed heart> · standard: rest · light: <plumbing, copy>
+           security floor on every tier
+Walk       <deep units | deep + standard | all>
+Estimates  <off | on: days, buffer, actuals>
+
+Ends when  <the planner's end condition, from its SKILL.md>
+```
+
+*Estimates* is off unless the user asks for day estimates; when on, follow [`estimation.md`](estimation.md).
+
+When the user approves the card:
+
+- The card's values become **D-1 onward**. Later edits to the card are new Ds.
+- Create the plan folder with `README.md` and `transcript.md` from [`../templates/`](../templates/). Copy the card into README §0.2. Append the scale round to the transcript ([`rounds.md`](rounds.md)).
+- A docs folder outside the current repo counts as confirmed. Committing or pushing in any repo is not implied: it follows that repo's workflow, and the user says when.
+- Tracking is configured → create the tracker view now ([`views.md`](views.md)).
+
+## 3. Intent grill (short)
+
+One or two rounds, [`rounds.md`](rounds.md) format. Topics:
+
+1. **Problem and why now** — what hurts today, for whom, and what triggers the work now.
+2. **Who** — users affected, and who decides on scope and on "done".
+3. **User stories** — `US-1`, `US-2`, … in the form *As a <actor>, I want <feature>, so that <benefit>*. IDs are stable from here on ([`numbering.md`](numbering.md)).
+4. **Outcome** — what is observably different when it ships. At least one checkable criterion, citing the US-ids it proves.
+5. **Scope** — in and out.
+
+Write them into `prd.md` §1.1–§1.5 from [`../../write-a-prd/prd-template.md`](../../write-a-prd/prd-template.md), one or two lines per topic. `plan-feature` deepens this PRD later; `plan-implementation` keeps it short.
+
+**Done when** every topic is settled (D), parked (P) or N/A with a reason, and §1.4 has at least one checkable criterion.
+
+## 4. Context map
+
+A **context map** shows the reader the code this plan touches, macro to micro, so they can ask informed questions before the second grill. It is a snapshot, so it is the one plan file that is never committed.
+
+- **Name:** `<plan>/<slug>.map.md` for the whole plan (macro), `<plan>/slices/S<n>-<name>/S<n>.map.md` for one slice (micro). `plan-implementation` entered directly writes only the micro map.
+- **Ignore it first.** Before writing, in the repo that holds the plan folder:
+
+  ```bash
+  git -C <repo> check-ignore -q <map path> || {
+    exclude="$(git -C <repo> rev-parse --path-format=absolute --git-path info/exclude)"
+    printf '*.map.md\n' >> "$exclude"
+  }
+  git -C <repo> check-ignore -q <map path>   # must now succeed
+  ```
+
+  If you added the line, tell the user which exclude file you changed. A plan folder outside any git repo needs nothing.
+- **Content:** follow [`../templates/context-map.md`](../templates/context-map.md). Its first line stamps every repo's commit (`snapshot of <repo>@<short sha>`) and carries the local marker, so `devkit-config --doctor` flags a map that ever stops being ignored.
+- In Claude Code, research subagents can gather per-repo facts in parallel; you write the map.
+
+## 5. Pause (read and ask)
+
+Stop and hand the map to the user:
+
+```
+MAP  <slug> · <macro | S<n> micro>                                   <date>
+─────────────────────────────────────────────────────────────────────────────
+Read       <map path>
+Covers     <areas, one line>
+Gaps       <what surprised you, one line | none>
+Next       ask anything about the map · say "go" for the <full grill | code plan>
+```
+
+Answer the user's questions from the code, citing files. Each question that turns out to be a decision becomes a Q for the next round. Append the exchange to the transcript like any round.
+
+**Done when** the user says go. Silence is not a go; the pause has no timeout.

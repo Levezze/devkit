@@ -1,0 +1,6 @@
+interface:
+  display_name: "Plan Feature"
+  short_description: "Plan multi-slice or foggy work: intent grill, context map and read-and-ask pause, full grill, living PRD with user stories, Now/Next/Later roadmap, then draft slices."
+  default_prompt: "Use the /plan-feature skill: Plan multi-slice or foggy work: intent grill, context map and read-and-ask pause, full grill, living PRD with user stories, Now/Next/Later roadmap, then draft slices."
+policy:
+  allow_implicit_invocation: false

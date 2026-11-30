@@ -1,0 +1,38 @@
+# The plan folder
+
+The plan folder is the **source of truth**. Tracker items and published PRDs or issues are views that link back to it, never copies.
+
+## Where it lives
+
+Look up `docs` first (hook in [`opening.md`](opening.md) §2). Configured instructions name the place; follow them. With the default, or a body of `none`, detect a place in this order and put it on the start card. The user always has the last word.
+
+The plan is one folder, `<docs root>/<type>/<slug>/`, where `<type>` is the plural from the scale questions. Multi-repo work still lives in **one** place.
+
+1. **A shared docs repo.** A sibling git repo the team commits planning or design docs to, which the other repos link to. A symlink used only for fixtures or assets doesn't count; if unsure, ask. Propose `<that repo>/docs/planning/<type>/<slug>/`. This is the default for multi-repo work.
+2. **A planning area in this repo**, such as `docs/planning/`, `docs/plans/` or `planning/`, tracked in git. Use it and match its layout. If two tracked candidates are equally good, ask. Untracked folders are someone's local notes: mention them, never propose them as the default.
+3. **An unusual docs structure.** A tracked folder clearly holds feature or design docs under a name or layout you don't recognise. **Ask**: show what you found, propose a path that matches its layout, and offer option 4.
+4. **Nothing found.** Propose `docs/planning/<type>/<slug>/` in the repo that owns the work (for multi-repo work, the repo that owns the parent contract), and ask.
+
+**Hosted docs** (Notion, Confluence, …) are a `docs` config value, not a default. With that config but no live connector for the service in this session, write the markdown locally and tell the user it is a working copy for them to move.
+
+## Layout
+
+```
+<plan>/
+  README.md              §0  index: where we are, card, roadmap, decisions, questions
+  prd.md                 §1  living PRD, user stories US-n
+  destination.md         §2  XL mode only
+  transcript.md              every round, verbatim, append-only
+  <slug>.map.md              macro context map            (never committed)
+  slices/S<n>-<name>/
+    slice.md                 what to build: the slice's issue body
+    design.md            §3.n  code plan, units, PRD delta
+    walkthrough.md       §4.n  pseudocode per unit
+    S<n>.map.md              micro context map            (never committed)
+```
+
+Numbering follows [`numbering.md`](numbering.md).
+
+## What is committed
+
+Everything except context maps. `*.map.md` files are snapshots of code that moves on; each is stamped with the commits it describes and kept out of git by `.git/info/exclude` ([`opening.md`](opening.md) §4). Committing the rest follows the repo's own workflow, and the user says when.

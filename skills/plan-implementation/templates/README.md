@@ -1,0 +1,56 @@
+# <Plan title>
+
+## §0.1 Where we are
+
+- **Step:** <opening | full grill | PRD | roadmap | slices | S<n> design | S<n> walkthrough | build in progress>, updated <YYYY-MM-DD>
+- **Next action:** <exact next step>. Resume with `/plan-feature resume <slug>` or `/plan-implementation resume <slug>`.
+- **Waiting on:** <the user: Q-ids / approvals | other work: what, whose | nothing>
+- **Slices still needing a design:** <S-ids | none | not drafted yet>
+- **Views:** <none | tracking: … · publish: … | pending: what and why>
+
+## §0.2 Card
+
+<the approved start card, verbatim; later edits are D-ids, applied here>
+
+## §0.3 Roadmap
+
+<the Now / Next / Later mermaid — see plan-feature/roadmap.md; a single-slice plan has one Now node>
+
+| Slice | Bucket | Stories | Blocked by | Status | View |
+|---|---|---|---|---|---|
+| S1 <name> | Now | US-1, US-2 | — | planned | |
+
+Status is one of: `planned` · `designed` · `in progress` · `done` · `dropped (D-n)`.
+
+## §0.4 Frozen scope
+
+In scope, but not to be built before the date. `implement` reads this table and skips every row whose date is in the future. A row leaves the table only by a D.
+
+| ID | Not before | Why |
+|---|---|---|
+
+## §0.5 Decisions
+
+| ID | Decision | Argued in | Date |
+|---|---|---|---|
+| D-1 | <card value> | §0.2 | |
+
+<!-- superseded: ~~D-15 …~~ superseded by D-19 -->
+
+## §0.6 Open questions
+
+| ID | Question | Asked in | Status |
+|---|---|---|---|
+
+## §0.7 Deferred on purpose
+
+| ID | Topic | Why parked | Unblocks when |
+|---|---|---|---|
+
+## §0.8 Documents
+
+- `prd.md` — §1, user stories US-n
+- `destination.md` — §2 (XL only)
+- `slices/S<n>-<name>/slice.md` — what to build · `design.md` — §3.n · `walkthrough.md` — §4.n
+- `transcript.md` — every round, verbatim
+- `*.map.md` — context maps, never committed; regenerate on resume

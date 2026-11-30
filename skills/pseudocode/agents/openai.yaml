@@ -1,0 +1,4 @@
+interface:
+  display_name: "Pseudocode"
+  short_description: "Walk code before writing it: pseudocode per unit of work, then the questions it exposes, put to the user."
+  default_prompt: "Use the /pseudocode skill: Walk code before writing it: pseudocode per unit of work, then the questions it exposes, put to the user."

@@ -29,7 +29,7 @@ Delete the sections you don't need. Every value below is an example.
 ## docs
 
 Plans live in `docs/plans/<type>/<slug>/` in the repo that owns the work.
-Context maps are named `*.map.md` and are gitignored.
+Context maps (`*.map.md`) are never committed; the planners add the pattern to `.git/info/exclude`.
 
 ## tracking
 

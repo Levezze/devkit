@@ -1,4 +1,4 @@
 interface:
   display_name: "Write A PRD"
-  short_description: "Create a PRD through user interview, codebase exploration, and module design, then submit as a GitHub issue."
-  default_prompt: "Use the /write-a-prd skill: Create a PRD through user interview, codebase exploration, and module design, then submit as a GitHub issue."
+  short_description: "Create a PRD through user interview, codebase exploration, and module design, then publish it where the workflow config says (by default, a file in the plan folder)."
+  default_prompt: "Use the /write-a-prd skill: Create a PRD through user interview, codebase exploration, and module design, then publish it where the workflow config says (by default, a file in the plan folder)."
