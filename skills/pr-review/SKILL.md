@@ -243,16 +243,18 @@ With the override, a blocker question doesn't fail the verdict. Pick the option 
    - a reminder to return ONLY a short status (path, per-severity counts, question count, verdict), not the findings themselves.
 
 7. **Grep gates.** Append a one-line result for each gate to `## Grep gates` as it runs; do not batch.
-   - **File-size gate (always run).** Flag any file the PR pushes *across* ~1000 lines (≤1000 on the base ref, >1000 on the head ref), and any already-oversized file it grows. Crossing is a decomposition smell, not an auto-fail: "this file crossed ~1k lines; decompose first, or is there a structural reason to keep it whole?"
+   - **File-size gate (always run).** Flag any file the PR pushes *across* ~1000 lines (≤1000 on the base ref, >1000 on the head ref), and any already-oversized file it grows. A file the PR shrinks is never flagged, including one it moves: a rename is measured against its old path. Crossing is a decomposition smell, not an auto-fail: "this file crossed ~1k lines; decompose first, or is there a structural reason to keep it whole?"
      ```bash
      L() { cat "<run>/pr/$1"; }; WT=$(L WT); MB=$(L MERGE_BASE); H=$(L HEAD_OID)
-     while IFS= read -r -d '' f; do
-       git -C "$WT" cat-file -e "$H:$f" 2>/dev/null || continue   # skip deletions
-       before=$(git -C "$WT" cat-file blob "$MB:$f" 2>/dev/null | wc -l | tr -d ' ')
+     git -C "$WT" diff -z --name-status -M "$MB" "$H" > "<run>/pr/moves" || echo "STOP: cannot diff the PR"
+     while IFS= read -r -d '' st; do
+       IFS= read -r -d '' f; old=$f
+       case "$st" in R*|C*) IFS= read -r -d '' f ;; D) continue ;; esac   # a move names its old path first
+       before=$(git -C "$WT" cat-file blob "$MB:$old" 2>/dev/null | wc -l | tr -d ' ')
        after=$(git -C "$WT" cat-file blob "$H:$f" 2>/dev/null | wc -l | tr -d ' ')
        msg=$(awk -v b="${before:-0}" -v a="${after:-0}" 'BEGIN{ if (a>1000 && a>b) printf "%d -> %d%s", b, a, (b<=1000?"  <-- CROSSED 1k":"") }')
        [ -z "$msg" ] || printf '%s: %s\n' "$f" "$msg"
-     done < "<run>/pr/changed"
+     done < "<run>/pr/moves"
      ```
    - **Project gates.** Run every grep gate the project rules name.
 

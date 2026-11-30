@@ -147,6 +147,14 @@ for (const sh of shells) {
     assert.ok(out.includes(`${HOSTILE_FILE}: 0 -> 1001  <-- CROSSED 1k`), out);
     assert.ok(!pwned(f));
   });
+
+  test(`${sh}: the file-size gate leaves alone an oversized file the PR shrinks, moved or not`, () => {
+    const f = fixture();
+    assert.doesNotMatch(setup(f, sh, f.wt), /STOP/);
+    const out = runScript(f, sh, 'size.sh', fill(stepBlock(review, '7. **Grep gates.**', '8. **Own audit.**'), f), f.wt);
+    assert.doesNotMatch(out, /shrunk\.txt|moved-(old|new)\.txt/, out);
+    assert.ok(out.includes(`${HOSTILE_FILE}: 0 -> 1001  <-- CROSSED 1k`), out);
+  });
 }
 
 // The size rule: flag a file pushed across ~1000 lines, or an oversized file that grows; never one that shrinks.

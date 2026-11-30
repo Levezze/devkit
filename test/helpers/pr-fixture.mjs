@@ -31,10 +31,17 @@ export function prFixture(env) {
   fs.writeFileSync(path.join(src, 'docs/plans/x/questions.md'), '# Q\n');
   fs.writeFileSync(path.join(src, 'docs/plans/x/prd.md'), '# PRD\n');
   fs.writeFileSync(path.join(src, 'secret'), 'outside the plan\n');
+  // Oversized files the PR shrinks: one in place, one while moving it.
+  const lines = (n) => Array.from({ length: n }, (_, i) => `line ${i}\n`).join('');
+  fs.writeFileSync(path.join(src, 'shrunk.txt'), lines(1200));
+  fs.writeFileSync(path.join(src, 'moved-old.txt'), lines(1200));
   git(src, 'add', '-A'); git(src, 'commit', '-qm', 'A');
   git(src, 'checkout', '-qb', HOSTILE);
   fs.writeFileSync(path.join(src, 'b'), 'b\n');
   fs.writeFileSync(path.join(src, HOSTILE_FILE), 'x\n'.repeat(1001));
+  fs.writeFileSync(path.join(src, 'shrunk.txt'), lines(1100));
+  fs.rmSync(path.join(src, 'moved-old.txt'));
+  fs.writeFileSync(path.join(src, 'moved-new.txt'), lines(1150));
   fs.writeFileSync(path.join(src, 'docs/plans/x/$(touch${IFS}PWNED).md'), 'hostile name\n');
   fs.symlinkSync('../../../secret', path.join(src, 'docs/plans/x/design.md'));
   fs.mkdirSync(path.join(src, 'docs/plans/auto'));
