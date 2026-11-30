@@ -22,7 +22,7 @@ Also detect the framework (`package.json` → next / vite / remix / astro) and T
 
 ## Phase 1 — Interview
 
-Compose `/grill-me` if installed. If not, draw from `resources/interview-questions.md`.
+Compose `/grilling` if installed. If not, draw from `resources/interview-questions.md`.
 
 Bias toward **why** and **what** — the how is owned by this system. If the user signals technical depth, embrace implementation-level questions. Cap at ~6 deliberate questions. Do not pad.
 
@@ -71,6 +71,6 @@ Then loop interactively: present one finding at a time → propose the fix → w
 
 - **Defaults are non-negotiable until the user gives a reason.** 3 font sizes, 2 weights, semantic tokens, single manifesto. Push back once with a clear rationale. If the user has a real reason, accept and record the deviation in the manifesto — then move on.
 - **Why/what before how.** The how is this system. The user decides the what; this skill decides the how.
-- **Compose when available.** `/grill-me` for interviews, `/frontend-design` for aesthetic generation, `/ddd` for visual-loop verification. Fall back inline if not installed — never fail.
+- **Compose when available.** `/grilling` for interviews, `/frontend-design` for aesthetic generation, `/ddd` for visual-loop verification. Fall back inline if not installed — never fail.
 - **Never commit. Never add AI watermarks.** Scaffolded files are the user's work.
 - **One round of pushback, then defer.** Disagree clearly, explain why, then execute the user's call without relitigating.

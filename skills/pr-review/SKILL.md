@@ -354,6 +354,8 @@ Coverage:
 Intent conformance:
 - US-<n> — met | broken | not addressed | deferred (<reason>) — <evidence>
 - Unrecorded deviations: <or "none">
+- Intent section: matches | missing | contradicts <US-n or D-n> | n/a (no `Questions file:` line)
+- Docs: covered | drift: <file:line>
 
 ## Questions for the human
 - [one line per question (step 10): `- blocker: true|false — <question> — options: …`, with `  assumed: …` under a blocker the no-block override let through; or the single line `- none`]

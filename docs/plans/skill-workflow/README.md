@@ -4,8 +4,8 @@ Turn devkit's collected skills into one planning-to-merge workflow that captures
 
 ## §0.1 Where we are
 
-- **Phase:** A, B, C, D and E merged (#29, #37, #31, #38, #25). Updated 2026-11-30.
-- **Next action:** F, then G. Deferred review findings: #40 (planning), #41 (review). Module specs: [design.md](design.md). Resume by reading both files.
+- **Phase:** A to F merged (#29, #37, #31, #38, #25, #43), and the workflow section for instruction files (#45). G is in review. Updated 2026-11-30.
+- **Next action:** review and merge G. Deferred review findings: #40 (planning), #41 (review). Module specs: [design.md](design.md). Resume by reading both files.
 - **Waiting on:** nothing.
 
 ## §0.2 Intent
@@ -42,6 +42,17 @@ Turn devkit's collected skills into one planning-to-merge workflow that captures
 | D-15 | `implement` stops at an open PR. In AFK mode it hands off to `afk-merge`; `afk-merge` and `merge-pr` print the questions file in their final report. |
 | D-16 | The agent merges PRs once reviews pass, and stops for the user on anything that needs their word. `merge-pr` merges only on a passing review whose `Reviewed head:` is the PR head and whose `Base:` matches, with every check in the PR's own check rollup green. |
 | D-17 | Links live in a per-plan link library, `<plan>/links.local.md` (never committed); committed files hold only keys (`PRD`, `S<n>`, …). The `links` config section sets `share:`/`private:` prefixes, longest prefix winning; an unmatched link is kept local and the agent asks whether to commit it, keep it, or add a rule. |
+| D-18 | Q-2's keep/retire call: `teach`, `to-questionnaire`, `wait-what` and `ask` stay, user-invoked only; `triage` stays as part of the optional Pocock GitHub tracking mode, vendored unchanged; `evaluate` and `document` retire, folded into `implement` (the PR body's intent section, the docs-impact step) and `pr-review` (which checks both). Retired skills stay as pointer stubs that are never model-invoked. |
+
+D-18 in full:
+
+| Skill | Call |
+|---|---|
+| `teach`, `to-questionnaire`, `wait-what`, `ask` | kept, user-invoked only |
+| `triage` | kept, Pocock GitHub tracking mode |
+| `evaluate`, `document` | retired, folded into `implement` and `pr-review` |
+| `grill-me`, `ubiquitous-language`, `review-code` | retired, stubs pointing to `grilling`, `domain-modeling`, `adversarial-reviewer` |
+| `wayfinder` | removed; the README points to the upstream skill (D-14) |
 
 ## §0.4 Modules (one PR each)
 
@@ -52,8 +63,8 @@ Turn devkit's collected skills into one planning-to-merge workflow that captures
 | C | Scrub private names from existing skills | — | merged (#31) |
 | D | `adversarial-reviewer`; `pr-review` and `fix-pr-review` read `review-peers` / `review-rules`; reviewer CLI details leave `claude/CLAUDE.md` | A | merged (#38) |
 | E | `plan-feature`, `plan-implementation`, `pseudocode` on #25's branch; `write-a-prd` / `prd-to-issues` use `publish` | A | merged (#25) |
-| F | `implement` with the questions file, unit checkpoints and AFK report | D, E | planned |
-| G | Retire overlapping skills, sizing router in `claude/CLAUDE.md`, `/sync-skills` | all | planned |
+| F | `implement` with the questions file, unit checkpoints and AFK report | D, E | merged (#43); workflow section for instruction files merged (#45) |
+| G | Retire overlapping skills, sizing router (shipped in #45 as `claude/devkit-workflow.md`), `pr-review` intent and docs-drift checks, `/sync-skills` | all | in review |
 
 ## §0.5 Roadmap
 
@@ -70,16 +81,16 @@ flowchart TD
   F --> G
 ```
 
-- **Done:** A, B, C, D, E.
-- **Now:** F.
-- **Next:** G.
+- **Done:** A, B, C, D, E, F.
+- **Now:** G.
+- **Next:** none.
 
 ## §0.6 Open questions
 
 | ID | Question | Status |
 |---|---|---|
 | Q-1 | Can codex and agy read skill files outside the repo from inside their sandboxes? Decides whether `pr-review` passes a path or inlines the rubric. | answered in D (#38): both read it, but `pr-review` copies the rubric into the run directory anyway → D-12 |
-| Q-2 | Which unused skills to retire (`evaluate`, `teach`, `to-questionnaire`, `wait-what`, `ask`, `document`, `triage`)? | open, decided in G |
+| Q-2 | Which unused skills to retire (`evaluate`, `teach`, `to-questionnaire`, `wait-what`, `ask`, `document`, `triage`)? | decided in G → D-18 |
 
 ## §0.7 Risks
 

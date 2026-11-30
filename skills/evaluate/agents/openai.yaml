@@ -1,4 +1,6 @@
 interface:
   display_name: "Evaluate"
-  short_description: "Post-implementation review — summarizes what was built, then quizzes you on design decisions and tradeoffs."
-  default_prompt: "Use the /evaluate skill: Post-implementation review — summarizes what was built, then quizzes you on design decisions and tradeoffs."
+  short_description: "Retired: folded into implement and pr-review."
+  default_prompt: "Use the /evaluate skill: Retired: folded into implement and pr-review."
+policy:
+  allow_implicit_invocation: false

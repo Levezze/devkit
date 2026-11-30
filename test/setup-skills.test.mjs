@@ -135,6 +135,18 @@ test('picking a review skill alone also installs the resolver, and pr-review its
   assert.match(rubric[0].dest, /\.codex\/skills/);
 });
 
+// plan-feature reads its shared procedure from plan-implementation's folder, so a manual pick
+// of plan-feature must bring plan-implementation for the same environment.
+test('picking plan-feature alone brings plan-implementation', () => {
+  for (const env of ['claude', 'codex', 'cursor', 'antigravity']) {
+    const files = withSetupPrerequisites(getAllItems([env]).filter(item => item.src === 'skills/plan-feature'));
+    const sibling = files.filter(f => f.src === 'skills/plan-implementation');
+    assert.equal(sibling.length, 1, `plan-feature alone does not bring plan-implementation for ${env}`);
+    assert.deepEqual(sibling[0].environments, [env]);
+  }
+  assert.ok(directPrerequisites('skills/plan-feature').includes('skills/plan-implementation'));
+});
+
 test('picking merge-pr alone brings pr-review and, through it, the resolver and rubric', () => {
   const files = withSetupPrerequisites(getAllItems(['claude']).filter(item => item.src === 'skills/merge-pr'));
   for (const src of ['skills/pr-review', 'bin/devkit-config.mjs', 'skills/adversarial-reviewer']) {

@@ -1,7 +1,7 @@
 ---
 name: grill-me
-description: A relentless interview to sharpen a plan or design.
+description: "Retired: replaced by grilling."
 disable-model-invocation: true
 ---
 
-Call the Skill tool with "grilling".
+Retired: `/grill-me` is now `/grilling`. Run the `grilling` skill with the user's request.

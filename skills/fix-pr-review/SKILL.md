@@ -10,7 +10,7 @@ No `model:` pin — this skill inherits the session model. See `docs/adr/0001-no
 Companion to `/pr-review`. After I've run `/pr-review` myself — and optionally pasted back one or more **external** PR reviews (Codex, Antigravity, another Claude, a human reviewer's structured comment block) — this skill reconciles whatever review input is present, applies the fixes, and pushes the updated branch. External reviews are optional; with none, it works from the internal `/pr-review` output alone.
 
 ```
-/grill-me  →  /write-a-prd  →  /prd-to-issues  →  /tdd  →  /pr  →  /pr-review (mine + optional external)  →  /fix-pr-review
+/plan-feature or /plan-implementation  →  /implement (opens the PR)  →  /pr-review (mine + optional external)  →  /fix-pr-review
 ```
 
 ## Inputs

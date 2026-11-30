@@ -50,6 +50,10 @@ The review is done when every rule has been applied to every touched file and ev
 - A deviation from a recorded decision, or a choice no decision covers. Unrecorded choices go under Questions, each marked blocker or not.
 - Scope beyond the PRD or design doc, or scope the plan marks as date-gated (in scope, but not before a date).
 - The PR description claims something the diff doesn't do. Trust the diff.
+- **Intent section.** A PR body with a `Questions file:` line was written by `/implement`, and must carry `## How this meets your intent`: one line per `US-n` the slice carries and per `D-n` the change touches (plan-less: per thing the user asked for). The section missing, a story or decision it skips, or a line the diff or the plan contradicts is a finding.
+- **Docs drift.** The diff changes behaviour (a command, flag, default, file, output or skill step) that README, `docs/`, a skill's text, `CLAUDE.md` or `AGENTS.md` describes, the diff leaves that text stale, and the PR body's `Docs:` line doesn't cover it. Cite the stale line. Judge in proportion: a tiny fix with `Docs: no impact` (or similar wording) and a plausible reason passes.
+
+Both are Smells (fix or justify). Record the outcome in the Intent conformance block's `Intent section:` and `Docs:` lines.
 
 ### Patch smell
 A test was modified alongside the code it covers.
@@ -115,6 +119,8 @@ Intent conformance:
 - US-1 — met | broken | not addressed | deferred (<reason>) — <evidence>
 - …
 - Unrecorded deviations: <each choice no D-n covers, or "none">
+- Intent section: matches | missing | contradicts <US-n or D-n> | n/a (no `Questions file:` line, or not a PR)
+- Docs: covered | drift: <file:line> | n/a (not a PR)
 (With no user stories: "no user stories; judged against <the PR description | the issue>.")
 
 Questions:

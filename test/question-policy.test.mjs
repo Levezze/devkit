@@ -240,3 +240,25 @@ test('implement marks the plan line it writes; an interactive run removes only a
   assert.ok(s.includes('<!-- written by implement --afk -->'));
   assert.match(s, /unmarked line is the user's/);
 });
+
+// pr-review checks the PR body as well as the diff: the intent section /implement writes, and
+// the Docs: line against the docs the diff makes stale. Both live in the rubric, the one file
+// every reviewer (peers and sub-agent included) reads, and both land where the verdict counts.
+test('the rubric checks the intent section of an /implement PR and docs drift, as smells', () => {
+  const intent = rubric.slice(rubric.indexOf('### Intent'), rubric.indexOf('### Patch smell'));
+  assert.match(intent, /## How this meets your intent/);
+  assert.match(intent, /`Questions file:`/, 'an /implement PR is recognised by the line pr-body.md always writes');
+  assert.match(intent, /[Dd]ocs drift/);
+  assert.match(intent, /`Docs:`/);
+  assert.match(intent, /README/);
+  assert.match(intent, /CLAUDE\.md/);
+  assert.match(intent, /Smells/, 'says which output category the findings land in');
+  assert.match(intent, /`Docs: no impact`/, 'a tiny fix with a plausible no-impact line passes');
+  for (const doc of [rubric, review]) {
+    const block = doc.slice(doc.indexOf('Intent conformance:'));
+    assert.match(block, /- Intent section: /);
+    assert.match(block, /- Docs: /);
+  }
+  assert.match(readme, /How this meets your intent/);
+  assert.match(readme, /docs drift/i);
+});

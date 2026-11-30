@@ -1,6 +1,6 @@
 # Bootstrap Interview — Question Bank
 
-Use this when `/grill-me` is not installed. Ask 4–6 questions from this list,
+Use this when `/grilling` is not installed. Ask 4–6 questions from this list,
 chosen based on what the user has already shared. Do not ask questions whose
 answers are already obvious from context. Do not ask all of them.
 

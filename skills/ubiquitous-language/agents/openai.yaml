@@ -1,4 +1,6 @@
 interface:
   display_name: "Ubiquitous Language"
-  short_description: "Extract a DDD-style ubiquitous language glossary from the current conversation, flagging ambiguities and proposing canonical terms."
-  default_prompt: "Use the /ubiquitous-language skill: Extract a DDD-style ubiquitous language glossary from the current conversation, flagging ambiguities and proposing canonical terms."
+  short_description: "Retired: replaced by domain-modeling."
+  default_prompt: "Use the /ubiquitous-language skill: Retired: replaced by domain-modeling."
+policy:
+  allow_implicit_invocation: false

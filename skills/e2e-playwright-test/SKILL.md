@@ -1,6 +1,6 @@
 ---
 name: e2e-playwright-test
-description: "LLM-piloted end-to-end smoke against a deployed app. Drives Playwright MCP through a repo-specific checklist stored at docs/guides/e2e-playwright-test.md. If the guide is missing or has unfilled slots, runs a /grill-me interview to populate it. Args: --demo | --dev | --local | --prod (env), optional --user <N> (1..N from guide), --record-only (observe + update fixtures, skip pass/fail). Use when user wants to run e2e, smoke-test the app, validate a deploy, or mentions /e2e-playwright-test."
+description: "LLM-piloted end-to-end smoke against a deployed app. Drives Playwright MCP through a repo-specific checklist stored at docs/guides/e2e-playwright-test.md. If the guide is missing or has unfilled slots, runs a /grilling interview to populate it. Args: --demo | --dev | --local | --prod (env), optional --user <N> (1..N from guide), --record-only (observe + update fixtures, skip pass/fail). Use when user wants to run e2e, smoke-test the app, validate a deploy, or mentions /e2e-playwright-test."
 ---
 
 # e2e-playwright-test
@@ -33,7 +33,7 @@ This trades reproducibility for resilience. A deterministic Playwright spec brea
 
 ### 2. Bootstrap (only when guide is missing or has empty slots)
 
-Run a short `/grill-me`-style interview to populate the guide. Ask the user, one block at a time, and write each answer into the guide as you receive it:
+Run a short `/grilling`-style interview to populate the guide. Ask the user, one block at a time, and write each answer into the guide as you receive it:
 
 1. **Environment table** — for each of `local`, `dev`, `demo`, `prod`:
    - Client URL (e.g., `https://demo.example.com`).
@@ -131,6 +131,6 @@ This lets the next invocation pick the next unused user via `--user <N+1>`. Thre
 
 ## Composition with other skills
 
-- **`/grill-me`** powers the bootstrap interview. The skill invokes that pattern internally; do not call `/grill-me` separately.
+- **`/grilling`** powers the bootstrap interview. The skill invokes that pattern internally; do not call `/grilling` separately.
 - **`/ddd`** is for appearance verification (3 viewports, screenshot loop). e2e-playwright-test is for **flow** verification (signup → onboarding → second record → logout). Don't conflate them. If the user wants both, run them as separate invocations.
 - **`/pr-review`** runs after this skill on PR-related work. e2e-playwright-test answers "does the live flow work"; pr-review answers "does the diff hold up to scrutiny."
