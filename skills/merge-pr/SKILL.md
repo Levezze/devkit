@@ -42,37 +42,48 @@ Before doing anything, sniff the repo to know which commands map to which gates.
 
 2. **Verify PR base is `main`** (or the repo's primary branch — check `gh repo view --json defaultBranchRef`). If base is `production`, `prod`, a release branch, or anything else not the default, STOP. Explain to the user that PRs to non-default branches are forbidden by the standard workflow (forward-merge or release branch). Do not proceed without explicit override.
 
-3. **Verify CI is green on the PR's head SHA.** `gh run list --repo <owner>/<repo> --branch <head-branch> --limit 5`. Confirm the latest run for the PR's head SHA is SUCCESS. If red:
+3. **Verify CI is green on the PR's head SHA.** `gh run list --repo <owner>/<repo> --commit "$(gh pr view <N> --json headRefOid -q .headRefOid)" --limit 5`, by SHA rather than by branch name, which the contributor picks. Confirm the latest run is SUCCESS. If red:
    - Stop, surface the failed checks, and require the user to type an explicit authorization out loud (e.g. "merge red, I authorize"). Quote their authorization back to confirm. No implicit approval, no default-mode auto-confirm.
    - Local verification is NOT a substitute for the GH Actions result. Green local + red CI = stop.
    - **A "green local" can itself be a false positive.** Piping a pass/fail gate through `tail`/`head`/`grep` (e.g. `biome check . | tail -2`, `pnpm lint | tail`) discards the gate's exit code — the pipeline reports the trimmed *output* while the gate actually exited non-zero. If CI is red on a check you "ran locally and it passed," suspect a masked exit code before suspecting flake: re-run the exact failing gate unpiped (or with `; echo "exit=${PIPESTATUS[0]}"`) and read its real status. Trust CI's conclusion over your masked local run.
    - **If the repo has no CI configured at all** (`statusCheckRollup: []`, empty `gh run list`, no `.github/workflows/` or other CI config), say so explicitly to the user and require explicit authorization to proceed on local verification alone. Don't silently treat "no CI" as "CI passed."
 
-   **Review passed on this head.** Merge only on a passing review of the commit being merged. Find the latest review of this PR: the `Full review: <run>/final.md` line, or `review-findings-file` in an `/afk-merge` run-state file. With none at hand, STOP and run `/pr-review` first. From its Output block take `Verdict:`, `Reviewed head:` (`R`), `Base:` and `Questions file:`; `Q` and `QP` are the SHA and path of a `Questions file: committed <sha> <path>` line, else empty.
+   **Review passed on this head.** Merge only on a passing review of the commit being merged. Find the latest review of this PR: the `Full review: <run>/final.md` line, or `review-findings-file` in an `/afk-merge` run-state file. With none at hand, STOP and run `/pr-review` first. From its Output block:
    - `Verdict:` must be `PASS`. `FAIL` or `FAIL (peer shortfall)` → STOP.
    - `Questions file:` `not landed …` → STOP: tell the user which file, and merge only after they land it and a review passes again. `none`, `committed …` and `outside this checkout <path>` pass; repeat an outside path in the step 5 confirmation and the final report, so those questions reach the user.
 
-   Then run the block below as **one** shell call, from any checkout of the repo, with `R`, `Q` and `QP` set from the review; its variables don't survive into a later call. It:
-   - fetches the PR head and base from the PR's own repository;
+   Then run the block below as **one** shell call, from any checkout of the repo, with `<N>` the PR number and `<final.md>` that review's path; its variables don't survive into a later call. Branch names and paths come from `gh` and the review file into variables and are only ever expanded in double quotes, never pasted into the block: a contributor picks them, and `feat/$(…)` is a valid branch name. It:
+   - reads `Reviewed head:` (`R`), `Base:` and a `Questions file: committed <sha> <path>` line (`Q`, `QP`) from the review;
+   - fetches the PR head and base from the PR's own repository, through the remote whose URL names it (any transport), else the URL `gh` reports;
    - passes the head when it is the reviewed head, or the review's own questions commit on top of it touching only that file;
    - passes the base when the PR targets the same branch from the same merge base (the base branch gaining commits doesn't count);
    - checks every checkout of this PR on this machine, found by its HEAD (the PR head or `R`, so a detached or fork checkout counts) or its branch, for a review-added block that isn't on the PR head. Uncommitted, unpushed and untracked count, ignored files too.
    ```bash
-   N=<N>; T=$(mktemp -d); G=$(git rev-parse --show-toplevel); STOPPED=
+   N=<N>; F="<final.md>"; T=$(mktemp -d); G=$(git rev-parse --show-toplevel); STOPPED=
    stop() { echo "STOP: $*"; STOPPED=1; }
-   HEAD_OID=$(gh pr view $N --json headRefOid -q .headRefOid)
-   BASE=$(gh pr view $N --json baseRefName -q .baseRefName)
-   BASE_OID=$(gh pr view $N --json baseRefOid -q .baseRefOid)
-   URL=$(gh pr view $N --json url -q .url | sed 's#/pull/[0-9]*$#.git#')
-   { git -C "$G" fetch -q "$URL" "pull/$N/head" && [ "$(git -C "$G" rev-parse FETCH_HEAD)" = "$HEAD_OID" ]; } || stop "could not fetch the PR head, or it moved"
-   git -C "$G" fetch -q "$URL" "$BASE_OID" || stop "could not fetch the base"
+   field() { grep -m1 "^$1: " "$F" | sed "s/^$1: //"; }
+   R=$(field 'Reviewed head'); BASE_LINE=$(field 'Base'); QL=$(field 'Questions file'); Q=; QP=
+   case $QL in "committed "*) QL=${QL#committed }; Q=${QL%% *}; QP=${QL#* };; esac
+   [ -n "$R" ] && [ -n "$BASE_LINE" ] || stop "the review has no Reviewed head or Base line"
+   HEAD_OID=$(gh pr view "$N" --json headRefOid -q .headRefOid)
+   HEAD_REF=$(gh pr view "$N" --json headRefName -q .headRefName)
+   BASE=$(gh pr view "$N" --json baseRefName -q .baseRefName)
+   BASE_OID=$(gh pr view "$N" --json baseRefOid -q .baseRefOid)
+   REPO=$(gh pr view "$N" --json url -q .url | sed 's#/pull/[0-9]*$##')
+   norm() { printf '%s\n' "$1" | sed -E 's#^[a-z+]+://##; s#^[^@/]*@##; s#^([^/:]+):#\1/#; s#\.git/*$##; s#/+$##' | tr 'A-Z' 'a-z'; }
+   SRC="$REPO.git"; git -C "$G" remote > "$T/remotes" || stop "cannot list remotes"
+   while IFS= read -r rem; do
+     [ "$(norm "$(git -C "$G" config --get "remote.$rem.url")")" = "$(norm "$REPO")" ] && { SRC=$rem; break; }
+   done < "$T/remotes"
+   { git -C "$G" fetch -q "$SRC" "pull/$N/head" && [ "$(git -C "$G" rev-parse FETCH_HEAD)" = "$HEAD_OID" ]; } || stop "could not fetch the PR head, or it moved"
+   git -C "$G" fetch -q "$SRC" "$BASE_OID" || stop "could not fetch the base"
    if [ "$R" = "$HEAD_OID" ]; then :
    elif [ -n "$Q" ] && [ "$Q" = "$HEAD_OID" ] && [ "$(git -C "$G" rev-parse "$Q^")" = "$R" ] \
      && [ "$(git -C "$G" -c core.quotepath=false diff --name-only "$R" "$Q")" = "$QP" ]; then :
    else stop "the code changed after the review"; fi
-   MB=$(git -C "$G" merge-base "$BASE_OID" "$HEAD_OID") && [ "Base: $BASE @ $MB" = "<the review's Base: line>" ] || stop "the base changed after the review"
+   MB=$(git -C "$G" merge-base "$BASE_OID" "$HEAD_OID") && [ "$BASE @ $MB" = "$BASE_LINE" ] || stop "the base changed after the review"
    git -C "$G" worktree list --porcelain > "$T/wt" || stop "cannot list worktrees"
-   awk -v h="HEAD $HEAD_OID" -v r="HEAD $R" -v b="branch refs/heads/<head-branch>" \
+   awk -v h="HEAD $HEAD_OID" -v r="HEAD $R" -v b="branch refs/heads/$HEAD_REF" \
      '/^worktree /{w=substr($0,10)} $0==h||$0==r||$0==b{print w}' "$T/wt" | sort -u > "$T/wts"
    [ -s "$T/wts" ] || echo "no checkout of this PR here: could not check for unlanded review questions"
    while IFS= read -r wt; do

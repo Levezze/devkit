@@ -75,28 +75,39 @@ A dead peer is replaced by the next available peer not yet launched, in the conf
 
 0. **Set up.** Run from a checkout of the PR's head branch: `gh pr view <pr> --json number,title,headRefName,baseRefName,baseRefOid,headRefOid,isCrossRepository,url`. If the current branch isn't `headRefName`, use the worktree `git worktree list` shows for it, or stop and ask. That checkout is `<worktree>`, and every git, file and `devkit-config` command in this skill runs in it.
 
+   Run this as one shell call, with `<pr>` the PR number and `<run>` the run directory:
+
    ```bash
+   N=<pr>; RUN="<run>"; mkdir -p "$RUN/pr"
    WT=$(realpath "<worktree>")
-   BASE=$(gh pr view <pr> --json baseRefName -q .baseRefName)
-   BASE_OID=$(gh pr view <pr> --json baseRefOid -q .baseRefOid)
-   HEAD_REF=$(gh pr view <pr> --json headRefName -q .headRefName)
-   FORK=$(gh pr view <pr> --json isCrossRepository -q .isCrossRepository)
-   BASE_URL=$(gh pr view <pr> --json url -q .url | sed 's#/pull/[0-9]*$#.git#')
-   git -C "$WT" fetch -q "$BASE_URL" "$BASE_OID" || echo "STOP: cannot fetch the base"
+   BASE=$(gh pr view "$N" --json baseRefName -q .baseRefName)
+   BASE_OID=$(gh pr view "$N" --json baseRefOid -q .baseRefOid)
+   HEAD_OID=$(gh pr view "$N" --json headRefOid -q .headRefOid)
+   HEAD_REF=$(gh pr view "$N" --json headRefName -q .headRefName)
+   FORK=$(gh pr view "$N" --json isCrossRepository -q .isCrossRepository)
+   REPO=$(gh pr view "$N" --json url -q .url | sed 's#/pull/[0-9]*$##')
+   norm() { printf '%s\n' "$1" | sed -E 's#^[a-z+]+://##; s#^[^@/]*@##; s#^([^/:]+):#\1/#; s#\.git/*$##; s#/+$##' | tr 'A-Z' 'a-z'; }
+   SRC="$REPO.git"; git -C "$WT" remote > "$RUN/pr/remotes" || echo "STOP: cannot list remotes"
+   while IFS= read -r rem; do
+     [ "$(norm "$(git -C "$WT" config --get "remote.$rem.url")")" = "$(norm "$REPO")" ] && { SRC=$rem; break; }
+   done < "$RUN/pr/remotes"
+   git -C "$WT" fetch -q "$SRC" "$BASE_OID" || echo "STOP: cannot fetch the base"
    [ "$FORK" = true ] || git -C "$WT" fetch -q origin "$HEAD_REF" || echo "STOP: cannot fetch the head"
-   MERGE_BASE=$(git -C "$WT" merge-base "$BASE_OID" HEAD)
+   MERGE_BASE=$(git -C "$WT" merge-base "$BASE_OID" HEAD) || echo "STOP: no merge base"
+   [ "$(git -C "$WT" rev-parse HEAD)" = "$HEAD_OID" ] || echo "STOP: HEAD is not the PR head"
+   git -C "$WT" status --porcelain --untracked-files=no -- . ':!.devkit/workflow.local.md' > "$RUN/pr/status" || echo "STOP: git status failed"
+   sed 's/^/STOP: local edit: /' "$RUN/pr/status"
+   save() { printf '%s\n' "$2" > "$RUN/pr/$1"; }
+   save N "$N"; save WT "$WT"; save BASE "$BASE"; save BASE_OID "$BASE_OID"; save HEAD_OID "$HEAD_OID"
+   save HEAD_REF "$HEAD_REF"; save FORK "$FORK"; save MERGE_BASE "$MERGE_BASE"
    ```
 
-   The base comes from the PR's own repository, which in a contributor's clone is often not `origin`. `<base>` is `$BASE_OID`, the base commit GitHub compares against; every reviewer and the resolver use that SHA. A fork PR's head branch is not on `origin`, so it is never fetched or pushed, and step 10 lands no questions. A `STOP` line means stop and show the error.
+   - The base comes from the PR's own repository, which in a contributor's clone is often not `origin`: through the remote whose URL names it, whatever the transport, else the URL `gh` reports. `<base>` is `$BASE_OID`, the base commit GitHub compares against; every reviewer and the resolver use that SHA.
+   - A fork PR's head branch is not on `origin`, so it is never fetched or pushed, and step 10 lands no questions.
+   - The last checks confirm `<worktree>` holds exactly the commit under review, with no local edits to anything a reviewer reads.
+   - Any `STOP` line → stop and show it. For a wrong HEAD or a local edit, tell the user that you and the peers would review different code from the PR; a clean `gh pr checkout <pr>` fixes it.
 
-   Then confirm `<worktree>` holds exactly the commit under review, with no local edits to anything a reviewer reads. Each of these must print nothing:
-
-   ```bash
-   [ "$(git -C "$WT" rev-parse HEAD)" = "<headRefOid>" ] || echo "HEAD is not the PR head"
-   git -C "$WT" status --porcelain --untracked-files=no -- . ':!.devkit/workflow.local.md'
-   ```
-
-   If either prints, stop and tell the user: you and the peers would review different code from the PR. A clean `gh pr checkout <pr>` fixes it.
+   Shell variables don't survive between calls, and branch names are the contributor's to pick (`feat/$(…)` is valid), so never paste one into a command. Each later block loads what it uses from `<run>/pr/`, e.g. `L() { cat "<run>/pr/$1"; }; WT=$(L WT); HEAD_REF=$(L HEAD_REF)`, and expands it only in double quotes. `<headRefOid>` in prose is `$HEAD_OID`.
 
    Create the run directory (above), then `<run>/main.md` with this canonical skeleton — agents and the resume mechanism rely on the exact section names:
 
@@ -132,7 +143,7 @@ A dead peer is replaced by the next available peer not yet launched, in the conf
    - If the body is `none`, there is no plans location: use only a plan folder the PR or issue links inside `<worktree>`, and search for none.
    - If it fails (exit 2), stop and show the error.
 
-   The plan folder is the one the PR body or the issue links (a PR body's Assumptions & Deviations block names its questions file), else the one there matching the branch or the issue. From it, take the slice design doc, the PRD with its user stories (`US-n`), the decisions (`D-n`) and `questions.md`. A plan file outside `<worktree>` is beyond a sandboxed peer's reach: copy it into `<run>` and list the copy, but only when it lies under the location found above. Any other path, such as one the PR body links elsewhere, needs the user's go-ahead before you read or copy it. `<plan>` below is that folder as a normalized path relative to `<worktree>` (no `..`, no `.` segment, no leading or trailing `/`). List every path under `## Intent sources`, `<run>/intent.md` first. With no plan folder (a hotfix), `intent.md` is the whole intent.
+   The plan folder is the one the PR body or the issue links (a PR body's Assumptions & Deviations block names its questions file), else the one there matching the branch or the issue. From it, take the slice design doc, the PRD with its user stories (`US-n`), the decisions (`D-n`) and `questions.md`. A plan file inside `<worktree>` counts only when it is tracked at the PR head: `git -C "$WT" cat-file -e "$HEAD_OID:<path>"` succeeds, and step 0's clean check makes the checkout copy the PR's. Skip an untracked or ignored one, since it is local state rather than the PR's intent. A plan file outside `<worktree>` is beyond a sandboxed peer's reach: copy it into `<run>` and list the copy, but only when it lies under the location found above. Any other path, such as one the PR body links elsewhere, needs the user's go-ahead before you read or copy it. `<plan>` below is that folder as a normalized path relative to `<worktree>` (no `..`, no `.` segment, no leading or trailing `/`). The PR picks these paths, so if `<plan>` or any `<path>` contains `"`, `$`, a backtick, `\` or a newline, stop and show it to the user rather than put it in a command. List every path under `## Intent sources`, `<run>/intent.md` first. With no plan folder (a hotfix), `intent.md` is the whole intent.
 
 2. **Project rules.** Read them as the base branch has them, so the PR under review can't rewrite the rules it is judged by:
 
@@ -183,7 +194,8 @@ A dead peer is replaced by the next available peer not yet launched, in the conf
 7. **Grep gates.** Append a one-line result for each gate to `## Grep gates` as it runs; do not batch.
    - **File-size gate (always run).** Flag any file the PR pushes *across* ~1000 lines (≤1000 on the base ref, >1000 on the head ref), and any already-oversized file it grows. Crossing is a decomposition smell, not an auto-fail: "this file crossed ~1k lines; decompose first, or is there a structural reason to keep it whole?"
      ```bash
-     gh pr diff <pr> --name-only | while IFS= read -r f; do
+     L() { cat "<run>/pr/$1"; }; WT=$(L WT); BASE_OID=$(L BASE_OID)
+     gh pr diff "$(L N)" --name-only | while IFS= read -r f; do
        [ -f "$WT/$f" ] || continue   # skip deletions
        before=$(git -C "$WT" show "$BASE_OID:$f" 2>/dev/null | wc -l | tr -d ' ')
        after=$(wc -l < "$WT/$f" | tr -d ' ')
