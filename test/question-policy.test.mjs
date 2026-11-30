@@ -169,10 +169,14 @@ test('Questions file names the canonical path for a local plan, none only withou
   for (const doc of [afk, merge]) assert.match(doc, /no open entries/);
 });
 
-test('the closing commit runs the tracker close hook, or reports it pending', () => {
+// The tracker flips to done only after the merge (merge-pr step 11), never from the closing commit.
+test('the external tracker reaches done after the merge, not at the closing commit', () => {
   const close = impl().slice(impl().indexOf('1. **The closing commit**'), impl().indexOf('2. **Push:**'));
-  assert.match(close, /views\.md/);
-  assert.match(close, /pending/);
+  assert.match(close, /in review/);
+  assert.match(close, /merge-pr/);
+  const step = merge.slice(merge.indexOf('11. **Final state.**'), merge.indexOf('## Mode B'));
+  assert.match(step, /views\.md/);
+  assert.match(step, /unreachable/);
 });
 
 test('/pr keeps a caller body\'s Part of and never adds Closes for that issue', () => {
@@ -202,4 +206,37 @@ test('a resumed slice whose units are all built still opens its PR, and closes t
 
 test('a story with one unit deferred and another built is judged on the built units', () => {
   for (const doc of [rubric, review]) assert.match(doc, /partly deferred/);
+});
+
+// Round 3.
+test('a Not built unit backed by §0.4 is deferred only while its row is still frozen', () => {
+  for (const doc of [rubric, review]) assert.match(doc, /still frozen/);
+});
+
+test('built units are recorded in the design doc inside each unit commit, and resume reads that record', () => {
+  const s = impl();
+  assert.match(s, /`Built:`/);
+  assert.match(s, /in the unit commit itself/);
+  assert.doesNotMatch(s, /unit commits \(`U<n>\.<u>` in their messages\)/);
+});
+
+test('unshipped commits are delivered; a done slice on an unmerged branch resumes at push and PR', () => {
+  const s = impl();
+  assert.match(s, /no unshipped commits/);
+  assert.match(s, /`done` only on an unmerged feature branch/);
+});
+
+test('an open PR for the same head and base is updated, not recreated', () => {
+  assert.match(impl(), /gh pr edit/);
+});
+
+test('a local plan always names its questions file, even before it exists', () => {
+  assert.match(body(), /even before the file exists/);
+  assert.match(body(), /`<plan>\/questions\.md`/);
+});
+
+test('implement marks the plan line it writes; an interactive run removes only a marked line', () => {
+  const s = impl();
+  assert.ok(s.includes('<!-- written by implement --afk -->'));
+  assert.match(s, /unmarked line is the user's/);
 });

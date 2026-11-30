@@ -163,3 +163,15 @@ test('the rubric is copied before the peer count can skip the launches', () => {
   assert.ok(copy > 0 && copy < review.indexOf('When it is 0, launch nothing'), 'rubric copy precedes the zero-peer skip');
   assert.match(review, /realpath "<this SKILL\.md>"/);
 });
+
+test('the plan line implement writes, under its marker, still matches step 1\'s exact-line grep', () => {
+  const impl = fs.readFileSync(new URL('../skills/implement/SKILL.md', import.meta.url), 'utf8');
+  const snippet = impl.match(/```markdown\n(<!-- written by implement --afk -->\nQuestions: do not block merge\n)```/);
+  assert.ok(snippet, 'implement shows the marked plan line');
+  const grep = review.match(/grep -q -x -F 'Questions: do not block merge' "\$c"/);
+  assert.ok(grep, 'step 1 matches the line exactly');
+  const d = fs.mkdtempSync(path.join(isolated.home, 'marked-'));
+  fs.writeFileSync(path.join(d, 'design.md'), `# S1\n\n${snippet[1]}`);
+  const r = spawnSync('sh', ['-c', grep[0].replace('"$c"', '"$1"'), 'sh', path.join(d, 'design.md')]);
+  assert.equal(r.status, 0);
+});

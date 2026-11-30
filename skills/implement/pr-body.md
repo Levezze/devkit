@@ -33,8 +33,8 @@ Docs: updated <files> | Docs: no impact
 
 **`Questions file:`** is exactly one of:
 
-- a bare repository-relative path ending in `README.md` or `questions.md`, with nothing after it (no `(§0.6)`, no link): for a local plan, its canonical questions file, whether or not this build asked anything (the README when it has §0.6, else an existing `questions.md`), since `/fix-pr-review` may add questions after the PR opens;
-- `none` only for a plan-less fix, or a plan with neither a README §0.6 nor a `questions.md`;
+- a bare repository-relative path ending in `README.md` or `questions.md`, with nothing after it (no `(§0.6)`, no link): for a local plan, its canonical questions file, whether or not this build asked anything and even before the file exists (the README when it has §0.6, else `<plan>/questions.md`), since `/fix-pr-review` may add questions after the PR opens;
+- `none` only for a plan-less fix;
 - `external`, when the plan lives outside this repository (another repository or a hosted doc). Never write a repository name or a config value here.
 
 `/afk-merge` and `/merge-pr` read this line; with a path, `/merge-pr` reads the file from the merge commit and prints its open questions.

@@ -60,7 +60,6 @@ for (const sh of shells) {
 
   for (const [why, p, stop] of [
     ['a symlinked README', 'docs/plans/s/README.md', /STOP: not a regular file/],
-    ['a path through a symlinked folder', 'docs/plans/linkdir/questions.md', /STOP: not a regular file/],
     ['a .. segment', 'docs/plans/x/../x/questions.md', /STOP: not a normalized/],
     ['an absolute path', '/etc/questions.md', /STOP: not a normalized/],
     ['a file other than README.md or questions.md', 'docs/plans/x/prd.md', /STOP: not a README\.md or questions\.md/],
@@ -73,12 +72,26 @@ for (const sh of shells) {
     });
   }
 
-  test(`${sh}: a file only in the checkout, not in the merge commit, is refused`, () => {
+  // The PR body names the canonical questions file even before it exists: absent means no entries,
+  // and the checkout's copy or a path through a symlinked folder is never read.
+  for (const [why, p, local] of [['a file only in the checkout', 'docs/plans/y/questions.md', true], ['a path through a symlinked folder', 'docs/plans/linkdir/questions.md', false]]) {
+    test(`${sh}: ${why} is absent at the merge commit: no entries, nothing read`, () => {
+      const f = fixture();
+      if (local) {
+        fs.mkdirSync(path.join(f.g, 'docs/plans/y'), { recursive: true });
+        fs.writeFileSync(path.join(f.g, 'docs/plans/y/questions.md'), 'local only\n');
+      }
+      const out = read(f, sh, p);
+      assert.match(out, /^no plan file at the merge commit$/m, out);
+      assert.doesNotMatch(out, /plan file:|STOP/, out);
+    });
+  }
+
+  test(`${sh}: the merge commit is fetched from the PR's repository, whatever origin points at`, () => {
     const f = fixture();
-    fs.mkdirSync(path.join(f.g, 'docs/plans/y'), { recursive: true });
-    fs.writeFileSync(path.join(f.g, 'docs/plans/y/questions.md'), 'local only\n');
-    const out = read(f, sh, 'docs/plans/y/questions.md');
-    assert.match(out, /STOP: not a regular file/, out);
+    f.git(f.g, 'remote', 'rename', 'origin', 'upstream');
+    f.git(f.g, 'remote', 'add', 'origin', path.join(f.d, 'a-fork-that-lacks-it.git'));
+    assert.equal(fileOf(read(f, sh, 'docs/plans/x/questions.md')), '# Q\n');
   });
 
   test(`${sh}: no merge commit stops`, () => {
