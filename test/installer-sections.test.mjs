@@ -316,3 +316,29 @@ test('a skipped symlink with an older section says to replace it; one without sa
   assert.doesNotMatch(codexPart.split('<!-- devkit:end workflow -->')[0], /at the end of/, r.out);
   assert.match(geminiPart.split('<!-- devkit:end workflow -->')[0], /at the end of/, r.out);
 });
+
+test('Minimal for an environment with no Minimal files still says where the section comes from', () => {
+  const home = freshHome();
+  const r = install(home, { env: { DEVKIT_MODE: undefined, DEVKIT_AI_ENVS: 'codex' } });
+  assert.equal(r.status, 0, r.out);
+  assert.match(r.out, /workflow section.*Skills/, r.out);
+});
+
+test('old devkit links are reported once each, whether or not the install writes a section', () => {
+  const personal = path.join(ROOT, 'claude', 'CLAUDE.md');
+  for (const env of [{ DEVKIT_MODE: undefined }, { DEVKIT_MODE: 'full', DEVKIT_PERSONAL: '1' }]) {
+    const home = freshHome();
+    for (const rel of ['.codex/AGENTS.md', 'CLAUDE.md']) {
+      fs.mkdirSync(path.dirname(path.join(home, rel)), { recursive: true });
+      fs.symlinkSync(personal, path.join(home, rel));
+    }
+    const r = install(home, { env });
+    assert.equal(r.status, 0, r.out);
+    for (const rel of ['.codex/AGENTS.md', 'CLAUDE.md']) {
+      const dest = path.join(home, rel);
+      assert.equal(fs.readlinkSync(dest), personal);
+      const reports = r.out.split('\n').filter(l => l.includes(`${dest} is a symlink to devkit's claude/CLAUDE.md`));
+      assert.equal(reports.length, 1, `${JSON.stringify(env)}: ${rel} reported ${reports.length} times:\n${r.out}`);
+    }
+  }
+});

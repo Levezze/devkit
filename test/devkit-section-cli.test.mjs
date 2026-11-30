@@ -157,3 +157,22 @@ for (const [name, args] of [
     assert.deepEqual(fs.readdirSync(d), [], 'a file was written');
   });
 }
+
+test('remove through a symlink asks first, then restores the real file and keeps the link', () => {
+  const d = tmp();
+  const real = path.join(d, 'AGENTS.md');
+  fs.writeFileSync(real, 'shared\n');
+  const link = path.join(d, 'CLAUDE.md');
+  fs.symlinkSync('AGENTS.md', link);
+  assert.equal(cli(['apply', 'workflow', link, '--through-symlink']).status, 0);
+  const installed = fs.readFileSync(real, 'utf8');
+  const r = cli(['remove', 'workflow', link]);
+  assert.equal(r.status, 3, r.out);
+  assert.equal(fs.readFileSync(real, 'utf8'), installed);
+  const ok = cli(['remove', 'workflow', link, '--through-symlink']);
+  assert.equal(ok.status, 0, ok.out);
+  assert.match(ok.stdout, /^removed: /m);
+  assert.equal(fs.readlinkSync(link), 'AGENTS.md');
+  assert.equal(fs.readFileSync(real, 'utf8'), 'shared\n');
+  assert.deepEqual(fs.readdirSync(d).sort(), ['AGENTS.md', 'CLAUDE.md']);
+});

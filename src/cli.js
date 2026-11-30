@@ -212,8 +212,8 @@ async function runUninstallSections(assumeYes) {
 }
 
 // One line when an AI install carries no workflow section: it comes with the Skills package.
-function noteMissingWorkflowSection(files) {
-  if (!files.some(file => file.environments) || files.some(file => file.section === 'workflow')) return;
+function noteMissingWorkflowSection(files, selectedEnvironments) {
+  if (!selectedEnvironments.length || files.some(file => file.section === 'workflow')) return;
   console.log(chalk.gray('  The devkit workflow section is not part of this install: it comes with the Skills package (Full mode), beside the skills it routes to.'));
 }
 
@@ -270,7 +270,7 @@ export async function runCLI(argv = process.argv.slice(2)) {
     }
 
     filesToInstall = withPersonalOptIn(filesToInstall, selectedEnvironments);
-    noteMissingWorkflowSection(filesToInstall);
+    noteMissingWorkflowSection(filesToInstall, selectedEnvironments);
 
     // Opus auto-compact-at-200k preference — only relevant when Claude settings.json is installed
     const claudeSettingsInstalled = filesToInstall.some(file => file.dest === '~/.claude/settings.json');
@@ -294,7 +294,7 @@ export async function runCLI(argv = process.argv.slice(2)) {
     }
 
     // Install
-    const results = await installFiles(filesToInstall);
+    const results = await installFiles(filesToInstall, { environments: selectedEnvironments });
     if (results.failed > 0) process.exitCode = 1;
 
     // Apply Opus auto-compact-at-200k preference after settings.json is in place (idempotent).

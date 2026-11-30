@@ -394,7 +394,7 @@ function printLegacyLink(dest) {
   console.log(chalk.yellow(`    it carries no workflow section until you migrate: ${MIGRATION_POINTER}.`));
 }
 
-async function installSection(file, url, files) {
+async function installSection(file, url, files, legacyReported) {
   const dest = expandPath(file.dest);
   if (file.section === 'workflow') {
     const missing = missingRoutingSkills(files, file);
@@ -425,7 +425,9 @@ async function installSection(file, url, files) {
       printSkippedSymlink(result, file, upsertSection('', file.section, body, url).trimEnd());
       return { success: true, skipped: true, file };
     case 'legacy-link':
-      printLegacyLink(result.path);
+      // Reported once per path, though the workflow and personal sections both reach it.
+      if (!legacyReported.has(result.path)) printLegacyLink(result.path);
+      legacyReported.add(result.path);
       return { success: true, skipped: true, file };
     default:
       console.log(chalk.red(`  ✗ ${file.name}: ${result.message}`));
@@ -433,15 +435,16 @@ async function installSection(file, url, files) {
   }
 }
 
-// Old links at destinations devkit no longer writes (~/CLAUDE.md, ~/.cursor/CLAUDE.md). The
-// current destinations report their own when installSection reaches them.
-function reportRetiredLinks(sectionFiles) {
-  const environments = new Set(sectionFiles.flatMap(file => file.environments ?? []));
-  const current = new Set(sectionFiles.map(file => file.dest));
+// Old devkit links at every instruction path of the installed environments, current and retired,
+// that installSection has not already reported: a Minimal install, or a section skipped for want
+// of its skills, writes no section but still says the link is there.
+function reportOldLinks(environments, legacyReported) {
   for (const old of OLD_INSTRUCTION_LINKS) {
-    if (current.has(old.dest) || !old.environments.some(env => environments.has(env))) continue;
+    if (!old.environments.some(env => environments.has(env))) continue;
     const dest = expandPath(old.dest);
-    if (isLegacyDevkitLink(dest)) printLegacyLink(dest);
+    if (legacyReported.has(dest) || !isLegacyDevkitLink(dest)) continue;
+    printLegacyLink(dest);
+    legacyReported.add(dest);
   }
 }
 
@@ -506,7 +509,8 @@ export async function uninstallSections(files) {
 }
 
 // Install files
-export async function installFiles(files) {
+// `environments` are the ones the run selected; without them, those the files name.
+export async function installFiles(files, { environments } = {}) {
   // Reset overwrite strategy for each installation
   overwriteStrategy = null;
 
@@ -538,11 +542,12 @@ export async function installFiles(files) {
 
   const sectionFiles = files.filter(file => file.mode === 'section');
   const repoUrl = sectionFiles.length ? repoUrlFor(ROOT_DIR) : null;
+  const legacyReported = new Set();
 
   for (const file of files) {
     // Sections never reach copyFile or linkFile: an instruction file is added to, never replaced.
     const result = file.mode === 'section'
-      ? await installSection(file, repoUrl, files)
+      ? await installSection(file, repoUrl, files, legacyReported)
       : file.mode === 'link'
         ? await linkFile(file)
         : await copyFile(file, envVars);
@@ -557,7 +562,7 @@ export async function installFiles(files) {
     }
   }
 
-  if (sectionFiles.length) reportRetiredLinks(sectionFiles);
+  reportOldLinks(new Set(environments ?? files.flatMap(file => file.environments ?? [])), legacyReported);
 
   console.log('');
   console.log(chalk.cyan('─'.repeat(40)));
