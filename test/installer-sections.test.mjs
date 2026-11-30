@@ -464,11 +464,26 @@ test('a regular file at ~/.codex fails each destination under it and the install
   const home = freshHome();
   fs.writeFileSync(path.join(home, '.codex'), 'not a directory\n');
   const r = install(home);
+  assert.equal(r.status, 1, r.out);
   assert.doesNotMatch(r.out, /^Error: ENOTDIR/m, r.out);
   assert.match(r.out, /✗ Failed to link Codex .*ENOTDIR/, r.out);
   assert.match(r.out, /file\(s\) failed/, r.out);
   assert.equal(fs.readFileSync(path.join(home, '.codex'), 'utf8'), 'not a directory\n');
   for (const rel of ['.claude/CLAUDE.md', '.cursor/AGENTS.md', '.gemini/AGENTS.md']) {
+    assert.match(read(home, rel), /devkit:begin workflow/, `${rel} was not reached`);
+  }
+});
+
+test('a regular file at ~/.claude fails its copied and linked files, and the install carries on', () => {
+  const home = freshHome();
+  fs.writeFileSync(path.join(home, '.claude'), 'not a directory\n');
+  const r = install(home);
+  assert.equal(r.status, 1, r.out);
+  assert.doesNotMatch(r.out, /^Error: ENOTDIR/m, r.out);
+  assert.match(r.out, /✗ Failed to copy .*ENOTDIR/, r.out);
+  assert.match(r.out, /file\(s\) failed/, r.out);
+  assert.equal(fs.readFileSync(path.join(home, '.claude'), 'utf8'), 'not a directory\n');
+  for (const rel of ['.codex/AGENTS.md', '.cursor/AGENTS.md', '.gemini/AGENTS.md']) {
     assert.match(read(home, rel), /devkit:begin workflow/, `${rel} was not reached`);
   }
 });
