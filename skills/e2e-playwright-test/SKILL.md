@@ -7,7 +7,7 @@ description: "LLM-piloted end-to-end smoke against a deployed app. Drives Playwr
 
 ## Philosophy
 
-End-to-end testing is **observation against a checklist**, not deterministic assertions. The script is plain English in `docs/guides/e2e-playwright-test.md`. The runner is an LLM piloting Playwright MCP. When reality drifts from the recorded checklist (a button label changed, a new question appeared in the questionnaire), the LLM **improvises the right action AND records the drift** so the next run uses the updated expectation.
+End-to-end testing is **observation against a checklist**, not deterministic assertions. The script is plain English in `docs/guides/e2e-playwright-test.md`. The runner is an LLM piloting Playwright MCP. When reality drifts from the recorded checklist (a button label changed, a form gained a field), the LLM **improvises the right action AND records the drift** so the next run uses the updated expectation.
 
 This trades reproducibility for resilience. A deterministic Playwright spec breaks every time the UI ships a copy change. An LLM-piloted run keeps going and updates the script.
 
@@ -15,7 +15,7 @@ This trades reproducibility for resilience. A deterministic Playwright spec brea
 
 - After deploying to demo / dev / prod, to validate the user-facing flow.
 - After an upstream API contract change, to verify the client absorbs it.
-- Before merging a PR that touches onboarding, subscription, or pet flows.
+- Before merging a PR that touches signup, onboarding, checkout, or another core user flow.
 - Operator-driven only. Not a CI tool — it requires Playwright MCP and a live browser.
 
 ## Prerequisites
@@ -36,13 +36,13 @@ This trades reproducibility for resilience. A deterministic Playwright spec brea
 Run a short `/grill-me`-style interview to populate the guide. Ask the user, one block at a time, and write each answer into the guide as you receive it:
 
 1. **Environment table** — for each of `local`, `dev`, `demo`, `prod`:
-   - Client URL (e.g., `https://demo.aevark.com`).
+   - Client URL (e.g., `https://demo.example.com`).
    - Dev-gate key var name + value (or whether the gate is bypassed in this env).
    - API URL (often already in `.env.*` — propose the value, ask user to confirm).
 2. **Test users** — at least one email per env. Tell the user passwords stay out of the guide; the skill asks for them at run time.
-3. **Pet A / Pet B fixtures** — propose sensible defaults (a DOG and a CAT with realistic name, breed, sex, DOB, weight, neutered, etc.). User confirms or amends.
-4. **Questionnaire answers** — initially empty. Propose a leave-as-`[record on first run]` placeholder for every question; the first run captures actual answers and the user reviews.
-5. **Expected dashboard content** — what the user-facing dashboard renders post-onboarding. Propose: pet name, species, age, "Schedule appointment" CTA, journey path = `first_appointment`. User confirms.
+3. **Fixtures** — the records the flow creates (an account profile, an order, a project). Propose two realistic, distinct fixtures (A and B) with every field the forms ask for. User confirms or amends.
+4. **Form answers** — for multi-step forms whose questions change often, start every answer as a `[record on first run]` placeholder; the first run captures the actual questions and answers and the user reviews them.
+5. **Expected end state** — what the app shows once the flow completes (e.g. the dashboard lists the new record and offers the next action). Propose it from the code; the user confirms.
 
 After the interview, write the guide and **stop**. Show the user the file path; ask them to skim before proceeding to the run.
 
@@ -79,8 +79,8 @@ For each checklist item in the guide's "Checklist" section, in order:
 Independent of the checklist, throughout every run:
 
 - **Console**: any `error`-level message that isn't on the guide's allowlist is a finding. The skill aggregates and reports them at the end.
-- **Network**: watch for the documented contract calls (e.g., `POST /v1/journeys/paths { register }` should return 409 on first signup post-API-PR-#344). Flag any deviation.
-- **No flash redirects**: if `pathname` transitions through `/dashboard` mid-onboarding without the user clicking "Go to dashboard", that's a finding (see CLAUDE.md "Source of truth" rules).
+- **Network**: watch for the documented contract calls (e.g., `POST /v1/accounts` returns 201 on first signup and 409 on a repeat). Flag any deviation.
+- **No flash redirects**: if `pathname` transitions through `/dashboard` mid-onboarding without the user clicking "Go to dashboard", that's a finding (check the repo's CLAUDE.md for routing rules).
 - **DEV/DEMO badge**: present on every header in non-prod envs.
 
 ### 6. Reporting
@@ -94,16 +94,16 @@ e2e-playwright-test against <env> with <email>
 ✅ Step 1 — Landing → Sign in
 ✅ Step 2 — Dev gate
 ...
-⚠️ Step 7 — Pet form (drift: "Date of birth" label is now "Birthday")
-❌ Step 12 — Second pet journey shows "follow_up", expected "first_appointment"
+⚠️ Step 7 — Profile form (drift: "Date of birth" label is now "Birthday")
+❌ Step 12 — Second record shows status "pending", expected "active"
 
 Console errors: 0
 Network: 1 unexpected 500 on /v1/profile/prefill
 Screenshots: 8 (paths listed)
 
 Drift queued for guide update:
-- Pet form: "Date of birth" → "Birthday"
-- Questionnaire: new question "Has your pet been spayed/neutered?" appeared
+- Profile form: "Date of birth" → "Birthday"
+- Signup form: new field "Company size" appeared
 
 Want me to write the drift updates into docs/guides/e2e-playwright-test.md? (yes / review-first / skip)
 ```
@@ -115,7 +115,7 @@ If the run hit ❌, **do not propose fixes**. Surface the finding; let the user 
 After every run (regardless of outcome), append a row to the guide's "Used users log":
 
 ```
-| 2026-05-02 | demo | client-test-1+demo@aevark.com | ✅ pass |
+| 2026-05-02 | demo | test-1+demo@example.com | ✅ pass |
 ```
 
 This lets the next invocation pick the next unused user via `--user <N+1>`. Three users = three retries. After exhaustion, ask the user to reseed.
@@ -123,8 +123,8 @@ This lets the next invocation pick the next unused user via `--user <N+1>`. Thre
 ## Anti-patterns
 
 - **Don't** write deterministic Playwright spec files alongside this skill. The whole point is LLM-piloted resilience.
-- **Don't** hard-code selectors in the guide. Use semantic descriptions ("the green Subscribe button", "the input labeled 'Pet name'") and let the LLM resolve them.
-- **Don't** embed passwords or API keys in the guide. Public dev-gate keys (e.g., `aevark-dev-2026` already shipped in `.env.demo`) are fine; user passwords are not.
+- **Don't** hard-code selectors in the guide. Use semantic descriptions ("the green Subscribe button", "the input labeled 'Full name'") and let the LLM resolve them.
+- **Don't** embed passwords or API keys in the guide. A dev-gate key that already ships in a committed `.env.*` file is fine to reference; user passwords are not.
 - **Don't** silently skip a failing step. Every ❌ stops the run and the user is notified.
 - **Don't** auto-merge drift updates without showing the user. Drift is signal — the user reviews before the guide changes.
 - **Don't** use `--record-only` to mask a real failure. If a step fails because the API broke, that's a finding, not drift.
@@ -132,5 +132,5 @@ This lets the next invocation pick the next unused user via `--user <N+1>`. Thre
 ## Composition with other skills
 
 - **`/grill-me`** powers the bootstrap interview. The skill invokes that pattern internally; do not call `/grill-me` separately.
-- **`/ddd`** is for appearance verification (3 viewports, screenshot loop). e2e-playwright-test is for **flow** verification (signup → onboarding → second pet → logout). Don't conflate them. If the user wants both, run them as separate invocations.
+- **`/ddd`** is for appearance verification (3 viewports, screenshot loop). e2e-playwright-test is for **flow** verification (signup → onboarding → second record → logout). Don't conflate them. If the user wants both, run them as separate invocations.
 - **`/pr-review`** runs after this skill on PR-related work. e2e-playwright-test answers "does the live flow work"; pr-review answers "does the diff hold up to scrutiny."

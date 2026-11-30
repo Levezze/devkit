@@ -352,7 +352,7 @@ Run migrations before seeds. Follow any migration-ordering rule in `CLAUDE.md`. 
 
 Update run-state: `step: step-5`, `next-action: refresh root main, settle working dir, print report, mark DONE`.
 
-**5a. Refresh the ROOT repo's default branch — non-skippable.** This is a different tree from the one you are standing in. `git rev-parse --show-toplevel` returns the *worktree*, so a plain `git checkout main && git pull` never touches the root — which is where subagents, shell tools, and greps all default to. A stale root `main` silently poisons every later branch (wrong base) and every absence claim made from it. Measured 2026-07-22 in mvp-client: root `main` was **116 commits** behind, and a file merged and live on production read as missing.
+**5a. Refresh the ROOT repo's default branch — non-skippable.** This is a different tree from the one you are standing in. `git rev-parse --show-toplevel` returns the *worktree*, so a plain `git checkout main && git pull` never touches the root — which is where subagents, shell tools, and greps all default to. A stale root `main` silently poisons every later branch (wrong base) and every absence claim made from it. Measured in a real repo: root `main` was **116 commits** behind, and a file merged and live on production read as missing.
 
 Fetch + fast-forward only; exits 0 in every skip case so it can never fail the run:
 
