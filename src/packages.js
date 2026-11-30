@@ -107,19 +107,32 @@ export const packages = {
   }
 };
 
-// The setup skills cannot run without the resolver and their shared reference. Manual mode
-// installs exactly the picked items, so picking a setup skill brings both along.
-const SETUP_SKILL_SRCS = ['skills/setup-devkit', 'skills/setup-project'];
+// Manual mode installs exactly the picked items, so a picked skill brings what it cannot run
+// without: the setup skills need the resolver and their shared reference, the review skills
+// need the resolver, and pr-review copies the adversarial-reviewer rubric from its sibling.
 export const SETUP_PREREQUISITE_SRCS = ['bin/devkit-config.mjs', 'share/workflow-setup.md'];
+const PREREQUISITES = {
+  'skills/setup-devkit': SETUP_PREREQUISITE_SRCS,
+  'skills/setup-project': SETUP_PREREQUISITE_SRCS,
+  'skills/pr-review': ['bin/devkit-config.mjs', 'skills/adversarial-reviewer'],
+  'skills/fix-pr-review': ['bin/devkit-config.mjs'],
+  'skills/adversarial-reviewer': ['bin/devkit-config.mjs'],
+};
 
 export function withSetupPrerequisites(items) {
-  if (!items.some(item => SETUP_SKILL_SRCS.includes(item.src))) return items;
   const pkg = packages.skills;
-  const missing = pkg.files
-    .filter(file => SETUP_PREREQUISITE_SRCS.includes(file.src))
-    .filter(file => !items.some(item => item.src === file.src))
-    .map(file => ({ ...file, mode: resolveMode(file, pkg), package: 'skills', packageName: pkg.name }));
-  return [...items, ...missing];
+  const out = [...items];
+  const sameEnv = (file, item) => !file.environments || !item.environments
+    || file.environments.some(env => item.environments.includes(env));
+  for (const item of items) {
+    for (const src of PREREQUISITES[item.src] || []) {
+      for (const file of pkg.files.filter(f => f.src === src && sameEnv(f, item))) {
+        if (out.some(o => o.src === file.src && o.dest === file.dest)) continue;
+        out.push({ ...file, mode: resolveMode(file, pkg), package: 'skills', packageName: pkg.name });
+      }
+    }
+  }
+  return out;
 }
 
 // Installation modes
