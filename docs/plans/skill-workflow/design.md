@@ -1,0 +1,82 @@
+# Skill workflow: module specs
+
+What each remaining module must deliver. Decisions (`D-n`) and modules are defined in [README.md](README.md); this file is the contract each module's PR is reviewed against. Where a spec and a decision disagree, the decision wins and the spec is wrong.
+
+## Shared rules for every module
+
+- **Config hook pattern.** A skill reads config only at the step that needs it, as a command:
+
+  ```markdown
+  Run: ~/.config/devkit/bin/devkit-config <section>
+  - If it prints instructions, follow them exactly; they replace the default below.
+  - If it prints `# source: default` and nothing else, use the default below.
+  - If it fails (exit 2), stop and show the error.
+  ```
+
+  The built-in default stays in the skill, so a stranger with no config gets a working skill. Never read config files directly, and never read more than one layer.
+- **Privacy.** No company, client, product, repo, person, domain, email, Notion ID or key in any committed file. Examples use `example.com`, `acme`, `web/api/engine`. Grep the diff before opening a PR.
+- **Cross-harness.** Skills are read by Claude Code, Codex, Cursor and Antigravity. Claude-only features (Agent tool, effort pins) are marked as such, with a fallback.
+- **Size.** Follow `writing-for-agents`. Shared procedure lives in one file that several skills read, never two copies.
+
+## B — `/setup-devkit` and `/setup-project`
+
+**`/setup-devkit`** interviews the user about their machine-wide defaults and writes `~/.config/devkit/workflow.md` (or `$DEVKIT_CONFIG_HOME` / `$XDG_CONFIG_HOME/devkit`; ask the resolver which path it reads).
+- Sections it may write: `docs`, `tracking`, `publish`, `review-peers`, `review-rules`. Usually only `review-peers` and machine-wide defaults for the others.
+- `review-peers`: which reviewer CLIs are installed (detect `codex`, `agy` and others on PATH), model per CLI, fallback order, peers per tier (light 0 / standard 1 / deep 2, D-11), and the liveness check per CLI.
+- Shows the full file and asks before writing. Re-running edits the existing file section by section, never silently overwrites.
+
+**`/setup-project`** runs inside a repo and writes either:
+- `.devkit/workflow.md`, committed: for a team that shares the workflow; or
+- `.devkit/workflow.local.md`, personal: first line is the D-6 marker `<!-- devkit:local — never commit -->`, and the skill adds the path to `.git/info/exclude` (resolve it with `git rev-parse --path-format=absolute --git-path info/exclude`, which is correct in worktrees).
+
+It asks which, explaining the trade-off (a client repo usually wants local). It interviews section by section with examples for each shape: tracking in Notion / Jira / Linear / Pocock GitHub flow / local / none; publishing to GitHub issues / Confluence / Notion / none; docs in `docs/plans/` / a shared docs repo / Google Drive. A section set to `none` stops fall-through (D-4).
+
+**Both:** finish by running `devkit-config --doctor` and showing its output. `install.js` may offer to run them; it must not prompt in a non-TTY run.
+
+**Out of scope for the PR:** running either skill against the author's own machine or projects. That happens after merge, with the user's go-ahead.
+
+## D — review
+
+**`adversarial-reviewer`** (new skill). Works on any target: a diff, a PR, a plan doc, an idea.
+- Reads the intent sources when they exist: the slice design doc, user stories (`US-n`), decisions (`D-n`), and the questions file. With no plan (hotfix), it uses the PR description.
+- Answers two questions: is it built well, and does it do what was asked? Output includes an **Intent conformance** block: per `US-n`, met / broken / not addressed, and any deviation no recorded decision covers.
+- Returns findings and new questions to its caller. It never writes the questions file (D-12).
+
+**`pr-review`:**
+- Tier (light / standard / deep) picks the peer count from `devkit-config review-peers`. A dead peer falls back to the next configured one, noted in the verdict; deep fails only if no second peer exists (D-11).
+- **Built-in default for `review-peers` must reproduce today's behaviour:** codex and agy, each if installed, with the invocations and liveness greps currently in `claude/CLAUDE.md`. A machine with no config must lose nothing.
+- Every peer gets the `adversarial-reviewer` rubric plus the intent-source paths. Whether peers get the rubric's path or an inlined copy depends on Q-1: test empirically whether `codex` and `agy --sandbox` can read a file under `~/.claude/skills/` from inside their sandboxes, and record the result in the PR.
+- Project rules come from `devkit-config review-rules`. Move the repo-specific examples (ADR numbers, ORM names, mock paths) out of `pr-review` and `fix-pr-review` into generic wording.
+- `pr-review` is the only writer of the questions file.
+
+**`claude/CLAUDE.md`:** the reviewer CLI flags, models and liveness scripts leave; a two-line rule points at `/pr-review`. This file is loaded every turn, so the cut matters.
+
+## E — planning split (on PR #25's branch, D-1)
+
+Split `/planning` into three skills plus one shared file:
+- **Shared opening** (one file both planners read): a short intent grill → a **context map** → a read-and-ask pause, where the user reads the map and asks questions before the second grill.
+  - Context map: `<plan>/<name>.map.md`, gitignored by that pattern, first line stamps the commit it describes (`snapshot of <sha>`). Macro-to-micro mermaid plus the code snippets that matter. It is the only uncommitted plan artifact (D-9).
+- **`plan-feature`**: multi-slice or foggy work. Full grill using `grilling` and `domain-modeling` → living PRD with stable user-story IDs `US-1, US-2, …` → Now (due date) / Next / Later roadmap as mermaid, with date-gated scope: in scope but not before date X is frozen for `implement` (D-10) → draft slices. XL mode adds wayfinder's ideas as local markdown: a named destination, a "not yet specified" list, an "out of scope" list (D-14).
+- **`plan-implementation`**: one slice. Micro context map + pause → code plan → `pseudocode` walkthrough → grill → slice design doc + PRD delta. S/M single-slice work enters here directly, skipping `plan-feature`, so the pause is never paid twice.
+- **`pseudocode`**: standalone; pseudocode per unit of work, then questions to the user. Callable any time.
+- **Q&A transcript:** every grill round is appended verbatim to `<plan>/transcript.md` as it happens (it cannot be rebuilt after compaction). Committed.
+- **Estimation:** coarse roadmap by default. #25's day estimates, buffers and overrun reports become opt-in, on request only.
+- **Config:** planners read `docs` (where the plan folder lives), `tracking` (create/update the tracker view, linking back to the folder) and `publish` (D-7, D-8).
+- **`write-a-prd` and `prd-to-issues`** stay standalone (D-13), lose their GitHub hardcoding and publish through `devkit-config publish`; the default is "publish nothing, keep it in the plan folder". `plan-feature` calls them at the end.
+- `/planning` itself goes away in this PR (it never merged), replaced by the split.
+
+## F — `implement` (after D and E)
+
+- Thin orchestrator (~100–150 lines). It loads the slice contract (design doc, `US-n`, `D-n`, walkthrough) and hands coding to `/tdd` or `/delegate-build`. It does not duplicate them.
+- Keeps `<plan>/questions.md`: blocking ambiguity → ask (interactive) or record and take the most reversible option (AFK); non-blocking assumptions → record.
+- Interactive: stops at the end of each unit of work to show new questions.
+- AFK: never stops; writes an **Assumptions & Deviations** section into the PR body; hands off to `afk-merge`.
+- Never builds date-gated scope. Never merges (D-15).
+- `afk-merge` and `merge-pr` print the questions file and the Assumptions & Deviations block in their final report when the PR has one.
+
+## G — cleanup (last)
+
+- Retire with a one-line pointer stub: `grill-me` → `grilling`, `ubiquitous-language` → `domain-modeling`, `review-code` → `adversarial-reviewer`, vendored `wayfinder` (upstream stays installable).
+- Q-2 table for the user: `evaluate`, `teach`, `to-questionnaire`, `wait-what`, `ask`, `document`, `triage`, with purpose and last use; the user marks keep or retire.
+- Sizing router in `claude/CLAUDE.md`: tiny fix → `implement`; one slice → `plan-implementation`; several slices or foggy → `plan-feature`.
+- Run `/sync-skills`.
