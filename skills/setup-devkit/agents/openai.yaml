@@ -1,0 +1,6 @@
+interface:
+  display_name: "Setup Devkit"
+  short_description: "Interview the user about their machine-wide workflow defaults, above all which reviewer CLIs review their PRs, and write their user-level devkit workflow file."
+  default_prompt: "Use the /setup-devkit skill: Interview the user about their machine-wide workflow defaults, above all which reviewer CLIs review their PRs, and write their user-level devkit workflow file."
+policy:
+  allow_implicit_invocation: false

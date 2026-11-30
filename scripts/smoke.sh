@@ -226,15 +226,19 @@ pass "new skills are discovered and Codex metadata is generated"
 
 echo
 echo "[3/9] Run installer against sandbox HOME"
-HOME="$SANDBOX" node -e "
+HOME="$SANDBOX" DEVKIT_ENV_FILE="$SANDBOX/devkit.env" node -e "
 import('$REPO_ROOT/src/packages.js').then(async m => {
   const { installFiles } = await import('$REPO_ROOT/src/installer.js');
   const files = m.getFilesForPackages(['settings','agents','skills','plugins','shell'], ['claude','codex','cursor','antigravity']);
   const results = await installFiles(files);
   if (results.failed > 0) { console.error(results.failed + ' file(s) failed to install'); process.exit(1); }
 });
-" > /dev/null || fail "installer reported failed files"
-pass "installer ran with no failed files"
+" < /dev/null > "$SANDBOX/install.log" 2>&1 || fail "installer exited non-zero: $(tail -5 "$SANDBOX/install.log")"
+# stdin is /dev/null on purpose: with no terminal every prompt (e.g. the Context7 key) must
+# take its default instead of aborting the install, so later steps can rely on the links.
+# DEVKIT_ENV_FILE keeps a real key in the checkout's .env out of the sandbox and the prompt.
+grep -q "Done!" "$SANDBOX/install.log" || fail "installer did not finish without a terminal: $(tail -5 "$SANDBOX/install.log")"
+pass "installer ran without a terminal"
 
 echo
 echo "[4/9] Verify whole-directory skill symlinks"
@@ -309,13 +313,13 @@ pass "copy-mode files preserved"
 
 echo
 echo "[7/9] Idempotent re-run"
-HOME="$SANDBOX" node -e "
+HOME="$SANDBOX" DEVKIT_ENV_FILE="$SANDBOX/devkit.env" node -e "
 import('$REPO_ROOT/src/packages.js').then(async m => {
   const { installFiles } = await import('$REPO_ROOT/src/installer.js');
   const files = m.getFilesForPackages(['skills','agents'], ['claude','codex','cursor','antigravity']);
   await installFiles(files);
 });
-" > "$SANDBOX/idempotent.log" 2>&1
+" < /dev/null > "$SANDBOX/idempotent.log" 2>&1
 grep -q "Linked" "$SANDBOX/idempotent.log" && fail "second run created new symlinks (not idempotent)"
 pass "second run was a silent no-op"
 
