@@ -19,7 +19,7 @@ This skill is `main`-only. It never passes `--production` to `/merge-pr`. For pr
 
 This skill is an orchestrator. The agent executing it holds the instructions of this skill and each sub-skill in the same context. The sub-skills contain default stop-and-wait directives that **this skill explicitly overrides**. Each override is named so there is no ambiguity about which instruction governs:
 
-- **`/pr-review`** says "After presenting findings, stop and wait." Under `/afk-merge`, the orchestrator reads `Verdict` and `Re-review` programmatically from the output block and proceeds **without waiting for a human**. The sub-skill remains read-only; the override is only on the stop.
+- **`/pr-review`** says "After presenting findings, stop and wait." Under `/afk-merge`, the orchestrator reads `Verdict` and `Re-review` programmatically from the output block and proceeds **without waiting for a human**. The sub-skill stays read-only except for the one commit it may push, its own appended questions in the plan's `questions.md`; the override is only on the stop. Two of its outcomes are not stops to override: `FAIL (peer shortfall)` and `Questions file: not landed` end this run (Step 2).
 - **`/fix-pr-review`** says "STOP and wait for user decision on the pushback rows." Under `/afk-merge`, the invocation carries standing authorization "just go / do the rest" — which the sub-skill's own rules convert to `skip` for every unaddressed pushback row. No fix is applied that the sub-skill itself flagged as questionable; the `skip` outcome is safe.
 - **`/merge-pr` step 5** says "Confirm with the user: 'Merge PR #N to main?' Wait for explicit yes." Under `/afk-merge`, the invocation carries broad authorization "go" — which the sub-skill's own step-5 rule honors for non-destructive, non-production steps. That authorization was obtained upfront at the risk gate.
 
@@ -256,7 +256,7 @@ If `/pr` was not yet run (no PR existed at P1): run it now. Capture the `## PR H
 Before each `/pr-review` call, update the run-state file:
 - `step: step-2-cycle-<N>`
 - `review-verdict: pending`
-- `next-action: continue review loop — run /fix-pr-review if verdict is FAIL, or advance to Step 3 if PASS+REDUNDANT`
+- `next-action: continue review loop — run /fix-pr-review if verdict is FAIL (not FAIL (peer shortfall)), or advance to Step 3 if PASS+REDUNDANT`
 
 ```
 cycle = 0
@@ -264,7 +264,7 @@ CYCLE_CAP = 3
 fresh_pass_attempted = false
 
 loop:
-  Update run-state: step=step-2-cycle-<cycle+1>, review-verdict=pending, next-action=continue review loop — if resuming, run /fix-pr-review with standing auth if last verdict was FAIL
+  Update run-state: step=step-2-cycle-<cycle+1>, review-verdict=pending, next-action=continue review loop — if resuming, run /fix-pr-review with standing auth if last verdict was FAIL (never FAIL (peer shortfall))
   run /pr-review
   — read Verdict (PASS | FAIL | FAIL (peer shortfall)), Re-review (REDUNDANT|RECOMMENDED)
     and Questions file from its output block
@@ -273,13 +273,18 @@ loop:
 
   Hard stops, checked before anything else (no fix round, no merge):
     Verdict == FAIL (peer shortfall)
+      → Update run-state: next-action=STOPPED — peer shortfall; do not run /fix-pr-review; wait for the user
+        to repair a peer, configure review-peers or pick a tier, then re-run /pr-review
       → STOP → hand back: "Review needs <required> peers, got <live>: <peer status lines>.
         Install or repair a peer, configure review-peers, or rerun at a lower tier.
         Findings so far: <summary>." A fix round cannot meet a peer count.
     Questions file starts with "not landed"
+      → Update run-state: next-action=STOPPED — review questions not landed in <path>; wait for the user
+        to land them, then re-run /pr-review
       → STOP → hand back: "pr-review appended questions to <path> but could not commit them
         (<reason>). Land them, then resume." Never commit that file yourself: its other edits are the user's.
-    These stops hold on a resumed run too: they are not a sub-skill's stop-and-wait.
+    These stops hold on a resumed run too: they are not a sub-skill's stop-and-wait. A resumed run
+    whose next-action starts STOPPED does nothing until the user says the cause is fixed.
 
   Determine actionable:
     FAIL (without "peer shortfall")             → actionable = true

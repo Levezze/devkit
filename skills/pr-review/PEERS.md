@@ -58,7 +58,7 @@ Prints nothing for a live run. A dead run is not always silent about it, and it 
 ## agy
 
 ```bash
-cd "<worktree>" && agy -p "Perform a read-only PR review of this branch against <base> (run git diff <base>...HEAD and read touched files in full). Do NOT edit any files or run mutating commands. Apply the review rubric in <rubric>; intent sources: <intent>. Flag bugs, regressions, edge cases, architectural/test smells, and missing coverage with file:line references and severity. Begin your answer with a line 'Files reviewed:' listing every file in that diff you read. Before the verdict, give the rubric's Intent conformance and Questions blocks. End with a line 'Verdict: PASS' or 'Verdict: FAIL'." \
+cd "<worktree>" && agy -p "Perform a read-only PR review of this branch against <base> (run git diff <base>...HEAD and read touched files in full). Do NOT edit any files or run mutating commands. Apply the review rubric in <rubric>; intent sources: <intent>. Flag bugs, regressions, edge cases, architectural/test smells, and missing coverage with file:line references and severity. Begin your answer with one line: 'Files reviewed: ' then every file in that diff you read, comma-separated, as repo-relative paths exactly as git diff --name-only prints them, with no links or formatting. Before the verdict, give the rubric's Intent conformance and Questions blocks. End with a line 'Verdict: PASS' or 'Verdict: FAIL'." \
   --model gemini-4-neon-high --effort high --mode plan --sandbox --dangerously-skip-permissions \
   > "<output-file>" 2>&1
 ```
@@ -67,16 +67,18 @@ cd "<worktree>" && agy -p "Perform a read-only PR review of this branch against 
 - `agy -p` prints only its final answer, not its tool calls, so the `Files reviewed:` line is the only evidence of which checkout it read.
 
 **Live when** both hold:
-1. a line starting `Files reviewed:` names, exactly, at least one file in `git diff --name-only <base>...HEAD`;
+1. the first line starting `Files reviewed:` names at least one file in `git diff --name-only <base>...HEAD`, as that path or as a path or link ending in `/<that path>`;
 2. a line starting `Verdict: PASS` or `Verdict: FAIL` (markdown emphasis allowed) is present.
 
 ```bash
 f="<output-file>"
 grep -q -E '^[*_]*Verdict:[*_ ]*(PASS|FAIL)' "$f" || echo "dead: no verdict line"
-git -C "<worktree>" diff --name-only "<base>...HEAD" \
-  | grep -qxF -f - <(sed -n 's/^[*_]*Files reviewed:[*_]*//p' "$f" | head -1 \
-      | tr ',' '\n' | sed 's/[`*]//g; s/^ *//; s/ *$//') \
-  || echo "dead: Files reviewed names no file in the diff"
+listed=$(sed -n 's/^[*_]*Files reviewed:[*_]*//p' "$f" | head -1)
+git -C "<worktree>" diff --name-only "<base>...HEAD" | awk -v l="$listed" '
+  BEGIN { gsub(/\[[^]]*\]\(/, "", l); gsub(/[()`*]/, "", l); n = split(l, a, ",")
+          for (i = 1; i <= n; i++) { sub(/#.*/, "", a[i]); gsub(/^ +| +$/, "", a[i]) } }
+  { for (i = 1; i <= n; i++) if (a[i] == $0 || substr(a[i], length(a[i]) - length($0)) == "/" $0) { hit = 1; exit } }
+  END { if (!hit) print "dead: Files reviewed names no file in the diff" }'
 ```
 
 Prints nothing for a live run.
