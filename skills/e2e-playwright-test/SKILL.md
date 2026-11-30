@@ -37,7 +37,7 @@ Run a short `/grill-me`-style interview to populate the guide. Ask the user, one
 
 1. **Environment table** — for each of `local`, `dev`, `demo`, `prod`:
    - Client URL (e.g., `https://demo.example.com`).
-   - Dev-gate key var name + value (or whether the gate is bypassed in this env).
+   - Dev-gate key: the env var **name** only (or whether the gate is bypassed in this env). Never write its value into the guide; read it from the environment at run time.
    - API URL (often already in `.env.*` — propose the value, ask user to confirm).
 2. **Test users** — at least one email per env. Tell the user passwords stay out of the guide; the skill asks for them at run time.
 3. **Fixtures** — the records the flow creates (an account profile, an order, a project). Propose two realistic, distinct fixtures (A and B) with every field the forms ask for. User confirms or amends.
@@ -124,7 +124,7 @@ This lets the next invocation pick the next unused user via `--user <N+1>`. Thre
 
 - **Don't** write deterministic Playwright spec files alongside this skill. The whole point is LLM-piloted resilience.
 - **Don't** hard-code selectors in the guide. Use semantic descriptions ("the green Subscribe button", "the input labeled 'Full name'") and let the LLM resolve them.
-- **Don't** embed passwords or API keys in the guide. A dev-gate key that already ships in a committed `.env.*` file is fine to reference; user passwords are not.
+- **Don't** embed passwords, API keys or dev-gate values in the guide. Record variable names and resolve the values at run time.
 - **Don't** silently skip a failing step. Every ❌ stops the run and the user is notified.
 - **Don't** auto-merge drift updates without showing the user. Drift is signal — the user reviews before the guide changes.
 - **Don't** use `--record-only` to mask a real failure. If a step fails because the API broke, that's a finding, not drift.
