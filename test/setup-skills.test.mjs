@@ -211,3 +211,195 @@ test('picking implement alone brings the skills it hands off to and the resolver
 test('implement names adversarial-reviewer directly, not only through afk-merge', () => {
   assert.ok(directPrerequisites('skills/implement').includes('skills/adversarial-reviewer'));
 });
+
+// A skill can need an agent as well as a skill: /git-commit dispatches git-master (so fix-pr-review
+// and implement need it through git-commit), and pr-review's audit runs code-reviewer. Where an
+// environment has an agent target (Claude Code, Cursor) a manual pick brings the agent; where it
+// has none (Codex, Antigravity) nothing is added, and git-commit's direct-commit fallback and
+// pr-review's own audit cover the gap.
+const AGENT_NEEDS = {
+  'fix-pr-review': 'git-master',
+  'git-commit': 'git-master',
+  implement: 'git-master',
+  'pr-review': 'code-reviewer',
+};
+for (const [skill, agent] of Object.entries(AGENT_NEEDS)) {
+  test(`picking ${skill} alone brings the ${agent} agent where the environment has agents`, () => {
+    for (const [env, dir] of [['claude', '~/.claude/agents'], ['cursor', '~/.cursor/agents']]) {
+      const files = withSetupPrerequisites(getAllItems([env]).filter(item => item.src === `skills/${skill}`));
+      const found = files.filter(f => f.src === `claude/agents/${agent}.md`);
+      assert.equal(found.length, 1, `${skill} alone does not bring ${agent} for ${env}`);
+      assert.equal(found[0].dest, `${dir}/${agent}.md`);
+      assert.deepEqual(found[0].environments, [env]);
+      assert.equal(found[0].package, 'agents');
+      assert.equal(found[0].mode, 'link');
+    }
+    for (const env of ['codex', 'antigravity']) {
+      const files = withSetupPrerequisites(getAllItems([env]).filter(item => item.src === `skills/${skill}`));
+      assert.ok(!files.some(f => f.src.startsWith('claude/agents/')), `${skill} brings an agent for ${env}, which has no agent target`);
+    }
+  });
+}
+
+// The planner's shared docs live in share/planner/, installed at ~/.config/devkit/share/planner/,
+// so a skill that only reads them gets that one target, not the planner skills and setup-project.
+const PLANNER_SKILLS = ['skills/plan-implementation', 'skills/plan-feature', 'skills/write-a-prd', 'skills/prd-to-issues', 'skills/pseudocode', 'skills/setup-project'];
+const picked = (env, skill) => withSetupPrerequisites(getAllItems([env]).filter(item => item.src === `skills/${skill}`));
+
+test('the shared planner docs are their own install target', () => {
+  const target = getAllItems(['claude']).filter(i => i.src === 'share/planner');
+  assert.equal(target.length, 1);
+  assert.equal(target[0].dest, '~/.config/devkit/share/planner');
+  assert.equal(target[0].mode, 'link');
+  assert.ok(!fs.existsSync(path.join(ROOT, 'skills/plan-implementation/shared')), 'the old shared folder is still there');
+  for (const f of ['estimation', 'numbering', 'opening', 'plan-folder', 'resume', 'review-tiers', 'rounds', 'views']) {
+    assert.ok(fs.statSync(path.join(ROOT, 'share/planner', `${f}.md`)).isFile(), `share/planner/${f}.md is missing`);
+  }
+});
+
+test('picking merge-pr alone brings the shared planner docs and no planner skill or setup-project', () => {
+  for (const [env, count] of [['claude', 6], ['cursor', 6], ['codex', 5], ['antigravity', 5]]) {
+    const files = picked(env, 'merge-pr');
+    assert.deepEqual(files.map(f => f.src).sort(), [
+      'bin/devkit-config.mjs', 'share/planner', 'skills/adversarial-reviewer', 'skills/merge-pr', 'skills/pr-review',
+      ...(count === 6 ? ['claude/agents/code-reviewer.md'] : []),
+    ].sort(), env);
+    assert.equal(files.length, count, env);
+  }
+});
+
+// The shared docs run the config resolver (opening.md, plan-folder.md, views.md), so it comes too.
+test('picking pseudocode alone brings only the shared planner docs and the resolver', () => {
+  for (const env of ['claude', 'codex']) {
+    const files = picked(env, 'pseudocode');
+    assert.deepEqual(files.map(f => f.src).sort(), ['bin/devkit-config.mjs', 'share/planner', 'skills/pseudocode'], env);
+  }
+});
+
+test('write-a-prd and prd-to-issues bring the shared planner docs, not the planner', () => {
+  for (const skill of ['write-a-prd', 'prd-to-issues']) {
+    for (const env of ['claude', 'codex']) {
+      const files = picked(env, skill);
+      assert.equal(files.filter(f => f.src === 'share/planner').length, 1, `${skill} on ${env}`);
+      for (const src of PLANNER_SKILLS.filter(p => p !== `skills/${skill}` && p !== 'skills/write-a-prd')) {
+        assert.ok(!files.some(f => f.src === src), `${skill} brings ${src} on ${env}`);
+      }
+    }
+  }
+});
+
+// Each file is added once, so a cycle in the prerequisites ends the walk.
+test('every skill\'s walk ends with one copy of each file', { timeout: 10000 }, () => {
+  for (const env of ['claude', 'codex', 'cursor', 'antigravity']) {
+    for (const item of getAllItems([env]).filter(i => i.src.startsWith('skills/'))) {
+      const keys = withSetupPrerequisites([item]).map(f => `${f.src} ${f.dest}`);
+      assert.equal(new Set(keys).size, keys.length, `${item.src} on ${env}`);
+    }
+  }
+});
+
+// Every relative link in a skill or in the shared planner docs points at a file in the checkout,
+// read from the file's real directory. Templates are skipped: their links are for the plan they
+// become.
+test('relative links in skills and share/planner resolve', () => {
+  const broken = [];
+  const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => {
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) return e.name === 'templates' ? [] : walk(p);
+    return p.endsWith('.md') ? [p] : [];
+  });
+  for (const file of [...walk(path.join(ROOT, 'skills')), ...walk(path.join(ROOT, 'share'))]) {
+    const text = fs.readFileSync(file, 'utf8').replace(/```[\s\S]*?```/g, '');
+    for (const m of text.matchAll(/\]\(([^)\s]+)\)/g)) {
+      const target = m[1].split('#')[0];
+      if (!target || /^[a-z]+:/i.test(target) || target.startsWith('~') || target.startsWith('/') || target.includes('<')) continue;
+      if (!fs.existsSync(path.resolve(path.dirname(file), target))) broken.push(`${path.relative(ROOT, file)} -> ${m[1]}`);
+    }
+  }
+  assert.deepEqual(broken, []);
+});
+
+// Every file a skill reads from a sibling skill's folder (`../<skill>/...`) must come with it on a
+// manual pick, directly or transitively. A reference the skill says it can do without is listed
+// here with that fallback.
+const OPTIONAL_SIBLING_READS = {
+  // "if it isn't installed, record terms in PRD §1.12"
+  'plan-feature': ['domain-modeling'],
+};
+test('every sibling-skill file a skill reads comes with it on a manual pick', () => {
+  const skillsDir = path.join(ROOT, 'skills');
+  const markdown = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => {
+    const p = path.join(dir, e.name);
+    return e.isDirectory() ? markdown(p) : p.endsWith('.md') ? [fs.readFileSync(p, 'utf8')] : [];
+  });
+  const gaps = [];
+  for (const skill of fs.readdirSync(skillsDir)) {
+    const text = markdown(path.join(skillsDir, skill)).join('\n');
+    const reads = new Set([...text.matchAll(/\.\.\/([a-z0-9-]+)\//g)].map(m => m[1])
+      .filter(r => r !== skill && fs.existsSync(path.join(skillsDir, r))
+        && !(OPTIONAL_SIBLING_READS[skill] || []).includes(r)).map(r => `skills/${r}`));
+    if (/share\/planner\//.test(text)) reads.add('share/planner');
+    assert.doesNotMatch(text, /plan-implementation\/shared\//, `${skill} still points at the old shared folder`);
+    for (const env of ['claude', 'codex']) {
+      const files = withSetupPrerequisites(getAllItems([env]).filter(i => i.src === `skills/${skill}`));
+      for (const r of reads) if (!files.some(f => f.src === r)) gaps.push(`${skill} -> ${r} (${env})`);
+    }
+  }
+  assert.deepEqual(gaps, []);
+});
+
+// Every agent a skill names comes with it on a manual pick, in each environment that installs
+// that agent; an environment without the agent gets none, and the skill's fallback covers it.
+test('every agent a skill names comes with it wherever that agent installs', () => {
+  const agentFiles = getAllItems().filter(i => i.package === 'agents');
+  const agentNames = [...new Set(agentFiles.map(f => path.basename(f.src, '.md')))];
+  const skillsDir = path.join(ROOT, 'skills');
+  const markdown = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => {
+    const p = path.join(dir, e.name);
+    return e.isDirectory() ? markdown(p) : p.endsWith('.md') ? [fs.readFileSync(p, 'utf8')] : [];
+  });
+  const gaps = [];
+  for (const skill of fs.readdirSync(skillsDir)) {
+    const text = markdown(path.join(skillsDir, skill)).join('\n');
+    for (const agent of agentNames.filter(a => new RegExp(`(^|[^a-z-])${a}([^a-z-]|$)`).test(text))) {
+      for (const env of ['claude', 'cursor', 'codex', 'antigravity']) {
+        const target = agentFiles.find(f => f.src === `claude/agents/${agent}.md` && f.environments.includes(env));
+        const files = withSetupPrerequisites(getAllItems([env]).filter(i => i.src === `skills/${skill}`));
+        const got = files.filter(f => f.src === `claude/agents/${agent}.md`);
+        if (target && got.length !== 1) gaps.push(`${skill} -> ${agent} (${env})`);
+        if (!target && got.length) gaps.push(`${skill} brings ${agent} on ${env}, which has no target for it`);
+      }
+    }
+  }
+  assert.deepEqual(gaps, []);
+});
+
+// A skill that runs the config resolver, in its own files or in a shared doc it installs, installs
+// the resolver with it on a manual pick.
+test('every skill that runs devkit-config installs it', () => {
+  const RESOLVER = '~/.config/devkit/bin/devkit-config';
+  const markdown = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => {
+    const p = path.join(dir, e.name);
+    return e.isDirectory() ? markdown(p) : p.endsWith('.md') ? [fs.readFileSync(p, 'utf8')] : [];
+  });
+  const gaps = [];
+  for (const skill of fs.readdirSync(path.join(ROOT, 'skills'))) {
+    const files = withSetupPrerequisites(getAllItems(['claude']).filter(i => i.src === `skills/${skill}`));
+    const own = markdown(path.join(ROOT, 'skills', skill)).join('\n');
+    const shared = files.some(f => f.src === 'share/planner') ? markdown(path.join(ROOT, 'share', 'planner')).join('\n') : '';
+    if ((own + shared).includes(RESOLVER) && !files.some(f => f.src === 'bin/devkit-config.mjs')) gaps.push(skill);
+  }
+  assert.deepEqual(gaps, []);
+});
+
+// An installed skill is a symlink, so a `../` read resolves only from the skill's real directory.
+test('every skill that reads a ../ path says to resolve it with realpath', () => {
+  const gaps = [];
+  for (const skill of fs.readdirSync(path.join(ROOT, 'skills'))) {
+    const p = path.join(ROOT, 'skills', skill, 'SKILL.md');
+    if (!fs.existsSync(p)) continue;
+    const text = fs.readFileSync(p, 'utf8');
+    if (/\]\(\.\.\//.test(text.replace(/```[\s\S]*?```/g, '')) && !/realpath/.test(text)) gaps.push(skill);
+  }
+  assert.deepEqual(gaps, []);
+});

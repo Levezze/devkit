@@ -6,6 +6,7 @@ import { isolatedGitEnv } from './helpers/git-env.mjs';
 import { prFixture, runScript, pwned, shells, stepBlock } from './helpers/pr-fixture.mjs';
 
 const skill = fs.readFileSync(process.env.FIX_PR_REVIEW_SKILL || new URL('../skills/fix-pr-review/SKILL.md', import.meta.url), 'utf8');
+const gitCommit = fs.readFileSync(new URL('../skills/git-commit/SKILL.md', import.meta.url), 'utf8');
 
 const isolated = isolatedGitEnv('fix-review-home-');
 const fixtures = [];
@@ -113,6 +114,46 @@ for (const sh of shells) {
     assert.ok(!pwned(f));
   });
 
+  // Step 7 commits through git-commit's guarded fallback when git-master can't be dispatched, so
+  // the two never drift into different staging and cleanup rules. Its only block of its own is the
+  // pre-commit check, which runs before either path.
+  test(`${sh}: step 7 has no commit block of its own and names git-commit's fallback`, () => {
+    const step = skill.slice(skill.indexOf('### 7. Commit'), skill.indexOf('### 8. Push'));
+    assert.doesNotMatch(step, /git (add|commit)\b[^\n]*pathspec/, step);
+    assert.match(step, /\*Without git-master\* block/, step);
+  });
+
+  // The pre-commit check runs before git-master or the fallback, so a stray staged file or a
+  // pending merge stops the step on both paths, and git-master commits only the listed paths.
+  function precheck(sh, prepare = () => {}) {
+    const f = fixture((f) => { fs.writeFileSync(path.join(f.wt, 'b'), 'changed\n'); prepare(f); });
+    const block = stepBlock(skill, '### 7. Commit', '### 8. Push');
+    return { f, out: runScript(f, sh, 'pre.sh', block, f.wt) };
+  }
+
+  test(`${sh}: before either commit path, an unrelated staged file stops the step`, () => {
+    const { out } = precheck(sh, (f) => { fs.writeFileSync(path.join(f.wt, 'other'), 'x\n'); f.git(f.wt, 'add', 'other'); });
+    assert.match(out, /^STOP: something else is already staged/m, out);
+    assert.match(out, /^other$/m, out);
+    assert.doesNotMatch(out, /^ready to commit$/m, out);
+  });
+
+  test(`${sh}: before either commit path, a pending merge stops the step`, () => {
+    const { out } = precheck(sh, (f) => fs.writeFileSync(path.join(f.git(f.wt, 'rev-parse', '--absolute-git-dir'), 'MERGE_HEAD'), f.git(f.wt, 'rev-parse', 'HEAD') + '\n'));
+    assert.match(out, /^STOP: .*in progress.*MERGE_HEAD/m, out);
+  });
+
+  test(`${sh}: with nothing staged and no operation in progress the step may commit`, () => {
+    const { out } = precheck(sh);
+    assert.match(out, /^ready to commit$/m, out);
+  });
+
+  test(`${sh}: step 7 runs the check before both paths and limits git-master to the listed paths`, () => {
+    const step = skill.slice(skill.indexOf('### 7. Commit'), skill.indexOf('### 8. Push'));
+    assert.match(step, /before (dispatching )?`git-master` or the fallback/, step);
+    assert.match(step, /only the listed paths/, step);
+  });
+
   // The commit takes the changed files from a list file; a name starting with `"` is a C-quoted
   // pathspec to git unless the list is NUL-delimited.
   function commit(sh, names, prepare = () => {}) {
@@ -126,7 +167,7 @@ for (const sh of shells) {
     const msg = path.join(f.d, 'msg');
     fs.writeFileSync(list, names.map((n) => `${n}\n`).join(''));
     fs.writeFileSync(msg, 'fix: review round\n');
-    const block = stepBlock(skill, '### 7. Commit', '### 8. Push');
+    const block = stepBlock(gitCommit, '## Without git-master', 'Additional details:');
     const before = f.git(f.wt, 'rev-parse', 'HEAD');
     const out = runScript(f, sh, 'commit.sh', block.replaceAll('<list>', list).replaceAll('<msg>', msg), f.wt);
     return { f, out, before };
@@ -141,35 +182,9 @@ for (const sh of shells) {
     assert.ok(!pwned(f));
   });
 
-  // The list is one name per line, so a name holding a newline would be read as two names, and
-  // either half could be another file. Such a name is refused rather than split.
-  test(`${sh}: the commit stops when a changed file's name holds a newline`, () => {
-    const { f, out, before } = commit(sh, ['b'], (f) => fs.writeFileSync(path.join(f.wt, 'b\nq.txt'), 'n\n'));
-    assert.match(out, /STOP: .*newline/, out);
-    assert.equal(f.git(f.wt, 'rev-parse', 'HEAD'), before);
-  });
-
-  // The newline scan fails closed: if git status or the scan itself fails, nothing is committed.
-  test(`${sh}: the commit stops when git status fails`, () => {
-    const { f, out, before } = commit(sh, ['b'], (f) => fs.writeFileSync(path.join(f.g, '.git/worktrees', fs.readdirSync(path.join(f.g, '.git/worktrees'))[0], 'index'), 'not an index\n'));
-    assert.match(out, /STOP: /, out);
-    assert.equal(f.git(f.g, 'rev-parse', `refs/heads/${'feat/$(touch${IFS}PWNED)"x'}`), before);
-  });
-
-  test(`${sh}: the commit stops when the newline scan fails`, () => {
-    const { f, out, before } = commit(sh, ['b'], (f) => fs.writeFileSync(path.join(f.d, 'bin/tr'), '#!/bin/sh\n[ "$1" = -cd ] && exit 1\nexec /usr/bin/tr "$@"\n', { mode: 0o755 }));
-    assert.match(out, /STOP: /, out);
-    assert.equal(f.git(f.wt, 'rev-parse', 'HEAD'), before);
-  });
-
   test(`${sh}: the commit stops when something else is already staged`, () => {
     const { f, out, before } = commit(sh, ['b'], (f) => f.git(f.wt, 'add', 'other'));
     assert.match(out, /STOP: /, out);
     assert.equal(f.git(f.wt, 'rev-parse', 'HEAD'), before);
   });
 }
-
-test('the newline scan runs in the C locale, byte by byte', () => {
-  const block = stepBlock(skill, '### 7. Commit', '### 8. Push');
-  assert.match(block, /LC_ALL=C tr -cd '\\n'/);
-});
