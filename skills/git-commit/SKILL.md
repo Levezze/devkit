@@ -8,13 +8,13 @@ Use the git-master subagent to add and commit files with proper conventional com
 
 ## Branch protection
 
-NEVER commit directly to `main`, `demo`, `production` or the remote's default branch. If the current branch is one of these, STOP and ask the user to create or switch to a feature branch first. Only commit to protected branches if the user EXPLICITLY instructs you to.
+NEVER commit directly to `main`, `master`, `demo`, `production` or the remote's default branch. If the current branch is one of these, STOP and ask the user to create or switch to a feature branch first. Only commit to protected branches if the user EXPLICITLY instructs you to.
 
 ## With git-master
 
 Use it when your harness can dispatch it: in Claude Code, `git-master` appears in the Agent tool's list of agent types; in Cursor, `~/.cursor/agents/git-master.md` is installed. The git-master subagent will:
 1. Check git status and diff to understand changes
-2. **Verify current branch is NOT `main`, `demo`, or `production`** — abort if it is
+2. **Verify current branch is NOT `main`, `master`, `demo`, `production` or the remote's default branch** — abort if it is
 3. Detect project's commit convention
 4. Add relevant files to staging area
 5. Create atomic, focused commit with professional message (no watermarks)
@@ -27,28 +27,41 @@ Codex and Antigravity have no agent to dispatch, a manual install can lack it, a
 1. Read `git status --porcelain` and `git diff` to understand the changes, and `git log --oneline -10` for the project's commit convention.
 2. Pick the files that belong to this commit; never stage everything by default. Write their paths, one per line, into a new file from `mktemp` with your file-writing tool (`<list>`). A name can come from a PR, so it never goes into a command line.
 3. Write the message into another `mktemp` file (`<msg>`): conventional commit format, a subject in the project's style, and a body that explains why. No AI watermarks, `Co-Authored-By` lines for an AI, or bot attributions.
-4. Run this as one call. It stops on a protected or default branch, a detached HEAD, anything already staged, or an AI attribution in the message, and otherwise commits exactly the listed files:
+4. Run this as one call. It stops on a protected or default branch (asking origin when `origin/HEAD` is unset), a detached HEAD, anything already staged, an empty message, an AI attribution in the message, or a changed path with a newline in its name, and otherwise commits exactly the listed files. A failed commit unstages what it staged:
 
 ```bash
 LIST="<list>"; MSG="<msg>"
-BRANCH=$(git symbolic-ref --quiet --short HEAD 2>/dev/null) || BRANCH=""
-DEFAULT=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null) || DEFAULT=""
-DEFAULT=${DEFAULT#origin/}
+AI='claude|anthropic|codex|openai|chatgpt|gemini|antigravity|copilot|cursor|\[bot\]'
+BRANCH=$(git symbolic-ref --quiet HEAD 2>/dev/null) || BRANCH=""
+BRANCH=${BRANCH#refs/heads/}
+DEFAULT=$(git symbolic-ref --quiet refs/remotes/origin/HEAD 2>/dev/null) || DEFAULT=""
+DEFAULT=${DEFAULT#refs/remotes/origin/}
+if [ -z "$DEFAULT" ] && git remote get-url origin >/dev/null 2>&1; then
+  DEFAULT=$(git ls-remote --symref origin HEAD 2>/dev/null | awk '$1 == "ref:" && $3 == "HEAD" { sub("^refs/heads/", "", $2); print $2 }')
+  [ -n "$DEFAULT" ] || DEFAULT="?"
+fi
 if [ -z "$BRANCH" ]; then echo "STOP: detached HEAD, not on a branch"
-elif [ "$BRANCH" = main ] || [ "$BRANCH" = demo ] || [ "$BRANCH" = production ] || [ "$BRANCH" = "$DEFAULT" ]; then
+elif [ "$BRANCH" = main ] || [ "$BRANCH" = master ] || [ "$BRANCH" = demo ] || [ "$BRANCH" = production ] || [ "$BRANCH" = "$DEFAULT" ]; then
   printf 'STOP: %s is protected; switch to a feature branch\n' "$BRANCH"
+elif [ "$DEFAULT" = "?" ]; then echo "STOP: origin's default branch is unknown: no origin/HEAD, and the remote didn't answer"
 elif [ -n "$(git diff --cached --name-only)" ]; then echo "STOP: something else is already staged:"; git diff --cached --name-only
-elif grep -qiE '^co-authored-by:.*(claude|anthropic|codex|openai|chatgpt|gemini|copilot|cursor|\[bot\])|^[^a-z]*generated (with|by) .*(claude|codex|chatgpt|gemini|copilot)' "$MSG"; then
+elif [ ! -s "$MSG" ]; then echo "STOP: the message is empty"
+elif grep -qiE "^co-authored-by:.*($AI)|^[^a-z]*generated (with|by) .*($AI)" "$MSG"; then
   echo "STOP: the message carries an AI attribution; remove it"
 elif [ ! -s "$LIST" ]; then echo "nothing to commit"
+elif [ "$(git ls-files -z --modified --deleted --others --exclude-standard | tr -cd '\n' | wc -c)" -gt 0 ]; then
+  echo "STOP: a changed path has a newline in its name, which the list can't hold; ask the user"
 else
   tr '\n' '\0' < "$LIST" > "$LIST.nul" &&
   GIT_LITERAL_PATHSPECS=1 git add --pathspec-from-file="$LIST.nul" --pathspec-file-nul &&
-  GIT_LITERAL_PATHSPECS=1 git commit -q --pathspec-from-file="$LIST.nul" --pathspec-file-nul -F "$MSG" &&
-  git log --oneline -1
+  if GIT_LITERAL_PATHSPECS=1 git commit -q --pathspec-from-file="$LIST.nul" --pathspec-file-nul -F "$MSG"; then
+    git log --oneline -1
+  else
+    git reset -q; echo "STOP: git commit failed; nothing is left staged"
+  fi
 fi
 ```
 
-A `STOP` on a branch → ask the user, as **Branch protection** says. A `STOP` on staged files → ask the user about what was staged. `nothing to commit` → report it and make no empty commit.
+A `STOP` on a branch, or on an unknown default branch → ask the user, as **Branch protection** says. A `STOP` on staged files or a newline in a path → ask the user about them. An empty message → write it and run the block again. A failed commit → read git's error above it (a hook, usually), fix the cause and run the block again. `nothing to commit` → report it and make no empty commit.
 
 Additional details: $ARGUMENTS
