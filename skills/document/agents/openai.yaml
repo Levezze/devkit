@@ -1,6 +1,6 @@
 interface:
   display_name: "Document"
-  short_description: "Create technical documentation using the documentation-scholar subagent."
-  default_prompt: "Use the /document skill: Create technical documentation using the documentation-scholar subagent."
+  short_description: "Retired: folded into implement and pr-review."
+  default_prompt: "Use the /document skill: Retired: folded into implement and pr-review."
 policy:
   allow_implicit_invocation: false

@@ -71,8 +71,8 @@ If you prefer to configure MCP servers manually, add them to `~/.mcp.json`:
 |---------|-------------|
 | /git-commit | Add and commit with conventional format |
 | /pr | Generate PR descriptions |
-| /review-code | Code quality review |
-| /document | Generate documentation |
+| /adversarial-reviewer | Hostile review of a diff, PR or plan |
+| /documentation-pass | Audit and update docs |
 | /ask | Custom ask command |
 
 ## Troubleshooting

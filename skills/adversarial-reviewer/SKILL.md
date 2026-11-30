@@ -50,6 +50,10 @@ The review is done when every rule has been applied to every touched file and ev
 - A deviation from a recorded decision, or a choice no decision covers. Unrecorded choices go under Questions, each marked blocker or not.
 - Scope beyond the PRD or design doc, or scope the plan marks as date-gated (in scope, but not before a date).
 - The PR description claims something the diff doesn't do. Trust the diff.
+- **Intent section.** A PR body with a `Questions file:` line was written by `/implement`, and must carry `## How this meets your intent`: one line per `US-n` the slice carries and per `D-n` the change touches (plan-less: per thing the user asked for). The section missing, a story or decision it skips, or a line the diff or the plan contradicts is a finding. A story whose units are all listed under `## Not built` and backed (see **Output**) may be left out: that is not a skip. Judge the section against an independent statement of the request: the plan, an issue the PR closes, or a `## Request` block in the intent file. With none of those (a plan-less fix whose request lived only in chat), still check each line against the diff, and report `unverified (no independent request)`, which is not a finding by itself.
+- **Docs drift.** The diff changes behaviour (a command, flag, default, file, output or skill step) that README, `docs/`, a skill's text, `CLAUDE.md` or `AGENTS.md` describes, and the diff leaves that text stale. Cite the stale line. The `Docs:` line covers the drift only when it names that doc as updated (and the diff does update it), or gives a concrete reason it is out of scope for this PR. A line that says "deferred", "follow-up" or "no impact" against a doc that really is stale covers nothing: it is still a finding. A bare `Docs: no impact` passes when no doc is stale.
+
+The intent-section and docs-drift findings are Smells (fix or justify). Record the outcome in the Intent conformance block's `Intent section:` and `Docs:` lines.
 
 ### Patch smell
 A test was modified alongside the code it covers.
@@ -115,6 +119,8 @@ Intent conformance:
 - US-1 — met | broken | not addressed | deferred (<reason>) — <evidence>
 - …
 - Unrecorded deviations: <each choice no D-n covers, or "none">
+- Intent section: matches | missing | skips <US-n or D-n> | contradicts <US-n or D-n> | unverified (no independent request) | n/a (no `Questions file:` line, or not a PR)
+- Docs: covered | drift: <file:line> | n/a (not a PR)
 (With no user stories: "no user stories; judged against <the PR description | the issue>.")
 
 Questions:

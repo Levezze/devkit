@@ -317,6 +317,17 @@ private: https://notion.so/
 
 A link no rule matches stays in `links.local.md`, and the planner asks: commit it, keep it local, or add a rule. A rule names a workspace, so it belongs only in your user or local file.
 
+### GitHub tracking mode (optional)
+
+Setting `tracking` to GitHub as project management (an issue per slice on a project board) turns on Matt Pocock's GitHub flow. Two skills from [Matt Pocock's skills collection](https://github.com/mattpocock/skills) belong to it:
+
+- `/triage`, adapted from Matt Pocock's: moves issues and external PRs through triage labels (`needs-triage`, `ready-for-agent`, …) and writes agent-ready briefs. devkit's changes: when it grills a request without a Skill tool, it reads `grilling` and `domain-modeling` from devkit's `skills/` directory, and it updates the glossary in `GLOSSARY.md` (or a legacy `CONTEXT.md`). It expects the label mapping that his `/setup-matt-pocock-skills` writes; with any other `tracking` value you won't need it.
+- `wayfinder`, not vendored: Matt Pocock's skill for work too big for one session, which charts it as decision tickets on the tracker. Install it from https://github.com/mattpocock/skills. `/plan-feature`'s XL mode covers the same ground in the local plan folder.
+
+### PR body checks
+
+`/implement` writes two things into every PR body: a **How this meets your intent** section, one line per user story the slice carries and per decision the change touches, and a `Docs:` line naming the docs it updated or saying there was no impact. `/pr-review` checks both. On a PR `/implement` opened (its body has a `Questions file:` line), a missing intent section, one that skips a story or decision, or one the diff or the plan contradicts, is a finding; a story deferred under `## Not built` may be left out. With no plan, issue or recorded request to check against, the section is reported `unverified`, which doesn't fail the review. On any PR, docs drift is a finding: the diff changes behaviour that the README, `docs/`, a skill's text or `CLAUDE.md` / `AGENTS.md` describes and leaves that text stale. The `Docs:` line covers it only by naming the doc as updated or giving a concrete reason it is out of scope; a bare `Docs: no impact` passes when no doc is stale.
+
 ### Review questions
 
 Every question a review raises is marked a blocker or not. A blocker is a question without whose answer the reviewer can't tell whether the change meets your intent, a user story or an acceptance criterion; it fails the review until you answer it. Everything else (polish, follow-ups, small calls) is listed in the review (the PR comment names it only by id and a neutral summary), doesn't hold the merge, and `merge-pr` asks you about it after the merge. `implement` and `fix-pr-review` record the questions where the plan keeps its open questions: README §0.6 in a planner plan, else `questions.md`.
@@ -348,14 +359,12 @@ The reviewer then picks the option it judges best, records it under the question
 | `/ask` | Answer questions without writing code |
 | `/ddd` | Design-Driven Development visual verification for UI work |
 | `/delegate-build` | Plan and review at high effort while a low-effort coder implements (Claude Code only) |
-| `/document` | Generate technical documentation via `documentation-scholar` |
 | `/documentation-pass` | Audit and update docs after meaningful codebase change |
 | `/domain-modeling` | Build and sharpen a project's glossary and ADRs |
 | `/e2e-playwright-test` | Run an LLM-guided Playwright smoke test |
-| `/evaluate` | Review an implementation and quiz the tradeoffs |
 | `/fix-pr-review` | Reconcile external PR reviews with your own review and apply warranted fixes |
 | `/git-commit` | Stage and commit changes with conventional commit messages |
-| `/grill-me` | Stress-test a plan through a structured interview |
+| `/grilling` | Stress-test a plan through a structured interview |
 | `/grill-with-docs` | Grill a plan while recording ADRs and a glossary (runs `grilling` + `domain-modeling`) |
 | `/handoff` | Write a handoff document for another team, repo, or agent |
 | `/implement` | Build a designed slice, or a tiny fix, up to an open PR; with `--afk`, hand it to `/afk-merge` |
@@ -366,13 +375,19 @@ The reviewer then picks the option it judges best, records it under the question
 | `/pr-review` | Run a diligent end-of-cycle PR review |
 | `/prd-to-issues` | Break a PRD into vertical-slice issues, published where `publish` says |
 | `/pseudocode` | Walk a planned change as pseudocode per unit, then ask what it exposes |
-| `/review-code` | Review code quality and testing risk |
 | `/setup-devkit` | Interview you and write your machine-wide workflow config |
 | `/setup-project` | Interview you and write this repo's workflow config, shared or personal |
 | `/sync-skills` | Audit and repair Claude Code, Codex, Cursor, and Antigravity skill synchronization |
 | `/tdd` | Build with a red-green-refactor loop |
-| `/ubiquitous-language` | Extract a DDD-style domain glossary |
+| `/teach` | Teach you a topic over several sessions, inside this workspace |
+| `/to-questionnaire` | Turn a decision you can't answer alone into a questionnaire for someone else |
+| `/triage` | Triage issues and external PRs on GitHub (see [GitHub tracking mode](#github-tracking-mode-optional)) |
+| `/wait-what` | Ask the agent to re-pitch a message that didn't land |
 | `/write-a-prd` | Interview, explore, and write a PRD, published where `publish` says |
+
+`/ask`, `/teach`, `/to-questionnaire`, `/wait-what` and `/triage` run only when you type them; the agent never picks them on its own.
+
+Retired skills stay as stubs that point to their replacement and never load on their own: `/grill-me` → `/grilling`, `/ubiquitous-language` → `/domain-modeling`, `/review-code` → `/adversarial-reviewer`, and `/evaluate` and `/document` → the intent section and the docs step of `/implement`, which `/pr-review` checks.
 
 ## Updating
 
@@ -387,6 +402,8 @@ node install.js     # AI coding config only
 Choose "Overwrite all remaining" if you want the installer to refresh every managed file. Instruction files are not part of that prompt: their devkit sections are refreshed in place. The one question they can raise is the symlink prompt, for a file that links elsewhere (see [Instruction Files](#instruction-files)).
 
 `git pull` alone updates skills, since they are symlinks, but a file the installer newly places (such as `~/.config/devkit/share/workflow-setup.md`, which `/setup-devkit` and `/setup-project` read, or `~/.config/devkit/bin/devkit-section`, which `/setup-project` runs) appears only after `node install.js` with its skills: choose Full, or Categories with Skills selected. In Manual mode, picking either setup skill brings the resolver and that file along. The workflow section in your instruction files is a copy, so a change to it reaches them only when `node install.js` runs again.
+
+A skill devkit removes leaves a dangling link in each environment it was installed to (`wayfinder`, for example, which devkit no longer vendors). `/sync-skills` reports it as "installed skill is not present in devkit/skills"; delete the link, or install the upstream skill in its place.
 
 ## Testing The Installer
 
@@ -450,10 +467,9 @@ Cursor auto-install is currently macOS-only through Homebrew Cask. On Linux or W
 
 Some skills were adapted from [Matt Pocock's skills collection](https://github.com/mattpocock/skills) under the MIT license (notice in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)), including:
 
-- `/grill-me`
 - `/write-a-prd`
 - `/prd-to-issues`
-- `/ubiquitous-language`
+- `/triage` (adapted: reads `grilling` and `domain-modeling` from devkit's `skills/` directory and writes `GLOSSARY.md`)
 - `/improve-codebase-architecture`
 - `/tdd`
 - `/grilling`

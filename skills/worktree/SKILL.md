@@ -12,7 +12,7 @@ Enter an isolated git worktree on an auto-named branch for the current session.
 
 Invoke when:
 - The user explicitly types `/worktree` or `/worktree <arg>`.
-- The agent determines that isolating the current task in a worktree is the right call — e.g. after a `/grill-me` or `/write-a-prd` session that produced a clear feature scope, at the start of a non-trivial implementation, or when the user asks to start a feature without specifying isolation.
+- The agent determines that isolating the current task in a worktree is the right call — e.g. after a `/grilling` or `/write-a-prd` session that produced a clear feature scope, at the start of a non-trivial implementation, or when the user asks to start a feature without specifying isolation.
 
 In all cases, run this skill's full flow (pre-flight + naming + confirm). Do NOT call `EnterWorktree` directly outside this flow — branch naming discipline matters and ad-hoc invocation skips it.
 
@@ -47,7 +47,7 @@ Scan the current conversation in priority order. Stop at the first hit.
 
 1. **Explicit issue number** — if the user mentioned `#N` or `issue N`, form `feat/slice-<S>-<topic>` when a slice number S is also present, or `feat/issue-<N>-<topic>` otherwise. Topic = issue title if mentioned, else the most-discussed noun in the session.
 2. **Recent `/handoff` output** — if a handoff slug was produced in this session, read `/tmp/handoff-<slug>.md`. Branch = `feat/<slug>` for change-in-flight handoffs, `chore/<slug>` for coordination-only ones.
-3. **Recent `/grill-me` or `/write-a-prd` session** — pull the topic from the PRD title or grill subject.
+3. **Recent `/grilling` or `/write-a-prd` session** — pull the topic from the PRD title or grill subject.
 4. **Conversation topic** — if the user has discussed a single coherent feature over multiple turns, infer `feat/<topic-from-turns>`.
 5. **Fallback** — none of the above yielded a confident name. Use `AskUserQuestion` with 2–3 suggested names (based on partial signals) plus an "other" path.
 

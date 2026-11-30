@@ -1,6 +1,6 @@
 interface:
   display_name: "Grill Me"
-  short_description: "A relentless interview to sharpen a plan or design."
-  default_prompt: "Use the /grill-me skill: A relentless interview to sharpen a plan or design."
+  short_description: "Retired: replaced by grilling."
+  default_prompt: "Use the /grill-me skill: Retired: replaced by grilling."
 policy:
   allow_implicit_invocation: false

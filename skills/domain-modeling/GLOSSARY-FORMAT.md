@@ -56,7 +56,7 @@ The skill infers which structure applies:
 
 - If `GLOSSARY-MAP.md` exists, read it to find contexts
 - If only a root `GLOSSARY.md` exists, single context
-- If neither exists but a legacy `CONTEXT-MAP.md`, `CONTEXT.md` or `UBIQUITOUS_LANGUAGE.md` (written by `/ubiquitous-language`) does, use that file in place of the `GLOSSARY` one; don't create a second glossary beside it
+- If neither exists but a legacy `CONTEXT-MAP.md`, `CONTEXT.md` or `UBIQUITOUS_LANGUAGE.md` (written by the retired `/ubiquitous-language`) does, use that file in place of the `GLOSSARY` one; don't create a second glossary beside it
 - If none of these exist, create a root `GLOSSARY.md` lazily when the first term is resolved
 
 When multiple contexts exist, infer which one the current topic relates to. If unclear, ask.

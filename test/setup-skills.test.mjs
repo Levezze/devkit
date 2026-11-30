@@ -135,6 +135,33 @@ test('picking a review skill alone also installs the resolver, and pr-review its
   assert.match(rubric[0].dest, /\.codex\/skills/);
 });
 
+// The planners read their shared procedure, the resolver and the skills they call from sibling
+// folders, so a manual pick of either brings them for the same environment.
+const PLANNER_NEEDS = {
+  'plan-implementation': ['bin/devkit-config.mjs', 'skills/write-a-prd', 'skills/prd-to-issues', 'skills/pseudocode', 'skills/setup-project'],
+  'plan-feature': ['skills/plan-implementation', 'bin/devkit-config.mjs', 'skills/grilling', 'skills/write-a-prd', 'skills/prd-to-issues', 'skills/pseudocode'],
+};
+// A retired skill's stub sends the user to the skills that replaced it, so those come with it.
+const STUB_NEEDS = {
+  'grill-me': ['skills/grilling'],
+  'ubiquitous-language': ['skills/domain-modeling'],
+  'review-code': ['skills/adversarial-reviewer', 'bin/devkit-config.mjs'],
+  evaluate: ['skills/implement', 'skills/pr-review'],
+  document: ['skills/implement', 'skills/pr-review', 'skills/documentation-pass'],
+};
+for (const [skill, needs] of Object.entries({ ...PLANNER_NEEDS, ...STUB_NEEDS })) {
+  test(`picking ${skill} alone brings ${needs.join(', ')}`, () => {
+    for (const env of ['claude', 'codex', 'cursor', 'antigravity']) {
+      const files = withSetupPrerequisites(getAllItems([env]).filter(item => item.src === `skills/${skill}`));
+      for (const src of needs) {
+        const found = files.filter(f => f.src === src);
+        assert.equal(found.length, 1, `${skill} alone does not bring ${src} for ${env}`);
+        if (src.startsWith('skills/')) assert.deepEqual(found[0].environments, [env]);
+      }
+    }
+  });
+}
+
 test('picking merge-pr alone brings pr-review and, through it, the resolver and rubric', () => {
   const files = withSetupPrerequisites(getAllItems(['claude']).filter(item => item.src === 'skills/merge-pr'));
   for (const src of ['skills/pr-review', 'bin/devkit-config.mjs', 'skills/adversarial-reviewer']) {

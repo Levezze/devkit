@@ -41,4 +41,4 @@ Docs: updated <files> | Docs: no impact
 
 **Slice issue.** Name it only as a same-repository `#<n>`, or as a URL that a `share:` rule of `devkit-config links` clears ([`plan-folder.md`](../plan-implementation/shared/plan-folder.md)). Otherwise leave the link out and write `slice issue kept private`.
 
-**`Docs:`** names the files §4 updated, or says `Docs: no impact`.
+**`Docs:`** names the files §4 updated, or says `Docs: no impact`. A reason is optional when no doc is stale; a doc that is stale and left alone needs a concrete reason it is out of scope, or the review reports docs drift.

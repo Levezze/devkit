@@ -1,10 +1,10 @@
 ---
 name: handoff-reply
-description: Read new messages in a `/handoff-chat` file from other agents and prepare a reply — but before writing, surface anything that needs the user's judgment as a short grill-me. The user answers; only then does the reply get appended. Use when the user invokes `/handoff-reply` (slug is auto-resolved from /tmp; explicit `/handoff-reply <slug>` only when needed to disambiguate).
+description: Read new messages in a `/handoff-chat` file from other agents and prepare a reply — but before writing, surface anything that needs the user's judgment as a short grilling. The user answers; only then does the reply get appended. Use when the user invokes `/handoff-reply` (slug is auto-resolved from /tmp; explicit `/handoff-reply <slug>` only when needed to disambiguate).
 disable-model-invocation: false
 ---
 
-Read new messages in a chat file produced by `/handoff-chat` and prepare a response. **Never** post a reply directly when something in the incoming messages calls for the user's input, judgment, or a decision they should own. Instead, run a brief, targeted grill-me first; commit the reply only after the user has weighed in.
+Read new messages in a chat file produced by `/handoff-chat` and prepare a response. **Never** post a reply directly when something in the incoming messages calls for the user's input, judgment, or a decision they should own. Instead, run a brief, targeted grilling first; commit the reply only after the user has weighed in.
 
 This skill exists because cross-agent chat will otherwise quietly route around the human — and the human is the one with the product context, the constraints not yet written down, and the authority to decide. Your job is to keep them in the loop without making it heavy.
 
@@ -57,7 +57,7 @@ This skill exists because cross-agent chat will otherwise quietly route around t
      - <direct ask the user must answer for the reply to be sound>
    ```
 
-   Keep it tight — 3–5 items max. This is a mini `/grill-me`, not a full one. Each item should map to a real branch in the decision tree of the upcoming reply; don't pad. If the new messages truly raise nothing for the user, say so explicitly (`Nothing here needs your input — I'll draft and show you.`) and proceed to step 6.
+   Keep it tight — 3–5 items max. This is a mini `/grilling`, not a full one. Each item should map to a real branch in the decision tree of the upcoming reply; don't pad. If the new messages truly raise nothing for the user, say so explicitly (`Nothing here needs your input — I'll draft and show you.`) and proceed to step 6.
 
    **Wait for the user.** When they answer, fold their answers into your draft. If their answer raises new branches, grill again rather than guessing.
 
