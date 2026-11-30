@@ -244,11 +244,13 @@ Two kinds of file stay out of git: `.devkit/workflow.local.md`, and context maps
 | `/ddd` | Design-Driven Development visual verification for UI work |
 | `/document` | Generate technical documentation via `documentation-scholar` |
 | `/documentation-pass` | Audit and update docs after meaningful codebase change |
+| `/domain-modeling` | Build and sharpen a project's glossary and ADRs |
 | `/e2e-playwright-test` | Run an LLM-guided Playwright smoke test |
 | `/evaluate` | Review an implementation and quiz the tradeoffs |
 | `/fix-pr-review` | Reconcile external PR reviews with your own review and apply warranted fixes |
 | `/git-commit` | Stage and commit changes with conventional commit messages |
 | `/grill-me` | Stress-test a plan through a structured interview |
+| `/grill-with-docs` | Grill a plan while recording ADRs and a glossary (runs `grilling` + `domain-modeling`) |
 | `/handoff` | Write a handoff document for another team, repo, or agent |
 | `/improve-codebase-architecture` | Find module-deepening architecture improvements |
 | `/pr` | Create a clean pull request description and PR |
@@ -335,7 +337,7 @@ Cursor auto-install is currently macOS-only through Homebrew Cask. On Linux or W
 
 ## Credits
 
-Some skills were adapted from [Matt Pocock's skills collection](https://github.com/mattpocock/skills) under the MIT license, including:
+Some skills were adapted from [Matt Pocock's skills collection](https://github.com/mattpocock/skills) under the MIT license (notice in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)), including:
 
 - `/grill-me`
 - `/write-a-prd`
@@ -343,6 +345,9 @@ Some skills were adapted from [Matt Pocock's skills collection](https://github.c
 - `/ubiquitous-language`
 - `/improve-codebase-architecture`
 - `/tdd`
+- `/grilling`
+- `/grill-with-docs`
+- `/domain-modeling`
 
 ## License
 
