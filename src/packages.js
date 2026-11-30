@@ -61,6 +61,7 @@ export const packages = {
       { src: 'claude/agents/documentation-scholar.md', dest: '~/.claude/agents/documentation-scholar.md', name: 'Claude documentation-scholar', environments: ['claude'] },
       { src: 'claude/agents/api-planner.md', dest: '~/.claude/agents/api-planner.md', name: 'Claude api-planner', environments: ['claude'] },
       { src: 'claude/agents/senior-interviewer.md', dest: '~/.claude/agents/senior-interviewer.md', name: 'Claude senior-interviewer', environments: ['claude'] },
+      { src: 'claude/agents/low-effort-coder.md', dest: '~/.claude/agents/low-effort-coder.md', name: 'Claude low-effort-coder', environments: ['claude'] },
       { src: 'claude/agents/git-master.md', dest: '~/.cursor/agents/git-master.md', name: 'Cursor git-master', environments: ['cursor'] },
       { src: 'claude/agents/code-reviewer.md', dest: '~/.cursor/agents/code-reviewer.md', name: 'Cursor code-reviewer', environments: ['cursor'] },
       { src: 'claude/agents/testing-wizard.md', dest: '~/.cursor/agents/testing-wizard.md', name: 'Cursor testing-wizard', environments: ['cursor'] },

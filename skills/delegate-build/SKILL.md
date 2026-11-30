@@ -105,8 +105,8 @@ return; implement the general case") rather than re-explaining the whole task.
 ## Step 5 — Finish
 
 Once chunks pass review and the full verification is green **by your own run**, commit via the
-`git-commit` skill / `git-master` (the coder never commits). Then the usual gates — `pnpm build`,
-full test/e2e per the project's rules — before declaring done.
+`git-commit` skill / `git-master` (the coder never commits). Then the usual gates — the project's
+build, full test/e2e per its rules — before declaring done.
 
 ## Anti-patterns
 
