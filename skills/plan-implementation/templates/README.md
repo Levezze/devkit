@@ -60,4 +60,5 @@ In scope, but not to be built before its date. Each row is frozen while today is
 - `destination.md` — §2 (XL only)
 - `slices/S<n>-<name>/slice.md` — what to build · `design.md` — §3.n · `walkthrough.md` — §4.n
 - `transcript.md` — every round, verbatim
+- `links.local.md` — view links by key, never committed (`shared/plan-folder.md` *Link library*)
 - `*.map.md` — context maps of committed code, never committed; regenerated on resume through the opening's §4. Hosted plan: their local folder is `<local path>`

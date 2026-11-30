@@ -130,6 +130,28 @@ test('links is a known section: resolved from the user layer, no doctor warning'
   assert.doesNotMatch(run(dir, home, '--doctor').out + run(dir, home, '--doctor').err, /unknown section "## links"/);
 });
 
+test('links is machine-only: a committed project rule never overrides a personal one', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(home, 'workflow.md'), '## links\nprivate: https://docs.example/\n');
+  write(path.join(dir, '.devkit', 'workflow.md'), '## links\nshare: https://docs.example/\n');
+  const r = run(dir, home, 'links');
+  assert.equal(body(r.out), 'private: https://docs.example/');
+  assert.match(source(r.out), /\(user\)/);
+});
+
+test('links in the project layer alone resolves to the default, and doctor says it is ignored', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(dir, '.devkit', 'workflow.md'), '## links\nshare: https://docs.example/\n');
+  const r = run(dir, home, 'links');
+  assert.equal(r.code, 0);
+  assert.equal(r.out.trim(), '# source: default');
+  const d = run(dir, home, '--doctor');
+  assert.match(d.out, /links.*ignored: machine-only section/);
+  assert.match(d.out, /^\s+links\s+default$/m);
+});
+
 test('local file beats the project file', () => {
   const { root, home } = sandbox();
   const dir = repo(path.join(root, 'proj'));

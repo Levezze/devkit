@@ -10,7 +10,7 @@ Break a PRD into independently-grabbable issues using vertical slices (tracer bu
 Two modes:
 
 - **Standalone** (the default): steps 1–6.
-- **From a plan**: the slices are already approved as `slice.md` files (all of them, or the ones the caller names). Skip the interview: steps 5–6 only. `plan-feature` and `plan-implementation` call this mode. When the folder has a README, only slices in its §0.3 **Now** bucket are published; name any others as skipped.
+- **From a plan**: the slices are already approved as `slice.md` files (all of them, or the ones the caller names). Skip the interview: steps 5–6 only. `plan-feature` and `plan-implementation` call this mode. When the folder has a README, only slices in its §0.3 **Now** bucket that are not `dropped` are published; name any others as skipped.
 
 Each `../<skill>/` path is relative to this skill's real directory: resolve it with `realpath` first (an installed skill is a symlink into the devkit checkout).
 

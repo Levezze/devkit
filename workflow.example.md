@@ -16,7 +16,7 @@ Where to put a copy of this file (first match wins, per section):
 
 Rules:
 
-- Only the five `##` headings below are read. Anything else, including this preamble, is ignored, and a misspelled heading is warned about.
+- Only the six `##` headings below are read. Anything else, including this preamble, is ignored, and a misspelled heading is warned about.
 - A section is replaced whole, never merged. If the project defines `review-rules`, your user-level `review-rules` is not read at all.
 - Leave a section out to fall through to the next layer. Write `none` as its whole body to switch it off and stop the fall-through.
 - Write each section as instructions to an agent. Name the tool, the place, and what to create there.
@@ -39,6 +39,14 @@ none
 
 When planning finishes, create one GitHub issue for the PRD and one per slice with `gh`.
 Each issue links back to its section in the plan folder; the plan folder stays the source.
+
+## links
+
+User or personal file only: the resolver ignores this section in the committed project file.
+One rule per line; the longest prefix wins, and a link no rule matches stays in the plan's links.local.md until you decide.
+
+share: https://docs.example/<team-wiki>/
+private: https://docs.example/
 
 ## review-peers
 

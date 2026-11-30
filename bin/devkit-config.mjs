@@ -14,6 +14,7 @@
 //   5. nothing → "# source: default": the skill uses its own default
 //
 // A section whose body is `none` stops the fall-through (opt out of a lower layer).
+// A machine-only section (`links`) skips the project layer: a committed file never decides it.
 // Exit codes: 0 resolved (including default), 1 doctor found problems, 2 usage or read error.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -26,6 +27,8 @@ export const LOCAL_MARKER = 'devkit:local';
 const MARKER_LINE = /^\s*<!--\s*devkit:local\b.*-->\s*$/;
 const LOCAL_FILE = 'workflow.local.md';
 const PROJECT_FILE = 'workflow.md';
+const MACHINE_ONLY = new Set(['links']);
+const skipped = (layer, name) => MACHINE_ONLY.has(name) && layer.label === 'project';
 
 function configHome() {
   if (process.env.DEVKIT_CONFIG_HOME) return process.env.DEVKIT_CONFIG_HOME;
@@ -183,6 +186,7 @@ export function loadLayers(cwd) {
 
 export function resolve(loaded, name) {
   for (const layer of loaded) {
+    if (skipped(layer, name)) continue;
     const content = layer.sections.get(name);
     if (content) return { layer, content };
   }
@@ -195,6 +199,7 @@ function printSection(cwd, name) {
   const { project, layers: list } = layers(cwd);
   if (project.mainUnknown) process.stderr.write(`devkit-config: ${MAIN_UNKNOWN}\n`);
   for (const layer of list) {
+    if (skipped(layer, name)) continue;
     const read = readLayer(layer);
     if (!read) continue;
     for (const w of read.warnings) process.stderr.write(`devkit-config: ${read.file}: ${w}\n`);
@@ -281,6 +286,9 @@ function doctor(cwd) {
   }
 
   for (const layer of loaded) for (const w of layer.warnings) notes.push(`${layer.file}: ${w}`);
+  for (const layer of loaded) for (const name of MACHINE_ONLY) {
+    if (skipped(layer, name) && layer.sections.has(name)) notes.push(`${layer.file}: "## ${name}" ignored: machine-only section`);
+  }
   if (project.mainUnknown) notes.push(MAIN_UNKNOWN);
 
   if (project.isGit) {
