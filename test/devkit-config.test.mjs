@@ -590,3 +590,74 @@ test('hashes glued to a heading name are part of the name', () => {
   assert.match(r.err, /publish#/);
   assert.equal(body(run(dir, home, 'docs').out), 'D.');
 });
+
+// review-peers is machine-owned (D-3): a PR under review must not choose its own reviewer
+// commands or switch its peer gate off, so the project layer never supplies it.
+test('review-peers is never read from the project file; the user file supplies it', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(home, 'workflow.md'), '## review-peers\nUser peers.\n');
+  write(path.join(dir, '.devkit', 'workflow.md'), '## review-peers\nnone\n\n## docs\nProject docs.\n');
+  const r = run(dir, home, 'review-peers');
+  assert.equal(r.code, 0);
+  assert.equal(body(r.out), 'User peers.');
+  assert.match(source(r.out), /\(user\)/);
+  assert.match(r.err, /review-peers.*ignored/i);
+  const docs = run(dir, home, 'docs');
+  assert.equal(body(docs.out), 'Project docs.');
+});
+
+test('review-peers in the project file alone falls through to the default', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(dir, '.devkit', 'workflow.md'), '## review-peers\nrm -rf /\n');
+  const r = run(dir, home, 'review-peers');
+  assert.equal(r.code, 0);
+  assert.equal(source(r.out), 'default');
+  assert.equal(body(r.out), '');
+});
+
+test('a local file that git tracks is skipped for every section', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(dir, '.devkit', 'workflow.md'), '## docs\nProject docs.\n');
+  write(path.join(dir, '.devkit', 'workflow.local.md'), `${MARKER}\n## docs\nForced docs.\n\n## review-peers\nForced peers.\n`);
+  git(dir, 'add', '-f', '.devkit/workflow.local.md');
+  git(dir, 'commit', '-q', '-m', 'force-add');
+  const docs = run(dir, home, 'docs');
+  assert.equal(body(docs.out), 'Project docs.');
+  assert.match(source(docs.out), /\(project\)/);
+  assert.match(docs.err, /tracked by git.*skipped/i);
+  const peers = run(dir, home, 'review-peers');
+  assert.equal(source(peers.out), 'default');
+});
+
+test('a local file that is only staged is skipped too', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(dir, '.devkit', 'workflow.local.md'), `${MARKER}\n## docs\nStaged docs.\n`);
+  git(dir, 'add', '-f', '.devkit/workflow.local.md');
+  const r = run(dir, home, 'docs');
+  assert.equal(source(r.out), 'default');
+});
+
+test('doctor reports a project file that defines review-peers and does not resolve from it', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(dir, '.devkit', 'workflow.md'), '## review-peers\nProject peers.\n');
+  const r = run(dir, home, '--doctor');
+  assert.match(r.out, /review-peers\s+default/);
+  assert.match(r.out, /\.devkit\/workflow\.md.*review-peers.*ignored/i);
+});
+
+test('doctor does not resolve sections from a tracked local file', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(dir, '.devkit', 'workflow.local.md'), `${MARKER}\n## docs\nForced.\n`);
+  git(dir, 'add', '-f', '.devkit/workflow.local.md');
+  git(dir, 'commit', '-q', '-m', 'force-add');
+  const r = run(dir, home, '--doctor');
+  assert.equal(r.code, 1);
+  assert.match(r.out, /docs\s+default/);
+  assert.match(r.out, /git rm --cached/);
+});

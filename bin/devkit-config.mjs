@@ -14,6 +14,9 @@
 //   5. nothing → "# source: default": the skill uses its own default
 //
 // A section whose body is `none` stops the fall-through (opt out of a lower layer).
+// Two layers are never trusted, because the branch under review controls them:
+//   - `review-peers` is machine-owned, so the project layer never supplies it;
+//   - a local file that git tracks (staged or committed) is skipped for every section.
 // Exit codes: 0 resolved (including default), 1 doctor found problems, 2 usage or read error.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -23,6 +26,8 @@ import { fileURLToPath } from 'node:url';
 
 export const SECTIONS = ['docs', 'tracking', 'publish', 'review-peers', 'review-rules'];
 export const LOCAL_MARKER = 'devkit:local';
+// Sections only a person's own files may set: never the project layer a branch carries.
+export const MACHINE_SECTIONS = ['review-peers'];
 const MARKER_LINE = /^\s*<!--\s*devkit:local\b.*-->\s*$/;
 const LOCAL_FILE = 'workflow.local.md';
 const PROJECT_FILE = 'workflow.md';
@@ -82,8 +87,8 @@ function findProject(cwd) {
 export function layers(cwd) {
   const project = findProject(cwd);
   const list = [];
-  if (project.root) list.push({ label: 'local', file: path.join(project.root, '.devkit', LOCAL_FILE) });
-  if (project.mainRoot) list.push({ label: 'local, main checkout', file: path.join(project.mainRoot, '.devkit', LOCAL_FILE) });
+  if (project.root) list.push({ label: 'local', file: path.join(project.root, '.devkit', LOCAL_FILE), repoRoot: project.root });
+  if (project.mainRoot) list.push({ label: 'local, main checkout', file: path.join(project.mainRoot, '.devkit', LOCAL_FILE), repoRoot: project.mainRoot });
   if (project.root) list.push({ label: 'project', file: path.join(project.root, '.devkit', PROJECT_FILE) });
   list.push({ label: 'user', file: path.join(configHome(), PROJECT_FILE) });
   return { project, layers: list };
@@ -148,6 +153,22 @@ export function parseSections(text) {
   return { sections, warnings };
 }
 
+// A local file in git's index (staged or committed) travels with the branch, so a branch could
+// force-add one to steer its own review. Such a layer is never read.
+function isTracked(layer) {
+  if (!layer.repoRoot) return false;
+  const r = spawnSync('git', ['ls-files', '--error-unmatch', '--', layer.file], { cwd: layer.repoRoot, stdio: 'ignore' });
+  if (r.error) throw new Error(`cannot run git: ${r.error.message}`);
+  return r.status === 0;
+}
+
+// Why a layer may not supply a section, or null when it may.
+export function untrusted(layer, name) {
+  if (layer.tracked) return 'tracked';
+  if (layer.label === 'project' && MACHINE_SECTIONS.includes(name)) return 'machine-owned';
+  return null;
+}
+
 function readLayer(layer) {
   let text;
   try {
@@ -162,13 +183,20 @@ function readLayer(layer) {
     throw new Error(`cannot read ${layer.file}: ${dangling ? 'it is a symlink to a missing file' : error.message}`);
   }
   const { sections, warnings } = parseSections(text);
+  const tracked = isTracked(layer);
+  if (tracked) warnings.push(`it is tracked by git, so it is skipped: a branch must not set its own review config (run "git rm --cached .devkit/${LOCAL_FILE}")`);
+  if (layer.label === 'project') {
+    for (const name of MACHINE_SECTIONS) {
+      if (sections.has(name)) warnings.push(`"## ${name}" is machine-owned and ignored in a project file; set it in your user or local file`);
+    }
+  }
   for (const name of sections.keys()) {
     if (!SECTIONS.includes(name)) warnings.push(`unknown section "## ${name}" (known: ${SECTIONS.join(', ')})`);
   }
   for (const [name, content] of sections) {
     if (SECTIONS.includes(name) && content === '') warnings.push(`empty section "## ${name}" is ignored; write "none" to switch it off`);
   }
-  return { ...layer, text, sections, warnings };
+  return { ...layer, text, sections, warnings, tracked };
 }
 
 export function loadLayers(cwd) {
@@ -183,6 +211,7 @@ export function loadLayers(cwd) {
 
 export function resolve(loaded, name) {
   for (const layer of loaded) {
+    if (untrusted(layer, name)) continue;
     const content = layer.sections.get(name);
     if (content) return { layer, content };
   }
@@ -198,6 +227,7 @@ function printSection(cwd, name) {
     const read = readLayer(layer);
     if (!read) continue;
     for (const w of read.warnings) process.stderr.write(`devkit-config: ${read.file}: ${w}\n`);
+    if (untrusted(read, name)) continue;
     const content = read.sections.get(name);
     if (content) {
       process.stdout.write(`# source: ${read.file} (${read.label})\n${content}\n`);
