@@ -41,13 +41,15 @@ If browsing is unavailable, stop and tell the user that model-tier sync is block
 
 ## Replicate list
 
-`sync-skills.replicate` at the repo root lists skills that **another tool owns** — installed into the Claude Code user scope (`~/.claude/skills/<name>`) by, e.g., the `cbc` binary — that you want devkit to **fan out** to Codex and Cursor without importing or owning them. For each listed name with an installed owner copy, sync symlinks `~/.codex/skills/<name>` and `~/.cursor/skills/<name>` to the owner copy.
+`sync-skills.replicate` at the repo root lists skills that **another tool owns** — installed into the Claude Code user scope (`~/.claude/skills/<name>`) by, e.g., the `cbc` binary — that you want devkit to **fan out** to every other environment without importing or owning them. For each listed name with an installed owner copy, sync symlinks `~/.codex/skills/<name>`, `~/.cursor/skills/<name>`, and `~/.gemini/config/skills/<name>` (Antigravity, including T3 Code) to the owner copy. `--envs` / `DEVKIT_AI_ENVS` narrows this to the selected non-Claude environments.
 
 - devkit does **not** import or manage these skills — the owning tool installs and updates them. Listing a skill here also suppresses the "installed but not in devkit" gap for it (no need to also add it to the ignore list).
 - The file is **gitignored**; entries are per-user. Only `sync-skills.replicate.example` is committed (copy it to start).
-- Format: one bare skill name per line; blank lines and `#` comments (whole-line or trailing) skipped.
+- Format: one bare skill name per line; blank lines and `#` comments (whole-line or trailing) skipped. An entry that is not a single name (contains `/` or `\`, or starts with `.`) is reported as an error and never touches the filesystem. Duplicates are collapsed.
 - If the owner copy isn't installed, the entry is **inert** — nothing happens. An empty or absent list is a complete no-op, so devkit has zero dependency on the owning tool.
 - A **real** (non-symlink) directory already at a target path is reported as a big gap, never clobbered.
+- The owner copy must be a **real directory** (not a symlink) containing `SKILL.md`. A symlinked, non-directory, or `SKILL.md`-less owner is reported as a big gap and skipped, so a replicate link can never close a symlink cycle.
+- A name that is also a devkit skill (present in `devkit/skills`, or passed to `--force-import` in the same run) is an **ownership conflict**: reported as a big gap, not force-imported, and linked in no environment by either pass until the user removes it from one side.
 - **Caveat:** replicated skills get the symlink only — no generated Codex `agents/openai.yaml`. Codex still loads the skill; it just lacks the generated `interface:` metadata that devkit-owned skills carry.
 
 ## Policy
