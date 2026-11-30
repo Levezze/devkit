@@ -287,3 +287,30 @@ test('a plan-less intent section with no independent request is unverified, not 
   const sources = review.slice(review.indexOf('1. **Intent sources.**'), review.indexOf('2. **Project rules.**'));
   assert.match(sources, /## Request/);
 });
+
+// #44 follow-ups.
+test('the PR header has its own case for a slice with no published issue', () => {
+  const b = body();
+  const header = b.slice(b.indexOf('Tier: <'), b.indexOf('## How this meets your intent'));
+  assert.match(header, /No slice issue/, header);
+  const rule = b.slice(b.indexOf('**Slice issue.**'), b.indexOf('**`Docs:`**'));
+  assert.match(rule, /no `Published:` line/, rule);
+  assert.match(rule, /No slice issue/, rule);
+  assert.match(b, /references the slice issue, when it has one, as `Part of`/);
+  assert.match(impl(), /A partial slice with a published issue references it as `Part of`/);
+});
+
+test('a local plan without a planner README keeps its Built: line and questions.md, and has nothing frozen', () => {
+  const s = impl();
+  const load = s.slice(s.indexOf('**Find the plan.**'), s.indexOf('**Eligible.**'));
+  assert.match(load, /planner plan/, load);
+  assert.match(load, /local plan without a planner README/, load);
+  assert.match(load, /`Built:` line/, load);
+  assert.match(load, /`<plan>\/questions\.md`/, load);
+  assert.match(load, /No plan files here/, load);
+  const frozen = s.slice(s.indexOf('**Frozen scope (D-10).**'), s.indexOf('**Already built.**'));
+  assert.match(frozen, /local plan without a planner README has no §0\.4: nothing is frozen/, frozen);
+  const eligible = s.slice(s.indexOf('**Eligible.**'), s.indexOf('**Frozen scope (D-10).**'));
+  assert.match(eligible, /no §0\.3/, eligible);
+  assert.doesNotMatch(s, /a plan with no local README still needs/);
+});
