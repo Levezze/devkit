@@ -300,7 +300,7 @@ test('the PR header has its own case for a slice with no published issue', () =>
   assert.match(impl(), /A partial slice with a published issue references it as `Part of`/);
 });
 
-test('a local plan without a planner README keeps its Built: line and questions.md, and has nothing frozen', () => {
+test('a local plan without a planner README keeps its Built: line and questions.md; with no README at all nothing is frozen', () => {
   const s = impl();
   const load = s.slice(s.indexOf('**Find the plan.**'), s.indexOf('**Eligible.**'));
   assert.match(load, /planner plan/, load);
@@ -309,7 +309,7 @@ test('a local plan without a planner README keeps its Built: line and questions.
   assert.match(load, /`<plan>\/questions\.md`/, load);
   assert.match(load, /No plan files here/, load);
   const frozen = s.slice(s.indexOf('**Frozen scope (D-10).**'), s.indexOf('**Already built.**'));
-  assert.match(frozen, /local plan without a planner README has no §0\.4: nothing is frozen/, frozen);
+  assert.match(frozen, /local plan with no `README\.md` file has no §0\.4: nothing is frozen/, frozen);
   const eligible = s.slice(s.indexOf('**Eligible.**'), s.indexOf('**Frozen scope (D-10).**'));
   assert.match(eligible, /no §0\.3/, eligible);
   assert.doesNotMatch(s, /a plan with no local README still needs/);

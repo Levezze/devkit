@@ -38,7 +38,7 @@ if [ -z "$BRANCH" ]; then echo "STOP: detached HEAD, not on a branch"
 elif [ "$BRANCH" = main ] || [ "$BRANCH" = demo ] || [ "$BRANCH" = production ] || [ "$BRANCH" = "$DEFAULT" ]; then
   printf 'STOP: %s is protected; switch to a feature branch\n' "$BRANCH"
 elif [ -n "$(git diff --cached --name-only)" ]; then echo "STOP: something else is already staged:"; git diff --cached --name-only
-elif grep -qiE '^co-authored-by:.*(claude|anthropic|codex|openai|chatgpt|gemini|copilot|cursor|\[bot\])|generated (with|by) .*(claude|codex|chatgpt|gemini|copilot)' "$MSG"; then
+elif grep -qiE '^co-authored-by:.*(claude|anthropic|codex|openai|chatgpt|gemini|copilot|cursor|\[bot\])|^[^a-z]*generated (with|by) .*(claude|codex|chatgpt|gemini|copilot)' "$MSG"; then
   echo "STOP: the message carries an AI attribution; remove it"
 elif [ ! -s "$LIST" ]; then echo "nothing to commit"
 else
