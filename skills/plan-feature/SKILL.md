@@ -10,13 +10,13 @@ Plan work too big or too foggy for one slice. The result is a **living PRD** wit
 Invocations:
 
 - `/plan-feature <idea>` — a new plan. Steps 0–7.
-- `/plan-feature resume <slug or path>` — see [`../plan-implementation/shared/resume.md`](../plan-implementation/shared/resume.md).
+- `/plan-feature resume <slug or path>` — see [`../../share/planner/resume.md`](../../share/planner/resume.md).
 
-**Sibling paths.** The shared procedure lives in `plan-implementation`, read from here as `../plan-implementation/shared/<file>`. Every `../<skill>/` path is relative to this skill's **real** directory: resolve it with `realpath` first (an installed skill is a symlink into the devkit checkout), then read the sibling from there. Single-slice work belongs in `/plan-implementation` directly; this skill is for several slices.
+**Sibling paths.** The shared procedure lives in devkit's `share/planner/`, read from here as `../../share/planner/<file>`. Every `../` path is relative to this skill's **real** directory: resolve it with `realpath` first (an installed skill is a symlink into the devkit checkout), then read the sibling from there. Single-slice work belongs in `/plan-implementation` directly; this skill is for several slices.
 
 ## 0. Opening
 
-Follow [`../plan-implementation/shared/opening.md`](../plan-implementation/shared/opening.md) in full: orient, scale questions, start card, short intent grill, the macro context map `<slug>.map.md`, and the pause.
+Follow [`../../share/planner/opening.md`](../../share/planner/opening.md) in full: orient, scale questions, start card, short intent grill, the macro context map `<slug>.map.md`, and the pause.
 
 - The card's route is `plan-feature`, or `plan-feature XL` for foggy, months-long or architectural work: then also follow [`xl.md`](xl.md).
 - If the answers say one slice, recommend `/plan-implementation` before the card. After the card, switching follows the opening's §2 *Switching planners*.
@@ -24,7 +24,7 @@ Follow [`../plan-implementation/shared/opening.md`](../plan-implementation/share
 
 ## 1. Full grill
 
-The second grill, after the pause. With a Skill tool, call it for `grilling` and for `domain-modeling`. Without one, read [`../grilling/SKILL.md`](../grilling/SKILL.md) and [`../domain-modeling/SKILL.md`](../domain-modeling/SKILL.md) from this skill's real directory and follow both. IDs, transcript and bounds come from [`../plan-implementation/shared/rounds.md`](../plan-implementation/shared/rounds.md). `domain-modeling` lands the terms the grill settles in the glossary and turns hard-to-reverse choices into ADRs; if it isn't installed, record terms in PRD §1.12.
+The second grill, after the pause. With a Skill tool, call it for `grilling` and for `domain-modeling`. Without one, read [`../grilling/SKILL.md`](../grilling/SKILL.md) and [`../domain-modeling/SKILL.md`](../domain-modeling/SKILL.md) from this skill's real directory and follow both. IDs, transcript and bounds come from [`../../share/planner/rounds.md`](../../share/planner/rounds.md). `domain-modeling` lands the terms the grill settles in the glossary and turns hard-to-reverse choices into ADRs; if it isn't installed, record terms in PRD §1.12.
 
 Topics, beyond the opening's intent:
 
@@ -42,7 +42,7 @@ Topics, beyond the opening's intent:
 
 Fill the rest of `prd.md` from [`../write-a-prd/prd-template.md`](../write-a-prd/prd-template.md). Stories keep the US-ids the opening gave them; new ones take the next free id. The PRD is **living**: later steps and every slice's design edit it in place with the *revised from* marker, and § numbers and US-ids never change.
 
-Cold-read it and show the checkpoint card ([`../plan-implementation/shared/rounds.md`](../plan-implementation/shared/rounds.md)).
+Cold-read it and show the checkpoint card ([`../../share/planner/rounds.md`](../../share/planner/rounds.md)).
 
 ## 3. Draft slices
 
@@ -61,13 +61,13 @@ Cold-read and show the checkpoint card.
 Read and follow, each in **from-plan** mode, which skips its interview:
 
 1. [`../write-a-prd/SKILL.md`](../write-a-prd/SKILL.md) for `prd.md`;
-2. [`../prd-to-issues/SKILL.md`](../prd-to-issues/SKILL.md) for the **Now** slices only. Next and Later slices are published when they are promoted to Now ([`../plan-implementation/shared/resume.md`](../plan-implementation/shared/resume.md)), so their issues are not stale before anyone builds them.
+2. [`../prd-to-issues/SKILL.md`](../prd-to-issues/SKILL.md) for the **Now** slices only. Next and Later slices are published when they are promoted to Now ([`../../share/planner/resume.md`](../../share/planner/resume.md)), so their issues are not stale before anyone builds them.
 
 Each runs `devkit-config publish`. With the default, nothing leaves the folder.
 
 ## 6. Tracking
 
-Run `~/.config/devkit/bin/devkit-config tracking` and follow [`../plan-implementation/shared/views.md`](../plan-implementation/shared/views.md), which sets per-plan or per-slice items: per slice, run its *a slice is drafted* row for each slice; per plan, its *each checkpoint and close* row. Update the item the cell or the library names, and create one only when neither has it.
+Run `~/.config/devkit/bin/devkit-config tracking` and follow [`../../share/planner/views.md`](../../share/planner/views.md), which sets per-plan or per-slice items: per slice, run its *a slice is drafted* row for each slice; per plan, its *each checkpoint and close* row. Update the item the cell or the library names, and create one only when neither has it.
 
 ## 7. Close
 

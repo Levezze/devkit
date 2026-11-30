@@ -110,7 +110,7 @@ Each component checks whether it is already installed and prompts before reinsta
 | Claude settings | `~/.claude/settings.json`, `~/.mcp.json` (`settings.local.json` is yours; devkit never writes it) |
 | Skills | `~/.claude/skills/<name>`, `~/.codex/skills/<name>`, `~/.cursor/skills/<name>`, `~/.gemini/config/skills/<name>` |
 | Subagents | `~/.claude/agents/<name>.md`, `~/.cursor/agents/<name>.md` |
-| Workflow config resolver | `~/.config/devkit/bin/devkit-config`, plus `~/.config/devkit/share/workflow-setup.md` for the setup skills and `~/.config/devkit/bin/devkit-section` for `/setup-project` (see [Workflow Config](#workflow-config)) |
+| Workflow config resolver | `~/.config/devkit/bin/devkit-config`, plus `~/.config/devkit/share/workflow-setup.md` for the setup skills, `~/.config/devkit/share/planner/` (the planner's shared docs, read by the planners, `/write-a-prd`, `/prd-to-issues`, `/pseudocode`, `/implement` and `/merge-pr`) and `~/.config/devkit/bin/devkit-section` for `/setup-project` (see [Workflow Config](#workflow-config)) |
 | Optional shell config | `~/.zshrc` |
 
 Settings files that need placeholder substitution are copied. Skills and subagents are symlinked back to this repo. Instruction files get a managed section. T3 Code discovers skills per provider from these same directories (`~/.claude/skills`, `~/.codex/skills`, and `~/.gemini/config/skills`) and automatically links `~/.gemini/config/skills` and `~/.gemini/AGENTS.md` into its isolated Antigravity profile.
@@ -351,6 +351,8 @@ The reviewer then picks the option it judges best, records it under the question
 | `senior-interviewer` | Mock technical interviews |
 | `low-effort-coder` | Low-effort implementer that `/delegate-build` hands a tight spec to (Claude Code only) |
 
+Agents install for Claude Code and Cursor. In Manual mode, every picked skill brings each agent it dispatches, wherever that agent has a target: `/git-commit` (and so `/fix-pr-review`, `/implement` and `/delegate-build`) brings `git-master`, `/pr-review` brings `code-reviewer`, `/delegate-build` brings `low-effort-coder` (Claude Code only), and `/documentation-pass` brings `documentation-scholar`. Codex and Antigravity have no agent target, so there `/git-commit` commits directly with the same branch and staging checks, and `/pr-review` runs its audit itself.
+
 ## Included Skills
 
 | Skill | What it does |
@@ -401,7 +403,7 @@ node install.js     # AI coding config only
 
 Choose "Overwrite all remaining" if you want the installer to refresh every managed file. Instruction files are not part of that prompt: their devkit sections are refreshed in place. The one question they can raise is the symlink prompt, for a file that links elsewhere (see [Instruction Files](#instruction-files)).
 
-`git pull` alone updates skills, since they are symlinks, but a file the installer newly places (such as `~/.config/devkit/share/workflow-setup.md`, which `/setup-devkit` and `/setup-project` read, or `~/.config/devkit/bin/devkit-section`, which `/setup-project` runs) appears only after `node install.js` with its skills: choose Full, or Categories with Skills selected. In Manual mode, picking either setup skill brings the resolver and that file along. The workflow section in your instruction files is a copy, so a change to it reaches them only when `node install.js` runs again.
+`git pull` alone updates skills, since they are symlinks, but a file the installer newly places (such as `~/.config/devkit/share/workflow-setup.md`, which `/setup-devkit` and `/setup-project` read, or `~/.config/devkit/bin/devkit-section`, which `/setup-project` runs) appears only after `node install.js` with its skills: choose Full, or Categories with Skills selected. In Manual mode, picking either setup skill brings the resolver and that file along, and picking a skill that reads the planner's shared docs brings `share/planner/` without the planner skills. The workflow section in your instruction files is a copy, so a change to it reaches them only when `node install.js` runs again.
 
 A skill devkit removes leaves a dangling link in each environment it was installed to (`wayfinder`, for example, which devkit no longer vendors). `/sync-skills` reports it as "installed skill is not present in devkit/skills"; delete the link, or install the upstream skill in its place.
 

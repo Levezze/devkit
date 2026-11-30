@@ -5,23 +5,23 @@ description: "Plan one slice of work down to the code: context map and read-and-
 
 # Plan implementation
 
-Plan **one slice** down to the code, so whoever builds it (the user, `implement`, an AFK agent) has a contract: the stories it delivers, the files it touches, the units in order, and the pseudocode for the risky ones. Every step writes into the plan folder; [`shared/plan-folder.md`](shared/plan-folder.md) has the layout.
+Plan **one slice** down to the code, so whoever builds it (the user, `implement`, an AFK agent) has a contract: the stories it delivers, the files it touches, the units in order, and the pseudocode for the risky ones. Every step writes into the plan folder; [`../../share/planner/plan-folder.md`](../../share/planner/plan-folder.md) has the layout.
 
 Invocations:
 
 - `/plan-implementation <idea>` — small or medium work, one slice. Runs the whole opening, then steps 1–6. This is the direct way in: `plan-feature` is skipped, so the pause is paid once.
 - `/plan-implementation <plan> S<n>` — one slice of a `plan-feature` plan. Its intent is already in `prd.md`.
-- `/plan-implementation resume <slug or path>` — see [`shared/resume.md`](shared/resume.md).
+- `/plan-implementation resume <slug or path>` — see [`../../share/planner/resume.md`](../../share/planner/resume.md).
 
-**Sibling paths.** The shared files in [`shared/`](shared/) are read by `plan-feature` too, as `../plan-implementation/shared/<file>`. Every `../<skill>/` path is relative to this skill's **real** directory: resolve it with `realpath` first (an installed skill is a symlink into the devkit checkout), then read the sibling from there.
+**Sibling paths.** The planner's shared files live in devkit's [`share/planner/`](../../share/planner/), installed at `~/.config/devkit/share/planner/`; `plan-feature`, `write-a-prd`, `prd-to-issues`, `pseudocode`, `implement` and `merge-pr` read them too, as `../../share/planner/<file>`. Every `../` path is relative to this skill's **real** directory: resolve it with `realpath` first (an installed skill is a symlink into the devkit checkout), then read the sibling from there.
 
 ## 0. Opening
 
-Follow [`shared/opening.md`](shared/opening.md).
+Follow [`../../share/planner/opening.md`](../../share/planner/opening.md).
 
 - **Entered directly:** all of it. The route on the card is `plan-implementation`; if the scale answers say several slices or fog, recommend `/plan-feature` before the card. The plan has one slice, `S1-<slug>`, in the Now bucket: the intent grill also asks whether any story must not be built before a date. Then write S1's `slice.md` as [`../prd-to-issues/SKILL.md`](../prd-to-issues/SKILL.md) step 5 does (its *Tier* line is provisional until step 4) and fill its roadmap row. S1 covers every US-id except date-gated ones; each of those is a §0.4 row and goes in a Later slice S2, unless the whole slice waits. The opening's map is this slice's micro map, so the pause runs once.
 - **Slice of a plan:** read README §0.1–§0.8, `prd.md`, the slice's `slice.md` and, in XL, `destination.md` §2.1–§2.3. If the slice or any of its stories is in §0.4 Frozen scope, say so on the MAP card's *Gaps* line: it can be designed now, and §0.4 still keeps `implement` from building it early. Skip to the opening's §4 and write only the micro map, then the pause. A `done` or `dropped` slice is final: new work on it becomes a follow-up slice. An `in progress` slice is replanned only on the user's explicit go (a D), and keeps its status and next unfinished unit.
-- **Redesign:** a slice whose status is `needs redesign (D-n)` starts as a slice of a plan (above, with the map re-checked as [`shared/resume.md`](shared/resume.md) step 2 does), then runs steps 1–6 again, revising its existing `design.md` and `walkthrough.md` in place; a walkthrough the new design no longer walks is deleted, citing the D in the design header.
+- **Redesign:** a slice whose status is `needs redesign (D-n)` starts as a slice of a plan (above, with the map re-checked as [`../../share/planner/resume.md`](../../share/planner/resume.md) step 2 does), then runs steps 1–6 again, revising its existing `design.md` and `walkthrough.md` in place; a walkthrough the new design no longer walks is deleted, citing the D in the design header.
 - **Switched here from `plan-feature`:** see the opening's §2 *Switching planners*.
 
 *Ends when* in the card: `design (+ walkthrough) written → PRD delta → views updated`.
@@ -30,12 +30,12 @@ Follow [`shared/opening.md`](shared/opening.md).
 
 Programming-level planning for this slice: which files are added, changed or moved, and what gets consolidated first. Check reuse before designing anything new: existing utilities in the repo, then libraries and open-source options (in Claude Code, with research subagents in parallel). Recommend reusing or adopting whenever it fits.
 
-Draft `slices/S<n>-<name>/design.md` from [`templates/design.md`](templates/design.md). Ask in rounds ([`shared/rounds.md`](shared/rounds.md)) only what blocks the draft; every other open choice becomes a Q for step 3. Each unit `U<n>.<u>` in §3.n.9 gets:
+Draft `slices/S<n>-<name>/design.md` from [`templates/design.md`](templates/design.md). Ask in rounds ([`../../share/planner/rounds.md`](../../share/planner/rounds.md)) only what blocks the draft; every other open choice becomes a Q for step 3. Each unit `U<n>.<u>` in §3.n.9 gets:
 
 - **Goal** — one line.
 - **Stories** — the US-ids it moves.
 - **Depends on** — other units.
-- **Tier** — per [`shared/review-tiers.md`](shared/review-tiers.md).
+- **Tier** — per [`../../share/planner/review-tiers.md`](../../share/planner/review-tiers.md).
 - **HITL or AFK** — whether a human must decide or act during the build.
 
 A unit is small enough to review in one sitting. Units outside the card's *Walk* scope get no walkthrough, so record their open design choices as Qs here.
@@ -44,7 +44,7 @@ A unit is small enough to review in one sitting. Units outside the card's *Walk*
 
 ## 2. Walkthrough
 
-Read and follow [`../pseudocode/SKILL.md`](../pseudocode/SKILL.md) in **plan mode** for every unit in the card's *Walk* scope, writing `slices/S<n>-<name>/walkthrough.md`. With no unit in that scope, skip this step and write `walkthrough: none (no unit in Walk scope)` in the design doc's header instead of the link. In plan mode it records its questions as Qs in README §0.6 and does not ask them; step 3 asks them together with step 1's. When the walk shows a unit is wrong or unneeded, revise the design doc in place ([`shared/rounds.md`](shared/rounds.md) *Going back*).
+Read and follow [`../pseudocode/SKILL.md`](../pseudocode/SKILL.md) in **plan mode** for every unit in the card's *Walk* scope, writing `slices/S<n>-<name>/walkthrough.md`. With no unit in that scope, skip this step and write `walkthrough: none (no unit in Walk scope)` in the design doc's header instead of the link. In plan mode it records its questions as Qs in README §0.6 and does not ask them; step 3 asks them together with step 1's. When the walk shows a unit is wrong or unneeded, revise the design doc in place ([`../../share/planner/rounds.md`](../../share/planner/rounds.md) *Going back*).
 
 ## 3. Grill
 
@@ -60,15 +60,15 @@ The slice design almost always teaches the plan something: a story split, an out
 2. **Slices.** Edit this slice's `slice.md` (what to build, acceptance criteria, stories addressed, the *Tier* line: the deepest unit tier, HITL if any unit is, and a `Design:` link to `design.md` under *What to build*) to match, and its roadmap row's *Stories*. A story that moved to or from another slice is edited in that slice's `slice.md` and row too; if that slice is already `designed`, set its status to `needs redesign (D-n)`, so nobody builds its old units and resume sends it back here. Never move a story into or out of a `done` or `dropped` slice: the changed requirement goes in a new follow-up slice. A story moving into or out of an `in progress` slice needs the user's go-ahead (a D) and that slice's build plan revised. List every slice file touched in §3.n.10.
 3. **Owners.** Recheck that every in-scope US-id still has a slice, is frozen, is out of scope, or (XL) sits in `destination.md` §2.3 Not yet specified. A story left without one becomes a Q, asked before step 5. Every US-id now in this slice's `slice.md` is carried by a unit in §3.n.9, walked if that unit is in the *Walk* scope.
 
-Then cold-read the slice folder and show the checkpoint card ([`shared/rounds.md`](shared/rounds.md)).
+Then cold-read the slice folder and show the checkpoint card ([`../../share/planner/rounds.md`](../../share/planner/rounds.md)).
 
 ## 5. Views
 
-First set the slice's roadmap status to `designed` (an `in progress` slice keeps its status), so every view reads the new status. Then update what lives outside the folder, in this order ([`shared/views.md`](shared/views.md)):
+First set the slice's roadmap status to `designed` (an `in progress` slice keeps its status), so every view reads the new status. Then update what lives outside the folder, in this order ([`../../share/planner/views.md`](../../share/planner/views.md)):
 
-1. **Tracking:** run `~/.config/devkit/bin/devkit-config tracking` and follow the checkpoint row of [`shared/views.md`](shared/views.md) for this slice, linking `design.md`, and for any slice step 4 set to `needs redesign`.
+1. **Tracking:** run `~/.config/devkit/bin/devkit-config tracking` and follow the checkpoint row of [`../../share/planner/views.md`](../../share/planner/views.md) for this slice, linking `design.md`, and for any slice step 4 set to `needs redesign`.
 2. **PRD:** run `~/.config/devkit/bin/devkit-config publish`. A destination is configured and `prd.md` has no `Published:` line (always so on direct entry) → read and follow [`../write-a-prd/SKILL.md`](../write-a-prd/SKILL.md) in from-plan mode to publish it. It already has one and step 4 changed it → the same, to update it.
-3. **Slices:** only slices in the **Now** bucket are published, never a `dropped` row; a dropped slice that already has an issue gets a cancellation update instead. For this slice, if it is Now, and each other Now slice whose `slice.md` has no `Published:` line or was changed by step 4, read and follow [`../prd-to-issues/SKILL.md`](../prd-to-issues/SKILL.md) in from-plan mode, which updates its published issue or publishes it if it never was. A Next or Later slice designed early stays local; it is published when it is promoted ([`shared/resume.md`](shared/resume.md)).
+3. **Slices:** only slices in the **Now** bucket are published, never a `dropped` row; a dropped slice that already has an issue gets a cancellation update instead. For this slice, if it is Now, and each other Now slice whose `slice.md` has no `Published:` line or was changed by step 4, read and follow [`../prd-to-issues/SKILL.md`](../prd-to-issues/SKILL.md) in from-plan mode, which updates its published issue or publishes it if it never was. A Next or Later slice designed early stays local; it is published when it is promoted ([`../../share/planner/resume.md`](../../share/planner/resume.md)).
 
 A lookup printing `none` or the default → nothing to do for it; say so on the close. Exit 2 → stop and show the error.
 

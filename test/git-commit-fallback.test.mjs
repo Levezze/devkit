@@ -1,0 +1,334 @@
+// /git-commit dispatches the git-master agent. Codex and Antigravity have no agent target, and a
+// manual install can lack the agent, so the skill carries a direct-commit fallback with the same
+// branch and staging checks. These tests run that block in a scratch repository.
+// Run: node --test test/git-commit-fallback.test.mjs
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { HOSTILE, HOSTILE_FILE, gitIn, shells, stepBlock } from './helpers/pr-fixture.mjs';
+
+const skill = fs.readFileSync(new URL('../skills/git-commit/SKILL.md', import.meta.url), 'utf8');
+const block = stepBlock(skill, '## Without git-master', 'Additional details:');
+const dirs = [];
+after(() => { for (const d of dirs) fs.rmSync(d, { recursive: true, force: true }); });
+
+const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid' };
+const git = gitIn(env);
+
+// A repository on `branch` with two changed files, `a` and `other`.
+function repo(branch = 'feat/x') {
+  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'git-commit-')));
+  dirs.push(d);
+  const r = path.join(d, 'r');
+  git(d, 'init', '-q', '-b', 'main', r);
+  fs.writeFileSync(path.join(r, 'a'), '1\n');
+  fs.writeFileSync(path.join(r, 'other'), '1\n');
+  git(r, 'add', '-A'); git(r, 'commit', '-qm', 'init');
+  if (branch !== 'main') git(r, 'checkout', '-qb', branch);
+  fs.writeFileSync(path.join(r, 'a'), '2\n');
+  fs.writeFileSync(path.join(r, 'other'), '2\n');
+  return { d, r };
+}
+
+function commit(sh, r, d, files, message = 'fix: change a\n', cwd = r) {
+  const list = path.join(d, 'list');
+  const msg = path.join(d, 'msg');
+  fs.writeFileSync(list, files.map(f => `${f}\n`).join(''));
+  fs.writeFileSync(msg, message);
+  const script = path.join(d, 'commit.sh');
+  fs.writeFileSync(script, block.replaceAll('<list>', list).replaceAll('<msg>', msg));
+  const res = spawnSync(sh, [script], { cwd, env, encoding: 'utf8' });
+  return `${res.stdout}${res.stderr}`;
+}
+
+const commits = (r) => Number(git(r, 'rev-list', '--count', 'HEAD'));
+const committed = (r) => git(r, 'show', '-z', '--name-only', '--format=', 'HEAD').split('\0').map(s => s.trim()).filter(Boolean);
+
+for (const sh of shells) {
+  test(`${sh}: on a feature branch it commits exactly the listed files`, () => {
+    const { d, r } = repo();
+    const out = commit(sh, r, d, ['a']);
+    assert.doesNotMatch(out, /STOP|fatal/, out);
+    assert.equal(commits(r), 2);
+    assert.deepEqual(committed(r), ['a']);
+    assert.equal(git(r, 'log', '-1', '--format=%s'), 'fix: change a');
+    assert.equal(git(r, 'diff', '--name-only'), 'other', 'an unlisted change was swept in');
+  });
+
+  for (const branch of ['main', 'demo', 'production']) {
+    test(`${sh}: on ${branch} it stops without committing`, () => {
+      const { d, r } = repo(branch);
+      const out = commit(sh, r, d, ['a']);
+      assert.match(out, /^STOP: .*protected/m, out);
+      assert.equal(commits(r), 1);
+      assert.equal(git(r, 'diff', '--cached', '--name-only'), '', 'it staged on a protected branch');
+    });
+  }
+
+  test(`${sh}: on the remote's default branch under another name it stops`, () => {
+    const { d, r } = repo('trunk');
+    git(r, 'remote', 'add', 'origin', path.join(d, 'missing.git'));
+    git(r, 'update-ref', 'refs/remotes/origin/trunk', 'HEAD');
+    git(r, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/trunk');
+    const out = commit(sh, r, d, ['a']);
+    assert.match(out, /^STOP: .*protected/m, out);
+    assert.equal(commits(r), 1);
+  });
+
+  test(`${sh}: on a detached HEAD it stops`, () => {
+    const { d, r } = repo();
+    git(r, 'checkout', '-q', '--detach');
+    const out = commit(sh, r, d, ['a']);
+    assert.match(out, /^STOP: .*detached/m, out);
+    assert.equal(commits(r), 1);
+  });
+
+  test(`${sh}: something else already staged stops it`, () => {
+    const { d, r } = repo();
+    git(r, 'add', 'other');
+    const out = commit(sh, r, d, ['a']);
+    assert.match(out, /^STOP: something else is already staged/m, out);
+    assert.match(out, /^other$/m, out);
+    assert.equal(commits(r), 1);
+  });
+
+  test(`${sh}: a message carrying an AI attribution stops it`, () => {
+    for (const trailer of ['Co-Authored-By: Claude <noreply@anthropic.com>', '🤖 Generated with Claude Code', 'Co-authored-by: Codex <codex@openai.com>']) {
+      const { d, r } = repo();
+      const out = commit(sh, r, d, ['a'], `fix: change a\n\n${trailer}\n`);
+      assert.match(out, /^STOP: .*attribution/m, out);
+      assert.equal(commits(r), 1);
+    }
+  });
+
+  test(`${sh}: a message that only mentions generation or a person commits`, () => {
+    const { d, r } = repo();
+    const out = commit(sh, r, d, ['a'], 'fix: regenerate fixtures\n\nSnapshots are generated by the main script; review notes are generated by the codex peer.\n\nCo-authored-by: Dana Maintainer <dana@example.invalid>\n');
+    assert.doesNotMatch(out, /STOP/, out);
+    assert.equal(commits(r), 2);
+  });
+
+  test(`${sh}: an empty list commits nothing`, () => {
+    const { d, r } = repo();
+    const out = commit(sh, r, d, []);
+    assert.match(out, /^nothing to commit$/m, out);
+    assert.equal(commits(r), 1);
+  });
+
+  test(`${sh}: on main it stops even when a tag is also named main`, () => {
+    const { d, r } = repo('main');
+    git(r, 'tag', 'main');
+    const out = commit(sh, r, d, ['a']);
+    assert.match(out, /^STOP: main is protected/m, out);
+    assert.equal(commits(r), 1);
+  });
+
+  test(`${sh}: master is protected`, () => {
+    const { d, r } = repo('master');
+    const out = commit(sh, r, d, ['a']);
+    assert.match(out, /^STOP: master is protected/m, out);
+    assert.equal(commits(r), 1);
+  });
+
+  test(`${sh}: the remote's default is read from its full ref, even beside a local branch named origin/<it>`, () => {
+    const { d, r } = repo('trunk');
+    git(r, 'remote', 'add', 'origin', path.join(d, 'missing.git'));
+    git(r, 'update-ref', 'refs/remotes/origin/trunk', 'HEAD');
+    git(r, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/trunk');
+    git(r, 'branch', 'origin/trunk');
+    const out = commit(sh, r, d, ['a']);
+    assert.match(out, /^STOP: trunk is protected/m, out);
+    assert.equal(commits(r), 1);
+  });
+
+  test(`${sh}: with origin but no origin/HEAD it asks the remote for its default branch`, () => {
+    const { d, r } = repo('trunk');
+    const bare = path.join(d, 'origin.git');
+    git(d, 'init', '-q', '--bare', '-b', 'trunk', bare);
+    git(r, 'remote', 'add', 'origin', bare);
+    git(r, 'push', '-q', 'origin', 'HEAD:refs/heads/trunk');
+    const out = commit(sh, r, d, ['a']);
+    assert.match(out, /^STOP: trunk is protected/m, out);
+    assert.equal(commits(r), 1);
+  });
+
+  test(`${sh}: with origin unreachable and no origin/HEAD it stops instead of guessing`, () => {
+    const { d, r } = repo('trunk');
+    git(r, 'remote', 'add', 'origin', path.join(d, 'missing.git'));
+    const out = commit(sh, r, d, ['a']);
+    assert.match(out, /^STOP: .*default branch/m, out);
+    assert.equal(commits(r), 1);
+  });
+
+  test(`${sh}: attributions to any named tool stop it, in either form`, () => {
+    for (const trailer of ['Co-Authored-By: Antigravity <agent@example.invalid>', 'Generated with Antigravity', 'Generated with Cursor', 'Generated by Anthropic', 'Generated by OpenAI', 'Generated by dependabot[bot]']) {
+      const { d, r } = repo();
+      const out = commit(sh, r, d, ['a'], `fix: change a\n\n${trailer}\n`);
+      assert.match(out, /^STOP: .*attribution/m, `${trailer}: ${out}`);
+      assert.equal(commits(r), 1);
+    }
+  });
+
+  test(`${sh}: an empty message stops it before anything is staged`, () => {
+    const { d, r } = repo();
+    const out = commit(sh, r, d, ['a'], '');
+    assert.match(out, /^STOP: .*message is empty/m, out);
+    assert.equal(git(r, 'diff', '--cached', '--name-only'), '');
+  });
+
+  test(`${sh}: a failed commit leaves nothing staged, so a retry isn't blocked`, () => {
+    const { d, r } = repo();
+    fs.writeFileSync(path.join(r, '.git', 'hooks', 'pre-commit'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    let out = commit(sh, r, d, ['a']);
+    assert.equal(commits(r), 1, out);
+    assert.equal(git(r, 'diff', '--cached', '--name-only'), '', 'the failed attempt left files staged');
+    fs.rmSync(path.join(r, '.git', 'hooks', 'pre-commit'));
+    out = commit(sh, r, d, ['a']);
+    assert.doesNotMatch(out, /STOP/, out);
+    assert.equal(commits(r), 2);
+  });
+
+  test(`${sh}: a failed add leaves nothing staged either`, () => {
+    const { d, r } = repo();
+    fs.writeFileSync(path.join(r, '.gitignore'), 'ign\n');
+    fs.writeFileSync(path.join(r, 'ign'), 'x\n');
+    const out = commit(sh, r, d, ['a', 'ign']);
+    assert.match(out, /^STOP: /m, out);
+    assert.equal(commits(r), 1, out);
+    assert.equal(git(r, 'diff', '--cached', '--name-only'), '', 'the failed add left files staged');
+  });
+
+  test(`${sh}: a pending merge stops it before staging, and keeps MERGE_HEAD`, () => {
+    const { d, r } = repo();
+    git(r, 'checkout', '-q', 'main');
+    git(r, 'checkout', '-qb', 'side');
+    git(r, 'commit', '-q', '--allow-empty', '-m', 'side');
+    git(r, 'checkout', '-q', 'feat/x');
+    git(r, 'stash', 'push', '-q', '-m', 'keep');
+    git(r, 'merge', '-q', '--no-ff', '--no-commit', 'side');
+    git(r, 'stash', 'pop', '-q');
+    const out = commit(sh, r, d, ['a']);
+    assert.match(out, /^STOP: .*in progress.*MERGE_HEAD/m, out);
+    assert.equal(commits(r), 1);
+    assert.ok(fs.existsSync(path.join(r, '.git', 'MERGE_HEAD')), 'MERGE_HEAD was cleared');
+  });
+
+  // An intent-to-add entry passes the staged check (diff --cached doesn't show it), so it is index
+  // state the cleanup after a failed commit must leave alone.
+  test(`${sh}: a failed commit unstages only the listed paths`, () => {
+    const { d, r } = repo();
+    fs.writeFileSync(path.join(r, 'newf'), 'n\n');
+    git(r, 'add', '-N', 'newf');
+    fs.writeFileSync(path.join(r, '.git', 'hooks', 'pre-commit'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    const out = commit(sh, r, d, ['a']);
+    assert.match(out, /^STOP: git add or git commit failed/m, out);
+    assert.equal(git(r, 'ls-files', 'newf'), 'newf', 'the cleanup reached past the listed paths');
+    assert.equal(git(r, 'diff', '--cached', '--name-only'), '');
+  });
+
+  test(`${sh}: run from a subdirectory, it reads the list from the repository root`, () => {
+    const { d, r } = repo();
+    fs.mkdirSync(path.join(r, 'src', 'src'), { recursive: true });
+    fs.writeFileSync(path.join(r, 'src', 'a'), '1\n');
+    fs.writeFileSync(path.join(r, 'src', 'src', 'a'), '1\n');
+    const out = commit(sh, r, d, ['src/a'], 'fix: change src/a\n', path.join(r, 'src'));
+    assert.doesNotMatch(out, /STOP|fatal/, out);
+    assert.deepEqual(committed(r), ['src/a']);
+  });
+
+  test(`${sh}: a newline path outside the current directory still stops it`, () => {
+    const { d, r } = repo();
+    fs.mkdirSync(path.join(r, 'src'));
+    fs.writeFileSync(path.join(r, 'two\nlines'), 'x\n');
+    const out = commit(sh, r, d, ['a'], 'fix: change a\n', path.join(r, 'src'));
+    assert.match(out, /^STOP: .*newline/m, out);
+  });
+
+  test(`${sh}: a remote not named origin still protects its default branch`, () => {
+    const { d, r } = repo('trunk');
+    const bare = path.join(d, 'up.git');
+    git(d, 'init', '-q', '--bare', '-b', 'trunk', bare);
+    git(r, 'push', '-q', bare, 'HEAD:refs/heads/trunk');
+    const c = path.join(d, 'c');
+    git(d, 'clone', '-q', '-o', 'upstream', bare, c);
+    fs.writeFileSync(path.join(c, 'a'), '3\n');
+    const out = commit(sh, c, d, ['a'], 'fix: change a\n', c);
+    assert.match(out, /^STOP: trunk is protected/m, out);
+    assert.equal(commits(c), 1);
+  });
+
+  test(`${sh}: the branch's configured remote wins over origin, and one remote of any name is used`, () => {
+    const { d, r } = repo('trunk');
+    const bare = path.join(d, 'up.git');
+    git(d, 'init', '-q', '--bare', '-b', 'trunk', bare);
+    git(r, 'push', '-q', bare, 'HEAD:refs/heads/trunk');
+    git(r, 'remote', 'add', 'upstream', bare);
+    let out = commit(sh, r, d, ['a']);
+    assert.match(out, /^STOP: trunk is protected/m, `one remote named upstream: ${out}`);
+    git(r, 'remote', 'add', 'origin', path.join(d, 'missing.git'));
+    git(r, 'config', 'branch.trunk.remote', 'upstream');
+    out = commit(sh, r, d, ['a']);
+    assert.match(out, /^STOP: trunk is protected/m, `configured upstream: ${out}`);
+    assert.equal(commits(r), 1);
+  });
+
+  test(`${sh}: with several remotes and none configured for the branch, it falls back to origin`, () => {
+    const { d, r } = repo('feat/y');
+    const bare = path.join(d, 'o.git');
+    git(d, 'init', '-q', '--bare', '-b', 'trunk', bare);
+    git(r, 'push', '-q', bare, 'HEAD:refs/heads/trunk');
+    git(r, 'remote', 'add', 'origin', bare);
+    git(r, 'remote', 'add', 'fork', path.join(d, 'missing.git'));
+    git(r, 'checkout', '-qb', 'trunk');
+    const out = commit(sh, r, d, ['a']);
+    assert.match(out, /^STOP: trunk is protected/m, out);
+  });
+
+  test(`${sh}: with several remotes, no origin and none configured for the branch, it stops`, () => {
+    const { d, r } = repo();
+    git(r, 'remote', 'add', 'one', path.join(d, 'one.git'));
+    git(r, 'remote', 'add', 'two', path.join(d, 'two.git'));
+    const out = commit(sh, r, d, ['a']);
+    assert.match(out, /^STOP: .*default branch/m, out);
+    assert.equal(commits(r), 1);
+  });
+
+  test(`${sh}: a repository with no remote commits as before`, () => {
+    const { d, r } = repo('trunk');
+    const out = commit(sh, r, d, ['a']);
+    assert.doesNotMatch(out, /STOP/, out);
+    assert.equal(commits(r), 2);
+  });
+
+  test(`${sh}: a deleted file is committed as a deletion`, () => {
+    const { d, r } = repo();
+    fs.rmSync(path.join(r, 'a'));
+    const out = commit(sh, r, d, ['a']);
+    assert.doesNotMatch(out, /STOP|fatal/, out);
+    assert.deepEqual(committed(r), ['a']);
+    assert.equal(git(r, 'ls-files', 'a'), '');
+  });
+
+  test(`${sh}: a changed path with a newline in its name stops it before staging`, () => {
+    const { d, r } = repo();
+    fs.writeFileSync(path.join(r, 'two\nlines'), 'x\n');
+    fs.writeFileSync(path.join(r, 'two'), 'x\n');
+    const out = commit(sh, r, d, ['two', 'lines']);
+    assert.match(out, /^STOP: .*newline/m, out);
+    assert.equal(commits(r), 1);
+    assert.equal(git(r, 'diff', '--cached', '--name-only'), '');
+  });
+
+  test(`${sh}: hostile branch and file names are committed, never run`, () => {
+    const { d, r } = repo(HOSTILE);
+    fs.writeFileSync(path.join(r, HOSTILE_FILE), 'x\n');
+    fs.writeFileSync(path.join(r, '"quoted'), 'x\n');
+    const out = commit(sh, r, d, [HOSTILE_FILE, '"quoted']);
+    assert.doesNotMatch(out, /STOP|fatal/, out);
+    assert.deepEqual(committed(r).sort(), ['"quoted', HOSTILE_FILE].sort());
+    assert.ok(!fs.existsSync(path.join(r, 'PWNED')) && !fs.existsSync(path.join(d, 'PWNED')));
+  });
+}

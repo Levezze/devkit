@@ -6,7 +6,7 @@ The body `/implement` passes to `/pr`. Write neutral summaries only: no links be
 Slice: <repo-relative path to slice.md | external>
 Design: <repo-relative path to design.md | external>
 Tier: <the design doc's Tier: value, when it has one>
-<Closes <slice issue>, only when every unit of the slice, in this run or an earlier one, is built | Part of <slice issue>, for a partial slice | slice issue kept private>
+<Closes <slice issue>, only when every unit of the slice, in this run or an earlier one, is built | Part of <slice issue>, for a partial slice | slice issue kept private | No slice issue, when the slice has none published>
 
 ## How this meets your intent
 
@@ -29,7 +29,7 @@ Docs: updated <files> | Docs: no impact
 
 **How this meets your intent.** One line per `US-n` the slice carries and per `D-n` the change touches: what was built, why that approach, and any deviation with its reason. Plain words, no quiz; the reader should be able to tell from it whether the work does what they asked. Plan-less path: one line per thing the user asked for in the conversation, against their own words.
 
-**Not built.** Every unit the run skipped, with its `US-n` and the reason: `frozen until <date>` (a §0.4 row), `needs human: <what>` (a HITL unit in an AFK run, or one the user chose to skip). A unit skipped only because it depends on a skipped one carries that unit's reason followed by `(via U<n>.<u>)`, naming the root unit, so the review can follow its *Depends on* chain. A PR with this section references the slice issue as `Part of`, never with a closing keyword, and the slice stays `in progress`. Reviewers defer only the listed unit's own work, directly or through `(via …)`; every built unit is still checked against its acceptance criteria.
+**Not built.** Every unit the run skipped, with its `US-n` and the reason: `frozen until <date>` (a §0.4 row), `needs human: <what>` (a HITL unit in an AFK run, or one the user chose to skip). A unit skipped only because it depends on a skipped one carries that unit's reason followed by `(via U<n>.<u>)`, naming the root unit, so the review can follow its *Depends on* chain. A PR with this section references the slice issue, when it has one, as `Part of`, never with a closing keyword, and the slice stays `in progress`. Reviewers defer only the listed unit's own work, directly or through `(via …)`; every built unit is still checked against its acceptance criteria.
 
 **`Questions file:`** is exactly one of:
 
@@ -39,6 +39,6 @@ Docs: updated <files> | Docs: no impact
 
 `/afk-merge` and `/merge-pr` read this line; with a path, `/merge-pr` reads the file from the merge commit and prints its open questions.
 
-**Slice issue.** Name it only as a same-repository `#<n>`, or as a URL that a `share:` rule of `devkit-config links` clears ([`plan-folder.md`](../plan-implementation/shared/plan-folder.md)). Otherwise leave the link out and write `slice issue kept private`.
+**Slice issue.** Three places can name a slice's published issue: its `slice.md`'s `Published:` line ([`plan-folder.md`](../../share/planner/plan-folder.md) *Link library*); the slice's `S<n>` key in `<plan>/links.local.md`, where a link kept private lives (the `Published:` line then holds only the key); and, for a plan outside this repository, an issue you were given. Check all three. Only when none of them names one, write `No slice issue` on that line: nothing closes, and a partial slice is still marked partial by its *Not built* section and its `in progress` status. When it has one, name it only as a same-repository `#<n>`, or as a URL that a `share:` rule of `devkit-config links` clears. Otherwise leave the link out and write `slice issue kept private`.
 
 **`Docs:`** names the files §4 updated, or says `Docs: no impact`. A reason is optional when no doc is stale; a doc that is stale and left alone needs a concrete reason it is out of scope, or the review reports docs drift.

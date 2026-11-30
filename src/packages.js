@@ -121,6 +121,9 @@ export const packages = {
       // Shared reference for /setup-devkit and /setup-project, installed beside the resolver they
       // already depend on, so it resolves whichever of the two skills is linked.
       { src: 'share/workflow-setup.md', dest: '~/.config/devkit/share/workflow-setup.md', name: 'workflow setup reference' },
+      // The planner's shared docs, read by the planners and by skills that only need the plan
+      // layout (merge-pr, pseudocode, write-a-prd, prd-to-issues), so those don't bring the planner.
+      { src: 'share/planner', dest: '~/.config/devkit/share/planner', name: 'shared planner docs' },
       // /setup-project writes the workflow section into a repo's CLAUDE.md / AGENTS.md through this,
       // with the installer's markers and rules.
       { src: 'bin/devkit-section.mjs', dest: '~/.config/devkit/bin/devkit-section', name: 'devkit-section writer' },
@@ -150,33 +153,52 @@ export const packages = {
 };
 
 // Manual mode installs exactly the picked items, so a picked skill brings what it cannot run
-// without: the setup skills need the resolver and their shared reference (and setup-project the
-// section writer), the review skills
-// need the resolver, pr-review copies the adversarial-reviewer rubric from its sibling, and
-// merge-pr's gate needs a pr-review run, fix-pr-review commits through git-commit, and
-// afk-merge runs pr, merge-pr and fix-pr-review. implement hands its coding to tdd or
-// delegate-build, opens the PR with pr, hands an AFK run to afk-merge, and reads the plan layout
-// from plan-implementation, the questions format from fix-pr-review and the blocker definition
-// from adversarial-reviewer. plan-implementation runs the resolver and reads write-a-prd,
-// prd-to-issues, pseudocode and setup-project; plan-feature reads its shared procedure from
-// plan-implementation and also runs grilling. A retired skill's stub names its replacements, so
-// picking the stub brings them.
+// without:
+// - the setup skills need the resolver and their shared reference, and setup-project the
+//   section writer;
+// - the review skills need the resolver, and pr-review copies the adversarial-reviewer rubric
+//   from its sibling;
+// - merge-pr's gate needs a pr-review run, and its close reads share/planner's views.md;
+//   fix-pr-review commits through git-commit; afk-merge runs pr, merge-pr and fix-pr-review;
+// - implement hands its coding to tdd or delegate-build, opens the PR with pr, hands an AFK run
+//   to afk-merge, and reads the plan layout from share/planner (via plan-implementation), the
+//   questions format from fix-pr-review and the blocker definition from adversarial-reviewer;
+// - plan-implementation runs the resolver and reads write-a-prd, prd-to-issues, pseudocode and
+//   setup-project; plan-feature runs plan-implementation and grilling. The planners' shared docs
+//   are their own target, share/planner, so write-a-prd, prd-to-issues, pseudocode and merge-pr
+//   read them without bringing the planner. Those docs run the resolver, so share/planner brings
+//   it, and write-a-prd runs it itself; prd-to-issues also finds its plan folder as write-a-prd
+//   does. The walk adds each file once, so a cycle ends it;
+// - a retired skill's stub names its replacements, so picking the stub brings them, and
+//   grill-with-docs reads grilling and domain-modeling;
+// - a skill can also need an agent: git-commit dispatches git-master, pr-review's audit runs
+//   code-reviewer, delegate-build hands its coding to low-effort-coder and commits through
+//   git-commit, and documentation-pass runs documentation-scholar. The agent comes only where the
+//   environment has a target for it; setup-skills.test.mjs checks every agent a skill names.
 // Prerequisites are followed transitively.
 export const SETUP_PREREQUISITE_SRCS = ['bin/devkit-config.mjs', 'share/workflow-setup.md'];
 const PREREQUISITES = {
   'skills/setup-devkit': SETUP_PREREQUISITE_SRCS,
   'skills/setup-project': [...SETUP_PREREQUISITE_SRCS, 'bin/devkit-section.mjs'],
-  'skills/pr-review': ['bin/devkit-config.mjs', 'skills/adversarial-reviewer'],
+  'skills/pr-review': ['bin/devkit-config.mjs', 'skills/adversarial-reviewer', 'claude/agents/code-reviewer.md'],
+  'skills/git-commit': ['claude/agents/git-master.md'],
   'skills/fix-pr-review': ['bin/devkit-config.mjs', 'skills/git-commit'],
   'skills/adversarial-reviewer': ['bin/devkit-config.mjs'],
-  'skills/merge-pr': ['skills/pr-review'],
+  'skills/merge-pr': ['skills/pr-review', 'share/planner'],
   'skills/afk-merge': ['skills/pr', 'skills/merge-pr', 'skills/fix-pr-review'],
-  'skills/plan-implementation': ['bin/devkit-config.mjs', 'skills/write-a-prd', 'skills/prd-to-issues', 'skills/pseudocode', 'skills/setup-project'],
+  'skills/plan-implementation': ['bin/devkit-config.mjs', 'share/planner', 'skills/write-a-prd', 'skills/prd-to-issues', 'skills/pseudocode', 'skills/setup-project'],
+  'skills/write-a-prd': ['bin/devkit-config.mjs', 'share/planner'],
+  'share/planner': ['bin/devkit-config.mjs'],
+  'skills/prd-to-issues': ['share/planner', 'skills/write-a-prd'],
   'skills/plan-feature': ['skills/plan-implementation', 'skills/grilling', 'skills/write-a-prd', 'skills/prd-to-issues'],
+  'skills/pseudocode': ['share/planner'],
   'skills/grill-me': ['skills/grilling'],
+  'skills/grill-with-docs': ['skills/grilling', 'skills/domain-modeling'],
   'skills/ubiquitous-language': ['skills/domain-modeling'],
   'skills/review-code': ['skills/adversarial-reviewer'],
   'skills/evaluate': ['skills/implement', 'skills/pr-review'],
+  'skills/delegate-build': ['claude/agents/low-effort-coder.md', 'skills/git-commit'],
+  'skills/documentation-pass': ['claude/agents/documentation-scholar.md'],
   'skills/document': ['skills/implement', 'skills/pr-review', 'skills/documentation-pass'],
   'skills/implement': ['bin/devkit-config.mjs', 'skills/tdd', 'skills/delegate-build', 'skills/pr', 'skills/afk-merge', 'skills/fix-pr-review', 'skills/git-commit', 'skills/plan-implementation', 'skills/adversarial-reviewer'],
 };
@@ -186,18 +208,24 @@ export function directPrerequisites(src) {
   return [...(PREREQUISITES[src] || [])];
 }
 
+// The packages a prerequisite can come from.
+const PREREQUISITE_PACKAGES = ['skills', 'agents'];
+
 export function withSetupPrerequisites(items) {
-  const pkg = packages.skills;
   const out = [...items];
   const sameEnv = (file, item) => !file.environments || !item.environments
     || file.environments.some(env => item.environments.includes(env));
-  // `out` grows while it is walked, so an added prerequisite brings its own.
+  // `out` grows while it is walked, so an added prerequisite brings its own. Each file is added
+  // once, so a cycle in PREREQUISITES ends the walk instead of looping.
   for (let i = 0; i < out.length; i++) {
     const item = out[i];
     for (const src of PREREQUISITES[item.src] || []) {
-      for (const file of pkg.files.filter(f => f.src === src && sameEnv(f, item))) {
-        if (out.some(o => o.src === file.src && o.dest === file.dest)) continue;
-        out.push({ ...file, mode: resolveMode(file, pkg), package: 'skills', packageName: pkg.name });
+      for (const pkgName of PREREQUISITE_PACKAGES) {
+        const pkg = packages[pkgName];
+        for (const file of pkg.files.filter(f => f.src === src && sameEnv(f, item))) {
+          if (out.some(o => o.src === file.src && o.dest === file.dest)) continue;
+          out.push({ ...file, mode: resolveMode(file, pkg), package: pkgName, packageName: pkg.name });
+        }
       }
     }
   }
