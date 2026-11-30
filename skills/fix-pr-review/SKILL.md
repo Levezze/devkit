@@ -161,7 +161,7 @@ If any gate fails, fix the failure (root cause, not by neutering the test) and r
 
 ### 7. Commit
 
-Use the **`/git-commit` skill** (which dispatches the `git-master` subagent) for the message. One commit covering this review round, limited to the files you changed. Their names can come from the PR, so they never go into a command line: write them, one per line, into a new file from `mktemp` with your file-writing tool (`<list>`), and the message into another (`<msg>`). Then commit through this one call, which turns the list NUL-delimited (git reads a line starting with `"` as a quoted name otherwise) and stops if anything else is already staged:
+Use the **`/git-commit` skill** for the message: it dispatches the `git-master` subagent, or, where that agent can't be dispatched (Codex, Antigravity, an install without it), you write the message yourself under its *Without git-master* rules. One commit covering this review round, limited to the files you changed. Their names can come from the PR, so they never go into a command line: write them, one per line, into a new file from `mktemp` with your file-writing tool (`<list>`), and the message into another (`<msg>`). Then commit through this one call, which turns the list NUL-delimited (git reads a line starting with `"` as a quoted name otherwise) and stops if anything else is already staged:
 
 ```bash
 LIST="<list>"; tr '\n' '\0' < "$LIST" > "$LIST.nul"

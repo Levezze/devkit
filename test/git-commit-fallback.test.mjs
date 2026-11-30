@@ -1,0 +1,129 @@
+// /git-commit dispatches the git-master agent. Codex and Antigravity have no agent target, and a
+// manual install can lack the agent, so the skill carries a direct-commit fallback with the same
+// branch and staging checks. These tests run that block in a scratch repository.
+// Run: node --test test/git-commit-fallback.test.mjs
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { HOSTILE, HOSTILE_FILE, gitIn, shells, stepBlock } from './helpers/pr-fixture.mjs';
+
+const skill = fs.readFileSync(new URL('../skills/git-commit/SKILL.md', import.meta.url), 'utf8');
+const block = stepBlock(skill, '## Without git-master', 'Additional details:');
+const dirs = [];
+after(() => { for (const d of dirs) fs.rmSync(d, { recursive: true, force: true }); });
+
+const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid' };
+const git = gitIn(env);
+
+// A repository on `branch` with two changed files, `a` and `other`.
+function repo(branch = 'feat/x') {
+  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'git-commit-')));
+  dirs.push(d);
+  const r = path.join(d, 'r');
+  git(d, 'init', '-q', '-b', 'main', r);
+  fs.writeFileSync(path.join(r, 'a'), '1\n');
+  fs.writeFileSync(path.join(r, 'other'), '1\n');
+  git(r, 'add', '-A'); git(r, 'commit', '-qm', 'init');
+  if (branch !== 'main') git(r, 'checkout', '-qb', branch);
+  fs.writeFileSync(path.join(r, 'a'), '2\n');
+  fs.writeFileSync(path.join(r, 'other'), '2\n');
+  return { d, r };
+}
+
+function commit(sh, r, d, files, message = 'fix: change a\n') {
+  const list = path.join(d, 'list');
+  const msg = path.join(d, 'msg');
+  fs.writeFileSync(list, files.map(f => `${f}\n`).join(''));
+  fs.writeFileSync(msg, message);
+  const script = path.join(d, 'commit.sh');
+  fs.writeFileSync(script, block.replaceAll('<list>', list).replaceAll('<msg>', msg));
+  const res = spawnSync(sh, [script], { cwd: r, env, encoding: 'utf8' });
+  return `${res.stdout}${res.stderr}`;
+}
+
+const commits = (r) => Number(git(r, 'rev-list', '--count', 'HEAD'));
+const committed = (r) => git(r, 'show', '-z', '--name-only', '--format=', 'HEAD').split('\0').map(s => s.trim()).filter(Boolean);
+
+for (const sh of shells) {
+  test(`${sh}: on a feature branch it commits exactly the listed files`, () => {
+    const { d, r } = repo();
+    const out = commit(sh, r, d, ['a']);
+    assert.doesNotMatch(out, /STOP|fatal/, out);
+    assert.equal(commits(r), 2);
+    assert.deepEqual(committed(r), ['a']);
+    assert.equal(git(r, 'log', '-1', '--format=%s'), 'fix: change a');
+    assert.equal(git(r, 'diff', '--name-only'), 'other', 'an unlisted change was swept in');
+  });
+
+  for (const branch of ['main', 'demo', 'production']) {
+    test(`${sh}: on ${branch} it stops without committing`, () => {
+      const { d, r } = repo(branch);
+      const out = commit(sh, r, d, ['a']);
+      assert.match(out, /^STOP: .*protected/m, out);
+      assert.equal(commits(r), 1);
+      assert.equal(git(r, 'diff', '--cached', '--name-only'), '', 'it staged on a protected branch');
+    });
+  }
+
+  test(`${sh}: on the remote's default branch under another name it stops`, () => {
+    const { d, r } = repo('trunk');
+    git(r, 'update-ref', 'refs/remotes/origin/trunk', 'HEAD');
+    git(r, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/trunk');
+    const out = commit(sh, r, d, ['a']);
+    assert.match(out, /^STOP: .*protected/m, out);
+    assert.equal(commits(r), 1);
+  });
+
+  test(`${sh}: on a detached HEAD it stops`, () => {
+    const { d, r } = repo();
+    git(r, 'checkout', '-q', '--detach');
+    const out = commit(sh, r, d, ['a']);
+    assert.match(out, /^STOP: .*detached/m, out);
+    assert.equal(commits(r), 1);
+  });
+
+  test(`${sh}: something else already staged stops it`, () => {
+    const { d, r } = repo();
+    git(r, 'add', 'other');
+    const out = commit(sh, r, d, ['a']);
+    assert.match(out, /^STOP: something else is already staged/m, out);
+    assert.match(out, /^other$/m, out);
+    assert.equal(commits(r), 1);
+  });
+
+  test(`${sh}: a message carrying an AI attribution stops it`, () => {
+    for (const trailer of ['Co-Authored-By: Claude <noreply@anthropic.com>', '🤖 Generated with Claude Code', 'Co-authored-by: Codex <codex@openai.com>']) {
+      const { d, r } = repo();
+      const out = commit(sh, r, d, ['a'], `fix: change a\n\n${trailer}\n`);
+      assert.match(out, /^STOP: .*attribution/m, out);
+      assert.equal(commits(r), 1);
+    }
+  });
+
+  test(`${sh}: a message that only mentions generation or a person commits`, () => {
+    const { d, r } = repo();
+    const out = commit(sh, r, d, ['a'], 'fix: regenerate fixtures\n\nSnapshots are generated by the main script.\n\nCo-authored-by: Dana Maintainer <dana@example.invalid>\n');
+    assert.doesNotMatch(out, /STOP/, out);
+    assert.equal(commits(r), 2);
+  });
+
+  test(`${sh}: an empty list commits nothing`, () => {
+    const { d, r } = repo();
+    const out = commit(sh, r, d, []);
+    assert.match(out, /^nothing to commit$/m, out);
+    assert.equal(commits(r), 1);
+  });
+
+  test(`${sh}: hostile branch and file names are committed, never run`, () => {
+    const { d, r } = repo(HOSTILE);
+    fs.writeFileSync(path.join(r, HOSTILE_FILE), 'x\n');
+    fs.writeFileSync(path.join(r, '"quoted'), 'x\n');
+    const out = commit(sh, r, d, [HOSTILE_FILE, '"quoted']);
+    assert.doesNotMatch(out, /STOP|fatal/, out);
+    assert.deepEqual(committed(r).sort(), ['"quoted', HOSTILE_FILE].sort());
+    assert.ok(!fs.existsSync(path.join(r, 'PWNED')) && !fs.existsSync(path.join(d, 'PWNED')));
+  });
+}
