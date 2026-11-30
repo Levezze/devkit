@@ -131,7 +131,7 @@ If any gate fails, fix the failure (root cause, not by neutering the test) and r
 
 ### 7. Commit
 
-Use the **`/git-commit` skill** (which dispatches the `git-master` subagent). One commit covering this review round. Stage the files you changed by path; never `<plan>/questions.md` (see **Open questions are not findings**). Conventional commit format. No AI watermarks, no `Co-Authored-By: Claude` lines, no bot attributions. Match the branch prefix to the commit prefix (`fix/*` → `fix:`, `feat/*` → `feat:`).
+Use the **`/git-commit` skill** (which dispatches the `git-master` subagent). One commit covering this review round, limited to the files you changed: `git add -- <paths>`, then `git commit -- <paths>`, so nothing else already staged rides along. If `git diff --cached --name-only` lists any other path first, stop and ask the user about it. Never `<plan>/questions.md` (see **Open questions are not findings**). Conventional commit format. No AI watermarks, no `Co-Authored-By: Claude` lines, no bot attributions. Match the branch prefix to the commit prefix (`fix/*` → `fix:`, `feat/*` → `feat:`).
 
 Commit message body should reference the review round and the load-bearing fixes — not enumerate every line touched. Example body line: `Addresses Codex + self-review on PR #N: dedup snapshot lookup, plug missing 404 path, add cascade-cycle test.`
 

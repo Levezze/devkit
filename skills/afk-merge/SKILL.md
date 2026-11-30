@@ -269,9 +269,8 @@ loop:
   — read Verdict (PASS | FAIL | FAIL (peer shortfall)), Re-review (REDUNDANT|RECOMMENDED)
     and Questions file from its output block
   — this skill overrides /pr-review's stop-and-wait; do NOT pause for human input
-  — update run-state: review-verdict=<verdict>, review-re-review=<re-review>, review-findings-file=<run>/final.md
 
-  Hard stops, checked before anything else (no fix round, no merge):
+  Hard stops, checked before anything else, the run-state update below included (no fix round, no merge):
     Verdict == FAIL (peer shortfall)
       → Update run-state: next-action=STOPPED — peer shortfall; do not run /fix-pr-review; wait for the user
         to repair a peer, configure review-peers or pick a tier, then re-run /pr-review
@@ -279,12 +278,14 @@ loop:
         Install or repair a peer, configure review-peers, or rerun at a lower tier.
         Findings so far: <summary>." A fix round cannot meet a peer count.
     Questions file starts with "not landed"
-      → Update run-state: next-action=STOPPED — review questions not landed in <path>; wait for the user
+      → Update run-state: review-findings-file=<run>/final.md, next-action=STOPPED — review questions not landed in <path>; wait for the user
         to land them, then re-run /pr-review
-      → STOP → hand back: "pr-review appended questions to <path> but could not commit them
-        (<reason>). Land them, then resume." Never commit that file yourself: its other edits are the user's.
+      → STOP → hand back: "pr-review could not land its questions for <path> (<reason>).
+        Land them, then resume." Never commit or push that file yourself: its other edits are the user's.
     These stops hold on a resumed run too: they are not a sub-skill's stop-and-wait. A resumed run
     whose next-action starts STOPPED does nothing until the user says the cause is fixed.
+
+  No hard stop → update run-state: review-verdict=<verdict>, review-re-review=<re-review>, review-findings-file=<run>/final.md
 
   Determine actionable:
     FAIL (without "peer shortfall")             → actionable = true

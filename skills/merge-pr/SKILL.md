@@ -48,22 +48,26 @@ Before doing anything, sniff the repo to know which commands map to which gates.
    - **A "green local" can itself be a false positive.** Piping a pass/fail gate through `tail`/`head`/`grep` (e.g. `biome check . | tail -2`, `pnpm lint | tail`) discards the gate's exit code — the pipeline reports the trimmed *output* while the gate actually exited non-zero. If CI is red on a check you "ran locally and it passed," suspect a masked exit code before suspecting flake: re-run the exact failing gate unpiped (or with `; echo "exit=${PIPESTATUS[0]}"`) and read its real status. Trust CI's conclusion over your masked local run.
    - **If the repo has no CI configured at all** (`statusCheckRollup: []`, empty `gh run list`, no `.github/workflows/` or other CI config), say so explicitly to the user and require explicit authorization to proceed on local verification alone. Don't silently treat "no CI" as "CI passed."
 
-   **Review questions landed.** `/pr-review` appends the questions it raises to the plan's `questions.md` and commits them to the PR branch. A merge before they land loses them. Check the latest review of this PR:
-   - If its output is at hand (the `Full review: <run>/final.md` line, or `review-findings-file` in an `/afk-merge` run-state file), read its `Questions file:` line:
-     - `none` or `outside this checkout …` → pass.
-     - `committed <sha> <path>` → pass only if `git merge-base --is-ancestor <sha> origin/<head-branch>` succeeds after a fetch.
-     - `not landed …` → STOP. The review could not commit its questions, usually because the user had their own edits in that file. Tell the user which file, and merge only after they land it.
-   - Otherwise, check the PR's checkout for a review-added block that isn't on the remote branch. Uncommitted, unpushed and untracked all count:
-     ```bash
-     WT=$(git worktree list --porcelain | awk -v b="branch refs/heads/<head-branch>" '/^worktree /{w=substr($0,10)} $0==b{print w}')
-     git -C "$WT" fetch -q origin "<head-branch>"
-     { git -C "$WT" diff "origin/<head-branch>" -- ':(glob)**/questions.md' | grep -E '^\+## From pr-review — PR #<N>, '
-       git -C "$WT" ls-files --others --exclude-standard -- ':(glob)**/questions.md' \
-         | while IFS= read -r f; do grep -l -E '^## From pr-review — PR #<N>, ' "$WT/$f"; done
+   **Review passed on this head.** Merge only on a passing review of the commit being merged. Find the latest review of this PR: the `Full review: <run>/final.md` line, or `review-findings-file` in an `/afk-merge` run-state file. With none at hand, STOP and run `/pr-review` first. From its Output block:
+   - `Verdict:` must be `PASS`. `FAIL` or `FAIL (peer shortfall)` → STOP.
+   - `Reviewed head:` must be the PR's current `headRefOid`, or its parent when the head is the review's own `Questions file: committed <sha>` commit (`<sha>` is the head, `git rev-parse <sha>^` is the reviewed head, and `git diff --name-only <sha>^ <sha>` lists only that questions file). Anything else changed the code after the review → STOP and run `/pr-review` again.
+   - `Questions file:` `not landed …` → STOP: tell the user which file, and merge only after they land it and a review passes again. `none`, `outside this checkout …` and `committed …` pass.
+
+   Then, whenever this machine has a checkout of the head branch, check it for a review-added block that isn't on the PR head. Uncommitted, unpushed and untracked all count:
+   ```bash
+   WT=$(git worktree list --porcelain | awk -v b="branch refs/heads/<head-branch>" '/^worktree /{w=substr($0,10)} $0==b{print w}')
+   if [ -z "$WT" ]; then echo "no checkout of <head-branch>: could not check for unlanded review questions"
+   else
+     git -C "$WT" fetch -q origin "pull/<N>/head"
+     { git -C "$WT" -c core.quotepath=false diff FETCH_HEAD -- ':(glob)**/questions.md' | grep -E '^\+## From pr-review — PR #<N>, '
+       git -C "$WT" ls-files -z --others --exclude-standard -- ':(glob)**/questions.md' \
+         | while IFS= read -r -d '' f; do grep -l -E '^## From pr-review — PR #<N>, ' "$WT/$f"; done
      } | grep -q . && echo "unlanded review questions in $WT"
-     ```
-     Any output → STOP, as for `not landed`. With no checkout of the head branch on this machine (`WT` empty), there is nothing local to lose; say "could not check for unlanded review questions" in the step 5 confirmation.
-   - A questions commit moves the PR head, so step 3's CI check applies to the new head SHA: wait for its run rather than reading a pending run as red.
+   fi
+   ```
+   `unlanded review questions` → STOP, as for `not landed`. `no checkout` → nothing local to lose; repeat that line in the step 5 confirmation. `pull/<N>/head` is the PR head on GitHub, so this works for a fork PR too.
+
+   A questions commit moves the PR head, so step 3's CI check applies to the new head SHA: wait for its run rather than reading a pending run as red.
 
 4. **Local production-build gate (when applicable).** Some repos exercise their production-build path ONLY at deploy time. Tests + typecheck + lint do NOT cover this path — Server Component constraints, route static analysis, image optimization, env-var binding, bundler config can all fail at build time without tripping any other gate.
    - Detect: build script in `package.json` and a framework that has a distinct prod build path (`next`, `vite`, `astro`, `remix`, `nuxt`, `sveltekit`); or a `Dockerfile` whose RUN steps include a build; or `cargo build --release`. Repo's `CLAUDE.md` may pin a specific command.
