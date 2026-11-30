@@ -346,3 +346,29 @@ test('every sibling-skill file a skill reads comes with it on a manual pick', ()
   }
   assert.deepEqual(gaps, []);
 });
+
+// Every agent a skill names comes with it on a manual pick, in each environment that installs
+// that agent; an environment without the agent gets none, and the skill's fallback covers it.
+test('every agent a skill names comes with it wherever that agent installs', () => {
+  const agentFiles = getAllItems().filter(i => i.package === 'agents');
+  const agentNames = [...new Set(agentFiles.map(f => path.basename(f.src, '.md')))];
+  const skillsDir = path.join(ROOT, 'skills');
+  const markdown = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => {
+    const p = path.join(dir, e.name);
+    return e.isDirectory() ? markdown(p) : p.endsWith('.md') ? [fs.readFileSync(p, 'utf8')] : [];
+  });
+  const gaps = [];
+  for (const skill of fs.readdirSync(skillsDir)) {
+    const text = markdown(path.join(skillsDir, skill)).join('\n');
+    for (const agent of agentNames.filter(a => new RegExp(`(^|[^a-z-])${a}([^a-z-]|$)`).test(text))) {
+      for (const env of ['claude', 'cursor', 'codex', 'antigravity']) {
+        const target = agentFiles.find(f => f.src === `claude/agents/${agent}.md` && f.environments.includes(env));
+        const files = withSetupPrerequisites(getAllItems([env]).filter(i => i.src === `skills/${skill}`));
+        const got = files.filter(f => f.src === `claude/agents/${agent}.md`);
+        if (target && got.length !== 1) gaps.push(`${skill} -> ${agent} (${env})`);
+        if (!target && got.length) gaps.push(`${skill} brings ${agent} on ${env}, which has no target for it`);
+      }
+    }
+  }
+  assert.deepEqual(gaps, []);
+});

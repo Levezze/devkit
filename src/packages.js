@@ -171,9 +171,10 @@ export const packages = {
 //   so a cycle ends it;
 // - a retired skill's stub names its replacements, so picking the stub brings them, and
 //   grill-with-docs reads grilling and domain-modeling;
-// - a skill can also need an agent: git-commit dispatches git-master, and pr-review's audit runs
-//   code-reviewer. The agent comes only where the environment has an agent target (Claude Code,
-//   Cursor); elsewhere git-commit commits directly and pr-review audits on its own.
+// - a skill can also need an agent: git-commit dispatches git-master, pr-review's audit runs
+//   code-reviewer, delegate-build hands its coding to low-effort-coder and commits through
+//   git-commit, and documentation-pass runs documentation-scholar. The agent comes only where the
+//   environment has a target for it; setup-skills.test.mjs checks every agent a skill names.
 // Prerequisites are followed transitively.
 export const SETUP_PREREQUISITE_SRCS = ['bin/devkit-config.mjs', 'share/workflow-setup.md'];
 const PREREQUISITES = {
@@ -195,6 +196,8 @@ const PREREQUISITES = {
   'skills/ubiquitous-language': ['skills/domain-modeling'],
   'skills/review-code': ['skills/adversarial-reviewer'],
   'skills/evaluate': ['skills/implement', 'skills/pr-review'],
+  'skills/delegate-build': ['claude/agents/low-effort-coder.md', 'skills/git-commit'],
+  'skills/documentation-pass': ['claude/agents/documentation-scholar.md'],
   'skills/document': ['skills/implement', 'skills/pr-review', 'skills/documentation-pass'],
   'skills/implement': ['bin/devkit-config.mjs', 'skills/tdd', 'skills/delegate-build', 'skills/pr', 'skills/afk-merge', 'skills/fix-pr-review', 'skills/git-commit', 'skills/plan-implementation', 'skills/adversarial-reviewer'],
 };
