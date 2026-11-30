@@ -299,7 +299,7 @@ for instructions in "$SANDBOX/CLAUDE.md" "$SANDBOX/.codex/AGENTS.md" "$SANDBOX/.
   expected="$REPO_ROOT/claude/CLAUDE.md"
   [ "$target" = "$expected" ] || fail "$instructions → $target (expected $expected)"
 done
-pass "Codex, Cursor, and Antigravity symlinks created"
+pass "Codex, Cursor, Antigravity and Claude agent symlinks created"
 
 echo
 echo "[6/9] Verify copy-mode files are real (mcp.json, settings.json)"
