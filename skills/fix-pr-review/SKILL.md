@@ -24,7 +24,11 @@ If no external review is pasted, this skill is **not** a no-op: it operates on t
 
 ## Branch protection
 
-NEVER commit or push to `main`, `demo`, or `production`. If `git rev-parse --abbrev-ref HEAD` returns one of these, stop and surface the situation. Only proceed on a protected branch if the user EXPLICITLY instructs you to in this message.
+NEVER commit or push to `main`, `production`, or another protected branch. If `git rev-parse --abbrev-ref HEAD` returns one of these, stop and surface the situation. Only proceed on a protected branch if the user EXPLICITLY instructs you to in this message.
+
+## Open questions are not findings
+
+`<plan>/questions.md` holds the user's open questions, and `/pr-review` may have appended new ones to it. This skill addresses review findings only. It never answers, resolves, edits or deletes an entry in that file. If `/pr-review` left the file modified, commit it unchanged with this round's fixes.
 
 ## Process
 
@@ -33,6 +37,15 @@ NEVER commit or push to `main`, `demo`, or `production`. If `git rev-parse --abb
 - Re-read the diff of the open PR in full (`gh pr diff <pr>`), not just the files a finding cited. A review — external or your own `/pr-review` — points at specific lines; you see the touched files in full, and that often resolves whether a finding is real.
 - Read every file referenced by any finding in full. Do not act on a finding from a snippet.
 - If the PR closes an issue, re-read the issue and the parent PRD. The PRD is the contract — a finding that pushes scope beyond the PRD is itself suspect.
+- **Project rules.** If `/pr-review` left a rules file for this PR (the newest `/tmp/pr-review-<pr#>-*-rules.md`), read it. Otherwise run:
+
+  ```
+  ~/.config/devkit/bin/devkit-config review-rules
+  ```
+  - If it prints instructions, follow them exactly; they are the project rules the findings are judged against.
+  - If it prints `# source: default` and nothing else, there are no project rules beyond the repo's own `CLAUDE.md` / `AGENTS.md` and recorded decisions.
+  - If it prints `none`, project rules are switched off; judge against the repo's instructions and recorded decisions only.
+  - If it fails (exit 2), stop and show the error.
 
 ### 2. Build the unified findings table
 
@@ -54,7 +67,7 @@ Pushback is warranted when:
 
 - The reviewer **misread the code**. The claim is factually wrong against the file as it exists.
 - Complying would **regress documented behavior** (a test, an ADR decision, or an explicit PRD line).
-- Complying would **violate an architecture rule** (e.g. ADR-025 §1/§2, server-owned state, the umbrella/controller-only pattern). Project-specific rules live in the repo's `CLAUDE.md` and `docs/decisions/`.
+- Complying would **violate a project rule**: an architecture rule, a recorded decision (`D-n`), or a rule from `review-rules` (see **Project rules** below).
 - The change is **out of PRD scope** and would meaningfully expand the PR. Flag rather than silently absorb.
 - The reviewer **disagrees with itself** across two findings, or with the other reviewer, and choosing one side has consequences.
 - The "issue" is **intentional** per a comment, ADR, or recent decision in conversation.
@@ -63,7 +76,7 @@ Pushback is NOT warranted for:
 
 - Style, naming, ordering, or formatting nits.
 - Coverage gaps — add the test.
-- Smells flagged in `/pr-review` (patch, wrapper, hand-wave, hidden mock, architecture-conformance, coverage). These are fix-targets; that's why they're listed.
+- Smells from the `adversarial-reviewer` rubric (patch, wrapper, hand-wave, hidden mock, architecture-conformance, coverage). These are fix-targets; that's why they're listed.
 - "Could be cleaner" suggestions that don't change behavior. If the suggestion is reasonable and small, just apply it.
 - Disagreement between two reviewers on a stylistic call. Pick one and move on.
 
