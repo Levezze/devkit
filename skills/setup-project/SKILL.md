@@ -92,8 +92,10 @@ Offer the devkit workflow section (the ladder agents use to pick `/implement`, `
    Outside a git repo there is nothing to commit or exclude: offer to write the file as it is.
 3. **Write** each approved file with `~/.config/devkit/bin/devkit-section apply workflow "<file>"`, plus `--local` for a new local file. It adds the section between `<!-- devkit:begin workflow -->` and `<!-- devkit:end workflow -->` markers, never changes a byte outside them, and replaces the section in place on a re-run. Exit codes:
    - `0`: done; it prints `created`, `updated` or `unchanged`.
-   - `3`: the file is a symlink. Ask the user, naming the file it resolves to (in the message) and saying it may sit inside a git repo. On yes, re-run with `--through-symlink`; on no, skip that file.
-   - `2` or `4`: stop and show the message. Malformed markers are fixed by hand; an old devkit symlink is migrated per devkit's README.
+   - `3`: the file is a symlink. Ask the user, naming the file it resolves to (in the message) and saying it may sit inside a git repo. On yes, re-run with the `--through-symlink=<resolved path>` line the message ends with, passed as one quoted argument, so the approval holds only for that file; never bare `--through-symlink`. On no, skip that file.
+   - `3` again, saying the link now resolves to another file: it was retargeted after the user approved. Nothing was written. Go back to step 2 for that file: the commit-or-local choice and any exclude line were made for the old target.
+   - `2` saying the file has more than one hard link: devkit will not replace it, since the other names would keep the old text. Show the block from `devkit-section print workflow` and ask the user to paste it in by hand.
+   - Any other `2`, or `4`: stop and show the message. Malformed markers are fixed by hand; an old devkit symlink is migrated per devkit's README.
 4. **Verify.** After writing a local file, run the doctor again as in step 5; it must report no problem with that file. A committed file still needs committing: say so, and leave the commit to the user.
 
 Done when every file the user chose reports `created`, `updated` or `unchanged`, or was skipped by the user's answer.

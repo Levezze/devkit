@@ -207,3 +207,78 @@ test('a file in a symlinked directory under the project exits 3; the project roo
   assert.match(fs.readFileSync(path.join(elsewhere, 'CLAUDE.md'), 'utf8'), /devkit:begin workflow/);
   assert.equal(cli(['apply', 'workflow', 'CLAUDE.md'], { cwd: proj }).status, 0);
 });
+
+// ── deferred edge cases (#46) ────────────────────────────────────────────────
+
+test('exit 3 prints the exact flag that approves the target it named', () => {
+  const d = tmp();
+  const real = path.join(d, 'AGENTS.md');
+  fs.writeFileSync(real, 'shared\n');
+  const link = path.join(d, 'CLAUDE.md');
+  fs.symlinkSync('AGENTS.md', link);
+  const r = cli(['apply', 'workflow', link]);
+  assert.equal(r.status, 3, r.out);
+  assert.ok(r.out.includes(`--through-symlink=${real}`), r.out);
+  const ok = cli(['apply', 'workflow', link, `--through-symlink=${real}`]);
+  assert.equal(ok.status, 0, ok.out);
+  assert.match(fs.readFileSync(real, 'utf8'), /^shared\n\n<!-- devkit:begin workflow /);
+});
+
+for (const command of ['apply', 'remove']) {
+  test(`${command}: a link retargeted after approval exits 3, names both files, and writes neither`, () => {
+    const d = tmp();
+    const approved = path.join(d, 'approved.md');
+    const other = path.join(d, 'other.md');
+    const start = command === 'remove' ? `shared\n\n<!-- devkit:begin workflow ${URL} -->\nold\n<!-- devkit:end workflow -->\n` : 'shared\n';
+    fs.writeFileSync(approved, start);
+    fs.writeFileSync(other, start);
+    const link = path.join(d, 'CLAUDE.md');
+    fs.symlinkSync(approved, link);
+    assert.equal(cli([command, 'workflow', link]).status, 3);
+    fs.rmSync(link);
+    fs.symlinkSync(other, link);
+    const r = cli([command, 'workflow', link, `--through-symlink=${approved}`]);
+    assert.equal(r.status, 3, r.out);
+    assert.ok(r.out.includes(other) && r.out.includes(approved), r.out);
+    assert.match(r.out, /ask/i, r.out);
+    assert.ok(r.out.includes(`--through-symlink=${other}`), r.out);
+    assert.equal(fs.readFileSync(approved, 'utf8'), start);
+    assert.equal(fs.readFileSync(other, 'utf8'), start);
+  });
+}
+
+test('a linked directory retargeted after approval exits 3 and creates nothing', () => {
+  const d = tmp();
+  const proj = path.join(d, 'proj');
+  const first = path.join(d, 'first');
+  const second = path.join(d, 'second');
+  for (const dir of [proj, first, second]) fs.mkdirSync(dir);
+  fs.symlinkSync(first, path.join(proj, 'docs'));
+  assert.equal(cli(['apply', 'workflow', 'docs/CLAUDE.md'], { cwd: proj }).status, 3);
+  fs.rmSync(path.join(proj, 'docs'));
+  fs.symlinkSync(second, path.join(proj, 'docs'));
+  const r = cli(['apply', 'workflow', 'docs/CLAUDE.md', `--through-symlink=${path.join(first, 'CLAUDE.md')}`], { cwd: proj });
+  assert.equal(r.status, 3, r.out);
+  assert.equal(fs.existsSync(path.join(first, 'CLAUDE.md')), false);
+  assert.equal(fs.existsSync(path.join(second, 'CLAUDE.md')), false);
+  const ok = cli(['apply', 'workflow', 'docs/CLAUDE.md', `--through-symlink=${path.join(second, 'CLAUDE.md')}`], { cwd: proj });
+  assert.equal(ok.status, 0, ok.out);
+});
+
+test('an empty --through-symlink= is a usage error', () => {
+  const d = tmp();
+  const r = cli(['apply', 'workflow', path.join(d, 'a.md'), '--through-symlink='], { cwd: d });
+  assert.equal(r.status, 2, r.out);
+  assert.match(r.out, /usage:/);
+});
+
+test('a hard-linked file exits 2 pointing at print, and is left alone', () => {
+  const d = tmp();
+  const file = path.join(d, 'AGENTS.md');
+  fs.writeFileSync(file, 'mine\n');
+  fs.linkSync(file, path.join(d, 'twin.md'));
+  const r = cli(['apply', 'workflow', file]);
+  assert.equal(r.status, 2, r.out);
+  assert.match(r.out, /hard link.*devkit-section print workflow/s, r.out);
+  assert.equal(fs.readFileSync(file, 'utf8'), 'mine\n');
+});

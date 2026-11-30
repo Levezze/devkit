@@ -3,14 +3,17 @@
 // AGENTS.md, with the installer's markers and rules: nothing outside the markers changes.
 //
 //   devkit-section print  workflow                 the block, as it would be written
-//   devkit-section apply  workflow <file> [--local] [--through-symlink]
-//   devkit-section remove workflow <file> [--through-symlink]
+//   devkit-section apply  workflow <file> [--local] [--through-symlink[=<resolved path>]]
+//   devkit-section remove workflow <file> [--through-symlink[=<resolved path>]]
 //
 // --local creates a missing file with the devkit:local marker as its first line (the personal
 // file rule), in the same write as the section; it is refused for an existing file, since the
 // marker would sit outside the section. Arguments come first, then the command's own flags.
-// Exit: 0 done, 2 error (nothing written), 3 the file is a symlink (re-run with
-// --through-symlink once the user agrees), 4 an old devkit symlink to claude/CLAUDE.md.
+// --through-symlink=<resolved path> writes through a symlink only while it still resolves to
+// that path, the one exit 3 named and the user approved; bare --through-symlink accepts any.
+// Exit: 0 done, 2 error (nothing written), 3 the file is a symlink (re-run with the
+// --through-symlink=<resolved path> it prints once the user agrees), or it no longer resolves to
+// the approved path, 4 an old devkit symlink to claude/CLAUDE.md.
 
 import fs from 'fs';
 import path from 'path';
@@ -22,7 +25,7 @@ import {
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SOURCES = { workflow: 'claude/devkit-workflow.md' };
 const LOCAL_MARKER_LINE = '<!-- devkit:local — never commit -->';
-const USAGE = 'usage: devkit-section print workflow | apply workflow <file> [--local] [--through-symlink] | remove workflow <file> [--through-symlink]';
+const USAGE = 'usage: devkit-section print workflow | apply workflow <file> [--local] [--through-symlink[=<resolved path>]] | remove workflow <file> [--through-symlink[=<resolved path>]]';
 
 function die(message, code = 2) {
   console.error(`devkit-section: ${message}`);
@@ -39,10 +42,17 @@ const [command, id, file] = positional;
 // Own keys only: an inherited name such as `constructor` is no command and no section.
 if (!Object.hasOwn(FLAGS, command)) die(`unknown command "${command ?? ''}"\n${USAGE}`);
 if (positional.length !== (command === 'print' ? 2 : 3)) die(`wrong number of arguments for ${command}\n${USAGE}`);
+// --through-symlink also takes a value: the resolved path the user approved.
+let approved = null;
 for (const flag of flagArgs) {
+  const value = /^--through-symlink=(.+)$/s.exec(flag);
+  if (value && FLAGS[command].includes('--through-symlink')) {
+    approved = path.resolve(value[1]);
+    continue;
+  }
   if (!FLAGS[command].includes(flag)) die(`${flag} is not an option of ${command}\n${USAGE}`);
 }
-const flags = new Set(flagArgs);
+const flags = new Set(flagArgs.filter(f => !f.startsWith('--through-symlink=')));
 if (!Object.hasOwn(SOURCES, id)) die(`unknown section "${id}"; a repo takes only "workflow"\n${USAGE}`);
 
 const body = fs.readFileSync(path.join(ROOT, SOURCES[id]), 'utf8');
@@ -54,8 +64,16 @@ if (command === 'print') {
 }
 
 const target = path.resolve(file);
-// Asked only when a write is due, so a current file behind a link exits 0 without the flag.
-const confirmSymlink = async () => flags.has('--through-symlink');
+// Asked only when a write is due, so a current file behind a link exits 0 without the flag. An
+// approval names the file it was given for: a link retargeted since then is asked about again.
+let retargeted = false;
+const confirmSymlink = async (link, real) => {
+  if (approved !== null) {
+    retargeted = approved !== real;
+    return !retargeted;
+  }
+  return flags.has('--through-symlink');
+};
 // A linked directory counts only below the project (the working directory) or HOME, so an alias
 // above them, such as macOS /var → /private/var, is not asked about.
 const roots = [process.env.HOME, process.env.PWD, process.cwd()].filter(Boolean);
@@ -82,8 +100,14 @@ switch (result.status) {
     process.exit(0);
   case 'skipped-symlink':
     if (!result.resolved) die(result.message);
-    console.error(`devkit-section: ${target} resolves through a symlink to ${result.resolved}, which may sit inside a git repo.`);
-    console.error('Ask the user; on yes, re-run with --through-symlink to change that file.');
+    if (retargeted) {
+      console.error(`devkit-section: ${target} now resolves to ${result.resolved}, not ${approved}, which the user approved. Nothing was written.`);
+      console.error('The link changed since then: ask the user again about the new file.');
+    } else {
+      console.error(`devkit-section: ${target} resolves through a symlink to ${result.resolved}, which may sit inside a git repo.`);
+      console.error('Ask the user; on yes, re-run with this flag to change that file, and only that file:');
+    }
+    console.error(`--through-symlink=${result.resolved}`);
     process.exit(3);
   case 'legacy-link':
     die(`${target} is a symlink to devkit's claude/CLAUDE.md from an older install; see devkit's README to migrate`, 4);
