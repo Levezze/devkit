@@ -21,8 +21,11 @@ const TARGET_DIRS = {
   antigravity: ['.gemini', 'config', 'skills'],
 };
 
-function sandbox() {
+// Registers removal with the test context the moment the tree exists, so it also runs when an
+// assertion fails part-way through the test.
+function sandbox(t) {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'devkit-replicate-'));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
   const rootDir = path.join(base, 'root');
   const homeDir = path.join(base, 'home');
   fs.mkdirSync(path.join(rootDir, 'skills'), { recursive: true });
@@ -64,8 +67,8 @@ test('isBareSkillName accepts a single path component and rejects everything els
   }
 });
 
-test('invalid replicate entries are reported as errors and never reach the filesystem', () => {
-  const { homeDir, rootDir } = sandbox();
+test('invalid replicate entries are reported as errors and never reach the filesystem', (t) => {
+  const { homeDir, rootDir } = sandbox(t);
   // A real skill one level ABOVE ~/.claude/skills: an unvalidated '../escape' entry would
   // pass the owner check and plant a symlink at ~/.codex/escape, outside the skills dir.
   writeSkill(path.join(homeDir, '.claude', 'escape'), 'escape');
@@ -80,8 +83,8 @@ test('invalid replicate entries are reported as errors and never reach the files
   assert.equal(lexists(path.join(homeDir, '.codex')), false, 'no target dir should be created');
 });
 
-test('an owner that is itself a symlink is reported and the target link is left alone (no cycle)', () => {
-  const { base, homeDir, rootDir } = sandbox();
+test('an owner that is itself a symlink is reported and the target link is left alone (no cycle)', (t) => {
+  const { base, homeDir, rootDir } = sandbox(t);
   const realInstall = path.join(base, 'real-install', 'loopy');
   writeSkill(realInstall, 'loopy');
   const codexLink = targetPath(homeDir, 'codex', 'loopy');
@@ -103,8 +106,8 @@ test('an owner that is itself a symlink is reported and the target link is left 
   assert.ok(fs.existsSync(path.join(ownerDir(homeDir, 'loopy'), 'SKILL.md')));
 });
 
-test('owner copy must be a real directory containing SKILL.md; absent owner stays inert', () => {
-  const { homeDir, rootDir } = sandbox();
+test('owner copy must be a real directory containing SKILL.md; absent owner stays inert', (t) => {
+  const { homeDir, rootDir } = sandbox(t);
   fs.mkdirSync(ownerDir(homeDir, 'no-skill-md'), { recursive: true });
   fs.writeFileSync(ownerDir(homeDir, 'a-file'), 'not a directory');
 
@@ -125,8 +128,8 @@ test('owner copy must be a real directory containing SKILL.md; absent owner stay
   }
 });
 
-test('duplicate replicate entries produce the same plan in dry run and apply', () => {
-  const { homeDir, rootDir } = sandbox();
+test('duplicate replicate entries produce the same plan in dry run and apply', (t) => {
+  const { homeDir, rootDir } = sandbox(t);
   writeSkill(ownerDir(homeDir, 'twice'), 'twice');
   const opts = { rootDir, homeDir, environments: ['claude', 'codex', 'cursor'], replicateSkills: ['twice', 'twice'] };
 
@@ -137,8 +140,8 @@ test('duplicate replicate entries produce the same plan in dry run and apply', (
   assert.deepEqual(dry.fixed, applied.fixed);
 });
 
-test('default invocation (no --envs) replicates to every non-owner environment, including Antigravity', () => {
-  const { homeDir, rootDir } = sandbox();
+test('default invocation (no --envs) replicates to every non-owner environment, including Antigravity', (t) => {
+  const { homeDir, rootDir } = sandbox(t);
   writeSkill(ownerDir(homeDir, 'fanout'), 'fanout');
 
   // scripts/sync-skills.js passes `environments: undefined` when --envs/DEVKIT_AI_ENVS are unset.
@@ -164,8 +167,8 @@ test('default invocation (no --envs) replicates to every non-owner environment, 
   assert.equal(result.links.bigGaps.some(g => g.skill === 'fanout'), false);
 });
 
-test('a replicate name that also lives in devkit/skills is an ownership conflict: no links either way', () => {
-  const { homeDir, rootDir } = sandbox();
+test('a replicate name that also lives in devkit/skills is an ownership conflict: no links either way', (t) => {
+  const { homeDir, rootDir } = sandbox(t);
   writeSkill(path.join(rootDir, 'skills', 'dual'), 'dual');
   writeSkill(ownerDir(homeDir, 'dual'), 'dual');
   const opts = {
@@ -194,8 +197,8 @@ test('a replicate name that also lives in devkit/skills is an ownership conflict
   assert.equal(fs.lstatSync(ownerDir(homeDir, 'dual')).isSymbolicLink(), false, 'owner copy must not be relinked to devkit');
 });
 
-test('a replicate name being force-imported in this run is a conflict and is not imported', () => {
-  const { homeDir, rootDir } = sandbox();
+test('a replicate name being force-imported in this run is a conflict and is not imported', (t) => {
+  const { homeDir, rootDir } = sandbox(t);
   writeSkill(ownerDir(homeDir, 'grab'), 'grab');
   writeSkill(targetPath(homeDir, 'codex', 'grab'), 'grab');
 
@@ -215,8 +218,8 @@ test('a replicate name being force-imported in this run is a conflict and is not
   assert.equal(result.links.fixed.some(f => f.skill === 'grab'), false);
 });
 
-test('an invalid replicate entry is not folded into the ignore list', () => {
-  const { homeDir, rootDir } = sandbox();
+test('an invalid replicate entry is not folded into the ignore list', (t) => {
+  const { homeDir, rootDir } = sandbox(t);
   // An external skill in Codex that devkit should flag. 'codex/foreign' is not a bare name,
   // so it must not act as a scoped ignore entry that silences the gap.
   writeSkill(targetPath(homeDir, 'codex', 'foreign'), 'foreign');
@@ -231,4 +234,118 @@ test('an invalid replicate entry is not folded into the ignore list', () => {
 
   assert.ok(result.replicate.errors.some(e => e.skill === 'codex/foreign'));
   assert.ok(result.links.bigGaps.some(g => g.environment === 'codex' && g.skill === 'foreign'));
+});
+
+test('a force-import that differs from a replicate name only by case is still a conflict', (t) => {
+  const { homeDir, rootDir } = sandbox(t);
+  // On a case-insensitive volume (the macOS default) claude/FOO IS the owner's foo directory.
+  // Matching is case-folded on every filesystem, so this test means the same thing on Linux.
+  writeSkill(ownerDir(homeDir, 'foo'), 'foo');
+
+  const result = syncAllSkills({
+    rootDir, homeDir, apply: true,
+    environments: undefined,
+    forceImports: ['claude/FOO'],
+    ignoredSkills: [],
+    replicateSkills: ['foo'],
+  });
+
+  assert.ok(result.replicate.conflicts.some(name => name.toLowerCase() === 'foo'), 'case alias not detected');
+  assert.equal(result.imports.imported.length, 0, 'case-aliased force-import must be held back');
+  assert.deepEqual(fs.readdirSync(path.join(rootDir, 'skills')), [], 'nothing copied into devkit/skills');
+  assert.equal(fs.lstatSync(ownerDir(homeDir, 'foo')).isSymbolicLink(), false, 'owner real dir must survive');
+  assert.equal(result.links.fixed.length, 0);
+});
+
+test('a devkit skill whose name differs from a replicate name only by case is a conflict linked nowhere', (t) => {
+  const { homeDir, rootDir } = sandbox(t);
+  writeSkill(path.join(rootDir, 'skills', 'Mixed'), 'Mixed');
+  writeSkill(ownerDir(homeDir, 'mixed'), 'mixed');
+
+  const result = syncAllSkills({
+    rootDir, homeDir, apply: true,
+    environments: undefined,
+    forceImports: [],
+    ignoredSkills: [],
+    replicateSkills: ['mixed'],
+  });
+
+  assert.ok(result.replicate.conflicts.length > 0, 'case alias of a devkit skill not detected');
+  assert.ok(result.replicate.bigGaps.some(g => /conflict/i.test(g.reason)));
+  // The managed link pass must skip the REPO spelling, not just the replicate spelling.
+  assert.equal(result.links.fixed.some(f => f.skill.toLowerCase() === 'mixed'), false);
+  assert.equal(result.links.bigGaps.some(g => g.skill.toLowerCase() === 'mixed'), false);
+  assert.equal(result.replicate.fixed.length, 0);
+  for (const environment of Object.keys(TARGET_DIRS)) {
+    for (const spelling of ['mixed', 'Mixed']) {
+      assert.equal(lexists(targetPath(homeDir, environment, spelling)), false, `${environment}/${spelling} was linked`);
+    }
+  }
+  assert.equal(fs.lstatSync(ownerDir(homeDir, 'mixed')).isSymbolicLink(), false);
+});
+
+test('replicate entries that differ only by case collapse to the first spelling and the alias is reported', (t) => {
+  const { homeDir, rootDir } = sandbox(t);
+  writeSkill(ownerDir(homeDir, 'dup'), 'dup');
+  const opts = { rootDir, homeDir, environments: ['claude', 'codex'], replicateSkills: ['dup', 'DUP'] };
+
+  const applied = syncReplicatedSkills({ ...opts, apply: true });
+  const again = syncReplicatedSkills({ ...opts, apply: true });
+
+  assert.deepEqual(applied.fixed.map(f => f.skill), ['dup']);
+  assert.ok(applied.errors.some(e => e.skill === 'DUP'));
+  assert.equal(again.fixed.length, 0, 'second apply must be a no-op');
+});
+
+test('an owner whose SKILL.md is a symlink is reported and the target link is left alone', (t) => {
+  const { base, homeDir, rootDir } = sandbox(t);
+  // claude/foo is a real dir, but its manifest points through codex/foo, which links to the
+  // real install. Repointing codex/foo at claude/foo would make the manifest resolve to itself.
+  const realInstall = path.join(base, 'real-install', 'foo');
+  writeSkill(realInstall, 'foo');
+  const codexLink = targetPath(homeDir, 'codex', 'foo');
+  fs.mkdirSync(path.dirname(codexLink), { recursive: true });
+  fs.symlinkSync(realInstall, codexLink);
+  fs.mkdirSync(ownerDir(homeDir, 'foo'), { recursive: true });
+  fs.symlinkSync(path.join(codexLink, 'SKILL.md'), path.join(ownerDir(homeDir, 'foo'), 'SKILL.md'));
+
+  const result = syncReplicatedSkills({
+    rootDir, homeDir, apply: true,
+    environments: ['claude', 'codex'],
+    replicateSkills: ['foo'],
+  });
+
+  assert.equal(fs.readlinkSync(codexLink), realInstall, 'codex link must not be repointed');
+  assert.equal(result.fixed.length, 0);
+  assert.ok(result.bigGaps.some(g => g.skill === 'foo' && /SKILL\.md/.test(g.reason)));
+  assert.ok(fs.readFileSync(path.join(ownerDir(homeDir, 'foo'), 'SKILL.md'), 'utf-8').includes('name: foo'));
+});
+
+test('a failed relink leaves the existing target link in place', (t) => {
+  const { base, homeDir, rootDir } = sandbox(t);
+  writeSkill(ownerDir(homeDir, 'keep'), 'keep');
+  const elsewhere = path.join(base, 'elsewhere', 'keep');
+  writeSkill(elsewhere, 'keep');
+  const codexLink = targetPath(homeDir, 'codex', 'keep');
+  fs.mkdirSync(path.dirname(codexLink), { recursive: true });
+  fs.symlinkSync(elsewhere, codexLink);
+
+  // Simulate the new link failing to be created (e.g. a full volume).
+  t.mock.method(fs, 'symlinkSync', () => {
+    throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+  });
+  const result = syncReplicatedSkills({
+    rootDir, homeDir, apply: true,
+    environments: ['claude', 'codex'],
+    replicateSkills: ['keep'],
+  });
+  t.mock.restoreAll();
+
+  assert.ok(result.bigGaps.some(g => g.skill === 'keep' && /ENOSPC/.test(g.reason)));
+  assert.equal(fs.readlinkSync(codexLink), elsewhere, 'old working link must survive a failed relink');
+  assert.deepEqual(
+    fs.readdirSync(path.dirname(codexLink)),
+    ['keep'],
+    'no temporary sibling left behind',
+  );
 });

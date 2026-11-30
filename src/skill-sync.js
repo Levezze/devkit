@@ -47,6 +47,15 @@ export function isBareSkillName(name) {
     && !/[/\\\0]/.test(name);
 }
 
+// Ownership checks compare names case-folded (and Unicode-normalized). The default macOS volume
+// is case- and normalization-insensitive, so `foo` and `FOO` address the SAME directory there;
+// an exact-string comparison would let `--force-import=claude/FOO` take over the owner's `foo`.
+// Folding on every filesystem is deliberately conservative: on a case-sensitive volume two
+// skills differing only by case are reported as a conflict instead of being linked.
+function foldSkillName(name) {
+  return String(name).normalize('NFC').toLowerCase();
+}
+
 // Read an optional, per-user list file (one entry per line; blank lines and `#` comments,
 // whole-line or trailing, are stripped). These files are gitignored — contents are
 // user-specific and must never reach the public repo; only the matching `.example` is
@@ -440,13 +449,15 @@ export function syncInstalledSkillLinks({
     current: [],
     bigGaps: [],
   };
-  const excludedSet = new Set(excludedSkills);
+  // Matched case-folded so the exclusion also covers the repo's own spelling of a skill.
+  const excludedSet = new Set(excludedSkills.map(foldSkillName));
+  const isExcluded = skillName => excludedSet.has(foldSkillName(skillName));
   const repoSkills = new Set(discoverSkills(rootDir));
   for (const skillName of plannedRepoSkills) {
     repoSkills.add(skillName);
   }
-  for (const skillName of excludedSet) {
-    repoSkills.delete(skillName);
+  for (const skillName of [...repoSkills]) {
+    if (isExcluded(skillName)) repoSkills.delete(skillName);
   }
   const forceRelinkSet = new Set(forceRelinkSkills);
   const forceRelinkTargetSet = new Set(forceRelinkTargets);
@@ -551,7 +562,7 @@ export function syncInstalledSkillLinks({
 
     for (const skillName of installed) {
       if (repoSkills.has(skillName)) continue;
-      if (excludedSet.has(skillName)) continue;
+      if (isExcluded(skillName)) continue;
       if (ignoredSet.has(skillName) || ignoredSet.has(`${environment}/${skillName}`)) continue;
       result.bigGaps.push({
         environment,
@@ -571,11 +582,23 @@ function partitionReplicateList(entries) {
   const names = [];
   const errors = [];
   const seen = new Set();
+  const firstSpelling = new Map();
   for (const entry of entries) {
     const key = typeof entry === 'string' ? entry : String(entry);
     if (seen.has(key)) continue;
     seen.add(key);
     if (isBareSkillName(entry)) {
+      const folded = foldSkillName(entry);
+      if (firstSpelling.has(folded)) {
+        // A case alias of an earlier entry names the same directory on a case-insensitive
+        // volume; keeping both would make the two spellings relink each other on every run.
+        errors.push({
+          skill: key,
+          message: `case-insensitive duplicate of ${firstSpelling.get(folded)}; ignored`,
+        });
+        continue;
+      }
+      firstSpelling.set(folded, entry);
       names.push(entry);
     } else {
       errors.push({
@@ -608,12 +631,39 @@ function inspectOwnerCopy(ownerPath) {
   if (!stat.isDirectory()) {
     return { state: 'invalid', reason: `owner copy ${ownerPath} is not a directory` };
   }
+  // lstat, not stat: a symlinked manifest can resolve through a target we are about to replace
+  // (claude/x/SKILL.md -> codex/x/SKILL.md, codex/x -> real install), and relinking codex/x to
+  // claude/x would leave the manifest resolving to itself.
+  let manifest;
   try {
-    if (!fs.statSync(path.join(ownerPath, 'SKILL.md')).isFile()) throw new Error('not a file');
+    manifest = fs.lstatSync(path.join(ownerPath, 'SKILL.md'));
   } catch {
     return { state: 'invalid', reason: `owner copy ${ownerPath} has no SKILL.md` };
   }
+  if (!manifest.isFile()) {
+    return {
+      state: 'invalid',
+      reason: `owner copy ${ownerPath} has a SKILL.md that is not a regular file (a symlinked manifest is never relinked)`,
+    };
+  }
   return { state: 'ok' };
+}
+
+// Replace the symlink at destPath with one pointing at target, without a window where destPath
+// is missing: build the new link at a hidden temporary sibling, then rename it over the old one
+// (rename replaces the link itself, atomically). If creating the new link fails, the old link is
+// untouched and the temporary is removed. The leading dot keeps a leftover temporary out of the
+// installed-skill scans.
+function replaceSymlinkAtomically(target, destPath) {
+  const tmpPath = path.join(path.dirname(destPath), `.${path.basename(destPath)}.devkit-relink-${process.pid}`);
+  fs.rmSync(tmpPath, { force: true });
+  try {
+    fs.symlinkSync(target, tmpPath);
+    fs.renameSync(tmpPath, destPath);
+  } catch (error) {
+    fs.rmSync(tmpPath, { force: true });
+    throw error;
+  }
 }
 
 // Skills OWNED by another tool live as a real directory in the Claude Code user scope
@@ -630,9 +680,10 @@ function inspectOwnerCopy(ownerPath) {
 // an empty replicate list, or a list naming skills the owning tool hasn't installed, does nothing.
 //
 // Before touching the filesystem each entry must be a bare skill name (else `errors`), must not
-// also be a devkit skill — present in devkit/skills or in `plannedRepoSkills` — (else an
-// ownership conflict: listed in `conflicts` and reported as a bigGap, linked nowhere), and must
-// have a real-directory owner copy (else a bigGap).
+// also be a devkit skill — present in devkit/skills or in `plannedRepoSkills`, compared
+// case-folded — (else an ownership conflict: both spellings listed in `conflicts` and reported
+// as a bigGap, linked nowhere), and must have a real-directory owner copy whose SKILL.md is a
+// regular, non-symlink file (else a bigGap). Stale target links are replaced atomically.
 //
 // V1 caveat: replicated skills get the symlink only. They do NOT get a generated Codex
 // agents/openai.yaml (syncSkillMetadata runs over devkit/skills, which these are not in), so the
@@ -658,18 +709,28 @@ export function syncReplicatedSkills({
   // Replicate to every SELECTED non-owner env; the owner (claude) is the source, not a target.
   const targetEntries = selectedEnvironmentEntries(environments)
     .filter(([environment]) => environment !== 'claude');
-  const repoSkills = new Set([...discoverSkills(rootDir), ...plannedRepoSkills]);
+  // folded name -> every repo spelling, so a conflict can exclude the repo's own spelling too.
+  const repoSpellings = new Map();
+  for (const repoSkill of [...discoverSkills(rootDir), ...plannedRepoSkills]) {
+    const folded = foldSkillName(repoSkill);
+    if (!repoSpellings.has(folded)) repoSpellings.set(folded, new Set());
+    repoSpellings.get(folded).add(repoSkill);
+  }
 
   for (const skillName of names) {
     // Checked before the owner: a devkit-owned skill's ~/.claude copy is itself a symlink into
     // devkit/skills, and the conflict is the actionable report, not "owner is a symlink".
-    if (repoSkills.has(skillName)) {
-      result.conflicts.push(skillName);
+    const clashing = repoSpellings.get(foldSkillName(skillName));
+    if (clashing) {
+      for (const spelling of new Set([skillName, ...clashing])) {
+        result.conflicts.push(spelling);
+      }
       result.bigGaps.push({
         skill: skillName,
         reason: 'ownership conflict: listed in sync-skills.replicate but also a devkit skill '
-          + '(in devkit/skills or requested via --force-import); not linked in any environment '
-          + 'until it is removed from one side',
+          + `(${[...clashing].join(', ')}, in devkit/skills or requested via --force-import; names `
+          + 'are compared case-insensitively); not linked in any environment until it is removed '
+          + 'from one side',
       });
       continue;
     }
@@ -707,8 +768,7 @@ export function syncReplicatedSkills({
         }
         if (apply) {
           try {
-            fs.rmSync(destPath, { force: true });
-            fs.symlinkSync(ownerPath, destPath);
+            replaceSymlinkAtomically(ownerPath, destPath);
           } catch (error) {
             result.bigGaps.push({
               environment,
@@ -745,7 +805,7 @@ export function syncReplicatedSkills({
 export function syncAllSkills(options = {}) {
   const replicateSkills = options.replicateSkills ?? [];
   const { names: replicateNames } = partitionReplicateList(replicateSkills);
-  const replicateSet = new Set(replicateNames);
+  const replicateSet = new Set(replicateNames.map(foldSkillName));
 
   // A force-import of a replicate-listed skill is an ownership conflict. Catch it BEFORE the
   // import runs: importing copies the skill into devkit/skills on apply, which would turn a
@@ -760,7 +820,7 @@ export function syncAllSkills(options = {}) {
     } catch {
       // Malformed selectors pass through so importExternalSkills reports them as usual.
     }
-    if (skillName !== null && replicateSet.has(skillName)) {
+    if (skillName !== null && replicateSet.has(foldSkillName(skillName))) {
       heldBackImports.push(skillName);
     } else {
       forceImports.push(selector);
