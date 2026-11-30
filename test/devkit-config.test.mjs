@@ -915,3 +915,17 @@ test('--project-ref: a symlink leaving the repo, a tree, or a non-directory .dev
   assert.equal(viaLink.code, 2, viaLink.out);
   assert.match(viaLink.err, /\.devkit/);
 });
+
+test('--project-ref: a symlink whose target is a directory is exit 2, not its first child', () => {
+  const { root, home } = sandbox();
+  for (const [name, target] of [['up', '..'], ['slash', 'rules/']]) {
+    const dir = repo(path.join(root, name));
+    write(path.join(dir, '.devkit', 'rules', 'workflow.md'), '## review-rules\nChild.\n');
+    write(path.join(dir, 'a.md'), '## review-rules\nRoot child.\n');
+    fs.symlinkSync(target, path.join(dir, '.devkit', 'workflow.md'));
+    git(dir, 'add', '.');
+    git(dir, 'commit', '-q', '-m', 'dir link');
+    const r = run(dir, home, 'review-rules', '--project-ref', 'main');
+    assert.equal(r.code, 2, `${target}: ${r.out}`);
+  }
+});

@@ -208,9 +208,12 @@ function readAtRef(layer) {
   if (commit.status !== 0) throw new Error(`--project-ref: unknown ref "${layer.ref}"`);
   const sha = commit.stdout.trim();
   const entry = p => {
-    const out = gitAt(layer, ['ls-tree', '-z', sha, '--', p]).split('\0')[0];
+    // ls-tree lists a directory's children, so an entry counts only when it is the path asked for.
+    const out = gitAt(layer, ['ls-tree', '-z', '--full-tree', sha, '--', p]).split('\0')[0];
     if (!out) return null;
-    const [mode, , oid] = out.slice(0, out.indexOf('\t')).split(' ');
+    const tab = out.indexOf('\t');
+    if (out.slice(tab + 1) !== p) throw new Error(`--project-ref: ${p} at ${layer.ref} is not a regular file`);
+    const [mode, , oid] = out.slice(0, tab).split(' ');
     return { mode, oid };
   };
   const rel = `.devkit/${PROJECT_FILE}`;

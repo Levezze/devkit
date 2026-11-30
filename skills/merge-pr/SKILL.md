@@ -57,15 +57,15 @@ Before doing anything, sniff the repo to know which commands map to which gates.
    ```bash
    WT=$(git worktree list --porcelain | awk -v b="branch refs/heads/<head-branch>" '/^worktree /{w=substr($0,10)} $0==b{print w}')
    if [ -z "$WT" ]; then echo "no checkout of <head-branch>: could not check for unlanded review questions"
+   elif ! git -C "$WT" fetch -q origin "pull/<N>/head"; then echo "could not fetch the PR head: STOP"
    else
-     git -C "$WT" fetch -q origin "pull/<N>/head"
      { git -C "$WT" -c core.quotepath=false diff FETCH_HEAD -- ':(glob)**/questions.md' | grep -E '^\+## From pr-review — PR #<N>, '
        git -C "$WT" ls-files -z --others --exclude-standard -- ':(glob)**/questions.md' \
          | while IFS= read -r -d '' f; do grep -l -E '^## From pr-review — PR #<N>, ' "$WT/$f"; done
      } | grep -q . && echo "unlanded review questions in $WT"
    fi
    ```
-   `unlanded review questions` → STOP, as for `not landed`. `no checkout` → nothing local to lose; repeat that line in the step 5 confirmation. `pull/<N>/head` is the PR head on GitHub, so this works for a fork PR too.
+   `unlanded review questions` or `could not fetch` → STOP, as for `not landed`. `no checkout` → nothing local to lose; repeat that line in the step 5 confirmation. `pull/<N>/head` is the PR head on GitHub, so this works for a fork PR too.
 
    A questions commit moves the PR head, so step 3's CI check applies to the new head SHA: wait for its run rather than reading a pending run as red.
 
