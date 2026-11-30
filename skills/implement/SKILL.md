@@ -78,26 +78,40 @@ Read README §0.1–§0.6, `prd.md` (the `US-n` this slice carries), the slice's
 
 The block below reads that state. Run it from the repository root: first with no skips, to see what is built; again once *Buildable units* has decided the skips; and again before §5. Its inputs are data, never shell source: write them with your file tool into a new `mktemp` file (`<args>`), one per line:
 
-1. the slice's design doc, repository-relative or absolute; with no local design doc, write the §3.n.9 section you were given into `design.md` in a new `mktemp -d` folder and give that path;
+1. the slice's design doc, repository-relative or absolute; with no local design doc, write the §3.n.9 section you were given into `design.md` in a new `mktemp -d` folder and give that path; on the plan-less path, an empty line;
 2. the skipped unit IDs, space-separated, or an empty line;
 3. with no plan files here, the run-local `Built:` record: the units this run built that the hosted plan doesn't record (§3 step 3); otherwise an empty line. Make the `<args>` file once per run and rewrite only lines 1 and 2 between runs of the block, so line 3 carries the record for the whole run.
 
-It fetches the default branch, then prints the table's `units`, the `built` ones, the `skipped` ones, those left `to build` in table order, the commits not yet on the default branch (`unshipped`), the `open PR` from this repository's owner and branch into the default branch (`#<n>`, `none`, or `unknown` when `gh` can't say or HEAD is detached), the `next` step, and whether the `slice` is `complete` (every unit built) or `partial`. The next unit to build is the first, in table order, whose `Depends on` units are all built; when units are left and none is ready, `next` says which unit waits on which:
+It works against the branch's own remote (else the only remote, else `origin`) and fetches that remote's default branch. It prints the commits not yet on that branch (`unshipped`) and the `open PR`. With a design doc, it then also prints the table's `units`, the `built` ones, the `skipped` ones, those left `to build` in table order, the `next` step, and whether the `slice` is `complete` (every unit built) or `partial`. The `open PR` is the one from the remote's owner and this branch into the default branch: `#<n>`, `none`, or `unknown` when `gh` can't say or HEAD is detached. The next unit to build is the first, in table order, whose `Depends on` units are all built; when units are left and none is ready, `next` says which unit waits on which:
 
 ```bash
 ARGS="<args>"
 DESIGN=$(sed -n 1p "$ARGS"); SKIPPED=$(sed -n 2p "$ARGS"); RUN_BUILT=$(sed -n 3p "$ARGS")
-DEFAULT=$(git symbolic-ref --quiet refs/remotes/origin/HEAD 2>/dev/null) || DEFAULT=""
-DEFAULT=${DEFAULT#refs/remotes/origin/}
-[ -n "$DEFAULT" ] || DEFAULT=$(git ls-remote --symref origin HEAD 2>/dev/null | awk '$1 == "ref:" && $3 == "HEAD" { sub("^refs/heads/", "", $2); print $2 }')
 BRANCH=$(git symbolic-ref --quiet HEAD 2>/dev/null) || BRANCH=""
 BRANCH=${BRANCH#refs/heads/}
-OWNER=$(git remote get-url origin 2>/dev/null | awk '{ sub(/\/+$/, ""); sub(/\.git$/, ""); n = split($0, p, /[\/:]/); if (n >= 2) print p[n - 1] }')
-if [ ! -f "$DESIGN" ] || [ -L "$DESIGN" ]; then printf 'STOP: %s is not a regular file\n' "$DESIGN"
-elif [ -z "$DEFAULT" ]; then echo "STOP: origin's default branch is unknown: no origin/HEAD, and the remote didn't answer"
+REMOTE=$(git config --get "branch.$BRANCH.remote" 2>/dev/null) || REMOTE=""
+[ "$REMOTE" != . ] || REMOTE=""
+if [ -z "$REMOTE" ]; then
+  if [ "$(git remote | wc -l)" -eq 1 ]; then REMOTE=$(git remote)
+  elif git remote get-url origin >/dev/null 2>&1; then REMOTE=origin
+  fi
+fi
+DEFAULT=""
+if [ -n "$REMOTE" ]; then
+  DEFAULT=$(git symbolic-ref --quiet "refs/remotes/$REMOTE/HEAD" 2>/dev/null) || DEFAULT=""
+  DEFAULT=${DEFAULT#"refs/remotes/$REMOTE/"}
+  [ -n "$DEFAULT" ] || DEFAULT=$(git ls-remote --symref "$REMOTE" HEAD 2>/dev/null | awk '$1 == "ref:" && $3 == "HEAD" { sub("^refs/heads/", "", $2); print $2 }')
+fi
+OWNER=$(git remote get-url "$REMOTE" 2>/dev/null | awk '{ sub(/\/+$/, ""); sub(/\.git$/, ""); n = split($0, p, /[\/:]/); if (n >= 2) print p[n - 1] }')
+if [ -n "$DESIGN" ] && { [ ! -f "$DESIGN" ] || [ -L "$DESIGN" ]; }; then printf 'STOP: %s is not a regular file\n' "$DESIGN"
+elif [ -z "$DEFAULT" ]; then printf "STOP: the remote's default branch is unknown (remote: %s)\n" "${REMOTE:-none}"
 else
-  git fetch -q origin "$DEFAULT" 2>/dev/null || printf 'warning: fetch failed; counting against the last fetched origin/%s\n' "$DEFAULT"
-  if ! UNSHIPPED=$(git rev-list --count "refs/remotes/origin/$DEFAULT..HEAD" 2>/dev/null); then printf 'STOP: cannot compare HEAD with origin/%s\n' "$DEFAULT"
+  if git fetch -q "$REMOTE" "$DEFAULT" 2>/dev/null && BASE=$(git rev-parse --verify -q FETCH_HEAD); then :
+  else
+    BASE="refs/remotes/$REMOTE/$DEFAULT"
+    printf 'warning: fetch failed; counting against the last fetched %s/%s\n' "$REMOTE" "$DEFAULT"
+  fi
+  if ! UNSHIPPED=$(git rev-list --count "$BASE..HEAD" 2>/dev/null); then printf 'STOP: cannot compare HEAD with %s/%s\n' "$REMOTE" "$DEFAULT"
   else
     PR=unknown
     if [ -n "$BRANCH" ] && [ -n "$OWNER" ] && PRS=$(gh pr list --head "$BRANCH" --base "$DEFAULT" --state open --json number,headRepositoryOwner,headRefName,baseRefName -q '.[] | [.number, .headRepositoryOwner.login, .headRefName, .baseRefName] | @tsv' 2>/dev/null); then
@@ -105,7 +119,8 @@ else
     fi
     case $PR in
       *" "*) printf 'STOP: more than one open PR from %s:%s into %s: %s\n' "$OWNER" "$BRANCH" "$DEFAULT" "$PR" ;;
-      *) SKIPPED="$SKIPPED" RUN_BUILT="$RUN_BUILT" UNSHIPPED="$UNSHIPPED" PR="$PR" awk '
+      *) printf 'unshipped: %s\nopen PR: %s\n' "$UNSHIPPED" "${PR:-none}"
+      [ -z "$DESIGN" ] || SKIPPED="$SKIPPED" RUN_BUILT="$RUN_BUILT" UNSHIPPED="$UNSHIPPED" awk '
       function list(a, n,   i, o) { o = ""; for (i = 1; i <= n; i++) o = o (i > 1 ? " " : "") a[i]; return n ? o : "none" }
       function record(text) {
         while (match(text, /U[0-9]+\.[0-9]+/)) {
@@ -115,7 +130,8 @@ else
       }
       /^## / { sec = ($0 ~ /^## §3\.[0-9n]+\.9([ \t]|$)/); next }
       sec && /^\|/ {
-        nc = split($0, c, "|")
+        row = $0; gsub(/\\[|]/, "\001", row)
+        nc = split(row, c, "|")
         for (i = 2; i < nc; i++) { h = c[i]; gsub(/^[ \t]+|[ \t]+$/, "", h); if (tolower(h) == "depends on") dcol = i }
         id = c[2]; gsub(/^[ \t]+|[ \t]+$/, "", id)
         if (id ~ /^U[0-9]+\.[0-9]+$/ && !(id in unit)) { unit[id] = 1; units[++nu] = id; deps[id] = dcol ? c[dcol] : "" }
@@ -144,16 +160,14 @@ else
           if (blocker == "" && ready == "") ready = u
           if (blocker != "") waits = waits (waits == "" ? "" : "; ") u " waits on " blocker
         }
-        pr = ENVIRON["PR"]; unshipped = ENVIRON["UNSHIPPED"]
+        unshipped = ENVIRON["UNSHIPPED"]
         print "units: " list(units, nu)
         print "built: " list(bl, a)
         print "skipped: " list(sk, k)
         print "to build: " list(tb, t)
-        print "unshipped: " unshipped
-        print "open PR: " (pr == "" ? "none" : pr)
         print "next: " (ready != "" ? "build " ready : t ? "stop: no unit is ready: " waits : unshipped > 0 ? "deliver (§4, §5)" : "stop: nothing to build or ship")
         print "slice: " (a == nu ? "complete" : "partial")
-      }' "$DESIGN" ;;
+      }' < "$DESIGN" ;;
     esac
   fi
 fi
@@ -174,7 +188,7 @@ Questions: do not block merge
 
 The user opts into it per run. An interactive run removes a marked pair from the active slice's `design.md` in its status commit, or in the closing commit on a resume that goes straight to §4, and says so in the close report. An unmarked line is the user's: keep it, and say in the close report that question blocking stays off.
 
-**Plan-less path (tiny fix).** No plan folder is created. Interactive: ask one round of one or two clarifying questions, each with your recommendation, then build. AFK: ask nothing; take the most reversible reading. The fix is one unit; its intent is what the user said. If it outgrows one sitting or changes a contract, recommend `/plan-implementation` (interactive) or record it as a deviation (AFK).
+**Plan-less path (tiny fix).** No plan folder is created. Interactive: ask one round of one or two clarifying questions, each with your recommendation, then build. AFK: ask nothing; take the most reversible reading. The fix is one unit; its intent is what the user said. Before §5, run the *Already built* block with an empty first line: it prints only `unshipped` and the `open PR`. If it outgrows one sitting or changes a contract, recommend `/plan-implementation` (interactive) or record it as a deviation (AFK).
 
 ## 2. Questions
 

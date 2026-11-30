@@ -306,4 +306,82 @@ for (const sh of shells) {
     assert.ok(fs.readFileSync(path.join(fx.d, 'gh.args'), 'utf8').includes(HOSTILE));
     assert.ok(!fs.existsSync(path.join(fx.r, 'PWNED')) && !fs.existsSync(path.join(fx.d, 'PWNED')));
   });
+
+  test(`${sh}: a remote not named origin is read as the branch's own remote`, () => {
+    const fx = fixture();
+    const c = path.join(fx.d, 'up');
+    git(fx.d, 'clone', '-q', '-o', 'upstream', path.join(fx.d, 'acme', 'web.git'), c);
+    git(c, 'checkout', '-qb', 'feat/S1-login');
+    git(c, 'config', 'branch.feat/S1-login.remote', 'upstream');
+    build(c, 'U1.1', 'U1.1');
+    fs.writeFileSync(path.join(fx.d, 'gh.prs'), '4\tacme\tfeat/S1-login\tmain\n');
+    const s = state(sh, { ...fx, r: c });
+    assert.doesNotMatch(s.out, /STOP/, s.out);
+    assert.equal(s.line('unshipped'), '1', s.out);
+    assert.equal(s.line('open PR'), '#4', s.out);
+  });
+
+  test(`${sh}: unshipped counts against what the fetch returned, not a stale tracking ref`, () => {
+    const fx = fixture();
+    git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+    build(fx.r, 'U1.1', 'U1.1');
+    git(fx.r, 'push', '-q', 'origin', 'feat/S1-login');
+    // The PR merges elsewhere: a second clone moves main, and this checkout hasn't fetched since.
+    const other = path.join(fx.d, 'other');
+    git(fx.d, 'clone', '-q', path.join(fx.d, 'acme', 'web.git'), other);
+    git(other, 'merge', '-q', '--ff-only', 'origin/feat/S1-login');
+    git(other, 'push', '-q', 'origin', 'main');
+    assert.equal(git(fx.r, 'rev-list', '--count', 'refs/remotes/origin/main..HEAD'), '1');
+    const s = state(sh, fx);
+    assert.equal(s.line('unshipped'), '0', s.out);
+  });
+
+  test(`${sh}: a single-branch clone compares against the fetched default branch`, () => {
+    const fx = fixture();
+    git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+    build(fx.r, 'U1.1', 'U1.1');
+    git(fx.r, 'push', '-q', 'origin', 'feat/S1-login');
+    const c = path.join(fx.d, 'single');
+    git(fx.d, 'clone', '-q', '--single-branch', '-b', 'feat/S1-login', path.join(fx.d, 'acme', 'web.git'), c);
+    const s = state(sh, { ...fx, r: c });
+    assert.doesNotMatch(s.out, /STOP/, s.out);
+    assert.equal(s.line('unshipped'), '1', s.out);
+    assert.equal(s.line('next'), 'build U1.2', s.out);
+  });
+
+  test(`${sh}: an escaped pipe in a cell doesn't shift the Depends on column`, () => {
+    const fx = fixture();
+    git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+    const piped = design()
+      .replace('| U1.1 | form | US-1 | — |', '| U1.1 | accept string \\| number | US-1 | U1.2 |')
+      .replace('| U1.2 | session | US-1 | U1.1 |', '| U1.2 | session | US-1 | — |');
+    fs.writeFileSync(path.join(fx.r, DESIGN), piped);
+    const s = state(sh, fx);
+    assert.equal(s.line('units'), 'U1.1 U1.2 U1.3', s.out);
+    assert.equal(s.line('next'), 'build U1.2', s.out);
+  });
+
+  test(`${sh}: with no design doc (a plan-less fix) it still reports unshipped and the open PR`, () => {
+    const fx = fixture();
+    git(fx.r, 'checkout', '-qb', 'fix/typo');
+    fs.writeFileSync(path.join(fx.r, 'typo.txt'), 'x');
+    git(fx.r, 'add', '-A'); git(fx.r, 'commit', '-qm', 'fix: typo');
+    fs.writeFileSync(path.join(fx.d, 'gh.prs'), '12\tacme\tfix/typo\tmain\n');
+    const s = state(sh, fx, '', { design: '' });
+    assert.doesNotMatch(s.out, /STOP/, s.out);
+    assert.equal(s.line('unshipped'), '1', s.out);
+    assert.equal(s.line('open PR'), '#12', s.out);
+    assert.equal(s.line('units'), undefined, s.out);
+  });
+
+  test(`${sh}: a design path with = or a leading dash is read as a file`, () => {
+    const fx = fixture();
+    git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+    for (const dir of ['plan=v2', '-plan']) {
+      fs.mkdirSync(path.join(fx.r, dir));
+      fs.copyFileSync(path.join(fx.r, DESIGN), path.join(fx.r, dir, 'design.md'));
+      const s = state(sh, fx, '', { design: `${dir}/design.md` });
+      assert.equal(s.line('units'), 'U1.1 U1.2 U1.3', `${dir}: ${s.out}`);
+    }
+  });
 }
