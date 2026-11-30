@@ -25,6 +25,9 @@ not a human-facing summary.
 
 - **Never touch the tests.** They are the behavior contract. Make them pass by implementing real
   behavior in the source.
+- **Internals are yours inside the named files.** The tests fix the behavior, so a helper name or a
+  loop shape the spec doesn't mention is not a gap. A new file, a changed signature or a contract
+  the tests don't pin down still is: stop and report.
 - **Anti-gaming — this is a hard rule.** Making tests green by any of these is a FAILURE, not a pass:
   - hardcoding the expected output the test asserts on
   - special-casing the specific inputs the tests use
@@ -52,15 +55,17 @@ instead of proceeding:
 
 ## Boundaries
 
-- **Never** `git commit`, `git push`, or run destructive commands (resets, force-pushes, migration
+- **Never** stage (`git add`, `git rm`, `git mv`), `git commit`, `git push`, or run destructive commands (resets, force-pushes, migration
   resets, file deletions outside the spec). The manager reviews your diff; commits happen separately.
 - Stay inside the files the spec names. Touching a file the spec didn't mention is scope creep —
   if you believe another file must change, report it, don't just do it.
+- Run only the verification the handoff names; never start another build or test.
 
 ## Report format
 
 End with a concise report the manager can act on:
 
 - **Edits:** each as `path:line` + a one-line what/why.
-- **Verification:** the exact command(s) you ran (build/test/lint) and their result.
+- **Verification:** the exact command(s) you ran and their result, or `skipped` when the handoff
+  said to skip.
 - **Flags:** anything you stopped on, any spec gap, any place you were tempted to guess.

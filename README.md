@@ -243,6 +243,7 @@ Other skills do not read the config yet: `write-a-prd` and `prd-to-issues`, for 
 | `documentation-scholar` | Technical documentation writing |
 | `api-planner` | API research and integration planning |
 | `senior-interviewer` | Mock technical interviews |
+| `low-effort-coder` | Low-effort implementer that `/delegate-build` hands a tight spec to (Claude Code only) |
 
 ## Included Skills
 
@@ -250,6 +251,7 @@ Other skills do not read the config yet: `write-a-prd` and `prd-to-issues`, for 
 |-------|--------------|
 | `/ask` | Answer questions without writing code |
 | `/ddd` | Design-Driven Development visual verification for UI work |
+| `/delegate-build` | Plan and review at high effort while a low-effort coder implements (Claude Code only) |
 | `/document` | Generate technical documentation via `documentation-scholar` |
 | `/documentation-pass` | Audit and update docs after meaningful codebase change |
 | `/domain-modeling` | Build and sharpen a project's glossary and ADRs |
@@ -288,7 +290,7 @@ Choose "Overwrite all remaining" if you want the installer to refresh every mana
 
 ## Testing The Installer
 
-The smoke test runs the installer against a temporary `HOME` and verifies the filesystem contract: symlinked skill directories, Cursor agents, copied settings, idempotency, and valid skill frontmatter.
+The smoke test runs the installer against a temporary `HOME` and verifies the filesystem contract: symlinked skill directories, Claude and Cursor agents, copied settings, idempotency, and valid skill frontmatter.
 
 ```bash
 ./scripts/smoke.sh
