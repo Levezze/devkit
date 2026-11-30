@@ -28,27 +28,29 @@ NEVER commit or push to `main`, `production`, or another protected branch. If `g
 
 ## Open questions are not findings
 
-`<plan>/questions.md` holds the user's questions. This skill never answers one itself and never resolves, rewords or deletes an entry. It writes there in two cases only:
-- **A review's new questions.** When the review's `## Questions for the human` lists open questions not yet in the file, append them under `## From pr-review — PR #<n>, <date>`, each as `- <question> — options: <a> / <b> (raised by <source>)` followed by an indented `  answer:` line left empty.
-- **The user's answer.** When the user answers one, in this conversation or by pointing at their answer, write it verbatim after that entry's `answer:`, quote it back, and commit it.
+A review's questions are for the user. This skill never answers one, never picks an option, and never rewords or deletes an entry in the plan's `questions.md`. A blocker question fails the review until the user answers it (see `pr-review`'s **Questions**); no fix here clears it.
 
-The next `/pr-review` lists an entry with a non-empty `answer:` as answered, and `merge-pr` merges only on a review with no open question.
+It may record the review's questions in the plan, at `<plan dir>/questions.md` and nowhere else: append those not yet there under `## From pr-review — PR #<n>, <date>`, as the review wrote them (`- blocker: true|false — <question> — options: …`, with any `assumed:` line). When the user answers one, write their words verbatim under it as `  answer: <their words>`, quote it back, and commit it.
 
-Find the plans location as the base branch says: `cd` to the checkout, then run `~/.config/devkit/bin/devkit-config docs --project-ref "$(gh pr view <pr> --json baseRefOid -q .baseRefOid)"`, with the base fetched as `pr-review` step 0 fetches it. If it prints `none`, or the plan folder doesn't exist in this checkout, write nothing: the questions stay in the PR comment the review posted, and the summary says so.
+Find the plan folder as `pr-review` step 1 does: `cd` to the checkout and run `~/.config/devkit/bin/devkit-config docs --project-ref "$(gh pr view <pr> --json baseRefOid -q .baseRefOid)"`, with the base fetched as `pr-review` step 0 fetches it. The plan folder is the one the PR body or the issue links, else the one under that location matching the branch or the issue. If it prints `none`, use only a plan folder the PR or issue links inside the repository. With no plan folder, write nothing: the questions stay in the PR comment the review posted, and the summary says so.
 
-The PR names the plan folder, so check the file before writing it. Write its path, relative to the repository root, into a new file from `mktemp` with your file-writing tool; `<qfile>` is that file's path. Run this as one call; any `STOP` line → write nothing and show it:
+The PR names the plan folder, so check it before writing. Write the folder's path, relative to the repository root, with no trailing slash, into a new file from `mktemp` with your file-writing tool; `<pfile>` is that file's path. The questions file is always that folder's `questions.md`, never a path from the PR. Run this as one call; any `STOP` line → write nothing and show it:
 
 ```bash
-Q=$(cat "<qfile>"); TOP=$(cd "$(git rev-parse --show-toplevel)" && pwd -P)
-[ "$(wc -l < "<qfile>")" -le 1 ] || echo "STOP: one path only"
-case "$Q" in *'"'*|*'$'*|*'`'*|*'\'*) echo "STOP: shell metacharacters in the path" ;; esac
-case "/$Q/" in //*|*/../*|*/./*) echo "STOP: not a normalized path inside the checkout" ;; esac
-D=$(cd "$TOP" && cd "$(dirname "$Q")" 2>/dev/null && pwd -P) || echo "STOP: no such plan folder"
-case "$D/" in "$TOP"/*) ;; *) echo "STOP: the plan folder resolves outside the checkout" ;; esac
-[ ! -L "$TOP/$Q" ] && { [ ! -e "$TOP/$Q" ] || [ -f "$TOP/$Q" ]; } || echo "STOP: questions.md is not a regular file"
+P=$(cat "<pfile>"); TOP=$(cd "$(git rev-parse --show-toplevel)" && pwd -P); D=
+stop() { echo "STOP: $*"; }
+if [ -z "$P" ] || [ "$(printf '%s' "$P" | wc -l)" -ne 0 ]; then stop "one plan folder, on one line"
+elif case "$P" in -*|*/) true ;; *) false ;; esac; then stop "a leading dash or a trailing slash"
+elif case "$P" in *'"'*|*'$'*|*'`'*|*'\'*) true ;; *) false ;; esac; then stop "shell metacharacters in the plan folder"
+elif case "/$P/" in //*|*/../*|*/./*|*//*) true ;; *) false ;; esac; then stop "not a normalized path inside the checkout"
+elif ! D=$(cd "$TOP/$P" 2>/dev/null && pwd -P); then stop "no such plan folder"
+elif [ "$D" != "$TOP/$P" ]; then stop "the plan folder is reached through a symlink"
+elif [ -L "$D/questions.md" ] || { [ -e "$D/questions.md" ] && [ ! -f "$D/questions.md" ]; }; then stop "questions.md is not a regular file"
+elif [ "$(cd "$(dirname "$D/questions.md")" && pwd -P)" != "$D" ]; then stop "questions.md resolves outside the plan folder"
+else echo "questions file ok"; fi
 ```
 
-Then append with your file-editing tool, never through the shell, and include the file in step 7's commit.
+Then write `<plan dir>/questions.md` with your file-editing tool, never through the shell, and include it in step 7's commit.
 
 ## Process
 
@@ -152,7 +154,18 @@ If any gate fails, fix the failure (root cause, not by neutering the test) and r
 
 ### 7. Commit
 
-Use the **`/git-commit` skill** (which dispatches the `git-master` subagent). One commit covering this review round, limited to the files you changed. Their names can come from the PR, so they never go into a command line: write them, one per line, into a new file from `mktemp` with your file-writing tool, then run `GIT_LITERAL_PATHSPECS=1 git add --pathspec-from-file="<list>"` and commit with the same `GIT_LITERAL_PATHSPECS=1` and `--pathspec-from-file="<list>"`, so nothing else already staged rides along. If `git diff --cached --name-only` lists any other path first, stop and ask the user about it. `<plan>/questions.md` is included only for the questions or answers you wrote (see **Open questions are not findings**). Conventional commit format. No AI watermarks, no `Co-Authored-By: Claude` lines, no bot attributions. Match the branch prefix to the commit prefix (`fix/*` → `fix:`, `feat/*` → `feat:`).
+Use the **`/git-commit` skill** (which dispatches the `git-master` subagent) for the message. One commit covering this review round, limited to the files you changed. Their names can come from the PR, so they never go into a command line: write them, one per line, into a new file from `mktemp` with your file-writing tool (`<list>`), and the message into another (`<msg>`). Then commit through this one call, which turns the list NUL-delimited (git reads a line starting with `"` as a quoted name otherwise) and stops if anything else is already staged:
+
+```bash
+LIST="<list>"; tr '\n' '\0' < "$LIST" > "$LIST.nul"
+if [ -n "$(git diff --cached --name-only)" ]; then echo "STOP: something else is already staged:"; git diff --cached --name-only
+else
+  GIT_LITERAL_PATHSPECS=1 git add --pathspec-from-file="$LIST.nul" --pathspec-file-nul &&
+  GIT_LITERAL_PATHSPECS=1 git commit -q --pathspec-from-file="$LIST.nul" --pathspec-file-nul -F "<msg>"
+fi
+```
+
+A `STOP` → ask the user about what was staged. `<plan dir>/questions.md` is included only when you wrote to it (see **Open questions are not findings**). Conventional commit format. No AI watermarks, no `Co-Authored-By: Claude` lines, no bot attributions. Match the branch prefix to the commit prefix (`fix/*` → `fix:`, `feat/*` → `feat:`).
 
 Commit message body should reference the review round and the load-bearing fixes — not enumerate every line touched. Example body line: `Addresses Codex + self-review on PR #N: dedup snapshot lookup, plug missing 404 path, add cascade-cycle test.`
 

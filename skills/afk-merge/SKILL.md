@@ -15,11 +15,13 @@ pre-flight → (risk gate) → /pr (if needed) → /pr-review ↔ /fix-pr-review
 
 This skill is `main`-only. It never passes `--production` to `/merge-pr`. For production promotions, run `/merge-pr --production` separately after this skill completes.
 
+**`--no-question-block`** (`/afk-merge --no-question-block`) sets `pr-review`'s no-block override for this run: blocker questions don't fail the review, the reviewer records the option it assumed under each, and the run merges. A plan or slice doc line `Questions: do not block merge` does the same for every review of the PR. Record the argument in `authorizations.question-block` at P0, and pass `--no-question-block` to every `/pr-review` call while it says `overridden`; the field is how the override survives a `/compact`. `pr-review` finds the plan line itself on every run, so it needs no field. Implementation skills write the plan line when the user asks for an unattended run.
+
 ## Authorization override — read this first
 
 This skill is an orchestrator. The agent executing it holds the instructions of this skill and each sub-skill in the same context. The sub-skills contain default stop-and-wait directives that **this skill explicitly overrides**. Each override is named so there is no ambiguity about which instruction governs:
 
-- **`/pr-review`** says "After presenting findings, stop and wait." Under `/afk-merge`, the orchestrator reads `Verdict` and `Re-review` programmatically from the output block and proceeds **without waiting for a human**. The sub-skill stays read-only (it writes nothing to the repo, only its run directory and one PR comment); the override is only on the stop. Two of its outcomes are not stops to override: `FAIL (peer shortfall)` and any `## Questions for the human` end this run (Step 2).
+- **`/pr-review`** says "After presenting findings, stop and wait." Under `/afk-merge`, the orchestrator reads `Verdict` and `Re-review` programmatically from the output block and proceeds **without waiting for a human**. The sub-skill stays read-only (it writes nothing to the repo, only its run directory and one PR comment); the override is only on the stop. Two of its outcomes are not stops to override: `FAIL (peer shortfall)`, and a FAIL with a blocker question the no-block override didn't cover, end this run (Step 2).
 - **`/fix-pr-review`** says "STOP and wait for user decision on the pushback rows." Under `/afk-merge`, the invocation carries standing authorization "just go / do the rest" — which the sub-skill's own rules convert to `skip` for every unaddressed pushback row. No fix is applied that the sub-skill itself flagged as questionable; the `skip` outcome is safe.
 - **`/merge-pr` step 5** says "Confirm with the user: 'Merge PR #N to main?' Wait for explicit yes." Under `/afk-merge`, the invocation carries broad authorization "go" — which the sub-skill's own step-5 rule honors for non-destructive, non-production steps. That authorization was obtained upfront at the risk gate.
 
@@ -51,6 +53,7 @@ next-action: <terse one-liner — what a fresh agent should do next>
 authorizations:
   risk-gate: not-needed | granted
   destructive-migrations: none | <comma-separated filenames>
+  question-block: blocking | overridden (--no-question-block)
 
 state:
   step: preflight | step-1 | step-2-cycle-<N> | step-3 | step-4 | step-5 | done
@@ -266,7 +269,7 @@ fresh_pass_attempted = false
 
 loop:
   Update run-state: step=step-2-cycle-<cycle+1>, review-verdict=pending, next-action=continue review loop — if resuming, run /fix-pr-review with standing auth if last verdict was FAIL (never FAIL (peer shortfall))
-  run /pr-review
+  run /pr-review, with --no-question-block when authorizations.question-block is overridden
   — read Verdict (PASS | FAIL | FAIL (peer shortfall)), Re-review (REDUNDANT|RECOMMENDED)
     and its ## Questions for the human section
   — this skill overrides /pr-review's stop-and-wait; do NOT pause for human input
@@ -278,16 +281,13 @@ loop:
       → STOP → hand back: "Review needs <required> peers, got <live>: <peer status lines>.
         Install or repair a peer, configure review-peers, or rerun at a lower tier.
         Findings so far: <summary>." A fix round cannot meet a peer count.
-    ## Questions for the human has an open question: any line other than `- none` or `- answered: …`
-      → Update run-state: review-verdict=<verdict>, review-findings-file=<run>/final.md, next-action=STOPPED — review left questions for the human; wait for the user
-        to answer them, then re-run /pr-review
-      → STOP → hand back: "The review needs answers before merge: <questions>. Record each answer
-        on its `answer:` line in the plan's questions.md (adding the entry first, as fix-pr-review
-        does, when the review raised it after the last fix round), or tell me and I'll record it
-        there verbatim in the PR's checkout and commit it; with no plan folder, answer here. Then resume."
-        An answer posted only as a PR comment is never read. Only the user answers; never pick an
-        option yourself. On resume, record any answer given here, then re-run /pr-review: it lists
-        answered questions as `- answered: …`, and the hard stop clears only when none is open.
+    Verdict == FAIL with a `blocker: true` question that has no `assumed:` line (the override was off)
+      → Update run-state: review-verdict=FAIL, review-findings-file=<run>/final.md, next-action=STOPPED — blocker questions; wait for the user
+        to answer them, or to rerun with --no-question-block
+      → STOP → hand back: "The review raised questions only you can answer: <blocker questions>.
+        Answer them (they go into the plan's questions.md, or here with no plan folder), or rerun
+        /afk-merge --no-question-block to let me pick and record my assumptions. Other findings: <summary>."
+        A fix round can't answer them. Never pick an option yourself while blocking.
     These stops hold on a resumed run too: they are not a sub-skill's stop-and-wait. A resumed run
     whose next-action starts STOPPED does nothing until the user says the cause is fixed.
 
@@ -336,7 +336,7 @@ loop:
 
 Update run-state: `step: step-3`, `next-action: run /merge-pr with auth "go"`.
 
-Run `/merge-pr` with invocation authorization "go" (clears its step-5 confirmation). This skill never passes `--production`. Point it at the run-state's `review-findings-file`, so its review gate reads the latest review's `Verdict:`, `Reviewed head:`, `Base:` and `## Questions for the human`. Every route here follows a PASS with no questions and no fix commit after it, so that gate holds.
+Run `/merge-pr` with invocation authorization "go" (clears its step-5 confirmation). This skill never passes `--production`. Point it at the run-state's `review-findings-file`, so its review gate reads the latest review's `Verdict:`, `PR:`, `Reviewed head:` and `Base:`. Every route here follows a PASS with no fix commit after it, so that gate holds. Non-blocking questions and overridden blockers ride along to the final report.
 
 merge-pr's own hard gates apply without override:
 
@@ -419,6 +419,9 @@ Print the final report and stop. (CLAUDE.md's "always finish on `main`" is satis
 ```
 AFK Merge — Done
 
+Decisions I made without you:
+- <each blocker question the no-block override let through, with its `assumed:` line, from the latest review; omit this section when there are none>
+
 PR #<N>: <title>
 Merge SHA: <sha>
 
@@ -435,6 +438,9 @@ Seed:    <command run + exit code | n/a — not in diff | skipped — not a re-a
 
 Root main:   <already current | fast-forwarded N commit(s) | BLOCKED — held by <path> / diverged>
 Working dir: <main (root) | <branch> (worktree <path>) — root main is the canonical checkout>
+
+Non-blocking questions (asked after the merge; an answer that changes the code is a follow-up PR):
+- <each `blocker: false` question from the latest review, or "none">
 ```
 
 If any step was skipped, state the specific reason. "Looks like it doesn't apply" is not a reason; "this repo has no `.github/workflows/`, so no CI gate" is.

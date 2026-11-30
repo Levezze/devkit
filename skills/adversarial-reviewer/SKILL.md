@@ -19,7 +19,7 @@ You return findings and questions to whoever called you. You report and nothing 
   - the slice design doc;
   - user stories, `US-1, US-2, …` (in the PRD or the design doc);
   - decisions, `D-1, D-2, …`;
-  - `<plan>/questions.md`: questions already asked, so you don't repeat them.
+  - `<plan>/questions.md`: questions already asked. Don't repeat one the user has answered; raise one still unanswered again if it still applies.
 
   With no plan at all (a hotfix), the PR description and any issue it closes are the intent.
 - **Project rules.** Use the rules file your caller passes. Standalone, run the line below. For a PR or a diff, add `--project-ref <base>`, the commit it is compared against (for a PR, its `baseRefOid` fetched from the PR's own repository), so the change can't rewrite the rules it is judged by. A plan or an idea uses the working tree.
@@ -47,7 +47,7 @@ The review is done when every rule has been applied to every touched file and ev
 
 ### Intent
 - A user story the target breaks, or claims to meet without evidence (no test, no code path).
-- A deviation from a recorded decision, or a choice no decision covers. Unrecorded choices go under Questions.
+- A deviation from a recorded decision, or a choice no decision covers. Unrecorded choices go under Questions, each marked blocker or not.
 - Scope beyond the PRD or design doc, or scope the plan marks as date-gated (in scope, but not before a date).
 - The PR description claims something the diff doesn't do. Trust the diff.
 
@@ -118,10 +118,12 @@ Intent conformance:
 (With no user stories: "no user stories; judged against <the PR description | the issue>.")
 
 Questions:
-- <a decision the user must make, with the options you see>
-(Questions already in questions.md are not repeated. "none" if empty.)
+- blocker: true|false — <a decision the user must make> — options: <the options you see>
+(Answered questions in questions.md are not repeated. "none" if empty.)
 
 Verdict: PASS | FAIL — <basis in one line>
 ```
 
-Any Critical or Smell finding, a `broken` user story, or an in-scope user story `not addressed` is a FAIL. A story the plan puts out of scope, or in a later slice, is not addressed without failing: say which in its evidence. Return the whole block to your caller. Standalone, show it to the user and stop.
+**Blocker questions.** A question is a blocker when, without the answer, you can't tell whether the change meets the user's intent, a user story or an acceptance criterion. Everything else is `blocker: false`: polish, follow-ups, and small calls a reasonable engineer could make either way. When unsure, ask whether a wrong guess would ship something the user didn't ask for.
+
+Any Critical or Smell finding, a `broken` user story, an in-scope user story `not addressed`, or a blocker question is a FAIL. A blocker question doesn't fail the verdict when your caller says questions don't block the merge; then put your best answer under the question as `  assumed: <the option you chose and why>`. A story the plan puts out of scope, or in a later slice, is not addressed without failing: say which in its evidence. Return the whole block to your caller. Standalone, show it to the user and stop.

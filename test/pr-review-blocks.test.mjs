@@ -69,7 +69,25 @@ for (const sh of shells) {
     assert.equal(fs.readFileSync(copies['docs/plans/x/prd.md'], 'utf8'), '# PRD\n');
     for (const copy of Object.values(copies)) assert.ok(copy.startsWith(path.join(f.run, 'intent/')) && !/[$`"\\]/.test(copy), copy);
     assert.match(out, /skipped \(mode 120000\): docs\/plans\/x\/design\.md/, out);
+    assert.doesNotMatch(out, /no-block override/, out);
     assert.ok(!pwned(f));
+  });
+
+  test(`${sh}: step 1 reports a plan line that switches off question blocking`, () => {
+    const f = fixture();
+    assert.doesNotMatch(setup(f, sh, f.wt), /STOP/);
+    fs.writeFileSync(path.join(f.run, 'pr/PLAN'), 'docs/plans/auto\n');
+    const out = runScript(f, sh, 'plan.sh', fill(stepBlock(review, '1. **Intent sources.**', '2. **Project rules.**'), f), f.wt);
+    assert.match(out, /^no-block override: plan line in docs\/plans\/auto\/slice\.md$/m, out);
+  });
+
+  test(`${sh}: step 1 reads a plan path list whose last line has no newline`, () => {
+    const f = fixture();
+    assert.doesNotMatch(setup(f, sh, f.wt), /STOP/);
+    fs.writeFileSync(path.join(f.run, 'pr/PLAN'), 'docs/plans/x/prd.md\ndocs/plans/x/questions.md');
+    runScript(f, sh, 'plan.sh', fill(stepBlock(review, '1. **Intent sources.**', '2. **Project rules.**'), f), f.wt);
+    const index = fs.readFileSync(path.join(f.run, 'intent/index'), 'utf8');
+    assert.match(index, /\tdocs\/plans\/x\/questions\.md\n/, index);
   });
 
   test(`${sh}: the file-size gate reads the pinned diff, not the checkout, and survives hostile names`, () => {

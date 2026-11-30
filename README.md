@@ -246,6 +246,17 @@ A configured section replaces `PEERS.md` whole, so it has to restate the harness
 
 Today `pr-review`, `fix-pr-review` and `adversarial-reviewer` read `docs`, `review-peers` and `review-rules`. Other skills do not read the config yet: `write-a-prd` and `prd-to-issues`, for example, still create GitHub issues whatever `publish` says. Skills start honouring each section as they are migrated; the plan is in [`docs/plans/skill-workflow/`](docs/plans/skill-workflow/README.md).
 
+### Review questions
+
+Every question a review raises is marked a blocker or not. A blocker is a question without whose answer the reviewer can't tell whether the change meets your intent, a user story or an acceptance criterion; it fails the review until you answer it. Everything else (polish, follow-ups, small calls) is listed in the review and the PR comment, doesn't hold the merge, and `merge-pr` asks you about it after the merge.
+
+To let blockers through for an unattended run, use either:
+
+- the line `Questions: do not block merge`, on a line of its own, in the plan or slice doc;
+- the argument `/pr-review --no-question-block` or `/afk-merge --no-question-block`.
+
+The reviewer then picks the option it judges best, records it under the question as `assumed:`, and the merge proceeds; `afk-merge` lists those questions first in its report, as decisions it made without you. The plan line is read from the PR's own head, so a PR can switch its own question blocking off. The implementation skill will write that line when you ask it for an unattended run; until then, add it by hand.
+
 ## Included Agents
 
 | Agent | Purpose |

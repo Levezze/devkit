@@ -37,6 +37,8 @@ export function prFixture(env) {
   fs.writeFileSync(path.join(src, HOSTILE_FILE), 'x\n'.repeat(1001));
   fs.writeFileSync(path.join(src, 'docs/plans/x/$(touch${IFS}PWNED).md'), 'hostile name\n');
   fs.symlinkSync('../../../secret', path.join(src, 'docs/plans/x/design.md'));
+  fs.mkdirSync(path.join(src, 'docs/plans/auto'));
+  fs.writeFileSync(path.join(src, 'docs/plans/auto/slice.md'), '# Slice\n\nTier: deep\nQuestions: do not block merge\n');
   git(src, 'add', '-A'); git(src, 'commit', '-qm', 'B');
   const head = git(src, 'rev-parse', 'HEAD');
   git(src, 'checkout', '-q', 'main');

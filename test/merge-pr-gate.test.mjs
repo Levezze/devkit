@@ -18,9 +18,9 @@ function fixture() {
 }
 
 // The review file merge-pr reads. Each part can be overridden to model a stale or malformed review.
-function writeFinal(f, { verdict = 'Verdict: PASS', head = f.head, base = `Base: main @ ${f.mb}`, questions = '## Questions for the human\n- none\n', before = '' } = {}) {
+function writeFinal(f, { verdict = 'Verdict: PASS', url = 'https://example.invalid/acme/web/pull/7', head = f.head, base = `Base: main @ ${f.mb}`, questions = '## Questions for the human\n- none\n', before = '' } = {}) {
   const finalMd = path.join(f.d, 'final.md');
-  fs.writeFileSync(finalMd, `PR #7 — Review\n\n${verdict}\n\nReviewed head: ${head}\n\n${base}\n\nRe-review: REDUNDANT — x\n\nCritical (must fix before merge):\n${before}\n${questions}\nNotes:\n- codex: 0 findings folded\n`);
+  fs.writeFileSync(finalMd, `PR #7 — Review\n\n${verdict}\n\nPR: ${url}\n\nReviewed head: ${head}\n\n${base}\n\nRe-review: REDUNDANT — x\n\nCritical (must fix before merge):\n${before}\n${questions}\nNotes:\n- codex: 0 findings folded\n`);
   return finalMd;
 }
 
@@ -49,9 +49,19 @@ for (const sh of shells) {
     assert.ok(!pwned(f), 'the branch name ran as shell');
   });
 
-  test(`${sh}: questions recorded as answered pass the gate`, () => {
+  test(`${sh}: non-blocking questions don't hold the merge`, () => {
     const f = fixture();
-    accepted(gate(f, sh, { questions: '## Questions for the human\n- answered: Cap retries at 3 or 5? — 3 (recorded in questions.md)\n' }), f);
+    accepted(gate(f, sh, { questions: '## Questions for the human\n- blocker: false — Rename the flag? — options: keep / rename (raised by agy)\n' }), f);
+  });
+
+  test(`${sh}: with the no-block override, blocker questions and their assumptions pass`, () => {
+    const f = fixture();
+    accepted(gate(f, sh, { questions: '## Questions for the human\n- blocker: true — Cap retries at 3 or 5? — options: 3 / 5 (raised by codex)\n  assumed: 3, the PRD default\n' }), f);
+  });
+
+  test(`${sh}: a review of another PR is a hard stop`, () => {
+    const f = fixture();
+    refused(gate(f, sh, { url: 'https://example.invalid/acme/api/pull/7' }), /STOP: the review is of another PR/);
   });
 
   test(`${sh}: an unrelated commit on the base branch does not stale the review`, () => {
@@ -60,10 +70,10 @@ for (const sh of shells) {
     accepted(gate(f, sh), f);
   });
 
-  test(`${sh}: a head that moved after the review is a hard stop, even with every question answered`, () => {
+  test(`${sh}: a head that moved after the review is a hard stop`, () => {
     const f = fixture();
     setGh(f, { headRefOid: pushCommit(f, HOSTILE, 'refs/pull/7/head', 'late') });
-    refused(gate(f, sh, { questions: '## Questions for the human\n- answered: q — a\n' }), /STOP: the code changed after the review/);
+    refused(gate(f, sh), /STOP: the code changed after the review/);
   });
 
   test(`${sh}: a base that changed after the review is a hard stop`, () => {
@@ -83,39 +93,4 @@ for (const sh of shells) {
     refused(gate(f, sh, { verdict: 'Verdict: FAIL' }), /STOP: the review's verdict is not PASS/);
   });
 
-  test(`${sh}: merge-pr stops when the review lists open questions, and lists them`, () => {
-    const f = fixture();
-    const out = gate(f, sh, { questions: '## Questions for the human\n- Should retries cap at 3 or 5? — options: 3 / 5 (raised by agy)\n- answered: q — a\n' });
-    refused(out, /STOP: the review left questions for the human/);
-    assert.match(out, /Should retries cap at 3 or 5\?/, out);
-    assert.doesNotMatch(out, /the code changed|the base changed/, out);
-  });
-
-  for (const [name, entry] of [['a star bullet', '* q?'], ['a numbered item', '1. q?'], ['a bare line', 'q?']]) {
-    test(`${sh}: ${name} in the questions section counts as an open question`, () => {
-      const f = fixture();
-      refused(gate(f, sh, { questions: `## Questions for the human\n${entry}\n` }), /STOP: the review left questions for the human/);
-    });
-  }
-
-  test(`${sh}: a review without a questions section is refused`, () => {
-    const f = fixture();
-    refused(gate(f, sh, { questions: '' }), /STOP: the review has no Questions for the human section/);
-  });
-
-  test(`${sh}: an empty questions section is refused`, () => {
-    const f = fixture();
-    refused(gate(f, sh, { questions: '## Questions for the human\n\n' }), /STOP: the Questions for the human section is empty or malformed/);
-  });
-
-  test(`${sh}: "none" beside entries is refused`, () => {
-    const f = fixture();
-    refused(gate(f, sh, { questions: '## Questions for the human\n- none\n- answered: q — a\n' }), /STOP: the Questions for the human section is empty or malformed/);
-  });
-
-  test(`${sh}: the questions heading quoted earlier in the review does not count`, () => {
-    const f = fixture();
-    const before = '- file:x.md:1 — Smell — the template prints\n## Questions for the human\n- quoted, not asked\n';
-    accepted(gate(f, sh, { before }), f);
-  });
 }

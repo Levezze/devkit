@@ -17,9 +17,9 @@ This skill **presents findings to the user**. It does not fix things.
 
 It writes in two places only:
 - its run directory under `/tmp` (below);
-- one PR comment per run holding the open questions for the human not yet in the plan (step 10).
+- one PR comment per run holding the questions for the human not yet in the plan (step 10).
 
-`fix-pr-review` records those questions in the plan; `merge-pr` refuses to merge while the accepted review lists an open one.
+`fix-pr-review` may record those questions in the plan. A blocker question fails the review, which is what keeps `merge-pr` from merging (see **Questions**).
 
 After presenting findings, **stop and wait**. The user decides what to fix and explicitly authorizes any subsequent work. "Fix all", "address P1 and P2", "implement the cascade test" in chat is the green light. Silence, "thanks", or "noted" is not.
 
@@ -72,6 +72,18 @@ Those are the built-in counts; a configured `review-peers` section (step 4) can 
 When two sources of one kind disagree (the design doc and the PR body, or two path overrides), the deeper tier wins.
 
 A dead peer is replaced by the next available peer not yet launched, in the configured order, and the verdict notes the swap. **If the tier's peer count can't be met after fallback, the verdict is `FAIL (peer shortfall)`**: deep with one available peer, or standard with none. Say which peers were missing or dead. A shortfall is not a fix round: nothing in the code can meet it, so the verdict stays `FAIL (peer shortfall)` even when there are findings too, and the review lists those findings as usual.
+
+## Questions
+
+Every question a review raises is marked `blocker: true` or `blocker: false`, as the rubric's **Blocker questions** defines: a blocker is one where, without the answer, you can't tell whether the change meets the user's intent, a user story or an acceptance criterion.
+- A blocker question fails the review. Only the user's answer clears it; a fix round can't.
+- A non-blocker doesn't affect the verdict. It is listed in the review and the PR comment, and `merge-pr` puts it to the user after the merge.
+
+**The no-block override** lets blocker questions through. Either of these sets it:
+- a line `Questions: do not block merge`, on a line of its own, in a plan or slice doc read at step 1;
+- the argument `--no-question-block` (`/pr-review --no-question-block`; `/afk-merge` passes it on when it has it).
+
+With the override, a blocker question doesn't fail the verdict. Pick the option you judge best, record it under the question as `  assumed: <the option> — <why>`, and carry on. Notes say the override was on and what set it. Implementation skills write the plan line when the user asks for an unattended run; until one does, the plan line is the place for it.
 
 ## Process
 
@@ -155,7 +167,7 @@ A dead peer is replaced by the next available peer not yet launched, in the conf
    ```bash
    L() { cat "<run>/pr/$1"; }; WT=$(L WT); HEAD_OID=$(L HEAD_OID); OUT="<run>/intent"; i=0; TAB=$(printf '\t')
    mkdir -p "$OUT" && : > "$OUT/index"
-   while IFS= read -r p; do
+   while IFS= read -r p || [ -n "$p" ]; do
      [ -n "$p" ] || continue
      GIT_LITERAL_PATHSPECS=1 git -C "$WT" ls-tree -r -z --full-tree "$HEAD_OID" -- "$p" > "<run>/pr/tree" || { echo "STOP: cannot list a plan path"; continue; }
      [ -s "<run>/pr/tree" ] || printf 'not at the PR head: %s\n' "$p"
@@ -167,9 +179,12 @@ A dead peer is replaced by the next available peer not yet launched, in the conf
        esac
      done < "<run>/pr/tree"
    done < "<run>/pr/PLAN"
+   while IFS="$TAB" read -r c rel; do
+     grep -q -x -F 'Questions: do not block merge' "$c" && printf 'no-block override: plan line in %s\n' "$rel"
+   done < "$OUT/index"
    ```
 
-   Read the plan only from those copies; `index` maps each copy to its path. A plan outside the repository is beyond a sandboxed peer's reach: copy it into `<run>/intent/` with your file tools (read, then write), never through a shell command, and only when it lies under the location found above. Any other path, such as one the PR body links elsewhere, needs the user's go-ahead before you read or copy it. List every path a reviewer reads under `## Intent sources`: `<run>/intent.md` first, then `<run>/intent/index` and the copies. With no plan folder (a hotfix), `intent.md` is the whole intent.
+   Read the plan only from those copies; `index` maps each copy to its path. A `no-block override` line means a copy holds the plan line (see **Questions**): note it under `## Intent sources`. A plan outside the repository is beyond a sandboxed peer's reach: copy it into `<run>/intent/` with your file tools (read, then write), never through a shell command, and only when it lies under the location found above. Any other path, such as one the PR body links elsewhere, needs the user's go-ahead before you read or copy it. List every path a reviewer reads under `## Intent sources`: `<run>/intent.md` first, then `<run>/intent/index` and the copies. With no plan folder (a hotfix), `intent.md` is the whole intent.
 
 2. **Project rules.** Read them as the base branch has them, so the PR under review can't rewrite the rules it is judged by:
 
@@ -244,28 +259,25 @@ A dead peer is replaced by the next available peer not yet launched, in the conf
    - **Live run:** fold its findings in, deduped against your own, the sub-agent's and the other peers', and labelled by source. Independent agreement is strong signal. A single-source finding still gets the same scrutiny: read the file before agreeing. A peer whose output format has no Intent conformance or Questions block (codex's review mode) still counts; your own audit fills those blocks.
    - Count the live peers against the tier. Short after fallback → `FAIL (peer shortfall)` (see **Tiers**).
 
-10. **Questions.** A question stays in the review until an answer is recorded, so `## Questions for the human` lists every question this PR has raised, not only new ones:
-    - **Carried forward:** the entries under `## From pr-review — PR #<this PR>` headings in the plan's `questions.md`, read from its step 1 copy (never the checkout). An entry is answered when its `answer:` line is non-empty. Also carry forward every open question of this PR's previous review whenever you can find it, plan folder or not: its `Full review: <run>/final.md` line in this conversation, or `review-findings-file` in an `/afk-merge` run-state file. A question raised there may never have reached `questions.md`, since a passing review or a hard stop runs no fix round.
-    - **New:** the questions from your audit, the `## Questions` section of `<run>/subagent.md`, and every live peer, not already carried forward.
-    - **Answered in this conversation:** a question the user answered here counts as answered; quote the answer.
+10. **Questions.** Gather the questions from your audit, the `## Questions` section of `<run>/subagent.md` and every live peer, deduped. Drop one the user has answered, in the plan's `questions.md` (its step 1 copy, never the checkout), as a decision, or in this conversation. Mark each `blocker: true|false` as **Questions** defines; when sources disagree, it is a blocker.
 
     Write `<run>/questions.md`: a line `pr-review on <headRefOid>`, then `## Questions for the human` with one line per question, and nothing else in the section:
-    - an open one: `- <question> — options: <a> / <b> (raised by <source>)`;
-    - an answered one: `- answered: <question> — <answer> (recorded in questions.md | answered in this conversation)`;
-    - with neither, the single line `- none`.
+    - `- blocker: true|false — <question> — options: <a> / <b> (raised by <source>)`;
+    - with the no-block override, under each blocker, `  assumed: <the option> — <why>`;
+    - with none, the single line `- none`.
 
-    Copy that section into the Output block unchanged: `merge-pr` blocks on any line that isn't `- none` or `- answered: `. Never drop a question from it because it was asked before. Only the PR comment is deduplicated: write `<run>/comment.md`, the line `pr-review on <headRefOid>` and then the open questions not yet in `questions.md`. When it has any, post it as one PR comment:
+    Copy that section into the Output block unchanged. Write `<run>/comment.md`: the line `pr-review on <headRefOid>`, then the questions not already in `questions.md`. When it has any, post it as one PR comment:
 
     ```bash
     gh pr comment "$(cat "<run>/pr/N")" --body-file "<run>/comment.md"
     ```
 
-    If the comment fails, say so in Notes and carry on. `fix-pr-review` records new questions in the plan, and an answer given in chat on the `answer:` line; `merge-pr` won't merge on a review that lists an open one.
+    If the comment fails, say so in Notes and carry on.
 
 11. **Synthesize.** Read `<run>/main.md`, `<run>/subagent.md` and the live peers' files from disk. Write the Output block to `<run>/final.md`, then echo it to chat. The verdict is:
     - `FAIL (peer shortfall)` when the tier's peer count wasn't met after fallback, whatever else was found;
-    - otherwise `FAIL` for any Critical or Smell finding not explicitly accepted by the user, any user story `broken`, or any in-scope user story `not addressed`;
-    - otherwise `PASS`.
+    - otherwise `FAIL` for any Critical or Smell finding not explicitly accepted by the user, any user story `broken`, any in-scope user story `not addressed`, or any blocker question, unless the no-block override is set;
+    - otherwise `PASS`. Non-blocking questions, and blockers the no-block override let through with their `assumed:` lines, don't change it.
 
 ### Resuming an interrupted review
 
@@ -312,6 +324,8 @@ Verdict: PASS | FAIL | FAIL (peer shortfall)
 
 (The Verdict line holds the verdict and nothing after it: `merge-pr` matches `Verdict: PASS` exactly. Its basis goes in Notes.)
 
+PR: <url from gh pr view>
+
 Tier: light | standard | deep — <the rule that chose it> — peers <live>/<required>
 
 Reviewed head: <sha>
@@ -337,15 +351,16 @@ Intent conformance:
 - Unrecorded deviations: <or "none">
 
 ## Questions for the human
-- [one line per question (step 10): `- <question> — options: …` while open, `- answered: <question> — <answer> (<where>)` once answered; or the single line `- none`]
+- [one line per question (step 10): `- blocker: true|false — <question> — options: …`, with `  assumed: …` under a blocker the no-block override let through; or the single line `- none`]
 
 Notes:
 - [peer status lines]
 - questions comment: posted <url> | failed (<error>) | none to post
+- question block: on | overridden (--no-question-block | plan line in <path>)
 - [non-blocking observations]
 ```
 
-If FAIL: do not merge. Surface the findings to the user and to the implementing agent. Re-run /pr-review after fixes.
+If FAIL: do not merge. Surface the findings to the user and to the implementing agent. Re-run /pr-review after fixes. A FAIL that blocker questions caused needs the user's answers, or a rerun with `--no-question-block`; fixing code doesn't clear it.
 
 If `FAIL (peer shortfall)`: there is nothing for `fix-pr-review` to fix, and a re-run will fail the same way. Name what would meet the tier: install or repair a peer, configure `review-peers`, or pick a lower tier explicitly. Any findings listed still need fixing once the tier can be met.
 
