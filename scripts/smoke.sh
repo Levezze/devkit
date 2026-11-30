@@ -318,7 +318,9 @@ pass "copy-mode files preserved"
 
 echo
 echo "[7/9] Idempotent re-run"
-HOME="$SANDBOX" DEVKIT_ENV_FILE="$SANDBOX/devkit.env" node -e "
+INSTRUCTION_FILES=("$SANDBOX/.claude/CLAUDE.md" "$SANDBOX/.codex/AGENTS.md" "$SANDBOX/.cursor/AGENTS.md" "$SANDBOX/.gemini/AGENTS.md")
+instructions_before="$(shasum "${INSTRUCTION_FILES[@]}")"
+HOME="$SANDBOX" DEVKIT_ENV_FILE="$SANDBOX/devkit.env" DEVKIT_REPO_URL=https://example.invalid/o/devkit node -e "
 import('$REPO_ROOT/src/packages.js').then(async m => {
   const { installFiles } = await import('$REPO_ROOT/src/installer.js');
   const files = m.getFilesForPackages(['skills','agents'], ['claude','codex','cursor','antigravity']);
@@ -326,6 +328,7 @@ import('$REPO_ROOT/src/packages.js').then(async m => {
 });
 " < /dev/null > "$SANDBOX/idempotent.log" 2>&1
 grep -q "Linked" "$SANDBOX/idempotent.log" && fail "second run created new symlinks (not idempotent)"
+[ "$(shasum "${INSTRUCTION_FILES[@]}")" = "$instructions_before" ] || fail "second run changed an instruction file"
 pass "second run was a silent no-op"
 
 echo

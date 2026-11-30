@@ -184,6 +184,19 @@ function withPersonalOptIn(files, selectedEnvironments) {
 // else. Without a terminal it only lists them unless the run opts in, like an install. A file
 // that cannot be read or has malformed markers is reported and makes the run exit non-zero.
 async function runUninstallSections(assumeYes) {
+  // A typo in a filter must not widen the removal to every environment.
+  const filter = process.env.DEVKIT_AI_ENVS;
+  if (filter !== undefined) {
+    const valid = Object.keys(aiEnvironments);
+    const names = filter.split(',').map(item => item.trim()).filter(Boolean);
+    const unknown = names.filter(name => !valid.includes(name));
+    if (unknown.length || !names.length) {
+      const what = unknown.length ? `names ${unknown.join(', ')}, which devkit does not know` : 'is empty';
+      console.log(chalk.red(`  ✗ DEVKIT_AI_ENVS=${JSON.stringify(filter)} ${what}. Set it to a comma-separated list of ${valid.join(', ')}, or unset it for all. Nothing was changed.`));
+      process.exitCode = 2;
+      return;
+    }
+  }
   const selectedEnvironments = await selectEnvironments();
   const { present, failed } = sectionsPresent(instructionSections(selectedEnvironments));
   for (const { file, message } of failed) console.log(chalk.red(`  ✗ ${file.dest}: ${message}`));

@@ -36,13 +36,14 @@ const firstFlag = args.findIndex(a => a.startsWith('-'));
 const positional = firstFlag === -1 ? args : args.slice(0, firstFlag);
 const flagArgs = firstFlag === -1 ? [] : args.slice(firstFlag);
 const [command, id, file] = positional;
-if (!FLAGS[command]) die(`unknown command "${command ?? ''}"\n${USAGE}`);
+// Own keys only: an inherited name such as `constructor` is no command and no section.
+if (!Object.hasOwn(FLAGS, command)) die(`unknown command "${command ?? ''}"\n${USAGE}`);
 if (positional.length !== (command === 'print' ? 2 : 3)) die(`wrong number of arguments for ${command}\n${USAGE}`);
 for (const flag of flagArgs) {
   if (!FLAGS[command].includes(flag)) die(`${flag} is not an option of ${command}\n${USAGE}`);
 }
 const flags = new Set(flagArgs);
-if (!SOURCES[id]) die(`unknown section "${id}"; a repo takes only "workflow"\n${USAGE}`);
+if (!Object.hasOwn(SOURCES, id)) die(`unknown section "${id}"; a repo takes only "workflow"\n${USAGE}`);
 
 const body = fs.readFileSync(path.join(ROOT, SOURCES[id]), 'utf8');
 const url = repoUrlFor(ROOT);
@@ -63,9 +64,10 @@ if (flags.has('--local')) {
   prefix = `${LOCAL_MARKER_LINE}\n`;
 }
 
-const result = command === 'apply'
-  ? await applySectionToFile(target, { id, body, url, confirmSymlink, prefix })
-  : await removeSectionFromFile(target, { id, confirmSymlink });
+let result;
+if (command === 'apply') result = await applySectionToFile(target, { id, body, url, confirmSymlink, prefix });
+else if (command === 'remove') result = await removeSectionFromFile(target, { id, confirmSymlink });
+else die(`unknown command "${command}"\n${USAGE}`);
 
 switch (result.status) {
   case 'created':

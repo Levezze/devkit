@@ -4,7 +4,7 @@
 //   ...devkit content...
 //   <!-- devkit:end <id> -->
 //
-// A marker is a line holding only that comment, outside any fenced code block, matched on
+// A marker is a line holding only that comment, from column 0 and outside any fenced code block, matched on
 // `devkit:begin <id>` / `devkit:end <id>` alone, so a changed or missing URL replaces the section
 // in place. Nothing outside the markers is ever changed, apart from the one line break that
 // separates an appended section from the text before it, which removal takes back, so install
@@ -19,9 +19,16 @@ import crypto from 'crypto';
 
 export class MarkerError extends Error {}
 
-// A marker is a whole line holding only the comment: `<!-- devkit:begin <id> [url] -->`. A line
-// with anything else on it, or a comment left open, is the user's text.
-const MARKER = /^[ \t]*<!--[ \t]*devkit:(begin|end)[ \t]+([\w-]+)(?:[ \t]+(\S+?))?[ \t]*-->[ \t]*\r?$/;
+// A marker is a whole line holding only the comment, from column 0 as devkit writes it:
+// `<!-- devkit:begin <id> [url] -->` or `<!-- devkit:end <id> -->`. An indented comment (an
+// example in a list item's code block), a line with anything else on it, or a comment left open
+// is the user's text. Only begin takes the URL, and the URL never holds `-->`.
+const MARKER = /^<!--[ \t]*devkit:(begin|end)[ \t]+([\w-]+)(?:[ \t]+(\S+?))?[ \t]*-->[ \t]*\r?$/;
+function markerOf(line) {
+  const m = MARKER.exec(line);
+  if (!m || (m[3] !== undefined && (m[1] !== 'begin' || m[3].includes('-->')))) return null;
+  return m;
+}
 // A fenced code block opens with three or more backticks or tildes, indented at most three
 // spaces, and closes on a line of the same character at least as long. Markers inside are text.
 const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})(.*)$/;
@@ -57,7 +64,7 @@ function scan(text) {
       fence = open[1];
       continue;
     }
-    const m = MARKER.exec(l.line);
+    const m = markerOf(l.line);
     if (m) found.push({ start: l.start, end: l.end, kind: m[1], id: m[2] });
   }
   return { markers: found, openFence: fence };
@@ -144,14 +151,15 @@ export function upsertSection(text, id, body, url) {
 }
 
 // The inverse of an append: the section's lines, and the one line break devkit put before it,
-// unless taking that break would join the user's lines on either side.
+// unless taking that break would join the user's lines on either side. The break is the one the
+// text before the block ends with, so a CRLF pair is never split, whatever the block's own ending.
 export function removeSection(text, id) {
   const span = sections(text).get(id);
   if (!span) return { text, removed: false };
   let before = text.slice(0, span.begin.start);
   const after = text.slice(span.end.end);
-  const sep = /\r?\n$/.exec(text.slice(span.begin.start, span.begin.end))?.[0];
-  if (sep && before.endsWith(sep)) {
+  const sep = /\r?\n$/.exec(before)?.[0];
+  if (sep) {
     const stripped = before.slice(0, -sep.length);
     if (after === '' || stripped === '' || stripped.endsWith('\n')) before = stripped;
   }
@@ -229,18 +237,30 @@ export function isLegacyDevkitLink(file) {
   }
 }
 
+// Only a path that is not there is missing. A lookup that fails for any other reason (no search
+// permission, a link loop) is reported, so uninstall never takes it for a file without a section.
+const isAbsent = error => error.code === 'ENOENT' || error.code === 'ENOTDIR';
+const lookupFailed = (file, error) => ({ stop: { status: 'failed', path: file, message: `${file}: ${error.message}` } });
+
 // Where the bytes live, or a result that stops here. Nothing is asked yet: a symlink is
 // followed for reading, and the caller asks only when a write is due.
 function resolveTarget(file) {
   let st;
-  try { st = fs.lstatSync(file); } catch { return { path: file, missing: true }; }
+  try { st = fs.lstatSync(file); } catch (error) {
+    return isAbsent(error) ? { path: file, missing: true } : lookupFailed(file, error);
+  }
   if (st.isSymbolicLink()) {
     if (isLegacyDevkitLink(file)) return { stop: { status: 'legacy-link', path: file } };
     let real;
-    try { real = fs.realpathSync(file); } catch {
+    let target;
+    try {
+      real = fs.realpathSync(file);
+      target = fs.statSync(real);
+    } catch (error) {
+      if (!isAbsent(error)) return lookupFailed(file, error);
       return { stop: { status: 'skipped-symlink', path: file, message: `${file} is a symlink to a missing file` } };
     }
-    if (!fs.statSync(real).isFile()) {
+    if (!target.isFile()) {
       return { stop: { status: 'failed', path: file, message: `${file} links to ${real}, which is not a regular file` } };
     }
     return { path: real, link: file };
@@ -264,14 +284,16 @@ const tempPath = file => path.join(path.dirname(file),
   `.${path.basename(file)}.devkit-${process.pid}-${crypto.randomBytes(4).toString('hex')}.tmp`);
 
 // Stage `text` in a temp file beside `file`, synced, then hand it to `place`. The temp file is
-// removed on any failure, so a failed write leaves `file` as it was.
+// owner-only before any byte is written, so a private file's text is never readable by others
+// while staged, and takes `mode` once written. It is removed on any failure, so a failed write
+// leaves `file` as it was.
 function staged(file, text, mode, place) {
   const tmp = tempPath(file);
   let fd;
   try {
-    fd = fs.openSync(tmp, 'wx', 0o666);
+    fd = fs.openSync(tmp, 'wx', 0o600);
     fs.writeFileSync(fd, text);
-    if (mode !== undefined) fs.fchmodSync(fd, mode);
+    fs.fchmodSync(fd, mode);
     fs.fsyncSync(fd);
     fs.closeSync(fd);
     fd = undefined;
@@ -295,10 +317,18 @@ function replaceFile(file, text) {
   staged(file, text, fs.statSync(file).mode & 0o7777, tmp => fs.renameSync(tmp, file));
 }
 
+// The mode a plain new file gets: 0666 less the umask, which is read by setting it and putting
+// it straight back.
+function defaultMode() {
+  const mask = process.umask(0o077);
+  process.umask(mask);
+  return 0o666 & ~mask;
+}
+
 // Create a file that must not exist yet: a hard link fails if something appeared meanwhile.
 // Where hard links are unsupported, an exclusive copy does the same.
 function createFile(file, text) {
-  staged(file, text, undefined, tmp => {
+  staged(file, text, defaultMode(), tmp => {
     try {
       fs.linkSync(tmp, file);
     } catch (error) {
@@ -333,8 +363,21 @@ export async function applySectionToFile(file, { id, body, url, confirmSymlink, 
     return failed(file, t, error);
   }
   if (after === before) return { status: 'unchanged', path: t.path };
-  if (t.link && !(await confirmSymlink(t.link, t.path))) {
-    return { status: 'skipped-symlink', path: t.link, resolved: t.path, existing };
+  if (t.link) {
+    if (!(await confirmSymlink(t.link, t.path))) {
+      return { status: 'skipped-symlink', path: t.link, resolved: t.path, existing };
+    }
+    // The answer can take a while: an edit made meanwhile is kept, and the change is worked out
+    // again from the file as it now stands.
+    try {
+      const now = readText(t.path);
+      if (now !== before) {
+        after = recompute(t.path, now, current => upsertSection(current, id, body, url));
+        if (after === now) return { status: 'unchanged', path: t.path };
+      }
+    } catch (error) {
+      return failed(file, t, error);
+    }
   }
   try {
     replaceFile(t.path, after);
@@ -344,21 +387,45 @@ export async function applySectionToFile(file, { id, body, url, confirmSymlink, 
   return { status: 'updated', path: t.path };
 }
 
+// The change applied again to a file that moved while the user was asked, or a conflict saying
+// why it no longer applies.
+function recompute(file, text, change) {
+  try {
+    return change(text);
+  } catch (error) {
+    throw new Error(`changed while waiting for the answer, and now ${error.message}`);
+  }
+}
+
 // statuses: removed | absent | skipped-symlink | legacy-link | failed
 export async function removeSectionFromFile(file, { id, confirmSymlink }) {
   const t = resolveTarget(file);
   if (t.stop) return t.stop;
   if (t.missing) return { status: 'absent', path: file };
   let text;
+  let before;
   try {
-    const result = removeSection(readText(t.path), id);
+    before = readText(t.path);
+    const result = removeSection(before, id);
     if (!result.removed) return { status: 'absent', path: t.path };
     text = result.text;
   } catch (error) {
     return failed(file, t, error);
   }
-  if (t.link && !(await confirmSymlink(t.link, t.path))) {
-    return { status: 'skipped-symlink', path: t.link, resolved: t.path, existing: true };
+  if (t.link) {
+    if (!(await confirmSymlink(t.link, t.path))) {
+      return { status: 'skipped-symlink', path: t.link, resolved: t.path, existing: true };
+    }
+    try {
+      const now = readText(t.path);
+      if (now !== before) {
+        const result = recompute(t.path, now, current => removeSection(current, id));
+        if (!result.removed) return { status: 'absent', path: t.path };
+        text = result.text;
+      }
+    } catch (error) {
+      return failed(file, t, error);
+    }
   }
   try {
     replaceFile(t.path, text);
@@ -369,7 +436,7 @@ export async function removeSectionFromFile(file, { id, confirmSymlink }) {
 }
 
 // What uninstall would find, read without writing or asking. A missing file, a dangling link and
-// an old devkit link carry no section. Anything else that is not a regular file is reported, so
+// an old devkit link carry no section; a path that cannot be looked up is failed. Anything else that is not a regular file is reported, so
 // a FIFO is never opened.
 // statuses: present | absent | failed
 export function inspectSection(file, id) {
@@ -377,8 +444,9 @@ export function inspectSection(file, id) {
   if (t.stop) return t.stop.status === 'failed' ? t.stop : { status: 'absent', path: file };
   if (t.missing) return { status: 'absent', path: file };
   try {
-    return findSection(readText(t.path), id)
-      ? { status: 'present', path: t.path, link: t.link }
+    const span = findSection(readText(t.path), id);
+    return span
+      ? { status: 'present', path: t.path, link: t.link, offset: span.begin.start }
       : { status: 'absent', path: t.path };
   } catch (error) {
     return failed(file, t, error);

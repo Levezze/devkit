@@ -4,7 +4,7 @@ import { fileURLToPath } from 'url';
 import chalk from 'chalk';
 import { syncSkillMetadata } from './skill-sync.js';
 import { ask } from './prompt.js';
-import { OLD_INSTRUCTION_LINKS, missingRoutingSkills } from './packages.js';
+import { OLD_INSTRUCTION_LINKS, missingRoutingSkills, getFilesForPackages } from './packages.js';
 import {
   applySectionToFile, removeSectionFromFile, inspectSection, upsertSection, isLegacyDevkitLink, repoUrlFor,
 } from './managed-section.js';
@@ -394,10 +394,13 @@ function printLegacyLink(dest) {
   console.log(chalk.yellow(`    it carries no workflow section until you migrate: ${MIGRATION_POINTER}.`));
 }
 
-async function installSection(file, url, files, legacyReported) {
+// The workflow section is written only where the skills it routes to are in place: linked from
+// devkit at their destinations once this run's links are done, whether this run or an earlier one
+// made them. A kept conflicting file or a failed link does not count.
+async function installSection(file, url, legacyReported) {
   const dest = expandPath(file.dest);
   if (file.section === 'workflow') {
-    const missing = missingRoutingSkills(files, file);
+    const missing = missingRoutingSkills(getFilesForPackages(['skills'], file.environments), file, isLinkedFromDevkit);
     if (missing.length) {
       const names = missing.map(src => src.startsWith('skills/') ? `/${src.slice(7)}` : path.basename(src)).join(', ');
       console.log(chalk.gray(`  ○ Skipped the devkit workflow section in ${dest}: it routes to ${names}, which come with the Skills package; install that package to add it.`));
@@ -458,17 +461,27 @@ function uniqueSections(files) {
   });
 }
 
-// The sections uninstall would remove, read without writing or asking anything. A file that
-// cannot be read, is not a regular file or has malformed markers is in `failed`.
+// The sections uninstall would remove, read without writing or asking anything, each file's in
+// reverse order of where they sit, so removing one never changes the break the one before it
+// takes back. A file that cannot be read, is not a regular file or has malformed markers is in
+// `failed`, once, however many sections it could carry.
 export function sectionsPresent(files) {
-  const present = [];
+  const found = [];
   const failed = [];
+  const failedPaths = new Set();
   for (const file of uniqueSections(files)) {
-    const r = inspectSection(expandPath(file.dest), file.section);
-    if (r.status === 'present') present.push(file);
-    else if (r.status === 'failed') failed.push({ file, message: r.message });
+    const dest = expandPath(file.dest);
+    const r = inspectSection(dest, file.section);
+    if (r.status === 'present') found.push({ file, real: r.path, offset: r.offset });
+    else if (r.status === 'failed' && !failedPaths.has(dest)) {
+      failedPaths.add(dest);
+      failed.push({ file, message: r.message });
+    }
   }
-  return { present, failed };
+  const firstSeen = new Map();
+  found.forEach(({ real }, i) => { if (!firstSeen.has(real)) firstSeen.set(real, i); });
+  found.sort((a, b) => firstSeen.get(a.real) - firstSeen.get(b.real) || b.offset - a.offset);
+  return { present: found.map(({ file }) => file), failed };
 }
 
 // Remove devkit's sections and nothing else. A file left empty is kept and reported.
@@ -544,10 +557,12 @@ export async function installFiles(files, { environments } = {}) {
   const repoUrl = sectionFiles.length ? repoUrlFor(ROOT_DIR) : null;
   const legacyReported = new Set();
 
-  for (const file of files) {
-    // Sections never reach copyFile or linkFile: an instruction file is added to, never replaced.
+  // Sections never reach copyFile or linkFile: an instruction file is added to, never replaced.
+  // They come last, so the workflow section can check the links it routes to are really there.
+  const ordered = [...files.filter(file => file.mode !== 'section'), ...sectionFiles];
+  for (const file of ordered) {
     const result = file.mode === 'section'
-      ? await installSection(file, repoUrl, files, legacyReported)
+      ? await installSection(file, repoUrl, legacyReported)
       : file.mode === 'link'
         ? await linkFile(file)
         : await copyFile(file, envVars);

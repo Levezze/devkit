@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   upsertSection, removeSection, renderBody, normalizeRepoUrl, resolveRepoUrl,
-  applySectionToFile, removeSectionFromFile, MarkerError,
+  applySectionToFile, removeSectionFromFile, inspectSection, MarkerError,
 } from '../src/managed-section.js';
 
 const URL = 'https://example.invalid/owner/devkit';
@@ -489,4 +489,139 @@ test('a skipped symlink says whether the file already carries the section', asyn
   fs.symlinkSync(without, path.join(d, 'b.md'));
   assert.equal((await applySectionToFile(path.join(d, 'a.md'), opts())).existing, true);
   assert.equal((await applySectionToFile(path.join(d, 'b.md'), opts())).existing, false);
+});
+
+// ── review round 2 ───────────────────────────────────────────────────────────
+
+test('an edit made while the symlink prompt is open is kept, on apply and on remove', async () => {
+  const d = tmp();
+  const real = path.join(d, 'real.md');
+  fs.writeFileSync(real, 'shared\n');
+  const link = path.join(d, 'AGENTS.md');
+  fs.symlinkSync(real, link);
+  const editWhileAsking = text => async () => { fs.appendFileSync(real, text); return true; };
+
+  const applied = await applySectionToFile(link, opts({ confirmSymlink: editWhileAsking('typed meanwhile\n') }));
+  assert.equal(applied.status, 'updated');
+  assert.equal(fs.readFileSync(real, 'utf8'), upsertSection('shared\ntyped meanwhile\n', 'workflow', BODY, URL));
+
+  const removed = await removeSectionFromFile(link, opts({ confirmSymlink: editWhileAsking('after the block\n') }));
+  assert.equal(removed.status, 'removed');
+  assert.equal(fs.readFileSync(real, 'utf8'), 'shared\ntyped meanwhile\nafter the block\n');
+});
+
+test('an edit during the prompt that breaks the markers is a conflict, and the file keeps the edit', async () => {
+  const d = tmp();
+  const real = path.join(d, 'real.md');
+  fs.writeFileSync(real, 'shared\n');
+  const link = path.join(d, 'AGENTS.md');
+  fs.symlinkSync(real, link);
+  const broken = 'shared\n<!-- devkit:begin workflow -->\nno end\n';
+  const r = await applySectionToFile(link, opts({ confirmSymlink: async () => { fs.writeFileSync(real, broken); return true; } }));
+  assert.equal(r.status, 'failed');
+  assert.match(r.message, /changed/);
+  assert.equal(fs.readFileSync(real, 'utf8'), broken);
+});
+
+test('a marker example inside a list-item fence is the user\'s text, on apply and on remove', () => {
+  const doc = [
+    '1. Write the section like this:',
+    '',
+    '    ```md',
+    '    <!-- devkit:begin workflow -->',
+    '    example body',
+    '    <!-- devkit:end workflow -->',
+    '    ```',
+    '',
+  ].join('\n');
+  const after = upsertSection(doc, 'workflow', BODY, URL);
+  assert.ok(after.startsWith(doc), 'the example was changed');
+  assert.ok(after.length > doc.length, 'nothing was appended');
+  assert.deepEqual(removeSection(doc, 'workflow'), { text: doc, removed: false });
+  assert.equal(removeSection(after, 'workflow').text, doc);
+});
+
+test('the temp file is owner-only before any byte is written', async () => {
+  const d = tmp();
+  const file = path.join(d, 'AGENTS.md');
+  fs.writeFileSync(file, 'private\n');
+  fs.chmodSync(file, 0o600);
+  const modes = [];
+  const original = fs.writeFileSync;
+  const oldMask = process.umask(0o022);
+  fs.writeFileSync = function (target, ...rest) {
+    if (typeof target === 'number') modes.push(fs.fstatSync(target).mode & 0o777);
+    return original.call(this, target, ...rest);
+  };
+  try {
+    assert.equal((await applySectionToFile(file, opts())).status, 'updated');
+  } finally {
+    fs.writeFileSync = original;
+    process.umask(oldMask);
+  }
+  assert.deepEqual(modes, [0o600]);
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+});
+
+test('a new file still gets the usual mode', async () => {
+  const d = tmp();
+  const file = path.join(d, 'AGENTS.md');
+  const oldMask = process.umask(0o022);
+  try {
+    assert.equal((await applySectionToFile(file, opts())).status, 'created');
+  } finally {
+    process.umask(oldMask);
+  }
+  assert.equal(fs.statSync(file).mode & 0o777, 0o644);
+});
+
+test('a path that cannot be looked up is failed, not missing', async () => {
+  const d = tmp();
+  const locked = path.join(d, 'locked');
+  fs.mkdirSync(locked);
+  fs.writeFileSync(path.join(locked, 'AGENTS.md'), upsertSection('x\n', 'workflow', BODY, URL));
+  fs.chmodSync(locked, 0o000);
+  try {
+    const file = path.join(locked, 'AGENTS.md');
+    assert.equal(inspectSection(file, 'workflow').status, 'failed');
+    assert.equal((await removeSectionFromFile(file, opts())).status, 'failed');
+    assert.equal((await applySectionToFile(file, opts())).status, 'failed');
+  } finally {
+    fs.chmodSync(locked, 0o700);
+  }
+});
+
+test('a symlink loop is failed, not a dangling link', async () => {
+  const d = tmp();
+  fs.symlinkSync(path.join(d, 'b.md'), path.join(d, 'a.md'));
+  fs.symlinkSync(path.join(d, 'a.md'), path.join(d, 'b.md'));
+  const file = path.join(d, 'a.md');
+  const inspected = inspectSection(file, 'workflow');
+  assert.equal(inspected.status, 'failed');
+  assert.match(inspected.message, /ELOOP|loop|too many/i);
+  assert.equal((await removeSectionFromFile(file, opts())).status, 'failed');
+});
+
+test('a dangling symlink is still absent for uninstall', () => {
+  const d = tmp();
+  fs.symlinkSync(path.join(d, 'gone.md'), path.join(d, 'a.md'));
+  assert.equal(inspectSection(path.join(d, 'a.md'), 'workflow').status, 'absent');
+});
+
+test('removing an LF block from CRLF text takes back a whole CRLF break', () => {
+  const lfBlock = upsertSection('', 'workflow', BODY, URL);
+  for (const mine of ['# Mine\r\n\r\n', '# Mine\r\n']) {
+    assert.equal(removeSection(mine + lfBlock, 'workflow').text, mine.replace(/\r\n$/, ''));
+  }
+  assert.equal(removeSection(`# Mine\r\n\r\n${lfBlock}more\r\n`, 'workflow').text, '# Mine\r\nmore\r\n');
+});
+
+test('an end marker cannot swallow a comment after it, and only begin takes a URL', () => {
+  const swallowing = `a\n\n<!-- devkit:begin workflow -->\nb\n<!-- devkit:end workflow --><!--keep-->\n`;
+  assert.throws(() => removeSection(swallowing, 'workflow'), MarkerError);
+  assert.throws(() => upsertSection(swallowing, 'workflow', BODY, URL), MarkerError);
+  const urlOnEnd = `a\n\n<!-- devkit:begin workflow -->\nb\n<!-- devkit:end workflow ${URL} -->\n`;
+  assert.throws(() => removeSection(urlOnEnd, 'workflow'), MarkerError);
+  const urlSwallowing = `<!-- devkit:begin workflow ${URL}--><!--keep-->\nb\n<!-- devkit:end workflow -->\n`;
+  assert.throws(() => removeSection(urlSwallowing, 'workflow'), MarkerError);
 });

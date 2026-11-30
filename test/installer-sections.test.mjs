@@ -342,3 +342,67 @@ test('old devkit links are reported once each, whether or not the install writes
     }
   }
 });
+
+// ── review round 2 ───────────────────────────────────────────────────────────
+
+test('a skill kept in place of devkit\'s link means no workflow section for that environment', () => {
+  const home = freshHome();
+  write(path.join(home, '.codex', 'skills', 'implement'), 'not devkit\'s\n');
+  const r = install(home);
+  assert.equal(r.status, 0, r.out);
+  assert.equal(fs.readFileSync(path.join(home, '.codex', 'skills', 'implement'), 'utf8'), 'not devkit\'s\n');
+  assert.equal(fs.existsSync(path.join(home, '.codex', 'AGENTS.md')), false, 'the section routes Codex to an /implement it cannot run');
+  assert.match(r.out, /Skipped the devkit workflow section in .*\.codex\/AGENTS\.md.*\/implement/, r.out);
+  assert.match(read(home, '.claude/CLAUDE.md'), /^<!-- devkit:begin workflow /m);
+});
+
+test('uninstall with an invalid environment filter exits 2 and changes nothing', () => {
+  const home = freshHome();
+  assert.equal(install(home).status, 0);
+  const before = TARGETS.map(rel => read(home, rel));
+  for (const value of ['codxe', 'codex,codxe', '']) {
+    const r = install(home, { args: ['--uninstall-sections', '--yes'], env: { DEVKIT_AI_ENVS: value } });
+    assert.equal(r.status, 2, `${JSON.stringify(value)}: ${r.out}`);
+    assert.match(r.out, /DEVKIT_AI_ENVS/, r.out);
+    assert.deepEqual(TARGETS.map(rel => read(home, rel)), before, `${JSON.stringify(value)} changed a file`);
+  }
+});
+
+test('uninstall reports an instruction file it cannot look up, once, and exits 1', () => {
+  const home = freshHome();
+  assert.equal(install(home).status, 0);
+  const dir = path.join(home, '.codex');
+  fs.chmodSync(dir, 0o000);
+  let r;
+  try {
+    r = install(home, { args: ['--uninstall-sections', '--yes'] });
+  } finally {
+    fs.chmodSync(dir, 0o755);
+  }
+  assert.equal(r.status, 1, r.out);
+  const lines = r.out.split('\n').filter(l => l.includes('✗') && l.includes(path.join('.codex', 'AGENTS.md')));
+  assert.equal(lines.length, 1, r.out);
+  assert.match(read(home, '.codex/AGENTS.md'), /devkit:begin workflow/);
+  assert.equal(read(home, '.claude/CLAUDE.md'), '', 'the other files were not processed');
+});
+
+test('a malformed file is reported once, not once per section', () => {
+  const home = freshHome();
+  write(path.join(home, '.cursor', 'AGENTS.md'), 'x\n<!-- devkit:begin workflow -->\nno end\n');
+  const r = install(home, { args: ['--uninstall-sections', '--yes'], env: { DEVKIT_AI_ENVS: 'cursor' } });
+  assert.equal(r.status, 1, r.out);
+  assert.equal(r.out.split('\n').filter(l => l.includes('✗')).length, 1, r.out);
+});
+
+test('uninstall restores a file without a final newline, whichever section came first', () => {
+  const home = freshHome();
+  write(path.join(home, '.codex', 'AGENTS.md'), 'mine');
+  const envs = { DEVKIT_AI_ENVS: 'codex' };
+  assert.equal(install(home, { env: { ...envs, DEVKIT_MODE: 'minimal', DEVKIT_PERSONAL: '1' } }).status, 0);
+  assert.equal(install(home, { env: envs }).status, 0);
+  const text = read(home, '.codex/AGENTS.md');
+  assert.ok(text.indexOf('devkit:begin personal') < text.indexOf('devkit:begin workflow'), text);
+  const r = install(home, { args: ['--uninstall-sections', '--yes'], env: envs });
+  assert.equal(r.status, 0, r.out);
+  assert.equal(read(home, '.codex/AGENTS.md'), 'mine');
+});

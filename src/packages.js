@@ -199,10 +199,12 @@ export function withSetupPrerequisites(items) {
 export const ROUTING_SKILL_SRCS = ['skills/implement', 'skills/plan-implementation', 'skills/plan-feature', 'bin/devkit-config.mjs'];
 
 // The routing prerequisites of a workflow section file that `files` lacks for its environment.
-export function missingRoutingSkills(files, sectionFile) {
+// `isAvailable` narrows `files` to the entries actually in place; by default, every entry counts.
+export function missingRoutingSkills(files, sectionFile, isAvailable = () => true) {
   const envs = sectionFile.environments ?? [];
   return ROUTING_SKILL_SRCS.filter(src => !files.some(f => f.src === src
-    && (!f.environments || f.environments.some(env => envs.includes(env)))));
+    && (!f.environments || f.environments.some(env => envs.includes(env)))
+    && isAvailable(f)));
 }
 
 // Every managed section devkit can write, from any package, for the given environments.

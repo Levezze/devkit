@@ -176,3 +176,19 @@ test('remove through a symlink asks first, then restores the real file and keeps
   assert.equal(fs.readFileSync(real, 'utf8'), 'shared\n');
   assert.deepEqual(fs.readdirSync(d).sort(), ['AGENTS.md', 'CLAUDE.md']);
 });
+
+// ── review round 2 ───────────────────────────────────────────────────────────
+
+test('an inherited property name is neither a command nor a section, and only remove removes', () => {
+  const d = tmp();
+  const file = path.join(d, 'AGENTS.md');
+  fs.writeFileSync(file, 'mine\n');
+  assert.equal(cli(['apply', 'workflow', file]).status, 0);
+  const withSection = fs.readFileSync(file, 'utf8');
+  for (const args of [['constructor', 'workflow', file], ['toString', 'workflow', file], ['apply', 'constructor', file], ['remove', '__proto__', file], ['print', 'constructor']]) {
+    const r = cli(args);
+    assert.equal(r.status, 2, `${args.join(' ')}: ${r.out}`);
+    assert.match(r.out, /usage:/, r.out);
+    assert.equal(fs.readFileSync(file, 'utf8'), withSection, `${args.join(' ')} changed the file`);
+  }
+});

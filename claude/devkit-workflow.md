@@ -10,7 +10,7 @@ These skills come from devkit. Use them for every code change without waiting to
 
 **After the PR opens:** `/pr-review` → `/fix-pr-review` until it passes → `/merge-pr`. `/implement --afk` runs all of it through `/afk-merge`.
 
-**Questions** are `blocker: true` when it's unclear the change meets the user's intent, else `blocker: false`. Interactive runs ask a blocker before building on it. Unattended runs (`--afk`, `--no-question-block`) never stop: they take the most reversible option, record it as `assumed:`, and report every question at the end.
+**Questions** are `blocker: true` when it's unclear the change meets the user's intent, else `blocker: false`. Interactive runs ask a blocker before building on it. Unattended runs (`--afk`, `--no-question-block`) never stop for a question: they take the most reversible option, record it as `assumed:`, and report every question at the end. The skills' own approval gates still stop them, such as `/afk-merge`'s pre-flight risk gate and a destructive migration that gate did not disclose.
 
 **Config:** skills read `~/.config/devkit/bin/devkit-config <section>` (docs, tracking, publish, links, review-peers, review-rules) at the step that needs it. The plan folder is the source of truth; trackers and published issues are views of it.
 
