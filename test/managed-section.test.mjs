@@ -307,3 +307,186 @@ test('a symlinked target already current is not asked about again', async () => 
   fs.symlinkSync(path.join(d, 'plain.md'), path.join(d, 'plain-link.md'));
   assert.equal((await removeSectionFromFile(path.join(d, 'plain-link.md'), opts({ confirmSymlink: never }))).status, 'absent');
 });
+
+// ── review round 1 ───────────────────────────────────────────────────────────
+
+const lfOnly = s => !s.includes('\r');
+const crlfOnly = s => !/(^|[^\r])\n/.test(s) && !/\r(?!\n)/.test(s);
+
+test('a CRLF file gets a CRLF block, stays CRLF on re-install, and is restored byte for byte', () => {
+  const before = '# Mine\r\n\r\nmy rules\r\n';
+  const once = upsertSection(before, 'workflow', BODY, URL);
+  assert.ok(crlfOnly(once), JSON.stringify(once));
+  assert.equal(upsertSection(once, 'workflow', BODY, URL), once);
+  assert.equal(removeSection(once, 'workflow').text, before);
+});
+
+test('an LF file stays LF', () => {
+  assert.ok(lfOnly(upsertSection('a\nb\n', 'workflow', BODY, URL)));
+});
+
+test('removal from a CRLF file keeps the lines around the block apart', () => {
+  const text = `# Mine\r\n<!-- devkit:begin workflow -->\r\nx\r\n<!-- devkit:end workflow -->\r\n# After\r\n`;
+  assert.equal(removeSection(text, 'workflow').text, '# Mine\r\n# After\r\n');
+});
+
+for (const [name, before] of [
+  ['no final newline', 'one'],
+  ['a final newline', 'one\n'],
+  ['a blank line at the end', 'one\n\n'],
+]) {
+  test(`text written after the block survives removal (file with ${name})`, () => {
+    const installed = upsertSection(before, 'workflow', BODY, URL) + 'two\n';
+    const { text } = removeSection(installed, 'workflow');
+    assert.ok(text.includes('one') && text.includes('two'));
+    assert.doesNotMatch(text, /onetwo/);
+    assert.ok(text.startsWith(before.replace(/\n+$/, '')) && text.endsWith('two\n'), JSON.stringify(text));
+    assert.match(text, /one\n+two\n$/);
+  });
+}
+
+test('a block at the top of the file with text after it leaves only that text', () => {
+  const text = `<!-- devkit:begin workflow -->\nx\n<!-- devkit:end workflow -->\nafter\n`;
+  assert.equal(removeSection(text, 'workflow').text, 'after\n');
+});
+
+test('renderBody reads a CRLF source the same as an LF one', () => {
+  assert.equal(renderBody('## devkit workflow\r\n\r\nUse the ladder.\r\n', URL), renderBody(BODY, URL));
+  assert.equal(renderBody('## devkit workflow\r\n\r\nUse the ladder.\r\n', null), renderBody(BODY, null));
+});
+
+test('a marker line with trailing text is not a marker, and its text is never deleted', () => {
+  const trailing = 'x\n<!-- devkit:begin workflow -->\nbody\n<!-- devkit:end workflow --> KEEP ME\n';
+  assert.throws(() => upsertSection(trailing, 'workflow', BODY, URL), /no "devkit:end workflow"/);
+  assert.throws(() => removeSection(trailing, 'workflow'), MarkerError);
+  const lone = 'notes\n<!-- devkit:end workflow --> KEEP ME\n';
+  const after = upsertSection(lone, 'workflow', BODY, URL);
+  assert.ok(after.startsWith(lone), 'a non-marker line was rewritten');
+  assert.equal(removeSection(after, 'workflow').text, lone);
+});
+
+test('an unclosed comment is not a marker', () => {
+  const text = 'a\n<!-- devkit:begin workflow\nb\n';
+  const after = upsertSection(text, 'workflow', BODY, URL);
+  assert.ok(after.startsWith(text));
+  assert.equal(after.match(/<!-- devkit:begin workflow/g).length, 2);
+  assert.equal(removeSection(after, 'workflow').text, text);
+});
+
+for (const fence of ['```', '~~~', '````']) {
+  test(`markers inside a ${fence} code fence are ignored`, () => {
+    // A shorter fence of the same kind inside a longer one does not close it.
+    const inner = fence === '````' ? '```\n' : '';
+    const doc = `# Docs\n\n${fence}markdown\n${inner}<!-- devkit:begin workflow -->\nexample\n<!-- devkit:end workflow -->\n${fence}\n`;
+    const once = upsertSection(doc, 'workflow', BODY, URL);
+    assert.ok(once.startsWith(doc), 'the fenced example changed');
+    assert.equal(upsertSection(once, 'workflow', BODY, URL), once);
+    assert.equal(removeSection(once, 'workflow').text, doc);
+  });
+}
+
+test('a file ending inside an unclosed fence is refused rather than appended to again and again', () => {
+  const text = 'intro\n```\ncode with no closing fence\n';
+  assert.throws(() => upsertSection(text, 'workflow', BODY, URL), /fence/);
+});
+
+test('one malformed section stops every write to the file, whichever id is written', () => {
+  const text = 'x\n<!-- devkit:begin workflow -->\nno end\n';
+  assert.throws(() => upsertSection(text, 'personal', BODY, URL), /devkit:begin workflow/);
+  assert.throws(() => removeSection(text, 'personal'), /devkit:begin workflow/);
+});
+
+for (const [raw, want] of [
+  ['https://git.example:8443/team/devkit.git', 'https://git.example:8443/team/devkit'],
+  ['https://github.com:443/o/r', 'https://github.com/o/r'],
+  ['git@github.com:/o/r.git', 'https://github.com/o/r'],
+  ['C:Users/alice@corp.example/devkit', null],
+  ['foo:bar/baz@qux', null],
+  ['~/src/devkit', null],
+  ['./devkit', null],
+  ['D:/src/devkit', null],
+  ['\\\\server\\share\\devkit', null],
+]) {
+  test(`normalizeRepoUrl(${JSON.stringify(raw)}) → ${want} (round 1)`, () => {
+    assert.equal(normalizeRepoUrl(raw), want);
+  });
+}
+
+test('an update replaces the file whole: a reader holding the old file still sees all of it', async () => {
+  const d = tmp();
+  const file = path.join(d, 'AGENTS.md');
+  const mine = 'my rules\n'.repeat(50);
+  fs.writeFileSync(file, mine);
+  const fd = fs.openSync(file, 'r');
+  try {
+    const r = await applySectionToFile(file, opts());
+    assert.equal(r.status, 'updated');
+    const buf = Buffer.alloc(mine.length + 10);
+    const n = fs.readSync(fd, buf, 0, buf.length, 0);
+    assert.equal(buf.subarray(0, n).toString(), mine, 'the old file was truncated and rewritten in place');
+  } finally {
+    fs.closeSync(fd);
+  }
+  assert.match(fs.readFileSync(file, 'utf8'), /devkit:begin workflow/);
+  assert.deepEqual(fs.readdirSync(d), ['AGENTS.md'], 'a temp file was left behind');
+});
+
+test('an update keeps the file mode, through a symlink too', async () => {
+  const d = tmp();
+  const real = path.join(d, 'real.md');
+  fs.writeFileSync(real, 'x\n');
+  fs.chmodSync(real, 0o640);
+  const link = path.join(d, 'AGENTS.md');
+  fs.symlinkSync(real, link);
+  const r = await applySectionToFile(link, opts({ confirmSymlink: async () => true }));
+  assert.equal(r.status, 'updated');
+  assert.ok(fs.lstatSync(link).isSymbolicLink(), 'the link was replaced');
+  assert.equal(fs.statSync(real).mode & 0o777, 0o640);
+  assert.match(fs.readFileSync(real, 'utf8'), /devkit:begin workflow/);
+  assert.deepEqual(fs.readdirSync(d).sort(), ['AGENTS.md', 'real.md']);
+});
+
+test('a read-only file is not replaced', async () => {
+  const d = tmp();
+  const file = path.join(d, 'AGENTS.md');
+  fs.writeFileSync(file, 'x\n');
+  fs.chmodSync(file, 0o444);
+  const r = await applySectionToFile(file, opts());
+  assert.equal(r.status, 'failed');
+  assert.equal(fs.readFileSync(file, 'utf8'), 'x\n');
+  assert.deepEqual(fs.readdirSync(d), ['AGENTS.md']);
+});
+
+test('a file that is not valid UTF-8 is left alone', async () => {
+  const d = tmp();
+  const file = path.join(d, 'AGENTS.md');
+  const bytes = Buffer.from([0x93, 0x71, 0x94, 0x0a]); // Windows-1252 “q”
+  fs.writeFileSync(file, bytes);
+  const r = await applySectionToFile(file, opts());
+  assert.equal(r.status, 'failed');
+  assert.match(r.message, /UTF-8/);
+  assert.ok(fs.readFileSync(file).equals(bytes));
+});
+
+test('Ctrl-C at the symlink prompt propagates, on apply and on remove', async () => {
+  const d = tmp();
+  const real = path.join(d, 'real.md');
+  fs.writeFileSync(real, upsertSection('x\n', 'workflow', 'old\n', URL));
+  const link = path.join(d, 'AGENTS.md');
+  fs.symlinkSync(real, link);
+  const cancel = async () => { const e = new Error('User force closed the prompt'); e.name = 'ExitPromptError'; throw e; };
+  await assert.rejects(applySectionToFile(link, opts({ confirmSymlink: cancel })), { name: 'ExitPromptError' });
+  await assert.rejects(removeSectionFromFile(link, opts({ confirmSymlink: cancel })), { name: 'ExitPromptError' });
+});
+
+test('a skipped symlink says whether the file already carries the section', async () => {
+  const d = tmp();
+  const withBlock = path.join(d, 'with.md');
+  fs.writeFileSync(withBlock, upsertSection('x\n', 'workflow', 'old\n', URL));
+  const without = path.join(d, 'without.md');
+  fs.writeFileSync(without, 'x\n');
+  fs.symlinkSync(withBlock, path.join(d, 'a.md'));
+  fs.symlinkSync(without, path.join(d, 'b.md'));
+  assert.equal((await applySectionToFile(path.join(d, 'a.md'), opts())).existing, true);
+  assert.equal((await applySectionToFile(path.join(d, 'b.md'), opts())).existing, false);
+});

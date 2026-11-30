@@ -81,7 +81,7 @@ npm install
 node install.js
 ```
 
-Without a terminal on stdin (CI, a piped run, an agent shell), `node install.js` writes nothing: it prints what it would install and exits 0. To install unattended, pass `--yes` (or `-y`), or set `DEVKIT_YES=1`. Every prompt then takes its default and prints one line saying so: minimal mode, all environments, existing files kept (copied or linked), API keys skipped, a symlinked instruction file skipped, and `~/.claude/settings.json` left alone by the auto-compact preference. An existing instruction file still gains the devkit workflow section at its end, and keeps every other byte (see [Instruction Files](#instruction-files)). `DEVKIT_AI_ENVS` picks the environments, `DEVKIT_OPUS_200K` applies the preference, and `DEVKIT_PERSONAL=1` adds the opt-in personal section. An unattended install exits 1 when any file fails to install.
+Without a terminal on stdin (CI, a piped run, an agent shell), `node install.js` writes nothing: it prints what it would install and exits 0. To install unattended, pass `--yes` (or `-y`), or set `DEVKIT_YES=1`. Every prompt then takes its default and prints one line saying so: minimal mode, all environments, existing files kept (copied or linked), API keys skipped, a symlinked instruction file skipped, and `~/.claude/settings.json` left alone by the auto-compact preference. Minimal mode leaves instruction files alone, since the workflow section comes with the Skills package. `DEVKIT_MODE=full` picks Full mode instead, which adds the section to each instruction file and keeps every other byte (see [Instruction Files](#instruction-files)). `DEVKIT_AI_ENVS` picks the environments, `DEVKIT_OPUS_200K` applies the preference, and `DEVKIT_PERSONAL=1` adds the opt-in personal section. An unattended install exits 1 when any file fails to install.
 
 A skipped API key leaves its `__NAME__` placeholder in the installed file (for example `~/.mcp.json`). Edit that file, or put the key in devkit's `.env` and re-run in a terminal, choosing to overwrite it.
 
@@ -106,7 +106,7 @@ Each component checks whether it is already installed and prompts before reinsta
 
 | Type | Installed to |
 |------|--------------|
-| Workflow section in your instruction files | `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.cursor/AGENTS.md`, `~/.gemini/AGENTS.md` (see [Instruction Files](#instruction-files)) |
+| Workflow section in your instruction files (Skills package) | `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.cursor/AGENTS.md`, `~/.gemini/AGENTS.md` (see [Instruction Files](#instruction-files)) |
 | Claude settings | `~/.claude/settings.json`, `~/.mcp.json` (`settings.local.json` is yours; devkit never writes it) |
 | Skills | `~/.claude/skills/<name>`, `~/.codex/skills/<name>`, `~/.cursor/skills/<name>`, `~/.gemini/config/skills/<name>` |
 | Subagents | `~/.claude/agents/<name>.md`, `~/.cursor/agents/<name>.md` |
@@ -117,7 +117,7 @@ Settings files that need placeholder substitution are copied. Skills and subagen
 
 ### Instruction Files
 
-Your `CLAUDE.md` and `AGENTS.md` files are yours. The installer adds the devkit workflow section ([`claude/devkit-workflow.md`](claude/devkit-workflow.md)) to them, and never replaces them:
+Your `CLAUDE.md` and `AGENTS.md` files are yours. The installer adds the devkit workflow section ([`claude/devkit-workflow.md`](claude/devkit-workflow.md)) to them, and never replaces them. The section is part of the **Skills** package, because it routes to `/implement`, `/plan-implementation` and `/plan-feature`: Full mode and Categories with Skills write it, Minimal does not, and a Manual pick of the section without those skills and the resolver is skipped with a line saying so.
 
 | Environment | File |
 |-------------|------|
@@ -137,13 +137,13 @@ Source and updates: https://github.com/<owner>/devkit
 <!-- devkit:end workflow -->
 ```
 
-- **Added, never overwritten.** When the markers are absent, the section is appended at the end of the file, after one newline. When they are present, only the lines from the begin marker to the end marker are replaced. Nothing else in the file changes, and a second install with nothing new is a no-op.
+- **Added, never overwritten.** When the markers are absent, the section is appended at the end of the file, after one line break. When they are present, only the lines from the begin marker to the end marker are replaced. Nothing else in the file changes, and a second install with nothing new is a no-op. The section takes the file's line endings (CRLF stays CRLF), and a changed file is replaced whole, through a temp file beside it, keeping its permissions; a read-only file, or one that is not valid UTF-8, is left alone and reported.
 - **Created only when missing**, with its parent directory.
-- **Matched on `devkit:begin <id>`.** Whatever follows the id is ignored, so an install from another checkout or fork replaces the section in place and never adds a second one.
+- **Matched on `devkit:begin <id>`.** A marker is a line holding only the comment. The URL after the id is ignored, so an install from another checkout or fork replaces the section in place and never adds a second one. A line with other text beside the comment is not a marker, and markers inside a fenced code block (```` ``` ```` or `~~~`) are ignored, so a file can show them as an example. A file that ends inside an unclosed code fence is refused rather than appended to.
 - **The URL** names where the section came from: the `repository` field of devkit's `package.json` when it has one, else the installing checkout's `origin` remote, turned into an `https://` web address with any user or token stripped. A fork's install points at the fork. A local path is never written; with no usable URL, the marker and the section carry none.
-- **Malformed markers** (two begins, a begin with no end, an end with no begin) stop that file with an error that names them. Fix them by hand and re-run; the other files still install.
-- **A symlinked file** (for example `~/.codex/AGENTS.md` linked into a dotfiles repo) is written through only on a yes. The prompt names the file the link resolves to and warns that it may sit inside a git repo. With no terminal the file is skipped, and the installer prints its path, the section, and how to add it: re-run in a terminal, or paste the block at the end of that file.
-- **Uninstall** with `node install.js --uninstall-sections` (add `--yes` with no terminal). It removes the devkit sections, and the newline the install added before each, so a file that existed before is byte-identical to what it was. A file the installer created is left empty, and named. Skills, agents and settings are not touched.
+- **Malformed markers** (two begins, a begin with no end, an end with no begin) in any section stop every write to that file, for every section, with an error that names them. Fix them by hand and re-run; the other files still install.
+- **A symlinked file** (for example `~/.codex/AGENTS.md` linked into a dotfiles repo) is written through only on a yes. The prompt names the file the link resolves to and warns that it may sit inside a git repo. With no terminal the file is skipped, and the installer prints its path, the section, and how to add it: re-run in a terminal, or paste the block into that file, replacing its older devkit block when it has one, at the end when it has none.
+- **Uninstall** with `node install.js --uninstall-sections` (add `--yes` with no terminal). It removes the devkit sections, and the line break the install added before each (kept when text you wrote after the section would otherwise join the line before it), so a file that existed before is byte-identical to what it was. A file the installer created is left empty, and named. A file it cannot read, that is not a regular file, or with malformed markers is named and makes the run exit 1; the others are still processed. Skills, agents and settings are not touched.
 
 `~/CLAUDE.md` is no longer a target: Claude Code reads it only for sessions started somewhere under your home directory, while `~/.claude/CLAUDE.md` applies to every session. `~/.cursor/CLAUDE.md` is dropped too: it carried the same file as `~/.cursor/AGENTS.md`, so where Cursor reads both, the text was loaded twice. Whether Cursor reads either file globally (rather than only from a project root) is unverified; `AGENTS.md` is kept because every other environment here reads it.
 
@@ -160,12 +160,18 @@ Older installs symlinked the whole of `claude/CLAUDE.md` over `~/CLAUDE.md`, `~/
 
    ```bash
    DEVKIT=~/devkit
-   for f in ~/CLAUDE.md ~/.codex/AGENTS.md ~/.cursor/AGENTS.md ~/.cursor/CLAUDE.md ~/.gemini/AGENTS.md; do
-     [ -L "$f" ] && [ "$(realpath "$f")" = "$(realpath "$DEVKIT/claude/CLAUDE.md")" ] && rm "$f"
-   done
+   if want="$(realpath "$DEVKIT/claude/CLAUDE.md")" && [ -n "$want" ]; then
+     for f in ~/CLAUDE.md ~/.codex/AGENTS.md ~/.cursor/AGENTS.md ~/.cursor/CLAUDE.md ~/.gemini/AGENTS.md; do
+       [ -L "$f" ] && got="$(realpath "$f")" && [ "$got" = "$want" ] && rm "$f"
+     done
+   else
+     echo "Cannot resolve $DEVKIT/claude/CLAUDE.md, so nothing was removed." >&2
+   fi
    ```
 
-3. Re-run `node install.js`. Each file is created with the workflow section, plus the personal section if you opted in.
+   A link is removed only when both it and the checkout's file resolve, to the same path.
+
+3. Re-run `node install.js` in Full mode, or Categories with Skills. Each file is created with the workflow section, plus the personal section if you opted in.
 
 Skills can opt into a Devkit model-tier hint:
 
@@ -378,7 +384,7 @@ git pull
 node install.js     # AI coding config only
 ```
 
-Choose "Overwrite all remaining" if you want the installer to refresh every managed file. Instruction files never prompt: their devkit sections are refreshed in place.
+Choose "Overwrite all remaining" if you want the installer to refresh every managed file. Instruction files are not part of that prompt: their devkit sections are refreshed in place. The one question they can raise is the symlink prompt, for a file that links elsewhere (see [Instruction Files](#instruction-files)).
 
 `git pull` alone updates skills, since they are symlinks, but a file the installer newly places (such as `~/.config/devkit/share/workflow-setup.md`, which `/setup-devkit` and `/setup-project` read, or `~/.config/devkit/bin/devkit-section`, which `/setup-project` runs) appears only after `node install.js` with its skills: choose Full, or Categories with Skills selected. In Manual mode, picking either setup skill brings the resolver and that file along. The workflow section in your instruction files is a copy, so a change to it reaches them only when `node install.js` runs again.
 

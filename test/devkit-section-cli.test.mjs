@@ -103,3 +103,57 @@ test('only the workflow section is offered to a repo', () => {
   const r = cli(['print', 'personal']);
   assert.equal(r.status, 2, r.out);
 });
+
+// ── review round 1 ───────────────────────────────────────────────────────────
+
+test('an old devkit link to claude/CLAUDE.md exits 4 and is not written through', () => {
+  const d = tmp();
+  const personal = path.join(ROOT, 'claude', 'CLAUDE.md');
+  const before = fs.readFileSync(personal, 'utf8');
+  const link = path.join(d, 'CLAUDE.md');
+  fs.symlinkSync(personal, link);
+  for (const args of [['apply', 'workflow', link], ['apply', 'workflow', link, '--through-symlink'], ['remove', 'workflow', link]]) {
+    const r = cli(args);
+    assert.equal(r.status, 4, `${args.join(' ')}: ${r.out}`);
+    assert.match(r.out, /README/);
+  }
+  assert.equal(fs.readlinkSync(link), personal);
+  assert.equal(fs.readFileSync(personal, 'utf8'), before);
+});
+
+test('--local reports created: for the new file', () => {
+  const d = tmp();
+  const file = path.join(d, 'CLAUDE.md');
+  const r = cli(['apply', 'workflow', file, '--local']);
+  assert.equal(r.status, 0, r.out);
+  assert.match(r.stdout, /^created: /m, r.out);
+  assert.match(fs.readFileSync(file, 'utf8'), /^<!-- devkit:local — never commit -->\n/);
+});
+
+test('--local that cannot write exits 2 and leaves no file behind', () => {
+  const d = tmp();
+  fs.writeFileSync(path.join(d, 'notadir'), 'x\n');
+  const file = path.join(d, 'notadir', 'CLAUDE.md');
+  const r = cli(['apply', 'workflow', file, '--local']);
+  assert.equal(r.status, 2, r.out);
+  assert.match(r.out, /devkit-section:/);
+  assert.deepEqual(fs.readdirSync(d), ['notadir']);
+});
+
+for (const [name, args] of [
+  ['an extra file', ['apply', 'workflow', 'a.md', 'b.md']],
+  ['--local on remove', ['remove', 'workflow', 'a.md', '--local']],
+  ['a flag before the command', ['--local', 'apply', 'workflow', 'a.md']],
+  ['a flag in place of the file', ['apply', 'workflow', '-h']],
+  ['an unknown short flag', ['apply', 'workflow', 'a.md', '-x']],
+  ['a flag on print', ['print', 'workflow', '--local']],
+  ['an extra argument on print', ['print', 'workflow', 'a.md']],
+]) {
+  test(`${name} is a usage error: exit 2, nothing written`, () => {
+    const d = tmp();
+    const r = cli(args, { cwd: d });
+    assert.equal(r.status, 2, r.out);
+    assert.match(r.out, /usage:/);
+    assert.deepEqual(fs.readdirSync(d), [], 'a file was written');
+  });
+}

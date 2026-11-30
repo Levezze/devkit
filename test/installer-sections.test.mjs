@@ -8,7 +8,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { modes, packages, getFilesForPackages } from '../src/packages.js';
+import { upsertSection } from '../src/managed-section.js';
+import { modes, packages, getFilesForPackages, getAllItems, withSetupPrerequisites, missingRoutingSkills } from '../src/packages.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const URL = 'https://example.invalid/fork/devkit';
@@ -29,10 +30,14 @@ function write(file, content) {
 
 const read = (home, rel) => fs.readFileSync(path.join(home, rel), 'utf8');
 
+// Full mode: the workflow section comes with the skills it routes to. An env value of
+// undefined leaves that variable unset.
 function install(home, { args = ['--yes'], env = {} } = {}) {
+  const merged = { PATH: process.env.PATH, HOME: home, DEVKIT_ENV_FILE: path.join(home, 'devkit.env'), DEVKIT_REPO_URL: URL, DEVKIT_MODE: 'full', ...env };
+  for (const k of Object.keys(merged)) if (merged[k] === undefined) delete merged[k];
   const r = spawnSync(process.execPath, [path.join(ROOT, 'install.js'), ...args], {
     cwd: ROOT,
-    env: { PATH: process.env.PATH, HOME: home, DEVKIT_ENV_FILE: path.join(home, 'devkit.env'), DEVKIT_REPO_URL: URL, ...env },
+    env: merged,
     stdio: ['ignore', 'pipe', 'pipe'],
     encoding: 'utf8',
     timeout: 30000,
@@ -41,6 +46,7 @@ function install(home, { args = ['--yes'], env = {} } = {}) {
 }
 
 const WORKFLOW = fs.readFileSync(path.join(ROOT, 'claude', 'devkit-workflow.md'), 'utf8');
+
 
 test('a fresh install creates each instruction file with the workflow section and nothing else', () => {
   const home = freshHome();
@@ -174,4 +180,139 @@ test('the personal package is off by default and opt-in through DEVKIT_PERSONAL=
   assert.match(text, /^<!-- devkit:begin workflow /m);
   assert.match(text, /^<!-- devkit:begin personal /m);
   assert.ok(!fs.lstatSync(path.join(home, '.claude', 'CLAUDE.md')).isSymbolicLink());
+});
+
+// ── review round 1 ───────────────────────────────────────────────────────────
+
+const workflowFiles = files => files.filter(f => f.mode === 'section' && f.section === 'workflow');
+
+test('the workflow section is installed only with the skills it routes to', () => {
+  const ENVS = ['claude', 'codex', 'cursor', 'antigravity'];
+  const pick = (packageNames) => getFilesForPackages(packageNames, ENVS);
+  assert.equal(workflowFiles(pick(modes.minimal.packages)).length, 0, 'Minimal writes a section that routes to skills it does not install');
+  assert.equal(workflowFiles(pick(['settings'])).length, 0, 'the settings package carries the section');
+  for (const files of [pick(modes.full.packages), pick(['skills'])]) {
+    assert.equal(workflowFiles(files).length, ENVS.length);
+    for (const f of workflowFiles(files)) assert.deepEqual(missingRoutingSkills(files, f), [], f.dest);
+  }
+  // A manual pick of the section alone lacks them, and says which.
+  const alone = withSetupPrerequisites(getAllItems(['codex']).filter(i => i.mode === 'section' && i.section === 'workflow'));
+  assert.equal(alone.length, 1);
+  assert.deepEqual(missingRoutingSkills(alone, alone[0]).sort(),
+    ['bin/devkit-config.mjs', 'skills/implement', 'skills/plan-feature', 'skills/plan-implementation']);
+});
+
+test('Minimal, the unattended default, leaves instruction files alone and says which package adds the section', () => {
+  const home = freshHome();
+  write(path.join(home, '.codex', 'AGENTS.md'), 'mine\n');
+  const r = install(home, { env: { DEVKIT_MODE: undefined } });
+  assert.equal(r.status, 0, r.out);
+  assert.equal(read(home, '.codex/AGENTS.md'), 'mine\n');
+  for (const rel of ['.claude/CLAUDE.md', '.cursor/AGENTS.md', '.gemini/AGENTS.md']) {
+    assert.equal(fs.existsSync(path.join(home, rel)), false, `${rel} was created`);
+  }
+  assert.match(r.out, /workflow section.*Skills/, r.out);
+});
+
+test('a manual pick of the section without its skills is skipped with one line naming the package', () => {
+  const home = freshHome();
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    const { getAllItems, withSetupPrerequisites } = await import(${JSON.stringify(path.join(ROOT, 'src/packages.js'))});
+    const { installFiles } = await import(${JSON.stringify(path.join(ROOT, 'src/installer.js'))});
+    const items = withSetupPrerequisites(getAllItems(['codex']).filter(i => i.mode === 'section' && i.section === 'workflow'));
+    const results = await installFiles(items);
+    process.exit(results.failed ? 1 : 0);
+  `], { cwd: ROOT, env: { PATH: process.env.PATH, HOME: home, DEVKIT_ENV_FILE: path.join(home, 'devkit.env'), DEVKIT_REPO_URL: URL }, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', timeout: 30000 });
+  const out = r.stdout + r.stderr;
+  assert.equal(r.status, 0, out);
+  assert.equal(fs.existsSync(path.join(home, '.codex', 'AGENTS.md')), false);
+  assert.match(out, /\/implement/, out);
+  assert.match(out, /Skills/, out);
+});
+
+test('uninstall with malformed markers names the file and exits non-zero, and still removes the rest', () => {
+  const home = freshHome();
+  assert.equal(install(home).status, 0);
+  const bad = 'x\n<!-- devkit:begin workflow -->\nno end\n';
+  write(path.join(home, '.cursor', 'AGENTS.md'), bad);
+  const r = install(home, { args: ['--uninstall-sections', '--yes'] });
+  assert.notEqual(r.status, 0, r.out);
+  assert.ok(r.out.includes(path.join(home, '.cursor', 'AGENTS.md')), r.out);
+  assert.match(r.out, /has no "devkit:end workflow"/, r.out);
+  assert.equal(read(home, '.cursor/AGENTS.md'), bad);
+  assert.equal(read(home, '.codex/AGENTS.md'), '', 'the other files were not processed');
+  const dry = install(home, { args: ['--uninstall-sections'] });
+  assert.notEqual(dry.status, 0, dry.out);
+  assert.ok(dry.out.includes(path.join(home, '.cursor', 'AGENTS.md')), dry.out);
+});
+
+test('uninstall through a symlink without a terminal skips it, says how, and does not claim there was nothing', () => {
+  const home = freshHome();
+  const real = path.join(home, 'dotfiles', 'AGENTS.md');
+  write(real, 'shared\n');
+  fs.mkdirSync(path.join(home, '.codex'));
+  fs.symlinkSync(real, path.join(home, '.codex', 'AGENTS.md'));
+  // A terminal session said yes earlier: the section sits in the real file.
+  fs.writeFileSync(real, upsertSection('shared\n', 'workflow', WORKFLOW, URL));
+  const before = fs.readFileSync(real, 'utf8');
+  const r = install(home, { args: ['--uninstall-sections', '--yes'], env: { DEVKIT_AI_ENVS: 'codex' } });
+  assert.equal(r.status, 0, r.out);
+  assert.equal(fs.readFileSync(real, 'utf8'), before);
+  assert.ok(r.out.includes(real), r.out);
+  assert.doesNotMatch(r.out, /No devkit sections to remove/, r.out);
+  assert.match(r.out, /skipped/i, r.out);
+});
+
+test('uninstall removes the workflow and personal sections together, leaving the file as it was', () => {
+  const home = freshHome();
+  const mine = '# Mine\n\nkeep\n';
+  write(path.join(home, '.claude', 'CLAUDE.md'), mine);
+  assert.equal(install(home, { env: { DEVKIT_PERSONAL: '1' } }).status, 0);
+  const both = read(home, '.claude/CLAUDE.md');
+  assert.match(both, /^<!-- devkit:begin workflow /m);
+  assert.match(both, /^<!-- devkit:begin personal /m);
+  const r = install(home, { args: ['--uninstall-sections', '--yes'] });
+  assert.equal(r.status, 0, r.out);
+  assert.equal(read(home, '.claude/CLAUDE.md'), mine);
+});
+
+test('uninstall never opens a FIFO at an instruction path', { skip: process.platform === 'win32' }, () => {
+  const home = freshHome();
+  fs.mkdirSync(path.join(home, '.codex'));
+  const fifo = path.join(home, '.codex', 'AGENTS.md');
+  assert.equal(spawnSync('mkfifo', [fifo]).status, 0);
+  const r = install(home, { args: ['--uninstall-sections'], env: { DEVKIT_AI_ENVS: 'codex' } });
+  assert.equal(r.error, undefined, 'the run hung on the FIFO');
+  assert.notEqual(r.status, 0, r.out);
+  assert.ok(r.out.includes(fifo), r.out);
+  assert.match(r.out, /not a regular file/, r.out);
+});
+
+test('the dry run names each section once, by id', () => {
+  const home = freshHome();
+  const r = install(home, { args: [], env: { DEVKIT_PERSONAL: '1' } });
+  assert.equal(r.status, 0, r.out);
+  const lines = r.out.split('\n').filter(l => l.includes('~/.claude/CLAUDE.md'));
+  assert.ok(lines.some(l => /section: workflow/.test(l)), r.out);
+  assert.ok(lines.some(l => /section: personal/.test(l)), r.out);
+  assert.equal(new Set(lines).size, lines.length, `duplicate lines:\n${lines.join('\n')}`);
+});
+
+test('a skipped symlink with an older section says to replace it; one without says to append', () => {
+  const home = freshHome();
+  const withOld = path.join(home, 'dotfiles', 'codex.md');
+  write(withOld, upsertSection('shared\n', 'workflow', '## devkit workflow\n\nold text\n', URL));
+  const without = path.join(home, 'dotfiles', 'gemini.md');
+  write(without, 'shared\n');
+  fs.mkdirSync(path.join(home, '.codex'));
+  fs.mkdirSync(path.join(home, '.gemini'));
+  fs.symlinkSync(withOld, path.join(home, '.codex', 'AGENTS.md'));
+  fs.symlinkSync(without, path.join(home, '.gemini', 'AGENTS.md'));
+  const r = install(home, { env: { DEVKIT_AI_ENVS: 'codex,antigravity' } });
+  assert.equal(r.status, 0, r.out);
+  const codexPart = r.out.slice(r.out.indexOf(`Skipped ${path.join(home, '.codex', 'AGENTS.md')}`));
+  const geminiPart = r.out.slice(r.out.indexOf(`Skipped ${path.join(home, '.gemini', 'AGENTS.md')}`));
+  assert.match(codexPart.split('<!-- devkit:end workflow -->')[0], /replace/i, r.out);
+  assert.doesNotMatch(codexPart.split('<!-- devkit:end workflow -->')[0], /at the end of/, r.out);
+  assert.match(geminiPart.split('<!-- devkit:end workflow -->')[0], /at the end of/, r.out);
 });

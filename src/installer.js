@@ -4,9 +4,9 @@ import { fileURLToPath } from 'url';
 import chalk from 'chalk';
 import { syncSkillMetadata } from './skill-sync.js';
 import { ask } from './prompt.js';
-import { OLD_INSTRUCTION_LINKS } from './packages.js';
+import { OLD_INSTRUCTION_LINKS, missingRoutingSkills } from './packages.js';
 import {
-  applySectionToFile, removeSectionFromFile, findSection, upsertSection, isLegacyDevkitLink, repoUrlFor,
+  applySectionToFile, removeSectionFromFile, inspectSection, upsertSection, isLegacyDevkitLink, repoUrlFor,
 } from './managed-section.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -378,8 +378,12 @@ function printSkippedSymlink(result, file, block) {
   }
   console.log(chalk.yellow(`  ○ Skipped ${result.path}: a symlink to ${result.resolved}, which may sit inside a git repo.`));
   if (!block) return;
-  console.log(chalk.gray(`    To add the ${file.section} section, re-run node install.js in a terminal and answer yes,`));
-  console.log(chalk.gray(`    or paste this block at the end of ${result.resolved}:`));
+  // Pasting a second block next to an older one would leave duplicate markers the next run refuses.
+  const id = file.section;
+  console.log(chalk.gray(`    To ${result.existing ? 'update' : 'add'} the ${id} section, re-run node install.js in a terminal and answer yes,`));
+  console.log(chalk.gray(result.existing
+    ? `    or replace the lines from devkit:begin ${id} through devkit:end ${id} in ${result.resolved} with this block:`
+    : `    or paste this block at the end of ${result.resolved}:`));
   console.log('');
   console.log(block);
   console.log('');
@@ -390,8 +394,16 @@ function printLegacyLink(dest) {
   console.log(chalk.yellow(`    it carries no workflow section until you migrate: ${MIGRATION_POINTER}.`));
 }
 
-async function installSection(file, url) {
+async function installSection(file, url, files) {
   const dest = expandPath(file.dest);
+  if (file.section === 'workflow') {
+    const missing = missingRoutingSkills(files, file);
+    if (missing.length) {
+      const names = missing.map(src => src.startsWith('skills/') ? `/${src.slice(7)}` : path.basename(src)).join(', ');
+      console.log(chalk.gray(`  ○ Skipped the devkit workflow section in ${dest}: it routes to ${names}, which come with the Skills package; install that package to add it.`));
+      return { success: true, skipped: true, file };
+    }
+  }
   let body;
   try {
     body = sectionBody(file);
@@ -443,15 +455,17 @@ function uniqueSections(files) {
   });
 }
 
-// The sections uninstall would remove, read without writing anything.
+// The sections uninstall would remove, read without writing or asking anything. A file that
+// cannot be read, is not a regular file or has malformed markers is in `failed`.
 export function sectionsPresent(files) {
-  return uniqueSections(files).filter(file => {
-    try {
-      return findSection(fs.readFileSync(expandPath(file.dest), 'utf-8'), file.section) !== null;
-    } catch {
-      return false;
-    }
-  });
+  const present = [];
+  const failed = [];
+  for (const file of uniqueSections(files)) {
+    const r = inspectSection(expandPath(file.dest), file.section);
+    if (r.status === 'present') present.push(file);
+    else if (r.status === 'failed') failed.push({ file, message: r.message });
+  }
+  return { present, failed };
 }
 
 // Remove devkit's sections and nothing else. A file left empty is kept and reported.
@@ -483,9 +497,11 @@ export async function uninstallSections(files) {
     }
   }
   console.log('');
-  console.log(results.removed > 0
-    ? chalk.green(`Removed ${results.removed} devkit section(s).`)
-    : chalk.gray('No devkit sections to remove.'));
+  const parts = [];
+  if (results.removed) parts.push(chalk.green(`Removed ${results.removed} devkit section(s).`));
+  if (results.skipped) parts.push(chalk.yellow(`Skipped ${results.skipped} (see above).`));
+  if (results.failed) parts.push(chalk.red(`${results.failed} failed.`));
+  console.log(parts.length ? parts.join(' ') : chalk.gray('No devkit sections to remove.'));
   return results;
 }
 
@@ -526,7 +542,7 @@ export async function installFiles(files) {
   for (const file of files) {
     // Sections never reach copyFile or linkFile: an instruction file is added to, never replaced.
     const result = file.mode === 'section'
-      ? await installSection(file, repoUrl)
+      ? await installSection(file, repoUrl, files)
       : file.mode === 'link'
         ? await linkFile(file)
         : await copyFile(file, envVars);

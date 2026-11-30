@@ -1,6 +1,6 @@
 import inquirer from 'inquirer';
 import chalk from 'chalk';
-import { aiEnvironments, packages, modes, getFilesForPackages, getAllItems, withSetupPrerequisites } from './packages.js';
+import { aiEnvironments, packages, modes, getFilesForPackages, getAllItems, withSetupPrerequisites, instructionSections } from './packages.js';
 import { installFiles, applyOpus200kPreference, currentOpus200kPreference, isLinkedFromDevkit, sectionsPresent, uninstallSections } from './installer.js';
 import { setupHints } from './setup-offer.js';
 import { ask } from './prompt.js';
@@ -66,14 +66,15 @@ function packagesForChoices(selectedEnvironments, aiOnly) {
     .filter(([key, _pkg, fileCount]) => fileCount > 0 && (!aiOnly || key !== 'shell'));
 }
 
-// Select installation mode
+// Select installation mode. DEVKIT_MODE=minimal|full answers it for an unattended run.
 async function selectMode() {
+  if (['minimal', 'full'].includes(process.env.DEVKIT_MODE)) return process.env.DEVKIT_MODE;
   return ask({
     type: 'list',
     message: 'Select installation mode:',
     choices: [
         {
-          name: `${chalk.bold('Minimal')} ${chalk.gray('(core instructions + settings only)')}`,
+          name: `${chalk.bold('Minimal')} ${chalk.gray('(settings only; instruction files untouched)')}`,
           value: 'minimal'
         },
         {
@@ -166,7 +167,8 @@ async function confirmInstall(fileCount) {
 function printDryRun(files) {
   console.log('');
   console.log(chalk.yellow(`No terminal: would install ${files.length} file(s):`));
-  for (const file of files) console.log(`  ${file.dest}  (${file.mode})`);
+  const lines = files.map(file => `  ${file.dest}  (${file.mode === 'section' ? `section: ${file.section}` : file.mode})`);
+  for (const line of new Set(lines)) console.log(line);
   console.log(chalk.yellow('Nothing was written. Re-run with --yes (or DEVKIT_YES=1) to install.'));
 }
 
@@ -179,12 +181,15 @@ function withPersonalOptIn(files, selectedEnvironments) {
 }
 
 // --uninstall-sections: remove devkit's managed sections from the instruction files, and nothing
-// else. Without a terminal it only lists them unless the run opts in, like an install.
+// else. Without a terminal it only lists them unless the run opts in, like an install. A file
+// that cannot be read or has malformed markers is reported and makes the run exit non-zero.
 async function runUninstallSections(assumeYes) {
   const selectedEnvironments = await selectEnvironments();
-  const present = sectionsPresent(getFilesForPackages(['settings', 'personal'], selectedEnvironments));
+  const { present, failed } = sectionsPresent(instructionSections(selectedEnvironments));
+  for (const { file, message } of failed) console.log(chalk.red(`  ✗ ${file.dest}: ${message}`));
+  if (failed.length) process.exitCode = 1;
   if (present.length === 0) {
-    console.log(chalk.gray('No devkit sections to remove.'));
+    if (!failed.length) console.log(chalk.gray('No devkit sections to remove.'));
     return;
   }
   if (process.stdin.isTTY !== true && !assumeYes) {
@@ -204,6 +209,12 @@ async function runUninstallSections(assumeYes) {
   }
   const results = await uninstallSections(present);
   if (results.failed > 0) process.exitCode = 1;
+}
+
+// One line when an AI install carries no workflow section: it comes with the Skills package.
+function noteMissingWorkflowSection(files) {
+  if (!files.some(file => file.environments) || files.some(file => file.section === 'workflow')) return;
+  console.log(chalk.gray('  The devkit workflow section is not part of this install: it comes with the Skills package (Full mode), beside the skills it routes to.'));
 }
 
 // Main CLI function
@@ -259,6 +270,7 @@ export async function runCLI(argv = process.argv.slice(2)) {
     }
 
     filesToInstall = withPersonalOptIn(filesToInstall, selectedEnvironments);
+    noteMissingWorkflowSection(filesToInstall);
 
     // Opus auto-compact-at-200k preference — only relevant when Claude settings.json is installed
     const claudeSettingsInstalled = filesToInstall.some(file => file.dest === '~/.claude/settings.json');

@@ -67,14 +67,13 @@ export const OLD_INSTRUCTION_LINKS = [
 
 export const packages = {
   settings: {
-    name: 'Core Instructions & Settings',
-    description: 'Global instructions, permissions, auto-approve settings, and MCP configuration',
+    name: 'Core Settings',
+    description: 'Permissions, auto-approve settings, and MCP configuration',
     category: 'settings',
     defaultMode: 'copy',
     files: [
       { src: 'claude/settings.json', dest: '~/.claude/settings.json', name: 'Claude settings.json', environments: ['claude'] },
       { src: 'claude/mcp.json', dest: '~/.mcp.json', name: 'Claude mcp.json', environments: ['claude'] },
-      ...sectionFiles('claude/devkit-workflow.md', 'workflow', 'devkit workflow section'),
     ]
   },
   // The maintainer's own instructions. Opt-in: no mode includes it, categories and manual list it
@@ -109,7 +108,7 @@ export const packages = {
   },
   skills: {
     name: 'Skills',
-    description: 'Custom slash command skills shared across Claude Code, Codex, Cursor, and Antigravity (including T3 Code). Each entry symlinks the whole skill directory so files added later appear automatically.',
+    description: 'Custom slash command skills shared across Claude Code, Codex, Cursor, and Antigravity (including T3 Code), and the devkit workflow section that routes code changes to them. Each skill entry symlinks the whole skill directory so files added later appear automatically.',
     category: 'skills',
     defaultMode: 'link',
     files: [
@@ -125,6 +124,9 @@ export const packages = {
       // /setup-project writes the workflow section into a repo's CLAUDE.md / AGENTS.md through this,
       // with the installer's markers and rules.
       { src: 'bin/devkit-section.mjs', dest: '~/.config/devkit/bin/devkit-section', name: 'devkit-section writer' },
+      // The section routes every code change to /implement, /plan-implementation and
+      // /plan-feature, so it ships with them (see ROUTING_SKILL_SRCS).
+      ...sectionFiles('claude/devkit-workflow.md', 'workflow', 'devkit workflow section'),
     ]
   },
   plugins: {
@@ -190,6 +192,22 @@ export function withSetupPrerequisites(items) {
     }
   }
   return out;
+}
+
+// What the workflow section routes to. An install writes the section for an environment only
+// when these come with it; otherwise the section would name commands the agent cannot run.
+export const ROUTING_SKILL_SRCS = ['skills/implement', 'skills/plan-implementation', 'skills/plan-feature', 'bin/devkit-config.mjs'];
+
+// The routing prerequisites of a workflow section file that `files` lacks for its environment.
+export function missingRoutingSkills(files, sectionFile) {
+  const envs = sectionFile.environments ?? [];
+  return ROUTING_SKILL_SRCS.filter(src => !files.some(f => f.src === src
+    && (!f.environments || f.environments.some(env => envs.includes(env)))));
+}
+
+// Every managed section devkit can write, from any package, for the given environments.
+export function instructionSections(selectedEnvironments = Object.keys(aiEnvironments)) {
+  return getFilesForPackages(Object.keys(packages), selectedEnvironments).filter(file => file.mode === 'section');
 }
 
 // Installation modes

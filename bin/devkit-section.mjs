@@ -7,7 +7,8 @@
 //   devkit-section remove workflow <file> [--through-symlink]
 //
 // --local creates a missing file with the devkit:local marker as its first line (the personal
-// file rule); it is refused for an existing file, since the marker would sit outside the section.
+// file rule), in the same write as the section; it is refused for an existing file, since the
+// marker would sit outside the section. Arguments come first, then the command's own flags.
 // Exit: 0 done, 2 error (nothing written), 3 the file is a symlink (re-run with
 // --through-symlink once the user agrees), 4 an old devkit symlink to claude/CLAUDE.md.
 
@@ -28,11 +29,20 @@ function die(message, code = 2) {
   process.exit(code);
 }
 
+// Positionals first, then only the flags the command takes.
+const FLAGS = { print: [], apply: ['--local', '--through-symlink'], remove: ['--through-symlink'] };
 const args = process.argv.slice(2);
-const flags = new Set(args.filter(a => a.startsWith('--')));
-const [command, id, file] = args.filter(a => !a.startsWith('--'));
-for (const flag of flags) if (!['--local', '--through-symlink'].includes(flag)) die(`unknown option ${flag}\n${USAGE}`);
-if (!SOURCES[id]) die(`unknown section "${id ?? ''}"; a repo takes only "workflow"\n${USAGE}`);
+const firstFlag = args.findIndex(a => a.startsWith('-'));
+const positional = firstFlag === -1 ? args : args.slice(0, firstFlag);
+const flagArgs = firstFlag === -1 ? [] : args.slice(firstFlag);
+const [command, id, file] = positional;
+if (!FLAGS[command]) die(`unknown command "${command ?? ''}"\n${USAGE}`);
+if (positional.length !== (command === 'print' ? 2 : 3)) die(`wrong number of arguments for ${command}\n${USAGE}`);
+for (const flag of flagArgs) {
+  if (!FLAGS[command].includes(flag)) die(`${flag} is not an option of ${command}\n${USAGE}`);
+}
+const flags = new Set(flagArgs);
+if (!SOURCES[id]) die(`unknown section "${id}"; a repo takes only "workflow"\n${USAGE}`);
 
 const body = fs.readFileSync(path.join(ROOT, SOURCES[id]), 'utf8');
 const url = repoUrlFor(ROOT);
@@ -41,20 +51,20 @@ if (command === 'print') {
   process.stdout.write(upsertSection('', id, body, url));
   process.exit(0);
 }
-if (!['apply', 'remove'].includes(command) || !file) die(USAGE);
 
 const target = path.resolve(file);
 // Asked only when a write is due, so a current file behind a link exits 0 without the flag.
 const confirmSymlink = async () => flags.has('--through-symlink');
 
-if (command === 'apply' && flags.has('--local')) {
+// --local writes the marker and the section in one go, so a failure leaves no file behind.
+let prefix = '';
+if (flags.has('--local')) {
   if (fs.existsSync(target) || isLink(target)) die(`--local only creates a new file, and ${target} exists. Write the section without --local, or pick another file.`);
-  fs.mkdirSync(path.dirname(target), { recursive: true });
-  fs.writeFileSync(target, `${LOCAL_MARKER_LINE}\n`, { flag: 'wx' });
+  prefix = `${LOCAL_MARKER_LINE}\n`;
 }
 
 const result = command === 'apply'
-  ? await applySectionToFile(target, { id, body, url, confirmSymlink })
+  ? await applySectionToFile(target, { id, body, url, confirmSymlink, prefix })
   : await removeSectionFromFile(target, { id, confirmSymlink });
 
 switch (result.status) {

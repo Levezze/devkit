@@ -2,8 +2,8 @@
 // - Without an opt-in (--yes or DEVKIT_YES=1) it only says what it would install.
 // - With one, every prompt takes its default or skip value and says so, and nothing that
 //   already exists at a destination is changed: not a copied file, not a linked one, not
-//   ~/.claude/settings.json through the auto-compact preference. An instruction file is the one
-//   exception: it gains the devkit workflow section at its end, and keeps every other byte.
+//   ~/.claude/settings.json through the auto-compact preference. The unattended default is
+//   Minimal, which leaves instruction files alone: the workflow section comes with the skills.
 // Run: node --test test/*.test.mjs
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -75,17 +75,9 @@ function seedExisting(home) {
   fs.symlinkSync(path.join(home, 'missing.md'), path.join(home, '.cursor', 'CLAUDE.md'));   // dangling symlink
 }
 
-// After an unattended install: every seeded path is as it was, except the regular instruction
-// file, which is its old bytes followed by the appended section.
+// After an unattended install every seeded path is as it was, the instruction files included.
 function assertKept(before, after) {
-  for (const [rel, what] of Object.entries(before)) {
-    if (rel === '.codex/AGENTS.md') {
-      assert.ok(after[rel].startsWith(`${CODEX_MINE}\n<!-- devkit:begin workflow -->\n`), `${rel}: ${after[rel]}`);
-      assert.ok(after[rel].endsWith('<!-- devkit:end workflow -->\n'), rel);
-    } else {
-      assert.equal(after[rel], what, `${rel} changed`);
-    }
-  }
+  for (const [rel, what] of Object.entries(before)) assert.equal(after[rel], what, `${rel} changed`);
 }
 
 test('no terminal and no opt-in: lists what it would install, writes nothing, exits 0', () => {
@@ -96,7 +88,9 @@ test('no terminal and no opt-in: lists what it would install, writes nothing, ex
   assert.equal(r.status, 0, r.out);
   assert.match(r.out, /would install/i, r.out);
   assert.match(r.out, /--yes/, r.out);
-  assert.match(r.out, /~\/\.claude\/CLAUDE\.md/, 'the destinations are not listed');
+  assert.match(r.out, /~\/\.claude\/settings\.json/, 'the destinations are not listed');
+  assert.doesNotMatch(r.out, /AGENTS\.md|CLAUDE\.md  \(/, 'Minimal lists an instruction file');
+  assert.match(r.out, /workflow section.*Skills/, 'no note on where the workflow section comes from');
   assert.deepEqual(snapshot(home), before);
 });
 
@@ -112,9 +106,7 @@ test('no terminal with --yes: every existing destination is left exactly as it w
 
   const after = snapshot(home);
   assertKept(before, after);
-  // Only the instruction files that were free are new, and they hold the section, not a link.
-  assert.deepEqual(Object.keys(after).filter(rel => !(rel in before)).sort(), ['.claude/CLAUDE.md', '.gemini', '.gemini/AGENTS.md']);
-  for (const rel of ['.claude/CLAUDE.md', '.gemini/AGENTS.md']) assert.match(after[rel], /^<!-- devkit:begin workflow -->\n/, rel);
+  assert.deepEqual(Object.keys(after).filter(rel => !(rel in before)).sort(), [], 'Minimal created a file');
 });
 
 test('piped answers never drive a prompt', () => {
@@ -141,7 +133,7 @@ test('-y is the same opt-in as --yes', () => {
   const r = install(home, { args: ['-y'] });
   assert.equal(r.status, 0, r.out);
   assert.match(r.out, /Done!/, r.out);
-  assert.ok(fs.existsSync(path.join(home, '.claude', 'CLAUDE.md')), 'nothing was installed');
+  assert.ok(fs.existsSync(path.join(home, '.claude', 'settings.json')), 'nothing was installed');
 });
 
 test('DEVKIT_OPUS_200K without an opt-in still writes nothing', () => {
@@ -164,8 +156,9 @@ test('DEVKIT_OPUS_200K=1 with --yes sets the auto-compact window on a fresh inst
 
 test('a failed install exits non-zero', () => {
   const home = freshHome();
-  write(path.join(home, '.codex'), 'a file where a directory must go\n');
-  const r = install(home, { args: ['--yes'], env: { DEVKIT_AI_ENVS: 'codex' } });
+  // Minimal has nothing for Codex, so Full: a directory where its instruction file goes fails.
+  fs.mkdirSync(path.join(home, '.codex', 'AGENTS.md'), { recursive: true });
+  const r = install(home, { args: ['--yes'], env: { DEVKIT_AI_ENVS: 'codex', DEVKIT_MODE: 'full' } });
   assert.match(r.out, /failed/, r.out);
   assert.notEqual(r.status, 0, r.out);
 });
