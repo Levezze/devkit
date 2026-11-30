@@ -30,7 +30,7 @@ Offer the shapes as examples and take the user's own words. Every example below 
 
 ### tracking: where work is managed
 
-Tracking is where work items are managed; it is separate from publishing (D-8).
+Tracking is where work items are managed; it is separate from publishing.
 
 - Notion: `Track each plan as a row in the Notion database <database URL>: Name = plan title, Status = Now / Next / Later, Link = the plan folder.`
 - Jira: `Create a Jira story in project ACME for each slice; put the plan folder path in the description. Move it to In Progress when implementation starts.`
@@ -48,49 +48,56 @@ Tracking is where work items are managed; it is separate from publishing (D-8).
 
 ### review-peers: which external reviewer CLIs review a PR
 
-Usually machine-wide, since it depends on what this machine has installed. `pr-review` runs each invocation as written after filling in its placeholders, so use these and no others:
+Usually machine-wide, since it depends on what this machine has installed. Without this section, `pr-review` follows its built-in `PEERS.md`, in the `pr-review` skill's folder. **A configured `review-peers` section replaces that whole file**: `pr-review` then follows the section alone, so the section must say everything it needs. Those are the tier counts, the fallback order, the rule that skips the running harness's own CLI, the fallback policy, and, for each peer, its launch line and liveness check.
 
-| placeholder | `pr-review` fills in |
-|---|---|
-| `<worktree-abs-path>` | absolute path of the checkout under review |
-| `<rubric>` | absolute path of the adversarial-reviewer rubric |
-| `<intent>` | the intent-source paths, comma-separated |
-| `<pr#>`, `<TS>` | PR number and run timestamp, for the output file |
-
-Rules for an invocation:
-
-- It writes to `/tmp/pr-review-<pr#>-<TS>-<peer>.md`, where `<peer>` is the peer's name. A branch name has slashes and breaks the redirect.
-- It hands the peer `<rubric>` and `<intent>` in a way that CLI accepts. Where its review mode takes a prompt, put them in the prompt. `codex review --base` refuses a prompt, so codex takes them as `-c developer_instructions="..."`, placed before `review`.
-- Its liveness check greps only the tail of the output file (`tail -50`). A live review can quote an error marker from the diff it read.
-
-Write the section in this shape:
+For peers `PEERS.md` covers (today `codex` and `agy`), point at its sections instead of copying them, so a fix there reaches this machine. The section then sets only the counts and the order:
 
 ````markdown
 ## review-peers
 
 Peers per tier: light 0, standard 1, deep 2.
-Skip any peer whose CLI is the harness running the review (no codex peer from inside Codex).
-Fallback: a dead peer is replaced by the next peer in the list and named in the verdict.
-The review fails only when the tier's count cannot be met after fallback.
-
-Peers in fallback order:
-
-### codex
-- Model: CLI default
-- Invocation:
-  ```bash
-  cd <worktree-abs-path> && codex -C <worktree-abs-path> \
-    -c developer_instructions="Review per the rubric in <rubric>. Intent sources: <intent>. Before your verdict, give the rubric's Intent conformance and Questions blocks. Write no files." \
-    review --base origin/main \
-    > /tmp/pr-review-<pr#>-<TS>-codex.md 2>&1
-  ```
-- Alive when: the run took tens of seconds or more, the output names files in the PR diff and ends with a verdict sentence, and this prints nothing:
-  ```bash
-  tail -50 /tmp/pr-review-<pr#>-<TS>-codex.md | grep -E -e '"status":4[0-9][0-9]' -e 'Specify --uncommitted'
-  ```
+Peers in fallback order: `agy`, then `codex`. A peer is available when its CLI is on PATH and it is not the harness running this review: skip `codex` under Codex and `agy` under Antigravity.
+A dead peer is replaced by the next available peer not yet launched, in this order, and the verdict names the swap. The review fails with a peer shortfall only when the tier's count cannot be met after fallback.
+For each peer's launch line, placeholders, traps and liveness check, follow the `## agy` and `## codex` sections of `pr-review`'s built-in `PEERS.md`. Only the tier counts and the order above come from this section.
 ````
 
-The user may raise standard to 2. Each peer needs all four parts: CLI, model, invocation, liveness check. A dead run often exits 0, so the liveness check reads the output, never the exit code. Write one `-e` per alternative in a liveness grep: an escaped `\|` in an ERE matches a literal pipe.
+The user may raise standard to 2. To switch peers off, write `none` as the whole body.
+
+A peer `PEERS.md` does not cover gets its own `### <cli>` block in the section, after the lines above, with a model, a launch line and a liveness check. The placeholders are `PEERS.md`'s, which `pr-review` fills in before running a line; use these and no others:
+
+| placeholder | `pr-review` fills in |
+|---|---|
+| `<worktree>` | absolute path of the checkout under review |
+| `<base>` | `origin/<baseRefName>` of the PR, fetched |
+| `<output-file>` | `<run>/<peer>.md`, in the review's private run directory under `/tmp` |
+| `<rubric>` | the run directory's copy of the adversarial-reviewer rubric |
+| `<intent>` | the intent-source paths, comma-separated |
+
+Rules for a launch line:
+
+- Write every path placeholder in double quotes, `"<worktree>"`, `"<base>"`, `"<output-file>"`, so a checkout path with spaces stays one argument. `<rubric>` and `<intent>` go inside the peer's quoted prompt.
+- `cd "<worktree>"` first, then the CLI's read-only review of `<base>...HEAD`, redirected with `> "<output-file>" 2>&1`.
+- Hand the peer `<rubric>` and `<intent>` the way that CLI accepts them, usually in its prompt.
+- Ask for evidence the liveness check can read: a first line `Files reviewed: ` listing the diff files it read, and a last line `Verdict: PASS` or `Verdict: FAIL`.
+
+Rules for a liveness check:
+
+- It proves the review ran from positive evidence in the output, the way `PEERS.md`'s checks do: a `Verdict:` line, and a `Files reviewed:` line naming at least one file in `git -C "<worktree>" diff --name-only "<base>...HEAD"`. It prints nothing for a live run.
+- It never decides liveness by grepping for an error string: a live review can quote any error message from the diff it read. A dead run often exits 0, so it never trusts the exit code either.
+
+Example block for a peer `PEERS.md` does not cover (the `acme-review` CLI is illustrative):
+
+````markdown
+### acme-review
+- Model: `acme-large`
+- Launch:
+  ```bash
+  cd "<worktree>" && acme-review --model acme-large --read-only \
+    --prompt "Review this branch against <base> (git diff <base>...HEAD). Apply the rubric in <rubric>; intent sources: <intent>. Begin with a line 'Files reviewed: ' listing the diff files you read, comma-separated. End with a line 'Verdict: PASS' or 'Verdict: FAIL'." \
+    > "<output-file>" 2>&1
+  ```
+- Live when: `PEERS.md`'s `## agy` check prints nothing for `"<output-file>"`. It checks the same two lines.
+````
 
 ### review-rules: project review rules
 

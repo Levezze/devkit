@@ -42,26 +42,10 @@ Each issue links back to its section in the plan folder; the plan folder stays t
 
 ## review-peers
 
-Peers per tier: light 0, standard 1, deep 2.
-Skip any peer whose CLI is the harness running the review (no codex peer from inside Codex).
-Fallback: a dead peer is replaced by the next peer in the list and named in the verdict.
-The review fails only when the tier's count cannot be met after fallback.
-
-Peers in fallback order:
-
-### codex
-- Model: CLI default
-- Invocation:
-  ```bash
-  cd <worktree-abs-path> && codex -C <worktree-abs-path> \
-    -c developer_instructions="Review per the rubric in <rubric>. Intent sources: <intent>. Before your verdict, give the rubric's Intent conformance and Questions blocks. Write no files." \
-    review --base origin/main \
-    > /tmp/pr-review-<pr#>-<TS>-codex.md 2>&1
-  ```
-- Alive when: the run took tens of seconds or more, the output names files in the PR diff and ends with a verdict sentence, and this prints nothing:
-  ```bash
-  tail -50 /tmp/pr-review-<pr#>-<TS>-codex.md | grep -E -e '"status":4[0-9][0-9]' -e 'Specify --uncommitted'
-  ```
+Peers per tier: light 0, standard 2, deep 2.
+Peers in fallback order: `agy`, then `codex`. A peer is available when its CLI is on PATH and it is not the harness running this review: skip `codex` under Codex and `agy` under Antigravity.
+A dead peer is replaced by the next available peer not yet launched, in this order, and the verdict names the swap. The review fails with a peer shortfall only when the tier's count cannot be met after fallback.
+For each peer's launch line, placeholders, traps and liveness check, follow the `## agy` and `## codex` sections of `pr-review`'s built-in `PEERS.md`. Only the tier counts and the order above come from this section.
 
 ## review-rules
 

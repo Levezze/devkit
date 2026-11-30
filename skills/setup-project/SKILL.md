@@ -13,8 +13,8 @@ Read `~/.config/devkit/share/workflow-setup.md` before step 1; if it is missing,
 ## 1. Locate the repo
 
 1. `git rev-parse --show-toplevel` gives the checkout root. Outside a git repo, tell the user: only a shared `.devkit/workflow.md` makes sense there, and every git command in steps 4–5 is skipped. Ask before going on.
-2. Linked worktree? Compare `git rev-parse --path-format=absolute --git-dir` with `--git-common-dir`. When they differ, the common dir ends in `/.git`, and `git config --file <common dir>/config --bool core.bare` is not `true`, the common dir's parent is the **main checkout**. A bare repo has none.
-3. Run `~/.config/devkit/bin/devkit-config --doctor` from the checkout root. It lists every layer, which exist, and where each section resolves from now. Exit 2, or a missing resolver: stop and show the error.
+2. Linked worktree? Compare `git rev-parse --path-format=absolute --git-dir` with `--git-common-dir`. When they differ, the common dir ends in `/.git`, and `git config --file "<common dir>/config" --bool core.bare` is not `true`, the common dir's parent is the **main checkout**. A bare repo has none.
+3. Run `cd "<checkout root>" && ~/.config/devkit/bin/devkit-config --doctor`. It lists every layer, which exist, and where each section resolves from now. Exit 2, or a missing resolver: stop and show the error.
 
 Done when you know the checkout root, the main checkout if any, and the current layers.
 
@@ -35,7 +35,7 @@ Go section by section: `docs`, `tracking`, `publish`, `review-rules`, then `revi
 
 1. Run `~/.config/devkit/bin/devkit-config <section>` and tell the user what it resolves to today and from which file.
 2. Offer the shapes from the reference, then take the user's own words.
-3. The answer is one of: a value; `none`, switching the section off for this project even when a lower layer sets it; or left out, falling through to the next layer that sets it, in the reference's order. Name that layer from the doctor output: for a personal file it may be the committed project file, not the user file.
+3. The answer is one of: a value; `none`, switching the section off for this project even when a lower layer sets it; or left out, falling through to the next layer that sets it. For a left-out section, tell the user the reference's layer order rather than naming a file: the resolver shows only the current winner, so it cannot say what is underneath a section this file already sets. Step 5's doctor run shows where the section resolves once the file is written.
 
 Done when each of the five sections has one of those three answers.
 
@@ -43,7 +43,7 @@ Done when each of the five sections has one of those three answers.
 
 Nothing is written in this step: the ignore lines are part of what the user approves in step 5. Outside a git repo, skip it.
 
-- **Personal file.** `.devkit/workflow.local.md` goes in the exclude file of the checkout that will hold it: `$(git rev-parse --path-format=absolute --git-path info/exclude)`, run there. That path is correct in worktrees too.
+- **Personal file.** `.devkit/workflow.local.md` goes in the exclude file of the checkout that will hold it: `git -C "<checkout root>" rev-parse --path-format=absolute --git-path info/exclude` prints its path, correct in worktrees too. Pass it to `add_ignore` in step 5 quoted.
 - **Context maps.** When the plan folder from `docs` is inside this repo (the built-in default is `docs/plans/`), offer to ignore its context maps: `<plan root>/**/*.map.md`, for example `docs/plans/**/*.map.md`. Shared config: in `.gitignore` at the checkout root, so the whole team ignores them. Personal config: in the exclude file. When the plan folder lives outside this repo, skip this and say why.
 
 Done when you know each pattern and the file it goes in.
@@ -62,11 +62,15 @@ Done when you know each pattern and the file it goes in.
    }
    ```
 
-3. **Prove each pattern ignores**, in the checkout that holds the file. `git check-ignore -q -- <path>` must exit 0, for `.devkit/workflow.local.md` and for a context-map path that need not exist, such as `docs/plans/probe/x.map.md`. On a non-zero exit, stop before writing:
-   - `git ls-files --error-unmatch -- <path>` succeeds: the path is already in git's index, and `check-ignore` never ignores a tracked file. Tell the user to run `git rm --cached <path>` and commit that.
-   - Otherwise run `git check-ignore -v -- <path>` to diagnose. It also prints a negating `!` rule, so its output is never proof that a path is ignored. Show the rule that wins and ask how to fix it.
+3. **Prove each planned pattern ignores.** Check only the patterns step 4 planned, one path per pattern, and skip this item when none were planned. Run each check against the checkout that holds the ignore, by its root, whatever directory you are in: `git -C "<checkout root>" check-ignore -q -- <path>` must exit 0. The paths:
+   - the personal file: `.devkit/workflow.local.md`;
+   - context maps: a path under the plan root that need not exist, such as `docs/plans/probe/x.map.md`.
+
+   On a non-zero exit, stop before writing:
+   - `git -C "<checkout root>" ls-files --error-unmatch -- <path>` succeeds: the path is already in git's index, and `check-ignore` never ignores a tracked file. Tell the user to run `git rm --cached <path>` and commit that.
+   - Otherwise run `git -C "<checkout root>" check-ignore -v -- <path>` to diagnose. It also prints a negating `!` rule, so its output is never proof that a path is ignored. Show the rule that wins and ask how to fix it.
 4. **Write the file.** A personal file starts with the marker line from the reference, as its first line.
 5. **Verify.** Run `~/.config/devkit/bin/devkit-config --doctor` from the checkout root, and handle its exit code per the reference.
 6. A shared file, and any `.gitignore` change, still need committing. Say so, and leave the commit to the user.
 
-Done when every planned pattern passes `check-ignore -q`, the doctor lists the file as `found` and reports no problem with it, and its output is shown.
+Done when every planned pattern passes `check-ignore -q` (or none was planned), the doctor lists the file as `found` and reports no problem with it, and its output is shown.

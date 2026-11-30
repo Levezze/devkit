@@ -23,18 +23,19 @@ Done when you hold the path and, if the file exists, its full text.
 
 ## 2. `review-peers`
 
-The section this skill exists for: which external reviewer CLIs review a PR on this machine.
+The section this skill exists for: which external reviewer CLIs review a PR on this machine. A configured section replaces `pr-review`'s built-in `PEERS.md` as a whole, so write it complete, in the reference's shape.
 
-1. **Detect.** Run `for c in codex agy claude gemini cursor-agent opencode; do command -v "$c"; done`. An agent shell often has a shorter PATH than the user's terminal, so show what was found and ask which CLIs to add or leave out.
-2. **Per kept CLI**, fill the four parts of the reference's shape:
-   - **Model.** Ask the user. Offer to read what the installed CLI accepts (its `--help`, a `models` subcommand, its config file). Take any name the CLI or the user gives as real.
-   - **Invocation.** A read-only review of the branch against the base, following the reference's invocation rules: its placeholders only, its output-file name, and the rubric and intent paths handed over the way this CLI accepts them. When the installed `pr-review` skill has a `PEERS.md` with a launch line for this CLI, start from that line; otherwise draft one from the CLI's `--help`.
-   - **Liveness check.** What in the tail of the output proves the review ran: a verdict sentence, and none of the CLI's known error markers. Take the markers from `PEERS.md` when it lists this CLI. A dead run often exits 0.
-   - Confirm the CLI starts: `<cli> --version`.
-3. **Fallback order.** Ask which peer goes first; the rest follow in the order given.
-4. **Tiers.** Default light 0, standard 1, deep 2. Ask whether standard should be 2.
+1. **Detect.** Run `for c in codex agy claude gemini cursor-agent opencode; do command -v "$c"; done || true`. An agent shell often has a shorter PATH than the user's terminal, so show what was found and ask which CLIs to add or leave out.
+2. **No peers.** If none is found, or the user keeps none, skip the rest of this step and ask which they want:
+   - `none` as the body: no peers on any review, so no tier ever falls short;
+   - leave the section out: `pr-review` keeps its built-in `PEERS.md`, and its standard and deep tiers fail with a peer shortfall until a peer is installed.
+3. **Per kept CLI**, confirm it starts: `<cli> --version`. Then:
+   - **Covered by `PEERS.md`** (it has a `## <cli>` section; today `codex` and `agy`): nothing more to ask. The section points at that part of `PEERS.md` for the launch line and liveness check. If the user wants a different model or flags, write the peer a full block instead, starting from that launch line.
+   - **Not covered:** fill a full block per the reference. For the **model**, ask the user, and offer to read what the CLI accepts (its `--help`, a `models` subcommand, its config file); take any name the CLI or the user gives as real. Draft the **launch line** from the CLI's `--help`, following the reference's rules: its placeholders only, path placeholders double-quoted. Write a **liveness check** from positive evidence, never from error strings.
+4. **Fallback order.** Ask which peer goes first; the rest follow in the order given.
+5. **Tiers.** Default light 0, standard 1, deep 2. Ask whether standard should be 2. With one peer, deep 2 can never be met, so say so and ask whether to lower deep to 1.
 
-Write the section in the reference's shape, including the rule that skips the peer matching the running harness and the fallback policy. Done when every peer has CLI, model, invocation and liveness check, and the tier counts are set.
+Done when the section is `none`, deliberately left out, or names every kept peer in order with tier counts, the harness skip rule and the fallback policy, and each peer either points at its `PEERS.md` section or has a model, launch line and liveness check.
 
 ## 3. Other machine-wide defaults
 
