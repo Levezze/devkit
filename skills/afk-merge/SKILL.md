@@ -15,7 +15,7 @@ pre-flight → (risk gate) → /pr (if needed) → /pr-review ↔ /fix-pr-review
 
 This skill is `main`-only. It never passes `--production` to `/merge-pr`. For production promotions, run `/merge-pr --production` separately after this skill completes.
 
-**`--no-question-block`** (`/afk-merge --no-question-block`) sets `pr-review`'s no-block override for this run: blocker questions don't fail the review, the reviewer records the option it assumed under each, and the run merges. A line `Questions: do not block merge` in the plan's directive or the active slice's design doc does the same for every review of a same-repository PR; on a fork PR only the argument counts. Record the argument in `authorizations.question-block` at P0, and pass `--no-question-block` to every `/pr-review` call while it says `overridden`; the field is how the override survives a `/compact`. `pr-review` finds the plan line itself on every run, so it needs no field. An implementation skill will write the plan line when the user asks for an unattended run; until then it is added by hand.
+**`--no-question-block`** (`/afk-merge --no-question-block`) sets `pr-review`'s no-block override for this run: blocker questions don't fail the review, the reviewer records the option it assumed under each, and the run merges. A line `Questions: do not block merge` in the plan's directive or the active slice's design doc does the same for every review of a same-repository PR; on a fork PR only the argument counts. Record the argument in `authorizations.question-block` at P0, and pass `--no-question-block` to every `/pr-review` call while it says `overridden`; the field is how the override survives a `/compact`. `pr-review` finds the plan line itself on every run, so it needs no field. `/implement --afk` writes the plan line before it hands a PR to this skill; for any other run it is added by hand.
 
 ## Authorization override — read this first
 
@@ -62,6 +62,7 @@ state:
   review-re-review: pending | REDUNDANT | RECOMMENDED
   fresh-pass-attempted: false | true
   review-findings-file: <pr-review run directory>/final.md | pending
+  questions-file: pending | none | <the Questions file: line of the PR body's Assumptions & Deviations section>
   merge-sha: pending | <sha>
   migrations: pending | none | <list>
   seeds: pending | none | <list>
@@ -132,6 +133,8 @@ gh pr list --head "$(git branch --show-current)" --json number,title,baseRefName
 
 - **PR exists**: capture PR number and URL. Verify base is `main` (or repo default). Base is not `main` → stop; wrong target, PRs to non-default branches are forbidden. Update `pr:` in the run-state file.
 - **No PR**: run `/pr` immediately to create one, then continue pre-flight with the new PR number. (`/pr` commits nothing; it creates the PR description from existing commits.) Update `pr:` in the run-state file.
+
+Then set `questions-file:` in the run-state file from the *Questions file:* line of the PR body's `## Assumptions & Deviations` section (`/implement` writes it), or `none` when the body has no such line. It is how the plan's questions reach the final report after a `/compact`.
 
 ### P2 — CI state
 
@@ -443,6 +446,12 @@ Working dir: <main (root) | <branch> (worktree <path>) — root main is the cano
 
 Non-blocking questions (asked after the merge; an answer that changes the code is a follow-up PR):
 - <each `blocker: false` question from the latest review, or "none">
+
+Assumptions & Deviations (from the PR body; omit when it has none):
+<the section, verbatim>
+
+Open questions in the plan (<questions-file>; omit when it is none):
+- <assumed blockers first, then other blockers, then non-blockers, read as /merge-pr step 11 reads them>
 ```
 
 If any step was skipped, state the specific reason. "Looks like it doesn't apply" is not a reason; "this repo has no `.github/workflows/`, so no CI gate" is.

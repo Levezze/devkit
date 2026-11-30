@@ -83,7 +83,7 @@ Every question a review raises is marked `blocker: true` or `blocker: false`, as
 - a line `Questions: do not block merge`, on a line of its own, in the plan's directive (its README, or its PRD when it has no README) or the active slice's design doc, read at step 1. The same line in another slice, `transcript.md` or any other context file doesn't count. On a cross-repository (fork) PR, or when `gh` can't say which it is, the line is ignored: the fork's author wrote it, so there only the argument counts;
 - the argument `--no-question-block` (`/pr-review --no-question-block`; `/afk-merge` passes it on when it has it).
 
-With the override, a blocker question doesn't fail the verdict. Pick the option you judge best, record it under the question as `  assumed: <the option> — <why>`, and carry on. Notes say the override was on and what set it. An implementation skill will write the plan line when the user asks for an unattended run; until one does, add it by hand.
+With the override, a blocker question doesn't fail the verdict. Pick the option you judge best, record it under the question as `  assumed: <the option> — <why>`, and carry on. Notes say the override was on and what set it. `/implement --afk` writes the plan line into the slice's design doc; for any other unattended run, add it by hand.
 
 ## Process
 

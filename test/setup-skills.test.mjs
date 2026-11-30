@@ -153,3 +153,15 @@ test('picking fix-pr-review alone brings git-commit, which its commit step runs'
   const files = withSetupPrerequisites(getAllItems(['claude']).filter(item => item.src === 'skills/fix-pr-review'));
   assert.equal(files.filter(f => f.src === 'skills/git-commit').length, 1);
 });
+
+// implement hands its coding to tdd or delegate-build, opens the PR with pr, hands an AFK run to
+// afk-merge, reads the plan layout from plan-implementation and the questions format from
+// fix-pr-review, and finds the plan through the resolver; a manual pick brings all of them.
+test('picking implement alone brings the skills it hands off to and the resolver', () => {
+  for (const env of ['claude', 'codex']) {
+    const files = withSetupPrerequisites(getAllItems([env]).filter(item => item.src === 'skills/implement'));
+    for (const src of ['skills/tdd', 'skills/delegate-build', 'skills/pr', 'skills/afk-merge', 'skills/merge-pr', 'skills/fix-pr-review', 'skills/git-commit', 'skills/plan-implementation', 'skills/pr-review', 'bin/devkit-config.mjs']) {
+      assert.equal(files.filter(f => f.src === src).length, 1, `implement alone does not bring ${src} for ${env}`);
+    }
+  }
+});

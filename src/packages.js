@@ -111,7 +111,9 @@ export const packages = {
 // without: the setup skills need the resolver and their shared reference, the review skills
 // need the resolver, pr-review copies the adversarial-reviewer rubric from its sibling, and
 // merge-pr's gate needs a pr-review run, fix-pr-review commits through git-commit, and
-// afk-merge runs pr, merge-pr and fix-pr-review.
+// afk-merge runs pr, merge-pr and fix-pr-review. implement hands its coding to tdd or
+// delegate-build, opens the PR with pr, hands an AFK run to afk-merge, and reads the plan layout
+// from plan-implementation and the questions format from fix-pr-review.
 // Prerequisites are followed transitively.
 export const SETUP_PREREQUISITE_SRCS = ['bin/devkit-config.mjs', 'share/workflow-setup.md'];
 const PREREQUISITES = {
@@ -122,6 +124,7 @@ const PREREQUISITES = {
   'skills/adversarial-reviewer': ['bin/devkit-config.mjs'],
   'skills/merge-pr': ['skills/pr-review'],
   'skills/afk-merge': ['skills/pr', 'skills/merge-pr', 'skills/fix-pr-review'],
+  'skills/implement': ['bin/devkit-config.mjs', 'skills/tdd', 'skills/delegate-build', 'skills/pr', 'skills/afk-merge', 'skills/fix-pr-review', 'skills/git-commit', 'skills/plan-implementation'],
 };
 
 export function withSetupPrerequisites(items) {

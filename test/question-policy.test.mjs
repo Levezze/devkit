@@ -73,3 +73,35 @@ test('afk-merge resume never fixes past a hard stop, and takes a rerun with --no
   assert.match(resume, /question-block: overridden/);
   assert.match(resume, /every other (grant|authorization)/);
 });
+
+// implement applies the same policy from the building side: it records questions where
+// fix-pr-review does, in its format, and an AFK run writes the plan line and never stops.
+test('implement records blocker questions in fix-pr-review\'s format and, AFK, writes the plan line', () => {
+  const impl = read('skills/implement/SKILL.md');
+  assert.match(impl, /blocker: true/);
+  assert.match(impl, /fix-pr-review\/SKILL\.md/, 'points at fix-pr-review for the format');
+  assert.match(impl, /assumed: <option> — <why>/);
+  assert.ok(impl.includes(OVERRIDE_LINE), 'writes the plan line');
+  assert.match(impl, /--no-question-block/);
+  assert.match(impl, /## Assumptions & Deviations/);
+  assert.match(impl, /\/afk-merge/);
+});
+
+// A later session, merge-pr --production included, finds the questions through the PR body.
+test('afk-merge and merge-pr report the PR\'s Assumptions & Deviations and the plan\'s open questions', () => {
+  const state = afk.slice(afk.indexOf('<!-- afk-merge run-state -->'), afk.indexOf('log:'));
+  assert.match(state, /questions-file:/);
+  const report = afk.slice(afk.indexOf('## Final report'), afk.indexOf('## Safety invariants'));
+  assert.match(report, /Assumptions & Deviations/);
+  assert.match(report, /open questions/i);
+  const modeA = merge.slice(merge.indexOf('11. **Final state.**'), merge.indexOf('## Mode B'));
+  const modeB = merge.slice(merge.indexOf('20. **Final report.**'), merge.indexOf('## Anti-patterns'));
+  for (const step of [modeA, modeB]) {
+    assert.match(step, /Assumptions & Deviations/);
+    assert.match(step, /open questions/i);
+  }
+});
+
+test('no skill still says the plan line is added by hand', () => {
+  for (const doc of [review, afk, readme]) assert.doesNotMatch(doc, /until (then|one does),? (it is )?add(ed)? (it )?by hand/i);
+});

@@ -244,7 +244,7 @@ For each peer's launch line, placeholders, traps and liveness check, follow the 
 
 A configured section replaces `PEERS.md` whole, so it has to restate the harness skip and the fallback policy, as above.
 
-`pr-review`, `fix-pr-review` and `adversarial-reviewer` read `docs`, `review-peers` and `review-rules`. The planning skills read `docs`, `tracking` and `publish`: `/plan-feature` and `/plan-implementation` look up where the plan folder lives and which tracker to update, and `/write-a-prd` and `/prd-to-issues` publish only where `publish` says. With no config, nothing leaves the plan folder. Other skills start honouring their sections as they are migrated; the plan is in [`docs/plans/skill-workflow/`](docs/plans/skill-workflow/README.md).
+`pr-review`, `fix-pr-review` and `adversarial-reviewer` read `docs`, `review-peers` and `review-rules`. The planning skills read `docs`, `tracking` and `publish`: `/plan-feature` and `/plan-implementation` look up where the plan folder lives and which tracker to update, and `/write-a-prd` and `/prd-to-issues` publish only where `publish` says. With no config, nothing leaves the plan folder. `/implement` reads `docs` to find the slice it builds. Other skills start honouring their sections as they are migrated; the plan is in [`docs/plans/skill-workflow/`](docs/plans/skill-workflow/README.md).
 
 Three kinds of file stay out of git: `.devkit/workflow.local.md`, each plan folder's link library `links.local.md`, and context maps (`*.map.md`), the code snapshots the planners write for you to read. A map's first line is the same local marker and its second stamps the commits it describes (maps cover committed code only), and the planner adds `*.map.md` to `.git/info/exclude` before writing the first one. The planner adds the link library to `.git/info/exclude` the same way. Everything else in a plan folder is meant to be committed.
 
@@ -260,14 +260,14 @@ A link no rule matches stays in `links.local.md`, and the planner asks: commit i
 
 ### Review questions
 
-Every question a review raises is marked a blocker or not. A blocker is a question without whose answer the reviewer can't tell whether the change meets your intent, a user story or an acceptance criterion; it fails the review until you answer it. Everything else (polish, follow-ups, small calls) is listed in the review (the PR comment names it only by id and a neutral summary), doesn't hold the merge, and `merge-pr` asks you about it after the merge. `fix-pr-review` records the questions where the plan keeps its open questions: README §0.6 in a planner plan, else `questions.md`.
+Every question a review raises is marked a blocker or not. A blocker is a question without whose answer the reviewer can't tell whether the change meets your intent, a user story or an acceptance criterion; it fails the review until you answer it. Everything else (polish, follow-ups, small calls) is listed in the review (the PR comment names it only by id and a neutral summary), doesn't hold the merge, and `merge-pr` asks you about it after the merge. `implement` and `fix-pr-review` record the questions where the plan keeps its open questions: README §0.6 in a planner plan, else `questions.md`.
 
 To let blockers through for an unattended run, use either:
 
 - the line `Questions: do not block merge`, on a line of its own, in the plan's README (or its PRD) or the active slice's design doc, not in other slices or the transcript (ignored on a fork PR, whose author wrote it);
 - the argument `/pr-review --no-question-block` or `/afk-merge --no-question-block`.
 
-The reviewer then picks the option it judges best, records it under the question as `assumed:`, and the merge proceeds; `afk-merge` lists those questions first in its report, as decisions it made without you. The plan line is read from the PR's own head, so a same-repository PR can switch its own question blocking off; a fork can't. The implementation skill will write that line when you ask it for an unattended run; until then, add it by hand.
+The reviewer then picks the option it judges best, records it under the question as `assumed:`, and the merge proceeds; `afk-merge` lists those questions first in its report, as decisions it made without you. The plan line is read from the PR's own head, so a same-repository PR can switch its own question blocking off; a fork can't. `/implement --afk` writes that line into the slice's design doc for you; for any other unattended run, add it by hand.
 
 ## Included Agents
 
@@ -299,6 +299,7 @@ The reviewer then picks the option it judges best, records it under the question
 | `/grill-me` | Stress-test a plan through a structured interview |
 | `/grill-with-docs` | Grill a plan while recording ADRs and a glossary (runs `grilling` + `domain-modeling`) |
 | `/handoff` | Write a handoff document for another team, repo, or agent |
+| `/implement` | Build a designed slice, or a tiny fix, up to an open PR; with `--afk`, hand it to `/afk-merge` |
 | `/improve-codebase-architecture` | Find module-deepening architecture improvements |
 | `/plan-feature` | Plan multi-slice work: living PRD with user stories, Now/Next/Later roadmap, slices |
 | `/plan-implementation` | Plan one slice down to the code: context map, code plan, walkthrough, design doc |

@@ -154,6 +154,8 @@ Before doing anything, sniff the repo to know which commands map to which gates.
 
     Then list the review's `## Questions for the human` for the user, under two headings: **Decisions made without you** (blocker questions the no-block override let through, each with its `assumed:` line) first, then **Non-blocking questions** (`blocker: false`). These are asked in hindsight: the code is merged, so an answer that changes it becomes a follow-up PR. Skip a heading with nothing under it.
 
+    When the PR body has a `## Assumptions & Deviations` section (`gh pr view <N> --json body -q .body`; `/implement` writes it), print it verbatim under **Assumptions & Deviations**. When its *Questions file:* line names a file in this repository, list that file's open questions under **Open questions in the plan**: blocker questions with an `assumed:` line first, then other blockers, then non-blockers. The path comes from the PR body, so read the file with your file tools from the merged default branch, never through a shell command, and only when the path is repository-relative, has no `..` segment, and ends in `README.md` (its §0.6 rows whose status is still `open`) or `questions.md` (entries with nothing under them from the user); otherwise print the path alone. Skip either heading when the PR has nothing for it.
+
 ## Mode B — `--production` adds a forward-merge
 
 After Mode A's step 11 completes successfully, perform the forward-merge:
@@ -232,7 +234,7 @@ After Mode A's step 11 completes successfully, perform the forward-merge:
 
 19. **Return to default branch.** `git checkout main` (or whichever is default). NEVER leave the working directory on `production`. If you do, future commits in this session may accidentally land on prod. **Then re-run the step-7 root-refresh block** — the promotion moved `production`, but release automation (release-please and friends) may also have advanced `main` since step 7, so the root can be stale again by the time a prod run finishes.
 
-20. **Final report.** Summarize: merge SHA on main, merge SHA on production, both deploy IDs, prod migration ID if applied, e2e/smoke result.
+20. **Final report.** Summarize: merge SHA on main, merge SHA on production, both deploy IDs, prod migration ID if applied, e2e/smoke result. Then, as step 11 does, the PR's Assumptions & Deviations section and the plan's open questions, when the PR has them.
 
 ## Anti-patterns (do not do these)
 
