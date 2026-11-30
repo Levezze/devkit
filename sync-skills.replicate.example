@@ -16,10 +16,13 @@
 # If the owner copy isn't installed, the entry is inert — nothing happens. An empty
 # or absent list is a complete no-op: devkit has zero dependency on any owning tool.
 #
-# The owner copy must be a real directory (not a symlink) containing SKILL.md;
-# anything else is reported and skipped. A name that is also a devkit skill (in
-# devkit/skills, or passed to --force-import) is reported as an ownership conflict
-# and linked nowhere until you remove it from one side.
+# The owner copy must be a real directory (not a symlink) whose SKILL.md is a
+# regular file (not a symlink); anything else is reported and skipped. A name that
+# is also a devkit skill (in devkit/skills, or passed to --force-import) is reported
+# as an ownership conflict and linked nowhere until you remove it from one side.
+# Names are compared case-insensitively (foo and FOO are the same directory on a
+# default macOS volume). Upgrading from the cbc skill devkit used to bundle: see
+# "Upgrading from the formerly bundled cbc skill" in skills/sync-skills/SKILL.md.
 #
 # `sync-skills.replicate` is gitignored — your entries stay local and never reach
 # this public repo. Only this .example file is committed.
