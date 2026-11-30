@@ -39,41 +39,44 @@ function markerOf(line) {
 // line then sits at the item's content column, so it may be indented (tabs included) up to that
 // column plus three. A non-blank line indented less than that column ends the item, and the fence
 // with it, so a column-0 marker is never inside a list item's fence, and an appended section ends
-// one left open. Trailing CRs are not part of a line: a lone CR kept before an appended CRLF
-// leaves `\r\r\n`, and the line before it must still read as a marker or a closing fence.
-const TOP_FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+// one left open. A blank line is empty or holds only spaces and tabs; any other character, a
+// nonbreaking space included, is text. Trailing CRs are not part of a line: a lone CR kept before
+// an appended CRLF leaves `\r\r\n`, and the line before it must still read as a marker or a
+// closing fence.
+const FENCE_LINE = /^([ \t]*)(`{3,}|~{3,})(.*)$/;
 const LIST_MARKER = /(?:[-+*]|(\d{1,9})[.)])/y;
 const FENCE_RUN = /(`{3,}|~{3,})(.*)$/y;
 const FENCE_CLOSE = /^([ \t]*)(`{3,}|~{3,})[ \t]*$/;
-const ORDERED_LINE = /^ {0,3}(\d{1,9})[.)](?:[ \t]|$)/;
+const ITEM = /^( {0,3})(?:[-+*]|(\d{1,9})[.)])(?=[ \t]|$)/;
 const HEADING = /^ {0,3}#{1,6}(?:[ \t]|$)/;
-const BOM = '\uFEFF';
+const SETEXT = /^ {0,3}(?:=+|-+)[ \t]*$/;
+const QUOTE = /^ {0,3}> ?/;
+const HTML_COMMENT = /^ {0,3}<!--/;
+const BLANK = /^[ \t]*$/;
+const BOM = '﻿';
 
 // A backtick fence's info string has no backticks; with one, the line is inline code.
 const fenceOf = (chars, info, indent) => (chars[0] === '`' && info.includes('`') ? null : { chars, indent });
 
-// The fence a line opens, or null. Read left to right, one list marker at a time, so the time is
-// linear in the line. Each marker is followed by one to four spaces (five or more start indented
-// code). An ordered marker other than 1 cannot interrupt a paragraph, so it opens a fence only
-// where `ordered` allows: no paragraph just before, or an ordered list already open.
-function fenceOpen(line, ordered) {
-  const top = TOP_FENCE.exec(line);
-  if (top) return fenceOf(top[1], top[2], 0);
+// The fence a list item's line opens, or null. Read left to right, one list marker at a time, so
+// the time is linear in the line. Each marker is followed by one to four columns of spaces or
+// tabs (five or more start indented code); the fence's column is the item's content column.
+function itemFence(line) {
   let pos = 0;
   while (pos < 3 && line[pos] === ' ') pos++;
-  for (let first = true; ; first = false) {
+  let col = pos;
+  for (;;) {
     LIST_MARKER.lastIndex = pos;
-    const marker = LIST_MARKER.exec(line);
-    if (!marker) return null;
-    if (first && !ordered && marker[1] !== undefined && Number(marker[1]) !== 1) return null;
+    if (!LIST_MARKER.exec(line)) return null;
+    col += LIST_MARKER.lastIndex - pos;
     pos = LIST_MARKER.lastIndex;
     let gap = 0;
-    while (line[pos + gap] === ' ') gap++;
+    for (; line[pos] === ' ' || line[pos] === '\t'; pos++) gap += line[pos] === ' ' ? 1 : 4 - ((col + gap) % 4);
     if (gap < 1 || gap > 4) return null;
-    pos += gap;
+    col += gap;
     FENCE_RUN.lastIndex = pos;
     const run = FENCE_RUN.exec(line);
-    if (run) return fenceOf(run[1], run[2], pos);
+    if (run) return fenceOf(run[1], run[2], col);
   }
 }
 
@@ -90,55 +93,112 @@ function lines(text) {
   return out;
 }
 
-// Leading whitespace in columns, a tab reaching the next multiple of four.
-function indentOf(line) {
-  let col = 0;
+// Leading whitespace in columns, starting at column `from`, a tab reaching the next multiple of four.
+function indentOf(line, from = 0) {
+  let col = from;
   for (const ch of line) {
     if (ch === ' ') col += 1;
     else if (ch === '\t') col += 4 - (col % 4);
     else break;
   }
-  return col;
+  return col - from;
+}
+
+// Three or more of one of - * _, alone on the line but for spaces and tabs.
+function isBreak(line) {
+  return indentOf(line) <= 3 && /^(?:-{3,}|\*{3,}|_{3,})$/.test(line.replace(/[ \t]/g, ''));
+}
+
+// Whether a quote line holds paragraph text, not a fence, heading or break of its own.
+function quotedText(line) {
+  const rest = line.replace(QUOTE, '');
+  return !BLANK.test(rest) && !HEADING.test(rest) && !isBreak(rest) && !(FENCE_LINE.test(rest) && indentOf(rest) <= 3);
+}
+
+// A list item's line: whether it is ordered and not 1, whether it is empty, and its content column
+// (the marker's end plus the one to four spaces after it, or plus one when five or more follow,
+// or nothing does).
+function listItem(line) {
+  const m = ITEM.exec(line);
+  if (!m) return null;
+  const end = m[0].length;
+  const rest = line.slice(end);
+  const empty = BLANK.test(rest);
+  const gap = indentOf(rest, end);
+  return { notOne: m[2] !== undefined && Number(m[2]) !== 1, empty, col: end + (empty || gap > 4 ? 1 : gap) };
 }
 
 // The marker lines outside code fences, and the top-level fence still open at the end of the
-// text, if any. A byte order mark is not part of the first line: it is skipped for matching, and a marker on
-// that line starts after it, so a change to the section keeps it.
+// text, if any. A byte order mark is not part of the first line: it is skipped for matching, and
+// a marker on that line starts after it, so a change to the section keeps it.
+//
+// Lists are followed as far as fences need: the content columns of the open list items, and
+// whether the open paragraph sits at the top level or inside an item or quote. A line that would
+// continue a paragraph (one at the top level, or in the item the line stays in) cannot start an
+// ordered item other than 1, or an empty item: it is that paragraph's text. After a paragraph in
+// an item the line has left, or in a quote, it starts a new list. A line that starts no block
+// continues the open paragraph, even dedented (a lazy line), and keeps its items open; any other
+// line indented less than an item's content column closes that item.
 function scan(text) {
   const found = [];
   let fence = null;
-  let paragraph = false;
-  let orderedList = false;
-  // An ordered item opens or continues a list when it is 1, follows no paragraph, or a list is
-  // already open; any other line indented less than three closes the list.
-  const trackList = (line, ordered) => {
-    const item = ORDERED_LINE.exec(line);
-    if (item && (Number(item[1]) === 1 || ordered)) orderedList = true;
-    else if (indentOf(line) < 3) orderedList = false;
-  };
+  let paragraph = null;
+  let emptyItem = false;
+  const items = [];
   for (const l of lines(text)) {
     const skip = l.start === 0 && l.line.startsWith(BOM) ? BOM.length : 0;
     const raw = l.line.slice(skip);
-    const line = raw.replace(/\r+$/, '');
-    if (fence && fence.indent > 0 && line.trim() !== '' && indentOf(line) < fence.indent) fence = null;
+    let end = raw.length;
+    while (end > 0 && raw.charCodeAt(end - 1) === 13) end--;
+    const line = raw.slice(0, end);
+    const blank = BLANK.test(line);
+    const indent = indentOf(line);
+    // An item may begin with one blank line, not two: an empty item's line then a blank ends it.
+    if (emptyItem && blank) items.pop();
+    emptyItem = false;
+    if (fence && fence.indent > 0 && !blank && indent < fence.indent) fence = null;
     if (fence) {
       const close = FENCE_CLOSE.exec(line);
       if (close && indentOf(close[1]) <= fence.indent + 3 && close[2][0] === fence.chars[0] && close[2].length >= fence.chars.length) fence = null;
-      paragraph = false;
+      paragraph = null;
       continue;
     }
-    const ordered = !paragraph || orderedList;
-    if (line.trim() !== '') trackList(line, ordered);
-    const open = fenceOpen(line, ordered);
+    if (blank) {
+      paragraph = null;
+      continue;
+    }
+    const innermost = items.length ? items[items.length - 1] : 0;
+    const continues = paragraph === 'top' || (paragraph === 'inner' && items.length > 0 && indent >= innermost);
+    if (continues && SETEXT.test(line)) {
+      paragraph = null;
+      continue;
+    }
+    const brk = isBreak(line);
+    const item = brk ? null : listItem(line);
+    const starts = item !== null && (!continues || !(item.empty || item.notOne));
+    // A fence line belongs to the innermost item it is indented into, and to the top level
+    // without one: indented up to three past that column, it opens a fence that item ends.
+    const fenceLine = FENCE_LINE.exec(line);
+    let base = 0;
+    if (fenceLine) for (let i = items.length - 1; i >= 0; i--) if (items[i] <= indent) { base = items[i]; break; }
+    const own = fenceLine && indent - base <= 3 ? fenceOf(fenceLine[2], fenceLine[3], base) : null;
+    const block = starts || brk || own || HEADING.test(line) || QUOTE.test(line) || HTML_COMMENT.test(line);
+    if (paragraph !== null && !block) continue;
+    while (items.length && items[items.length - 1] > indent) items.pop();
+    if (starts) items.push(item.col);
+    const open = own ?? (starts ? itemFence(line) : null);
     if (open) {
       fence = open;
-      paragraph = false;
+      paragraph = null;
       continue;
     }
     const m = markerOf(line);
     if (m) found.push({ start: l.start + skip, end: l.end, kind: m[1], id: m[2] });
-    // Any text line, indented or a list item's, can carry a paragraph; a heading or a marker cannot.
-    paragraph = line.trim() !== '' && !m && !HEADING.test(line);
+    const inside = items.length ? items[items.length - 1] : 0;
+    emptyItem = starts && item.empty;
+    if (brk || HEADING.test(line) || HTML_COMMENT.test(line) || emptyItem || (!starts && indent >= inside + 4)) paragraph = null;
+    else if (QUOTE.test(line)) paragraph = quotedText(line) ? 'inner' : null;
+    else paragraph = starts || items.length ? 'inner' : 'top';
   }
   return { markers: found, openFence: fence && fence.indent === 0 ? fence.chars : null };
 }

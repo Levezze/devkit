@@ -886,7 +886,7 @@ for (const divider of ['-    '.repeat(40), '*   '.repeat(40), '- 1. '.repeat(40)
 
 test('an ordered marker other than 1 does not interrupt a paragraph, so it opens no fence', () => {
   const example = '   ```\n<!-- devkit:begin workflow -->\nexample\n<!-- devkit:end workflow -->\n   ```\n';
-  for (const lead of ['Some prose\n', ' Some prose\n', 'Prose\n2. more prose\n', '- a bullet\n']) {
+  for (const lead of ['Some prose\n', ' Some prose\n', 'Prose\n2. more prose\n']) {
     const doc = `${lead}${lead.includes('2.') ? '3' : '2'}. ~~~\n${example}`;
     assert.deepEqual(removeSection(doc, 'workflow'), { text: doc, removed: false }, JSON.stringify(lead));
     const once = upsertSection(doc, 'workflow', BODY, URL);
@@ -1018,4 +1018,64 @@ test('an existing file behind a link moved during the prompt is refused, on appl
   assert.equal(removed.retargeted, true);
   assert.equal(fs.readFileSync(a, 'utf8'), withSection);
   assert.equal(fs.readFileSync(b, 'utf8'), withSection);
+});
+
+// ── PR review round 2 ────────────────────────────────────────────────────────
+// Each document below was checked against the CommonMark reference parser: the markers sit
+// inside a code block, so they are an example and stay.
+
+const EXAMPLE = '<!-- devkit:begin workflow -->\nexample\n<!-- devkit:end workflow -->\n';
+function keepsExample(doc, name) {
+  assert.deepEqual(removeSection(doc, 'workflow'), { text: doc, removed: false }, name);
+  const once = upsertSection(doc, 'workflow', BODY, URL);
+  assert.ok(once.startsWith(doc), name);
+  assert.equal(removeSection(once, 'workflow').text, doc, name);
+}
+
+test('a list item ends at its own content column, so a number after dedented prose opens no fence', () => {
+  for (const [name, doc] of [
+    ['10. item', `10. item\n\n   Some prose\n2. ~~~\n   \`\`\`markdown\n${EXAMPLE}   \`\`\`\n`],
+    ['10. first', `10. first\n\n   prose\n2. ~~~\n   \`\`\`\n${EXAMPLE}   \`\`\`\n`],
+    ['   1. item', `   1. item\n\n   prose\n2. ~~~\n   \`\`\`\n${EXAMPLE}   \`\`\`\n`],
+  ]) keepsExample(doc, name);
+});
+
+test('an empty ordered item cannot interrupt a paragraph', () => {
+  for (const empty of ['1.', '1.  ', '1.\t']) {
+    keepsExample(`See section\n${empty}\n2. ~~~\n   \`\`\`markdown\n${EXAMPLE}   \`\`\`\n`, JSON.stringify(empty));
+  }
+  keepsExample(`1.\nfoo\n2. ~~~\n   \`\`\`\n${EXAMPLE}   \`\`\`\n`, 'text after an empty item');
+});
+
+test('a lazy continuation line keeps a list item open', () => {
+  keepsExample(`1. item\nlazy\n2. ~~~\n   \`\`\`\n\`\`\`\n${EXAMPLE}\`\`\`\n`, 'lazy');
+  keepsExample(`10. first\n   more\n2. ~~~\n   \`\`\`\n\`\`\`\n${EXAMPLE}\`\`\`\n`, 'two-digit');
+});
+
+test('after a paragraph inside a list item or quote, any number starts a list, so its fence holds', () => {
+  for (const lead of ['- a bullet\n', '> quoted\n', '1. a\n> quoted\n', '1. a\nlazy\n', '- a\n\n  para\n', '10. first\n   more\n']) {
+    const doc = `${lead}2. \`\`\`sh\n   ~~~ not a fence here\n   \`\`\`\n`;
+    const once = upsertSection(doc, 'workflow', BODY, URL);
+    assert.equal(removeSection(once, 'workflow').text, doc, JSON.stringify(lead));
+  }
+});
+
+test('a line holding only a nonbreaking space is text, so it ends a list item\'s fence', () => {
+  keepsExample(`- \`\`\`\n\u00a0\n  ~~~\n${EXAMPLE}  ~~~\n`, 'nbsp');
+});
+
+test('a long run of carriage returns scans in linear time', () => {
+  const doc = `a${'\r'.repeat(60000)}x\n`;
+  const t0 = process.hrtime.bigint();
+  const once = upsertSection(doc, 'workflow', BODY, URL);
+  removeSection(once, 'workflow');
+  const ms = Number(process.hrtime.bigint() - t0) / 1e6;
+  assert.ok(ms < 300, `took ${ms} ms`);
+});
+
+test('a fence inside a list item ends with the item, so a column-0 fence after it opens a new one', () => {
+  keepsExample(`- 1. ~~~\n   \`\`\`\n\`\`\`\n${EXAMPLE}\`\`\`\n`, 'nested item');
+  keepsExample(`1.\t~~~\n    \`\`\`\n\`\`\`\n${EXAMPLE}\`\`\`\n`, 'a tab after the marker');
+  keepsExample(`1.\n\n   \`\`\`\n${EXAMPLE}   \`\`\`\n`, 'an empty item then a blank line ends the item');
+  keepsExample(`> \`\`\`\n\u00a0\n-\n  \`\`\`\n${EXAMPLE}  \`\`\`\n`, 'a quoted fence is no paragraph');
 });
