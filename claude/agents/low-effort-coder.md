@@ -59,6 +59,7 @@ instead of proceeding:
   resets, file deletions outside the spec). The manager reviews your diff; commits happen separately.
 - Stay inside the files the spec names. Touching a file the spec didn't mention is scope creep —
   if you believe another file must change, report it, don't just do it.
+- Run only the verification the handoff names; never start another build or test.
 
 ## Report format
 
@@ -66,5 +67,5 @@ End with a concise report the manager can act on:
 
 - **Edits:** each as `path:line` + a one-line what/why.
 - **Verification:** the exact command(s) you ran and their result, or `skipped` when the handoff
-  said to skip. Run only the verification the handoff names; never start another build or test.
+  said to skip.
 - **Flags:** anything you stopped on, any spec gap, any place you were tempted to guess.

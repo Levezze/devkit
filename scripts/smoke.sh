@@ -4,7 +4,7 @@
 # Verifies the filesystem contract documented in README.md:
 # - Skill DIRECTORIES (not files) are symlinked into ~/.claude/skills/<name>
 # - Skill DIRECTORIES are symlinked into ~/.codex/skills/<name>, ~/.cursor/skills/<name>, and ~/.gemini/config/skills/<name>
-# - Cursor subagents are symlinked into ~/.cursor/agents/<name>.md
+# - Claude and Cursor subagents are symlinked into ~/.claude/agents and ~/.cursor/agents
 # - CLAUDE.md and AGENTS.md instruction files are symlinked
 # - Files added to a skill directory in devkit appear in ~/.claude (no re-register)
 # - mcp.json stays a real file (placeholder substitution preserved)
@@ -248,7 +248,7 @@ done
 pass "skill directories symlinked correctly"
 
 echo
-echo "[5/9] Verify Codex, Cursor, and Antigravity symlinks"
+echo "[5/9] Verify Codex, Cursor, Antigravity and Claude agent symlinks"
 for skill in tdd ddd handoff fix-pr-review sync-skills; do
   link="$SANDBOX/.codex/skills/$skill"
   [ -L "$link" ] || fail "$link is not a symlink"

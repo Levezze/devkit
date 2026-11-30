@@ -47,10 +47,11 @@ The test: **if writing the spec costs as much as writing the code, don't delegat
   exists, Claude Code needs a restart to load it; if the file is missing too, the user needs devkit's
   `agents` package, which ships separately from `skills`. Either way, tell the user, or implement
   directly without delegating.
-- **The working tree is clean** (`git status --porcelain -uall` prints nothing), on a feature
-  branch or in a worktree of its own, and you run git from `git rev-parse --show-toplevel`. Then
-  every later change is yours or a coder's. If the tree is dirty, ask the user to commit or move
-  that work first; never stage, stash or commit it for them.
+- **The working tree is clean** (`git status --porcelain -uall` prints nothing) and on a feature
+  branch, never `main`, `production` or a release branch, even in a worktree. Run git from
+  `git rev-parse --show-toplevel`. A clean start keeps earlier work out of the diffs you review.
+  If the tree is dirty, ask the user to commit or move that work first; never stage, stash or
+  commit it for them.
 
 ## Step 1 — Plan gate (blocking; you, at high effort)
 
@@ -118,8 +119,10 @@ Split the work, then let the **dependency structure** pick the cadence:
 **Never fire-all-then-review-once for dependent work** — a wrong turn in chunk 1 silently poisons
 chunks 2..N before you look.
 
-In `--tdd`, before each delegation, record `git hash-object -- <the chunk's test files>` in your
-own notes, not in the spec file the coder reads. Delegate by spawning the coder
+In `--tdd`, before each delegation, run `git hash-object -w -- <the chunk's test files>` and add
+each `<hash> <path>` pair to one running list of frozen tests in your own notes, not in the spec
+file the coder reads. `-w` stores the blob, so a later change can be diffed against it. Delegate
+by spawning the coder
 with the spec file path, the mode, the chunk, and the verification decision:
 
 > Implement chunk N of the spec at `/tmp/delegate-<slug>.md`, `<--tdd | --spec>` mode. Follow the
@@ -136,16 +139,19 @@ skip, so two coders never build in the same tree at once.
 A low-effort coder **will** produce more slop than you would. The review is the safety mechanism,
 not a formality. Skipping or skimming it defeats the entire point of the skill.
 
-For each returned chunk, check the diff against the spec:
+For each returned chunk, check `git diff` and `git status --porcelain -uall` (new files show only
+there) against the spec:
 
 - Did it do what the spec said — and **only** that? (drift, scope creep, files it shouldn't have touched)
 - **Anti-gaming check:** is this a *general implementation*, or a *test-shaped shim*? Look for
   hardcoded expected outputs, special-cased test inputs, `try/catch` that swallows, or a silenced/
   loosened assertion. A green suite is necessary, not sufficient — your own project rules ("never
   patch a test to pass", "green after a destructive refactor is suspicious") apply doubly here.
-- **`--tdd`: the tests are untouched.** Re-run `git hash-object` on the chunk's test files; every
-  hash must match your notes. A mismatch fails the chunk. Show the user the test diff rather than
-  restoring it yourself: the change may be the coder's, or the user's own edit made meanwhile.
+- **`--tdd`: the tests are untouched.** Re-hash every path on the frozen list, earlier chunks'
+  tests included; every hash must match. A mismatch fails the chunk. Show the user
+  `git diff <recorded hash> $(git hash-object -w -- <path>)` rather than restoring the file
+  yourself: the change may be the coder's, or the user's own edit made meanwhile. Frozen tests
+  always follow this rule, even when the out-of-list rule below would revert them.
 - Run the chunk's verification command yourself. Don't trust the coder's report that it passed — confirm.
   Use the chunk's targeted command: in sequential `--tdd` later chunks' tests don't exist yet, and
   the full-suite command is the final gate in Step 5.
@@ -162,13 +168,16 @@ coder (it keeps its context) rather than spawning a new one.
   accepted work, take the chunk over yourself; don't revert anything you can't attribute. Then fix
   the spec before delegating the remainder.
 - **Paths outside the chunk's list changed.** git shows that a path changed, not who changed it.
+  In a parallel fan-out, paths on a sibling chunk's list are that sibling's, not out of list.
   Revert only edits the coder's report or transcript names; report the rest to the user.
 
 ## Step 5 — Finish
 
-Once chunks pass review, run the full gates yourself: the spec's verification command, then the
-project's build and full test/e2e per its rules. Only when all are green, commit via the
-`git-commit` skill / `git-master` (the coder never commits).
+Once chunks pass review, re-hash the whole frozen list once more, then run the full gates
+yourself: the spec's verification command, then the project's build and full test/e2e per its
+rules. Only when all are green, commit via the `git-commit` skill / `git-master` (the coder never
+commits). Name the exact paths you reviewed and accepted, so nothing else is staged. If one file
+holds both accepted edits and edits you can't attribute, stop and ask the user before committing it.
 
 ## Anti-patterns
 
