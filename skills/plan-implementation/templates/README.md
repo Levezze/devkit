@@ -10,7 +10,7 @@
 
 ## §0.2 Card
 
-<the approved start card, verbatim except for `shared/plan-folder.md` *Never in a plan file*; later edits are D-ids, applied here>
+<the approved start card, verbatim except for `share/planner/plan-folder.md` *Never in a plan file*; later edits are D-ids, applied here>
 
 ## §0.3 Roadmap
 
@@ -27,7 +27,7 @@ flowchart TD
 |---|---|---|---|---|---|---|
 | S1 <name> | Now | US-1, US-2 | — | planned | | |
 
-Status is one of: `planned` · `designed` · `needs redesign (D-n)` · `in progress` · `done` · `dropped (D-n)`. `done` and `dropped` are final. *Tracker* holds the library key `S<n> tracker` and *Published* the key `S<n>`, never a tool's own id such as `ACME-123`, resolved in `links.local.md` (`shared/plan-folder.md` *Link library*); empty means not created yet or not configured. Who writes each cell: `plan-feature/roadmap.md` *Table*.
+Status is one of: `planned` · `designed` · `needs redesign (D-n)` · `in progress` · `done` · `dropped (D-n)`. `done` and `dropped` are final. *Tracker* holds the library key `S<n> tracker` and *Published* the key `S<n>`, never a tool's own id such as `ACME-123`, resolved in `links.local.md` (`share/planner/plan-folder.md` *Link library*); empty means not created yet or not configured. Who writes each cell: `plan-feature/roadmap.md` *Table*.
 
 ## §0.4 Frozen scope
 
@@ -60,5 +60,5 @@ In scope, but not to be built before its date. Each row is frozen while today is
 - `destination.md` — §2 (XL only)
 - `slices/S<n>-<name>/slice.md` — what to build · `design.md` — §3.n · `walkthrough.md` — §4.n
 - `transcript.md` — every round, verbatim
-- `links.local.md` — view links by key, never committed (`shared/plan-folder.md` *Link library*)
+- `links.local.md` — view links by key, never committed (`share/planner/plan-folder.md` *Link library*)
 - `*.map.md` — context maps of committed code, never committed; regenerated on resume through the opening's §4. Hosted plan: their local folder is `<local path>`

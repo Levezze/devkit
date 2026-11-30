@@ -1,6 +1,6 @@
 # Roadmap
 
-A coarse roadmap in README §0.3: three buckets, one date. Day estimates are added only when the card's *Estimates* line is on ([`../plan-implementation/shared/estimation.md`](../plan-implementation/shared/estimation.md)).
+A coarse roadmap in README §0.3: three buckets, one date. Day estimates are added only when the card's *Estimates* line is on ([`../../share/planner/estimation.md`](../../share/planner/estimation.md)).
 
 | Bucket | Means | Date |
 |---|---|---|
@@ -35,7 +35,7 @@ Below the diagram, the roadmap table from the README template. This file owns th
 | *Slice*, *Bucket*, *Blocked by* | this step; a later change is a D |
 | *Stories* | this step, from the slice's `slice.md`; `plan-implementation` step 4 edits it when a design moves a story |
 | *Status* | `planned` here; `plan-implementation` sets `designed`, or `needs redesign` on a slice a later design moved a story out of or into; the build sets the rest |
-| *Tracker* | the tracking step, with the library key `S<n> tracker` (never the tracker's own id, such as `ACME-123`), its link kept in `links.local.md` ([`../plan-implementation/shared/views.md`](../plan-implementation/shared/views.md)) |
+| *Tracker* | the tracking step, with the library key `S<n> tracker` (never the tracker's own id, such as `ACME-123`), its link kept in `links.local.md` ([`../../share/planner/views.md`](../../share/planner/views.md)) |
 | *Published* | the publish step, with the library key `S<n>` (never the issue's own number), its link kept in `links.local.md` ([`../write-a-prd/publishing.md`](../write-a-prd/publishing.md)) |
 
 An empty *Tracker* or *Published* cell means that view does not exist yet, or is not configured.
@@ -54,4 +54,4 @@ Some work is in scope but must not be built before a date: a contract that isn't
 
 ## Moving slices
 
-A slice changes bucket only by a D. When every Now slice is done, the next resume promotes Next slices with the user ([`../plan-implementation/shared/resume.md`](../plan-implementation/shared/resume.md) step 6): a new due date, a D, publishing (`prd-to-issues` from-plan), tracking, and then their `plan-implementation` runs.
+A slice changes bucket only by a D. When every Now slice is done, the next resume promotes Next slices with the user ([`../../share/planner/resume.md`](../../share/planner/resume.md) step 6): a new due date, a D, publishing (`prd-to-issues` from-plan), tracking, and then their `plan-implementation` runs.

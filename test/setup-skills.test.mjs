@@ -241,19 +241,81 @@ for (const [skill, agent] of Object.entries(AGENT_NEEDS)) {
   });
 }
 
-// write-a-prd and prd-to-issues read plan-implementation's shared files, and plan-implementation
-// runs both, so the prerequisites form a cycle. The walk adds each file once, so it ends.
-test('write-a-prd and prd-to-issues bring plan-implementation, and the cycle ends with one copy of each', { timeout: 5000 }, () => {
+// The planner's shared docs live in share/planner/, installed at ~/.config/devkit/share/planner/,
+// so a skill that only reads them gets that one target, not the planner skills and setup-project.
+const PLANNER_SKILLS = ['skills/plan-implementation', 'skills/plan-feature', 'skills/write-a-prd', 'skills/prd-to-issues', 'skills/pseudocode', 'skills/setup-project'];
+const picked = (env, skill) => withSetupPrerequisites(getAllItems([env]).filter(item => item.src === `skills/${skill}`));
+
+test('the shared planner docs are their own install target', () => {
+  const target = getAllItems(['claude']).filter(i => i.src === 'share/planner');
+  assert.equal(target.length, 1);
+  assert.equal(target[0].dest, '~/.config/devkit/share/planner');
+  assert.equal(target[0].mode, 'link');
+  assert.ok(!fs.existsSync(path.join(ROOT, 'skills/plan-implementation/shared')), 'the old shared folder is still there');
+  for (const f of ['estimation', 'numbering', 'opening', 'plan-folder', 'resume', 'review-tiers', 'rounds', 'views']) {
+    assert.ok(fs.statSync(path.join(ROOT, 'share/planner', `${f}.md`)).isFile(), `share/planner/${f}.md is missing`);
+  }
+});
+
+test('picking merge-pr alone brings the shared planner docs and no planner skill or setup-project', () => {
+  for (const [env, count] of [['claude', 6], ['cursor', 6], ['codex', 5], ['antigravity', 5]]) {
+    const files = picked(env, 'merge-pr');
+    assert.deepEqual(files.map(f => f.src).sort(), [
+      'bin/devkit-config.mjs', 'share/planner', 'skills/adversarial-reviewer', 'skills/merge-pr', 'skills/pr-review',
+      ...(count === 6 ? ['claude/agents/code-reviewer.md'] : []),
+    ].sort(), env);
+    assert.equal(files.length, count, env);
+  }
+});
+
+test('picking pseudocode alone brings only the shared planner docs', () => {
+  for (const env of ['claude', 'codex']) {
+    const files = picked(env, 'pseudocode');
+    assert.deepEqual(files.map(f => f.src).sort(), ['share/planner', 'skills/pseudocode'], env);
+  }
+});
+
+test('write-a-prd and prd-to-issues bring the shared planner docs, not the planner', () => {
   for (const skill of ['write-a-prd', 'prd-to-issues']) {
-    for (const env of ['claude', 'codex', 'cursor', 'antigravity']) {
-      const files = withSetupPrerequisites(getAllItems([env]).filter(item => item.src === `skills/${skill}`));
-      for (const src of ['skills/plan-implementation', 'skills/write-a-prd', 'skills/prd-to-issues']) {
-        assert.equal(files.filter(f => f.src === src).length, 1, `${skill} alone does not bring exactly one ${src} for ${env}`);
+    for (const env of ['claude', 'codex']) {
+      const files = picked(env, skill);
+      assert.equal(files.filter(f => f.src === 'share/planner').length, 1, `${skill} on ${env}`);
+      for (const src of PLANNER_SKILLS.filter(p => p !== `skills/${skill}` && p !== 'skills/write-a-prd')) {
+        assert.ok(!files.some(f => f.src === src), `${skill} brings ${src} on ${env}`);
       }
-      const keys = files.map(f => `${f.src} ${f.dest}`);
-      assert.equal(new Set(keys).size, keys.length, `duplicate entries for ${skill} on ${env}`);
     }
   }
+});
+
+// Each file is added once, so a cycle in the prerequisites ends the walk.
+test('every skill\'s walk ends with one copy of each file', { timeout: 10000 }, () => {
+  for (const env of ['claude', 'codex', 'cursor', 'antigravity']) {
+    for (const item of getAllItems([env]).filter(i => i.src.startsWith('skills/'))) {
+      const keys = withSetupPrerequisites([item]).map(f => `${f.src} ${f.dest}`);
+      assert.equal(new Set(keys).size, keys.length, `${item.src} on ${env}`);
+    }
+  }
+});
+
+// Every relative link in a skill or in the shared planner docs points at a file in the checkout,
+// read from the file's real directory. Templates are skipped: their links are for the plan they
+// become.
+test('relative links in skills and share/planner resolve', () => {
+  const broken = [];
+  const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => {
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) return e.name === 'templates' ? [] : walk(p);
+    return p.endsWith('.md') ? [p] : [];
+  });
+  for (const file of [...walk(path.join(ROOT, 'skills')), ...walk(path.join(ROOT, 'share'))]) {
+    const text = fs.readFileSync(file, 'utf8').replace(/```[\s\S]*?```/g, '');
+    for (const m of text.matchAll(/\]\(([^)\s]+)\)/g)) {
+      const target = m[1].split('#')[0];
+      if (!target || /^[a-z]+:/i.test(target) || target.startsWith('~') || target.startsWith('/') || target.includes('<')) continue;
+      if (!fs.existsSync(path.resolve(path.dirname(file), target))) broken.push(`${path.relative(ROOT, file)} -> ${m[1]}`);
+    }
+  }
+  assert.deepEqual(broken, []);
 });
 
 // Every file a skill reads from a sibling skill's folder (`../<skill>/...`) must come with it on a
@@ -274,10 +336,12 @@ test('every sibling-skill file a skill reads comes with it on a manual pick', ()
     const text = markdown(path.join(skillsDir, skill)).join('\n');
     const reads = new Set([...text.matchAll(/\.\.\/([a-z0-9-]+)\//g)].map(m => m[1])
       .filter(r => r !== skill && fs.existsSync(path.join(skillsDir, r))
-        && !(OPTIONAL_SIBLING_READS[skill] || []).includes(r)));
+        && !(OPTIONAL_SIBLING_READS[skill] || []).includes(r)).map(r => `skills/${r}`));
+    if (/share\/planner\//.test(text)) reads.add('share/planner');
+    assert.doesNotMatch(text, /plan-implementation\/shared\//, `${skill} still points at the old shared folder`);
     for (const env of ['claude', 'codex']) {
       const files = withSetupPrerequisites(getAllItems([env]).filter(i => i.src === `skills/${skill}`));
-      for (const r of reads) if (!files.some(f => f.src === `skills/${r}`)) gaps.push(`${skill} -> ${r} (${env})`);
+      for (const r of reads) if (!files.some(f => f.src === r)) gaps.push(`${skill} -> ${r} (${env})`);
     }
   }
   assert.deepEqual(gaps, []);

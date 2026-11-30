@@ -9,7 +9,7 @@ Walk the code before writing it. For each unit of work, write pseudocode for its
 
 ## Input
 
-- **Inside a plan** (called by `plan-implementation`, or given a plan folder and slice): the units in scope come from `slices/S<n>-<name>/design.md` §3.n.9 and the card's *Walk* line. Write `slices/S<n>-<name>/walkthrough.md`, follow the plan's ID, round and transcript rules in [`../plan-implementation/shared/rounds.md`](../plan-implementation/shared/rounds.md) (relative to this skill's real directory: resolve it with `realpath`, since an installed skill is a symlink into the devkit checkout), and take Q-ids from the plan's README §0.6.
+- **Inside a plan** (called by `plan-implementation`, or given a plan folder and slice): the units in scope come from `slices/S<n>-<name>/design.md` §3.n.9 and the card's *Walk* line. Write `slices/S<n>-<name>/walkthrough.md`, follow the plan's ID, round and transcript rules in [`../../share/planner/rounds.md`](../../share/planner/rounds.md) (relative to this skill's real directory: resolve it with `realpath`, since an installed skill is a symlink into the devkit checkout), and take Q-ids from the plan's README §0.6.
 - **Plan mode** is inside a plan *and* called by `plan-implementation`: record each question as a Q in README §0.6 and in the unit's *Questions*, and do not ask; the caller's grill asks them with its own. Given a plan folder directly, ask them here as below.
 - **Standalone:** the units are whatever the user names: a function, a change, a ticket. If they name a whole feature, split it into units first and confirm the list. Write the walk in the reply, or to a file if the user asks; number questions Q1, Q2, ….
 
@@ -34,7 +34,7 @@ In a plan, each unit is one section:
 ### Questions   (Q-ids → D-ids / P-ids, one line each)
 ```
 
-With estimates on ([`../plan-implementation/shared/estimation.md`](../plan-implementation/shared/estimation.md)), add `### Estimate (unchanged | was → now, and why)`.
+With estimates on ([`../../share/planner/estimation.md`](../../share/planner/estimation.md)), add `### Estimate (unchanged | was → now, and why)`.
 
 For many units in Claude Code, a drafter subagent per group can write the first pass. You own the questions and the edits.
 

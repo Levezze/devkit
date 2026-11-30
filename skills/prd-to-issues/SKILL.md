@@ -20,7 +20,7 @@ Each `../<skill>/` path is relative to this skill's real directory: resolve it w
 
 Ask the user where the PRD is: a `prd.md` path or plan folder, a link to a published PRD, or a PRD already in the conversation or pasted (as with `docs: none` and no publishing). A published PRD made by `write-a-prd` is a short view linking to its `prd.md`: follow the link and use that file and its plan folder. Only a published PRD with no such link is the PRD itself; read it with the tool the link belongs to, including its comments.
 
-The slices go in the PRD's plan folder. A PRD outside any plan folder gets one, found as [`../write-a-prd/SKILL.md`](../write-a-prd/SKILL.md) step 5 does. A PRD link the user gave stays in the conversation with `docs: none`; otherwise it goes in that folder's `links.local.md` under `PRD` ([`../plan-implementation/shared/plan-folder.md`](../plan-implementation/shared/plan-folder.md) *Link library*) before step 5 writes any `slice.md`.
+The slices go in the PRD's plan folder. A PRD outside any plan folder gets one, found as [`../write-a-prd/SKILL.md`](../write-a-prd/SKILL.md) step 5 does. A PRD link the user gave stays in the conversation with `docs: none`; otherwise it goes in that folder's `links.local.md` under `PRD` ([`../../share/planner/plan-folder.md`](../../share/planner/plan-folder.md) *Link library*) before step 5 writes any `slice.md`.
 
 ### 2. Explore the codebase (optional)
 
@@ -45,7 +45,7 @@ Present the breakdown as a numbered list. For each slice, show:
 
 - **Title**: short descriptive name
 - **Type**: HITL / AFK
-- **Tier**: deep / standard / light, which sets how the slice's work is reviewed ([`../plan-implementation/shared/review-tiers.md`](../plan-implementation/shared/review-tiers.md) *Choosing a tier*), with your recommendation
+- **Tier**: deep / standard / light, which sets how the slice's work is reviewed ([`../../share/planner/review-tiers.md`](../../share/planner/review-tiers.md) *Choosing a tier*), with your recommendation
 - **Blocked by**: which other slices (if any) must complete first
 - **User stories covered**: US-ids from the PRD
 
@@ -63,7 +63,7 @@ Iterate until the user approves the breakdown.
 
 ### 5. Write the slice files
 
-- Standalone: run `~/.config/devkit/bin/devkit-config docs` first; this and every later lookup run from the repo that owns the work, as [`../plan-implementation/shared/opening.md`](../plan-implementation/shared/opening.md) §2 says, asking the user if that is ambiguous; exit 2 → stop and show the error. Only exit 0 with a body of `none` means no files: show each slice in the conversation instead of writing files. Otherwise create `slices/S<n>-<name>/slice.md` per approved slice, under [`../plan-implementation/shared/plan-folder.md`](../plan-implementation/shared/plan-folder.md) *Never in a plan file*, numbered in dependency order: a `# S<n> <title>` line (the issue's title), then the body template below.
+- Standalone: run `~/.config/devkit/bin/devkit-config docs` first; this and every later lookup run from the repo that owns the work, as [`../../share/planner/opening.md`](../../share/planner/opening.md) §2 says, asking the user if that is ambiguous; exit 2 → stop and show the error. Only exit 0 with a body of `none` means no files: show each slice in the conversation instead of writing files. Otherwise create `slices/S<n>-<name>/slice.md` per approved slice, under [`../../share/planner/plan-folder.md`](../../share/planner/plan-folder.md) *Never in a plan file*, numbered in dependency order: a `# S<n> <title>` line (the issue's title), then the body template below.
 - From a plan: the files exist. Check each against the template; report a missing part, and never invent one. When `prd.md` now has a `Published:` line, put that key under *Parent PRD*.
 
 <issue-template>
