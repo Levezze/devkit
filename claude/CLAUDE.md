@@ -39,7 +39,7 @@ This is not overriding the harness. Plan mode requires user approval for changes
 
 ## Code review
 
-Before merge, run `/pr-review`: it picks a tier, launches the peer reviewers (`~/.config/devkit/bin/devkit-config review-peers`; built-in default codex + agy) and gates the merge. Reconcile and fix with `/fix-pr-review`.
+Before merge, run `/pr-review`: it picks a tier, launches that tier's peer reviewers (`~/.config/devkit/bin/devkit-config review-peers`; built in: codex, falling back to agy, one peer on standard and both on deep) and gates the merge. Reconcile and fix with `/fix-pr-review`.
 
 ## Git workflow
 

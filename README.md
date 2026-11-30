@@ -217,7 +217,7 @@ and follows what it prints, or its built-in default when it prints `# source: de
 3. `~/.config/devkit/workflow.md`: yours, for every project (`$DEVKIT_CONFIG_HOME/workflow.md` or `$XDG_CONFIG_HOME/devkit/workflow.md` when set)
 4. the skill's default
 
-Sections are `docs`, `tracking`, `publish`, `review-peers` and `review-rules`. A section is replaced whole, never merged, so an agent never reads two competing versions. `none` switches a section off. Two layers are never read, because the branch under review controls them: a project file's `review-peers` (it is machine-owned, so set it in your own file), and a `workflow.local.md` that git tracks. Local-only files start with `<!-- devkit:local — never commit -->`, and `~/.config/devkit/bin/devkit-config --doctor` fails if any marked file is not ignored by git.
+Sections are `docs`, `tracking`, `publish`, `review-peers` and `review-rules`. A section is replaced whole, never merged, so an agent never reads two competing versions. `none` switches a section off. Two layers are never read, because the branch under review controls them: a project file's `review-peers` (it is machine-owned, so set it in your own file), and a `workflow.local.md` that git tracks. For the same reason `pr-review` reads `review-rules` with `devkit-config review-rules --project-ref origin/<base>`, which takes the project file as the PR's base branch has it. Local-only files start with `<!-- devkit:local — never commit -->`, and `~/.config/devkit/bin/devkit-config --doctor` fails if any marked file is not ignored by git.
 
 Start from [`workflow.example.md`](workflow.example.md). Nothing in this repo holds anyone's actual workflow.
 

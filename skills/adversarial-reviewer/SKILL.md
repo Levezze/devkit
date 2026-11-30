@@ -29,7 +29,7 @@ You return findings and questions to whoever called you. You report and nothing 
   ```
   - If it prints instructions, follow them exactly; they add project-specific checks to the rubric below.
   - If it prints `# source: default` and nothing else, use the rubric below alone.
-  - If it prints `none`, project rules are switched off; use the rubric below alone.
+  - If the body is `none`, project rules are switched off; use the rubric below alone.
   - If it fails (exit 2), stop and show the error.
 
 ## Procedure
@@ -124,4 +124,4 @@ Questions:
 Verdict: PASS | FAIL — <basis in one line>
 ```
 
-Any Critical or Smell finding, or a broken user story, is a FAIL. Return the whole block to your caller. Standalone, show it to the user and stop.
+Any Critical or Smell finding, a `broken` user story, or an in-scope user story `not addressed` is a FAIL. A story the plan puts out of scope, or in a later slice, is not addressed without failing: say which in its evidence. Return the whole block to your caller. Standalone, show it to the user and stop.

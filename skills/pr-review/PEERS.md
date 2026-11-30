@@ -8,53 +8,89 @@
 - **Peers in fallback order:** `codex`, then `agy`. A peer is available when its CLI is on PATH and it is not the harness running this review: skip `codex` under Codex and `agy` under Antigravity.
 - Launch each peer in the background: `Bash(run_in_background: true)` in Claude Code, or your harness's background shell. With neither, run it in the foreground. Invoke the raw CLIs, not slash commands.
 
-Placeholders in the launch lines:
+To run both peers on a standard review, put a `## review-peers` section in `~/.config/devkit/workflow.md` that says `Peers per tier: light 0, standard 2, deep 2.` and lists the two peers below.
+
+## Placeholders
+
+`pr-review` fills these into each launch line and liveness check before running it. A configured `review-peers` section uses the same names.
 
 | placeholder | value |
 |---|---|
-| `<worktree-abs-path>` | absolute path of the checkout under review |
-| `<rubric>` | absolute path of the adversarial-reviewer rubric (pr-review step 4) |
-| `<intent>` | the intent-source paths, comma-separated (pr-review step 1) |
+| `<worktree>` | absolute path of the checkout under review (the PR's head branch) |
+| `<base>` | `origin/<baseRefName>` of the PR, fetched |
+| `<output-file>` | `<run>/<peer>.md` in the review's run directory |
+| `<rubric>` | `<run>/rubric.md`, the copy of the adversarial-reviewer rubric |
+| `<intent>` | the intent-source paths plus `<run>/rules.md`, comma-separated |
 
-Each launch line is the one `claude/CLAUDE.md` carried before this file existed, changed in two places: the output path is the review's findings file, and the line hands the peer the rubric.
+`<run>` is the review's private run directory under `/tmp` (pr-review step 0). Both peers' sandboxes can read `/tmp`, so every path a peer needs lives there.
 
 ## codex
 
 ```bash
-cd <worktree-abs-path> && codex -C <worktree-abs-path> \
-  -c developer_instructions="Review per the rubric in <rubric>. Intent sources: <intent>. Before your verdict, give the rubric's Intent conformance and Questions blocks. Write no files." \
-  review --base origin/main \
-  > /tmp/pr-review-<pr#>-<TS>-codex.md 2>&1
+cd "<worktree>" && codex -C "<worktree>" \
+  -c developer_instructions="Review per the rubric in <rubric>. Intent sources: <intent>. Write no files." \
+  review --base "<base>" \
+  > "<output-file>" 2>&1
 ```
 
 - **Worktree trap:** codex resolves `process.cwd()` = the ROOT repo, NOT the worktree you're logically in (shell cwd snaps back to root), so it reviews unrelated changes on the root's branch. Both the `cd` and the `-C` guard against that (and `cd` guards `agy` too).
 - **`-C/--cd` and `-m/--model` are GLOBAL flags — they go before `review`.** `codex review -C <dir>` is invalid. `review`'s own flags are only `--base`, `--commit`, `--uncommitted`, `--title`, `--enable`, `--disable`, `-c`.
-- **`--base` is mandatory; there is no auto-diff.** Use `origin/main` — a worktree's local `main` ref is routinely stale or absent.
+- **`--base` is mandatory; there is no auto-diff.** Use the remote ref `<base>`: a worktree's local branch of the same name is routinely stale or absent.
 - **`--background` is not a flag.** Background it with `Bash(run_in_background: true)` and redirect.
-- **The rubric goes in `-c developer_instructions=`, placed before `review`.** `codex review --base` refuses a prompt (`the argument '--base <BRANCH>' cannot be used with '[PROMPT]'`, exit 2). The flag replaces any `developer_instructions` in the user's `~/.codex/config.toml` for this run only. Codex reads and applies the rubric, but review mode keeps its own output format (`[P1]`/`[P2]` comments under a summary sentence), so expect no Intent conformance or Questions block from it.
+- **The rubric goes in `-c developer_instructions=`, placed before `review`.** `codex review --base` refuses a prompt (`the argument '--base <BRANCH>' cannot be used with '[PROMPT]'`, exit 2). The flag replaces any `developer_instructions` in the user's `~/.codex/config.toml` for this run only.
+- **Review mode keeps its own output format:** a summary paragraph, then `[P1]`/`[P2]` comments. It emits no Intent conformance, Questions or `Verdict:` block, so the launch line doesn't ask for them; `pr-review`'s own audit fills those blocks.
+
+**Live when** both hold:
+1. its `workdir:` header line names `<worktree>` (compare with `realpath`: macOS `/tmp` is `/private/tmp`);
+2. it has a line that is exactly `codex`, and the text after the last such line is a review: not empty, and not starting `Review was interrupted`.
+
+```bash
+f="<output-file>"
+wd=$(sed -n 's/^workdir: //p' "$f" | head -1)
+[ -n "$wd" ] && [ "$(realpath "$wd")" = "$(realpath "<worktree>")" ] || echo "dead: wrong or missing workdir"
+review=$(awk '/^codex$/{n=NR} {l[NR]=$0} END{if(n) for(i=n+1;i<=NR;i++) print l[i]}' "$f")
+[ -n "$(printf '%s' "$review" | tr -d '[:space:]')" ] || echo "dead: no review after the last codex line"
+case "$review" in "Review was interrupted"*) echo "dead: interrupted";; esac
+```
+
+Prints nothing for a live run. A dead run is not always silent about it, and it exits 1 on the measured failures (no `--base`; a model the account rejects), but never trust the exit code alone: older releases exit 0 on the same failures.
 
 ## agy
 
 ```bash
-cd <worktree-abs-path> && agy -p "Perform a read-only PR review of this branch against origin/main (run git diff origin/main...HEAD and read touched files in full). Do NOT edit any files or run mutating commands. Flag bugs, regressions, edge cases, architectural/test smells, and missing coverage with file:line references and severity, and end with Verdict: PASS or FAIL. Apply the review rubric in <rubric>, giving its Intent conformance and Questions blocks before the verdict; intent sources: <intent>." \
+cd "<worktree>" && agy -p "Perform a read-only PR review of this branch against <base> (run git diff <base>...HEAD and read touched files in full). Do NOT edit any files or run mutating commands. Apply the review rubric in <rubric>; intent sources: <intent>. Flag bugs, regressions, edge cases, architectural/test smells, and missing coverage with file:line references and severity. Begin your answer with a line 'Files reviewed:' listing every file in that diff you read. Before the verdict, give the rubric's Intent conformance and Questions blocks. End with a line 'Verdict: PASS' or 'Verdict: FAIL'." \
   --model gemini-4-neon-high --effort high --mode plan --sandbox --dangerously-skip-permissions \
-  > /tmp/pr-review-<pr#>-<TS>-agy.md 2>&1
+  > "<output-file>" 2>&1
 ```
 
 - **`agy` headless traps:** the CLI model slug is `gemini-4-neon-high` (check `agy models` if changed); `--dangerously-skip-permissions` is required in `-p` mode or `agy` soft-denies shell commands (`jetski: no output produced`) and **exits 0**; do not combine `--disable-slash-commands` with `--mode plan`.
+- `agy -p` prints only its final answer, not its tool calls, so the `Files reviewed:` line is the only evidence of which checkout it read.
 
-## Liveness
-
-**A dead reviewer run is indistinguishable from a clean one, and exit code 0 will not tell you** — exit 0 is measured on `codex` (omitting `--base`, or 400 on rejected model) and `agy` (headless permission soft-deny printing `jetski: no output produced`). Before counting a reviewer as having participated, check duration, a present verdict sentence, and:
+**Live when** both hold:
+1. a line starting `Files reviewed:` names, exactly, at least one file in `git diff --name-only <base>...HEAD`;
+2. a line starting `Verdict: PASS` or `Verdict: FAIL` (markdown emphasis allowed) is present.
 
 ```bash
-tail -50 /tmp/pr-review-<pr#>-<TS>-codex.md \
-  | grep -E -e '"status":4[0-9][0-9]' -e 'Specify --uncommitted'
-
-tail -50 /tmp/pr-review-<pr#>-<TS>-agy.md \
-  | grep -E -e 'jetski: no output produced' -e 'invalid model selection' -e 'authentication required' -e 'Failed to start:'
+f="<output-file>"
+grep -q -E '^[*_]*Verdict:[*_ ]*(PASS|FAIL)' "$f" || echo "dead: no verdict line"
+git -C "<worktree>" diff --name-only "<base>...HEAD" \
+  | grep -qxF -f - <(sed -n 's/^[*_]*Files reviewed:[*_]*//p' "$f" | head -1 \
+      | tr ',' '\n' | sed 's/[`*]//g; s/^ *//; s/ *$//') \
+  || echo "dead: Files reviewed names no file in the diff"
 ```
 
-(one `-e` per alternative on purpose — an escaped `\|` in an ERE matches a literal pipe and silently matches nothing; `tail` on purpose too, since any diff that discusses these markers contains them). A Codex 400 means the config's default model is not accepted by the installed CLI — pin `-m <model>` **before** `review`, choosing one `~/.codex/config.toml` shows this install accepts (`[tui.model_availability_nux]`, `[notice.model_migrations]`). An `agy` `invalid model selection` means check `agy models`. Never assert a model name is invalid; the CLI version is the moving part.
+Prints nothing for a live run.
 
-A live run takes tens of seconds to minutes, not an instant, and its transcript names files in the PR diff. A transcript that names none reviewed the wrong checkout: count it as dead.
+## Why a run died
+
+Liveness is decided by the positive evidence above, never by finding an error string: a live review can quote any error message, at the start of a line, from the diff it read. Once a run is dead, these name the cause:
+
+| transcript shows | cause |
+|---|---|
+| `Error: Specify --uncommitted, --base, --commit…` | codex launched without `--base` |
+| `ERROR: The '<model>' model is not supported…`, or a `"status":4xx` body | codex's model was rejected. Pin `-m <model>` **before** `review`, choosing one `~/.codex/config.toml` shows this install accepts (`[tui.model_availability_nux]`, `[notice.model_migrations]`) |
+| `Error: invalid model selection` | agy's model slug changed; check `agy models` |
+| `jetski: no output produced` | agy soft-denied its shell: `--dangerously-skip-permissions` is missing |
+| `authentication required`, `Failed to start:` | the CLI needs a login or failed to start |
+
+Never assert a model name is invalid; the CLI version is the moving part.
