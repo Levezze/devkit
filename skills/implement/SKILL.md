@@ -82,7 +82,7 @@ The block below reads that state. Run it from the repository root: first with no
 2. the skipped unit IDs, space-separated, or an empty line;
 3. with no plan files here, the run-local `Built:` record: the units this run built that the hosted plan doesn't record (§3 step 3); otherwise an empty line. Make the `<args>` file once per run and rewrite only lines 1 and 2 between runs of the block, so line 3 carries the record for the whole run.
 
-It works against the branch's own remote (else the only remote, else `origin`) and fetches that remote's default branch. It prints the commits not yet on that branch (`unshipped`) and the `open PR`. With a design doc, it then also prints the table's `units`, the `built` ones, the `skipped` ones, those left `to build` in table order, the `next` step, and whether the `slice` is `complete` (every unit built) or `partial`. The `open PR` is the one from the remote's owner and this branch into the default branch: `#<n>`, `none`, or `unknown` when `gh` can't say or HEAD is detached. The next unit to build is the first, in table order, whose `Depends on` units are all built; when units are left and none is ready, `next` says which unit waits on which:
+It works against the branch's own remote (else the only remote, else `origin`) and fetches that remote's default branch. It prints that `remote`, the commits not yet on that branch (`unshipped`) and the `open PR`. With a design doc, it then also prints the table's `units`, the `built` ones, the `skipped` ones, those left `to build` in table order, the `next` step, and whether the `slice` is `complete` (every unit built) or `partial`. The `open PR` is the one from the remote's owner and this branch into the default branch: `#<n>`, `none`, or `unknown` when `gh` can't say or HEAD is detached. The next unit to build is the first, in table order, whose `Depends on` units are all built; when units are left and none is ready, `next` says which unit waits on which:
 
 ```bash
 ARGS="<args>"
@@ -120,7 +120,7 @@ else
     fi
     case $PR in
       *" "*) printf 'STOP: more than one open PR from %s:%s into %s: %s\n' "$OWNER" "$BRANCH" "$DEFAULT" "$PR" ;;
-      *) printf 'unshipped: %s\nopen PR: %s\n' "$UNSHIPPED" "${PR:-none}"
+      *) printf 'remote: %s\nunshipped: %s\nopen PR: %s\n' "$REMOTE" "$UNSHIPPED" "${PR:-none}"
       [ -z "$DESIGN" ] || SKIPPED="$SKIPPED" RUN_BUILT="$RUN_BUILT" UNSHIPPED="$UNSHIPPED" awk '
       function list(a, n,   i, o) { o = ""; for (i = 1; i <= n; i++) o = o (i > 1 ? " " : "") a[i]; return n ? o : "none" }
       function record(text) {
@@ -189,7 +189,7 @@ Questions: do not block merge
 
 The user opts into it per run. An interactive run removes a marked pair from the active slice's `design.md` in its status commit, or in the closing commit on a resume that goes straight to §4, and says so in the close report. An unmarked line is the user's: keep it, and say in the close report that question blocking stays off.
 
-**Plan-less path (tiny fix).** No plan folder is created. Interactive: ask one round of one or two clarifying questions, each with your recommendation, then build. AFK: ask nothing; take the most reversible reading. The fix is one unit; its intent is what the user said. Before §5, run the *Already built* block with an empty first line: it prints only `unshipped` and the `open PR`. If it outgrows one sitting or changes a contract, recommend `/plan-implementation` (interactive) or record it as a deviation (AFK).
+**Plan-less path (tiny fix).** No plan folder is created. Interactive: ask one round of one or two clarifying questions, each with your recommendation, then build. AFK: ask nothing; take the most reversible reading. The fix is one unit; its intent is what the user said. Before §5, run the *Already built* block with an empty first line: it prints only the `remote`, `unshipped` and the `open PR`. If it outgrows one sitting or changes a contract, recommend `/plan-implementation` (interactive) or record it as a deviation (AFK).
 
 ## 2. Questions
 
@@ -223,7 +223,7 @@ Before the PR, in every mode and size: find the docs whose claims this change ma
 One closing commit, then the PR:
 
 1. **The closing commit** holds the docs updates; in AFK, the marked plan line (§1 *Plan line*) in the active slice's `design.md` (once, when the plan lives in this repo: `pr-review` honours it only there or in the plan's README/PRD, from the PR head's tree); and, when every unit of the slice, in this run or an earlier one, is built (the *Already built* block, run again now, prints `slice: complete`), the slice's §0.3 status set to `done` with README §0.1's next action moved to the next eligible slice, so the status lands with the merge. The external tracker doesn't reach `done` here: set it to in review when it has that state, else leave it; `/merge-pr` step 11 sets `done` after the merge. A partial slice stays `in progress`.
-2. **Push:** with a clean tree, `git push -u origin HEAD`, in every mode.
+2. **Push:** with a clean tree, `git push -u <remote> HEAD`, in every mode, where `<remote>` is the *Already built* block's `remote:` line: the branch's own remote, else the only one, else `origin`.
 3. **Open it yourself.** If an open PR already exists for this head and base (the block's `open PR: #<n>`; on `unknown`, ask `gh pr list --head <branch> --base <default> --state open --json number,headRepositoryOwner` yourself and keep only a PR whose head owner is this repository's), update its body with `gh pr edit <N> --body-file <file>` and hand off its URL. Otherwise open it through `/pr` against the default branch, never through `/afk-merge`'s bare `/pr`, with the body [`pr-body.md`](pr-body.md) describes. A partial slice with a published issue references it as `Part of`, which `/pr` keeps; one with none says `No slice issue` ([`pr-body.md`](pr-body.md) *Slice issue*).
 
 ## 6. Stop, or hand off

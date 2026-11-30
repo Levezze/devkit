@@ -161,7 +161,20 @@ If any gate fails, fix the failure (root cause, not by neutering the test) and r
 
 ### 7. Commit
 
-Commit through the **`/git-commit` skill**: it dispatches the `git-master` subagent, or, where that agent can't be dispatched (Codex, Antigravity, an install without it), you commit yourself with its *Without git-master* block, which runs the branch, staging and attribution checks and unstages after a failed commit. One commit covering this review round, limited to the files you changed. Their names can come from the PR, so they never go into a command line: write them into that block's `<list>` file, as it says.
+First, before dispatching `git-master` or the fallback, run this check. It stops on anything already staged and on a merge, cherry-pick, revert or rebase in progress, whichever path commits:
+
+```bash
+OP=""
+for f in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD rebase-merge rebase-apply; do
+  [ ! -e "$(git rev-parse --git-path "$f")" ] || OP="$OP $f"
+done
+if [ -n "$OP" ]; then printf 'STOP: a git operation is in progress (%s); finish or abort it first\n' "${OP# }"
+elif [ -n "$(git diff --cached --name-only)" ]; then echo "STOP: something else is already staged:"; git diff --cached --name-only
+else echo "ready to commit"
+fi
+```
+
+On `ready to commit`, commit through the **`/git-commit` skill**: it dispatches the `git-master` subagent, or, where that agent can't be dispatched (Codex, Antigravity, an install without it), you commit yourself with its *Without git-master* block, which runs the branch, staging and attribution checks and unstages after a failed commit. One commit covering this review round, limited to the files you changed. Their names can come from the PR, so they never go into a command line: write them into a `<list>` file, as that block says. Hand `git-master` the same list and tell it to commit only the listed paths, as a path-limited commit, and never to stage anything else.
 
 A `STOP` → act on it as git-commit says. The plan's questions file (`README.md` or `questions.md`) is included only when you wrote to it (see **Open questions are not findings**). Conventional commit format. No AI watermarks, no `Co-Authored-By: Claude` lines, no bot attributions. Match the branch prefix to the commit prefix (`fix/*` → `fix:`, `feat/*` → `feat:`).
 

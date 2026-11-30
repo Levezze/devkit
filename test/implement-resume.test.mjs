@@ -317,6 +317,7 @@ for (const sh of shells) {
     fs.writeFileSync(path.join(fx.d, 'gh.prs'), '4\tacme\tfeat/S1-login\tmain\n');
     const s = state(sh, { ...fx, r: c });
     assert.doesNotMatch(s.out, /STOP/, s.out);
+    assert.equal(s.line('remote'), 'upstream', s.out);
     assert.equal(s.line('unshipped'), '1', s.out);
     assert.equal(s.line('open PR'), '#4', s.out);
   });
@@ -421,5 +422,14 @@ for (const sh of shells) {
     const res = spawnSync(sh, [script], { cwd: fx.r, env: fx.env, encoding: 'utf8' });
     assert.match(`${res.stdout}${res.stderr}`, /^STOP: /m);
     assert.doesNotMatch(res.stdout, /^unshipped:/m);
+  });
+
+  test(`${sh}: the block names the remote it chose, and §5 pushes there`, () => {
+    const fx = fixture();
+    git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+    assert.equal(state(sh, fx).line('remote'), 'origin');
+    const push = skill.slice(skill.indexOf('2. **Push:**'), skill.indexOf('3. **Open it yourself.**'));
+    assert.doesNotMatch(push, /push -u origin/, push);
+    assert.match(push, /`remote:` line/, push);
   });
 }
