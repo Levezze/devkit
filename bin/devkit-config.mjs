@@ -187,6 +187,14 @@ function localSkip(layer) {
   if (r.error) throw new Error(`cannot run git: ${r.error.message}`);
   if (r.status === 0) return `it is tracked by git: a branch must not set its own review config (run "git rm --cached .devkit/${LOCAL_FILE}")`;
   if (r.status !== 1) return `git cannot say whether it is tracked (${(r.stderr || '').trim().split('\n')[0]})`;
+  // Removed from the index but still in HEAD (a staged `git rm --cached`) is still tracked.
+  const head = spawnSync('git', ['rev-parse', '--verify', '-q', 'HEAD'], { cwd: layer.repoRoot, encoding: 'utf8' });
+  if (head.error) throw new Error(`cannot run git: ${head.error.message}`);
+  if (head.status !== 0) return null; // no commit yet: the index is the whole story
+  const t = spawnSync('git', ['ls-tree', '--name-only', 'HEAD', '--', layer.file], { cwd: layer.repoRoot, encoding: 'utf8' });
+  if (t.error) throw new Error(`cannot run git: ${t.error.message}`);
+  if (t.status !== 0) return `git cannot say whether HEAD tracks it (${(t.stderr || '').trim().split('\n')[0]})`;
+  if (t.stdout.trim()) return `it is tracked by git in HEAD: a branch must not set its own review config (commit its removal)`;
   return null;
 }
 

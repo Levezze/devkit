@@ -633,6 +633,18 @@ test('a local file that is only staged is skipped too', () => {
   assert.equal(source(r.out), 'default');
 });
 
+test('a local file that HEAD tracks is skipped even after it leaves the index', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(dir, '.devkit', 'workflow.local.md'), `${MARKER}\n## docs\nCommitted docs.\n`);
+  git(dir, 'add', '-f', '.devkit/workflow.local.md');
+  git(dir, 'commit', '-q', '-m', 'force-add');
+  git(dir, 'rm', '-q', '--cached', '.devkit/workflow.local.md');
+  const r = run(dir, home, 'docs');
+  assert.equal(source(r.out), 'default');
+  assert.match(r.err, /tracked by git.*skipped/i);
+});
+
 test('doctor reports a project file that defines review-peers and does not resolve from it', () => {
   const { root, home } = sandbox();
   const dir = repo(path.join(root, 'proj'));
