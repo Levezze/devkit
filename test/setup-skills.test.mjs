@@ -153,3 +153,18 @@ test('picking fix-pr-review alone brings git-commit, which its commit step runs'
   const files = withSetupPrerequisites(getAllItems(['claude']).filter(item => item.src === 'skills/fix-pr-review'));
   assert.equal(files.filter(f => f.src === 'skills/git-commit').length, 1);
 });
+
+// /setup-project writes the workflow section into a repo's instruction files through the
+// installed writer, so picking it alone must bring the writer, and the skill must name the path
+// the installer writes.
+test('setup-project brings the section writer and points at its installed path', () => {
+  const picked = getAllItems(['claude']).filter(i => i.src === 'skills/setup-project');
+  const writer = withSetupPrerequisites(picked).find(f => f.src === 'bin/devkit-section.mjs');
+  assert.ok(writer, 'setup-project alone does not bring bin/devkit-section.mjs');
+  assert.equal(writer.mode, 'link');
+  assert.equal(writer.dest, '~/.config/devkit/bin/devkit-section');
+  const doc = fs.readFileSync(path.join(ROOT, 'skills', 'setup-project', 'SKILL.md'), 'utf8');
+  assert.ok(doc.includes(writer.dest), 'setup-project does not run the installed writer');
+  assert.ok(!withSetupPrerequisites(getAllItems(['claude']).filter(i => i.src === 'skills/setup-devkit'))
+    .some(f => f.src === 'bin/devkit-section.mjs'), 'setup-devkit does not need the writer');
+});
