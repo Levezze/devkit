@@ -1081,3 +1081,31 @@ test('the shipped context-map template is not itself a marked file', () => {
   const firstLine = fs.readFileSync(template, 'utf8').split('\n')[0];
   assert.doesNotMatch(firstLine, /devkit:local/);
 });
+
+test('doctor names a local file that left the index but is still in HEAD', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(dir, '.devkit', 'workflow.local.md'), `${MARKER}\n## links\nshare: https://docs.example/\n`);
+  git(dir, 'add', '-f', '.devkit/workflow.local.md');
+  git(dir, 'commit', '-q', '-m', 'leak');
+  git(dir, 'rm', '-q', '--cached', '.devkit/workflow.local.md');
+  fs.appendFileSync(path.join(dir, '.git', 'info', 'exclude'), '.devkit/workflow.local.md\n');
+  const r = run(dir, home, '--doctor');
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /HEAD still has it as \.devkit\/workflow\.local\.md; commit its removal/);
+  assert.match(r.out, /"## links" ignored: .*tracked by git/);
+});
+
+test('--project-ref never takes links from the project file at the ref', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(dir, '.devkit', 'workflow.md'), '## links\nshare: https://docs.example/\n\n## docs\nBase docs.\n');
+  git(dir, 'add', '.');
+  git(dir, 'commit', '-q', '-m', 'project links');
+  write(path.join(home, 'workflow.md'), '## links\nprivate: https://docs.example/\n');
+  const r = run(dir, home, 'links', '--project-ref', 'main');
+  assert.equal(r.code, 0, r.err);
+  assert.equal(body(r.out), 'private: https://docs.example/');
+  assert.match(source(r.out), /\(user\)/);
+  assert.equal(body(run(dir, home, 'docs', '--project-ref', 'main').out), 'Base docs.');
+});

@@ -83,7 +83,7 @@ Every question a review raises is marked `blocker: true` or `blocker: false`, as
 - a line `Questions: do not block merge`, on a line of its own, in a plan or slice doc read at step 1;
 - the argument `--no-question-block` (`/pr-review --no-question-block`; `/afk-merge` passes it on when it has it).
 
-With the override, a blocker question doesn't fail the verdict. Pick the option you judge best, record it under the question as `  assumed: <the option> — <why>`, and carry on. Notes say the override was on and what set it. Implementation skills write the plan line when the user asks for an unattended run; until one does, the plan line is the place for it.
+With the override, a blocker question doesn't fail the verdict. Pick the option you judge best, record it under the question as `  assumed: <the option> — <why>`, and carry on. Notes say the override was on and what set it. An implementation skill will write the plan line when the user asks for an unattended run; until one does, add it by hand.
 
 ## Process
 
@@ -266,7 +266,7 @@ With the override, a blocker question doesn't fail the verdict. Pick the option 
     - with the no-block override, under each blocker, `  assumed: <the option> — <why>`;
     - with none, the single line `- none`.
 
-    Copy that section into the Output block unchanged. Write `<run>/comment.md`: the line `pr-review on <headRefOid>`, then the questions not already in `questions.md`. When it has any, post it as one PR comment:
+    Copy that section into the Output block unchanged. Write `<run>/comment.md`: the line `pr-review on <headRefOid>`, then the questions not already in the plan's `questions.md` (its step 1 copy). When it has any, post it as one PR comment:
 
     ```bash
     gh pr comment "$(cat "<run>/pr/N")" --body-file "<run>/comment.md"
@@ -276,7 +276,8 @@ With the override, a blocker question doesn't fail the verdict. Pick the option 
 
 11. **Synthesize.** Read `<run>/main.md`, `<run>/subagent.md` and the live peers' files from disk. Write the Output block to `<run>/final.md`, then echo it to chat. The verdict is:
     - `FAIL (peer shortfall)` when the tier's peer count wasn't met after fallback, whatever else was found;
-    - otherwise `FAIL` for any Critical or Smell finding not explicitly accepted by the user, any user story `broken`, any in-scope user story `not addressed`, or any blocker question, unless the no-block override is set;
+    - otherwise `FAIL` for any Critical or Smell finding not explicitly accepted by the user, any user story `broken`, or any in-scope user story `not addressed`;
+    - otherwise `FAIL` for any blocker question, unless the no-block override is set;
     - otherwise `PASS`. Non-blocking questions, and blockers the no-block override let through with their `assumed:` lines, don't change it.
 
 ### Resuming an interrupted review
