@@ -546,18 +546,31 @@ export function syncInstalledSkillLinks({
               // if symlinkSync throws after an rmSync the env would lose the directory
               // entirely (orphaned — devkit has the copy, the env has nothing). Renaming
               // aside lets us restore on failure so a partial relink never destroys data.
-              const backupPath = `${destPath}.relink-bak`;
+              // The backup goes into a freshly allocated private directory (mkdtemp, in the
+              // same parent so the rename stays on one volume), never a fixed name: a fixed
+              // `<name>.relink-bak` could be another skill, and clearing it would delete it.
+              let stagingDir = null;
+              let backupPath = null;
               try {
-                fs.rmSync(backupPath, { recursive: true, force: true });
+                stagingDir = fs.mkdtempSync(path.join(envSkillsDir, '.devkit-relink-'));
+                backupPath = path.join(stagingDir, 'backup');
                 fs.renameSync(destPath, backupPath);
                 fs.symlinkSync(srcPath, destPath);
-                fs.rmSync(backupPath, { recursive: true, force: true });
+                fs.rmSync(stagingDir, { recursive: true, force: true });
               } catch (error) {
-                if (!exists(destPath) && exists(backupPath)) {
+                if (backupPath !== null && !exists(destPath) && exists(backupPath)) {
                   try {
                     fs.renameSync(backupPath, destPath);
                   } catch {
                     // leave the backup in place for manual recovery
+                  }
+                }
+                if (stagingDir !== null && !exists(backupPath)) {
+                  // Ours and now empty; a backup still inside it is kept for recovery.
+                  try {
+                    fs.rmSync(stagingDir, { recursive: true, force: true });
+                  } catch {
+                    // harmless leftover: a hidden, empty directory
                   }
                 }
                 result.bigGaps.push({
@@ -689,19 +702,19 @@ function inspectOwnerCopy(ownerPath) {
 }
 
 // Replace the symlink at destPath with one pointing at target, without a window where destPath
-// is missing: build the new link at a hidden temporary sibling, then rename it over the old one
-// (rename replaces the link itself, atomically). If creating the new link fails, the old link is
-// untouched and the temporary is removed. The leading dot keeps a leftover temporary out of the
-// installed-skill scans.
+// is missing: build the new link inside a freshly allocated private staging directory (mkdtemp,
+// a hidden sibling so the rename stays on one volume), then rename it over the old one (rename
+// replaces the link itself, atomically). If creating the new link fails, the old link is
+// untouched. Only the staging directory this call created is ever removed; a predictable
+// temporary name could collide with an entry that belongs to someone else.
 function replaceSymlinkAtomically(target, destPath) {
-  const tmpPath = path.join(path.dirname(destPath), `.${path.basename(destPath)}.devkit-relink-${process.pid}`);
-  fs.rmSync(tmpPath, { force: true });
+  const stagingDir = fs.mkdtempSync(path.join(path.dirname(destPath), '.devkit-relink-'));
   try {
-    fs.symlinkSync(target, tmpPath);
-    fs.renameSync(tmpPath, destPath);
-  } catch (error) {
-    fs.rmSync(tmpPath, { force: true });
-    throw error;
+    const stagedLink = path.join(stagingDir, 'link');
+    fs.symlinkSync(target, stagedLink);
+    fs.renameSync(stagedLink, destPath);
+  } finally {
+    fs.rmSync(stagingDir, { recursive: true, force: true });
   }
 }
 

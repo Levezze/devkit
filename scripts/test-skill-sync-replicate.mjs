@@ -475,3 +475,55 @@ test('readReplicateList: an absent file is optional, an existing unreadable one 
   fs.symlinkSync(path.join(base, 'missing-target'), path.join(danglingRoot, 'sync-skills.replicate'));
   assert.throws(() => readReplicateList(danglingRoot), /sync-skills\.replicate/);
 });
+
+test('force-import relink never deletes a pre-existing entry at a predictable backup path', (t) => {
+  const { homeDir, rootDir } = sandbox(t);
+  // `foo.relink-bak` is a real, replicate-listed owner that happens to sit where a fixed-name
+  // backup of `foo` would go. Force-importing `foo` must not touch it.
+  writeSkill(ownerDir(homeDir, 'foo.relink-bak'), 'foo.relink-bak');
+  writeSkill(ownerDir(homeDir, 'foo'), 'foo');
+
+  const result = syncAllSkills({
+    rootDir, homeDir, apply: true,
+    environments: ['claude'],
+    forceImports: ['claude/foo'],
+    ignoredSkills: [],
+    replicateSkills: ['foo.relink-bak'],
+  });
+
+  assert.ok(result.imports.imported.some(i => i.skill === 'foo'));
+  assert.ok(
+    fs.readFileSync(path.join(ownerDir(homeDir, 'foo.relink-bak'), 'SKILL.md'), 'utf-8').includes('name: foo.relink-bak'),
+    'replicate owner was deleted by the force-import backup step',
+  );
+  assert.ok(fs.lstatSync(ownerDir(homeDir, 'foo')).isSymbolicLink(), 'foo should now link into devkit');
+  assert.deepEqual(
+    fs.readdirSync(path.join(homeDir, '.claude', 'skills')).sort(),
+    ['foo', 'foo.relink-bak'],
+    'no backup or staging entry left behind',
+  );
+});
+
+test('atomic relink never removes a pre-existing entry at the staging path', (t) => {
+  const { base, homeDir, rootDir } = sandbox(t);
+  writeSkill(ownerDir(homeDir, 'keep'), 'keep');
+  const elsewhere = path.join(base, 'elsewhere', 'keep');
+  writeSkill(elsewhere, 'keep');
+  const codexDir = path.join(homeDir, ...TARGET_DIRS.codex);
+  fs.mkdirSync(codexDir, { recursive: true });
+  fs.symlinkSync(elsewhere, path.join(codexDir, 'keep'));
+  // Someone else's entry at the name an earlier version derived from the pid.
+  const foreign = path.join(codexDir, `.keep.devkit-relink-${process.pid}`);
+  fs.symlinkSync(elsewhere, foreign);
+
+  const result = syncReplicatedSkills({
+    rootDir, homeDir, apply: true,
+    environments: ['claude', 'codex'],
+    replicateSkills: ['keep'],
+  });
+
+  assert.ok(result.fixed.some(f => f.environment === 'codex' && f.skill === 'keep'));
+  assert.equal(fs.readlinkSync(path.join(codexDir, 'keep')), ownerDir(homeDir, 'keep'));
+  assert.equal(fs.readlinkSync(foreign), elsewhere, 'pre-existing staging-path entry was removed');
+  assert.deepEqual(fs.readdirSync(codexDir).sort(), [path.basename(foreign), 'keep'].sort(), 'no staging left behind');
+});
