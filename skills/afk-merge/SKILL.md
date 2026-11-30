@@ -55,10 +55,10 @@ authorizations:
 state:
   step: preflight | step-1 | step-2-cycle-<N> | step-3 | step-4 | step-5 | done
   cycle: <N>
-  review-verdict: pending | PASS | FAIL
+  review-verdict: pending | PASS | FAIL | FAIL (peer shortfall)
   review-re-review: pending | REDUNDANT | RECOMMENDED
   fresh-pass-attempted: false | true
-  review-findings-file: <path to -final.md | pending>
+  review-findings-file: <pr-review run directory>/final.md | pending
   merge-sha: pending | <sha>
   migrations: pending | none | <list>
   seeds: pending | none | <list>
@@ -266,12 +266,23 @@ fresh_pass_attempted = false
 loop:
   Update run-state: step=step-2-cycle-<cycle+1>, review-verdict=pending, next-action=continue review loop — if resuming, run /fix-pr-review with standing auth if last verdict was FAIL
   run /pr-review
-  — read Verdict (PASS|FAIL) and Re-review (REDUNDANT|RECOMMENDED) from its output block
+  — read Verdict (PASS | FAIL | FAIL (peer shortfall)), Re-review (REDUNDANT|RECOMMENDED)
+    and Questions file from its output block
   — this skill overrides /pr-review's stop-and-wait; do NOT pause for human input
-  — update run-state: review-verdict=<verdict>, review-re-review=<re-review>, review-findings-file=<path>
+  — update run-state: review-verdict=<verdict>, review-re-review=<re-review>, review-findings-file=<run>/final.md
+
+  Hard stops, checked before anything else (no fix round, no merge):
+    Verdict == FAIL (peer shortfall)
+      → STOP → hand back: "Review needs <required> peers, got <live>: <peer status lines>.
+        Install or repair a peer, configure review-peers, or rerun at a lower tier.
+        Findings so far: <summary>." A fix round cannot meet a peer count.
+    Questions file starts with "not landed"
+      → STOP → hand back: "pr-review appended questions to <path> but could not commit them
+        (<reason>). Land them, then resume." Never commit that file yourself: its other edits are the user's.
+    These stops hold on a resumed run too: they are not a sub-skill's stop-and-wait.
 
   Determine actionable:
-    FAIL                                        → actionable = true
+    FAIL (without "peer shortfall")             → actionable = true
     PASS + RECOMMENDED + non-empty findings*   → actionable = true
     PASS + RECOMMENDED + no findings           → actionable = false
     PASS + REDUNDANT                            → actionable = false
@@ -313,7 +324,7 @@ loop:
 
 Update run-state: `step: step-3`, `next-action: run /merge-pr with auth "go"`.
 
-Run `/merge-pr` with invocation authorization "go" (clears its step-5 confirmation). This skill never passes `--production`.
+Run `/merge-pr` with invocation authorization "go" (clears its step-5 confirmation). This skill never passes `--production`. Point it at the run-state's `review-findings-file`, so its review-questions gate reads the latest review's `Questions file:` line.
 
 merge-pr's own hard gates apply without override:
 

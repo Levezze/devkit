@@ -28,23 +28,25 @@ NEVER commit or push to `main`, `production`, or another protected branch. If `g
 
 ## Open questions are not findings
 
-`<plan>/questions.md` holds the user's open questions, and `/pr-review` may have appended new ones to it. This skill addresses review findings only. It never answers, resolves, edits or deletes an entry in that file. If `/pr-review` left the file modified, commit it unchanged with this round's fixes.
+`<plan>/questions.md` holds the user's open questions, and `/pr-review` appends new ones to it. This skill addresses review findings only. It never answers, resolves, edits or deletes an entry in that file, and never stages or commits it: `/pr-review` commits its own additions. When the review's `Questions file:` line says `not landed`, the file holds edits of the user's that only the user may commit; leave it alone and say so in the summary.
 
 ## Process
 
 ### 1. Read everything before deciding anything
 
+If the review's verdict is `FAIL (peer shortfall)`, report that first: no fix round meets a peer count, so the re-review will fail the same way until a peer is available or the tier changes. Fix the listed findings only if the user asks.
+
 - Re-read the diff of the open PR in full (`gh pr diff <pr>`), not just the files a finding cited. A review — external or your own `/pr-review` — points at specific lines; you see the touched files in full, and that often resolves whether a finding is real.
 - Read every file referenced by any finding in full. Do not act on a finding from a snippet.
 - If the PR closes an issue, re-read the issue and the parent PRD. The PRD is the contract — a finding that pushes scope beyond the PRD is itself suspect.
-- **Project rules.** If `/pr-review` left a rules file for this PR (the newest `/tmp/pr-review-<pr#>-*-rules.md`), read it. Otherwise run:
+- **Project rules.** The review's `Full review: <run>/final.md` line names its run directory. Read `<run>/rules.md` from that same directory: those are the rules the review applied. Never pick a rules file by PR number alone; another repo's PR can share the number. If the review names no run directory or its `rules.md` is gone, run:
 
   ```
-  ~/.config/devkit/bin/devkit-config review-rules
+  ~/.config/devkit/bin/devkit-config review-rules --project-ref "origin/<base branch>"
   ```
   - If it prints instructions, follow them exactly; they are the project rules the findings are judged against.
   - If it prints `# source: default` and nothing else, there are no project rules beyond the repo's own `CLAUDE.md` / `AGENTS.md` and recorded decisions.
-  - If it prints `none`, project rules are switched off; judge against the repo's instructions and recorded decisions only.
+  - If the body is `none`, project rules are switched off; judge against the repo's instructions and recorded decisions only.
   - If it fails (exit 2), stop and show the error.
 
 ### 2. Build the unified findings table
@@ -67,7 +69,7 @@ Pushback is warranted when:
 
 - The reviewer **misread the code**. The claim is factually wrong against the file as it exists.
 - Complying would **regress documented behavior** (a test, an ADR decision, or an explicit PRD line).
-- Complying would **violate a project rule**: an architecture rule, a recorded decision (`D-n`), or a rule from `review-rules` (see **Project rules** below).
+- Complying would **violate a project rule**: an architecture rule, a recorded decision (`D-n`), or a rule from `review-rules` (see **Project rules** in step 1).
 - The change is **out of PRD scope** and would meaningfully expand the PR. Flag rather than silently absorb.
 - The reviewer **disagrees with itself** across two findings, or with the other reviewer, and choosing one side has consequences.
 - The "issue" is **intentional** per a comment, ADR, or recent decision in conversation.
@@ -129,7 +131,7 @@ If any gate fails, fix the failure (root cause, not by neutering the test) and r
 
 ### 7. Commit
 
-Use the **`/git-commit` skill** (which dispatches the `git-master` subagent). One commit covering this review round. Conventional commit format. No AI watermarks, no `Co-Authored-By: Claude` lines, no bot attributions. Match the branch prefix to the commit prefix (`fix/*` → `fix:`, `feat/*` → `feat:`).
+Use the **`/git-commit` skill** (which dispatches the `git-master` subagent). One commit covering this review round. Stage the files you changed by path; never `<plan>/questions.md` (see **Open questions are not findings**). Conventional commit format. No AI watermarks, no `Co-Authored-By: Claude` lines, no bot attributions. Match the branch prefix to the commit prefix (`fix/*` → `fix:`, `feat/*` → `feat:`).
 
 Commit message body should reference the review round and the load-bearing fixes — not enumerate every line touched. Example body line: `Addresses Codex + self-review on PR #N: dedup snapshot lookup, plug missing 404 path, add cascade-cycle test.`
 
