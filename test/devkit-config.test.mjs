@@ -1,10 +1,10 @@
 // Behaviour tests for bin/devkit-config.mjs, the run-time config resolver skills call.
-// Run: node --test test/
+// Run: node --test test/*.test.mjs
 //
 // Every test drives the real CLI in a throwaway directory with real git repos,
 // because what skills depend on is the CLI's contract: which section it prints,
 // from which file, with which exit code.
-import { test } from 'node:test';
+import { test, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -15,8 +15,27 @@ import { fileURLToPath } from 'node:url';
 const CLI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'devkit-config.mjs');
 const MARKER = '<!-- devkit:local — never commit -->';
 
+// Fixtures and the CLI run with an isolated git config, so the developer's global
+// excludes, hooks or commit signing can't change what a test observes.
+const ISOLATED = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'devkit-config-home-')));
+const GIT_ENV = {
+  ...process.env,
+  HOME: ISOLATED,
+  XDG_CONFIG_HOME: path.join(ISOLATED, '.config'),
+  GIT_CONFIG_GLOBAL: path.join(ISOLATED, 'gitconfig'),
+  GIT_CONFIG_NOSYSTEM: '1',
+};
+fs.writeFileSync(GIT_ENV.GIT_CONFIG_GLOBAL, '');
+after(() => fs.rmSync(ISOLATED, { recursive: true, force: true }));
+
+const sandboxes = [];
+afterEach(() => {
+  while (sandboxes.length) fs.rmSync(sandboxes.pop(), { recursive: true, force: true });
+});
+
 function sandbox() {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'devkit-config-')));
+  sandboxes.push(root);
   const home = path.join(root, 'home-config');
   fs.mkdirSync(home);
   return { root, home };
@@ -28,12 +47,12 @@ function write(file, content) {
 }
 
 function git(cwd, ...args) {
-  return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  return execFileSync('git', args, { cwd, env: GIT_ENV, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 }
 
-function repo(dir) {
+function repo(dir, ...initArgs) {
   fs.mkdirSync(dir, { recursive: true });
-  git(dir, 'init', '-q', '-b', 'main');
+  git(dir, 'init', '-q', '-b', 'main', ...initArgs);
   git(dir, 'config', 'user.email', 'test@example.com');
   git(dir, 'config', 'user.name', 'test');
   write(path.join(dir, 'README.md'), 'x\n');
@@ -43,10 +62,14 @@ function repo(dir) {
 }
 
 function run(cwd, home, ...args) {
-  const r = spawnSync(process.execPath, [CLI, ...args], {
+  return runCli(CLI, cwd, home, ...args);
+}
+
+function runCli(cli, cwd, home, ...args) {
+  const r = spawnSync(process.execPath, [cli, ...args], {
     cwd,
     encoding: 'utf8',
-    env: { ...process.env, DEVKIT_CONFIG_HOME: home },
+    env: { ...GIT_ENV, DEVKIT_CONFIG_HOME: home },
   });
   return { code: r.status, out: r.stdout, err: r.stderr };
 }
@@ -263,4 +286,93 @@ test('doctor reports where every section resolves from', () => {
   assert.match(r.out, /docs\s+.*project/);
   assert.match(r.out, /review-peers\s+.*user/);
   assert.match(r.out, /publish\s+.*default/);
+});
+
+test('doctor fails on a marked project config that git would commit', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(dir, '.devkit', 'workflow.md'), `${MARKER}\n## docs\nPrivate docs.\n`);
+  const r = run(dir, home, '--doctor');
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /\.devkit\/workflow\.md is marked/);
+});
+
+test('doctor finds a marked file whose name git would quote', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(dir, 'notes', 'résumé\tdraft.md'), `${MARKER}\nprivate\n`);
+  const r = run(dir, home, '--doctor');
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /résumé/);
+});
+
+test('the CLI runs from a checkout path that contains a space', () => {
+  const { root, home } = sandbox();
+  const cli = path.join(root, 'dev kit', 'bin', 'devkit-config.mjs');
+  write(cli, fs.readFileSync(CLI, 'utf8'));
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(dir, '.devkit', 'workflow.md'), '## docs\nSpaced.\n');
+  const r = runCli(cli, dir, home, 'docs');
+  assert.equal(r.code, 0, r.err);
+  assert.equal(body(r.out), 'Spaced.');
+});
+
+test('a longer fence is not closed by a shorter one inside it', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(dir, '.devkit', 'workflow.md'),
+    '## publish\nExample:\n````markdown\n```\n## docs\nexample only\n````\n\n## docs\nReal docs.\n');
+  assert.equal(body(run(dir, home, 'docs').out), 'Real docs.');
+  assert.match(body(run(dir, home, 'publish').out), /## docs\nexample only\n````$/);
+});
+
+test('a resolved section ignores an unreadable lower layer', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  fs.mkdirSync(path.join(home, 'workflow.md'));
+  write(path.join(dir, '.devkit', 'workflow.md'), '## tracking\nnone\n');
+  const r = run(dir, home, 'tracking');
+  assert.equal(r.code, 0, r.err);
+  assert.equal(body(r.out), 'none');
+  assert.equal(run(dir, home, 'docs').code, 2, 'an unresolved section still reports the read error');
+});
+
+// git itself cannot name the main checkout of a --separate-git-dir repo from a linked
+// worktree (`git worktree list` reports the git dir), so the resolver must say so.
+test('a linked worktree of a separate-git-dir repo warns that the main checkout is unknown', () => {
+  const { root, home } = sandbox();
+  const main = repo(path.join(root, 'proj'), '--separate-git-dir', path.join(root, 'proj.git'));
+  write(path.join(main, '.devkit', 'workflow.local.md'), `${MARKER}\n## docs\nMain local.\n`);
+  const wt = path.join(root, 'proj-wt');
+  git(main, 'worktree', 'add', '-q', '-b', 'feature', wt);
+  const r = run(wt, home, 'docs');
+  assert.equal(r.code, 0);
+  assert.match(r.err, /main checkout/i);
+  assert.match(r.err, /workflow\.local\.md/);
+});
+
+test('a line of inline code in backticks does not open a fence', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(dir, '.devkit', 'workflow.md'), '## publish\n```gh issue create``` per slice.\n\n## docs\nReal docs.\n');
+  assert.equal(body(run(dir, home, 'docs').out), 'Real docs.');
+});
+
+test('a marker line inside fenced code is content and is kept', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(dir, '.devkit', 'workflow.md'), `## docs\nStart local files with:\n\`\`\`\n${MARKER}\n\`\`\`\n`);
+  assert.match(body(run(dir, home, 'docs').out), /devkit:local/);
+});
+
+test('doctor tells you to untrack a committed local file', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(dir, '.devkit', 'workflow.local.md'), `${MARKER}\n## docs\nL.\n`);
+  git(dir, 'add', '.devkit/workflow.local.md');
+  git(dir, 'commit', '-q', '-m', 'oops');
+  fs.appendFileSync(path.join(dir, '.git', 'info', 'exclude'), '.devkit/workflow.local.md\n');
+  const r = run(dir, home, '--doctor');
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /git rm --cached/);
 });

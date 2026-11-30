@@ -4,7 +4,7 @@ Devkit skills look up how *you* work at the step that needs it, by running:
 
     ~/.config/devkit/bin/devkit-config <section>
 
-The resolver prints one version of the section and the file it came from. The skill follows it instead of its built-in default. Run `devkit-config --doctor` to see every layer and where each section resolves from.
+The resolver prints one version of the section and the file it came from. The skill follows it instead of its built-in default. Run `~/.config/devkit/bin/devkit-config --doctor` to see every layer and where each section resolves from.
 
 Where to put a copy of this file (first match wins, per section):
 
@@ -12,7 +12,7 @@ Where to put a copy of this file (first match wins, per section):
 |---|---|---|
 | `<repo>/.devkit/workflow.local.md` | you, in this project | never: start it with the local marker and list it in `.git/info/exclude` |
 | `<repo>/.devkit/workflow.md` | everyone on this project | yes, when the team should share it |
-| `~/.config/devkit/workflow.md` | you, on every project | not in any repo |
+| `~/.config/devkit/workflow.md` (or under `$DEVKIT_CONFIG_HOME` / `$XDG_CONFIG_HOME/devkit`) | you, on every project | not in any repo |
 
 Rules:
 

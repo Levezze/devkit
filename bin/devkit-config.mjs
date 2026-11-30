@@ -19,6 +19,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
 export const SECTIONS = ['docs', 'tracking', 'publish', 'review-peers', 'review-rules'];
 export const LOCAL_MARKER = 'devkit:local';
@@ -37,21 +38,28 @@ function git(cwd, ...args) {
   return r.status === 0 ? r.stdout.trim() : null;
 }
 
+const MAIN_UNKNOWN = `cannot locate the main checkout of this worktree (its git dir is not "<checkout>/.git"), so its .devkit/${LOCAL_FILE} is not consulted; copy that file into this worktree if you need it`;
+
 // Where the project lives: the git worktree root, else the nearest ancestor holding .devkit/.
+// In a linked worktree, mainRoot is the main checkout, whose gitignored local file the
+// worktree doesn't have. Git can name it only when the common git dir is <checkout>/.git;
+// a --separate-git-dir repo sets mainUnknown instead, and a bare repo has no main checkout.
 function findProject(cwd) {
   const top = git(cwd, 'rev-parse', '--show-toplevel');
   if (top) {
     let mainRoot = null;
+    let mainUnknown = false;
+    const gitDir = git(cwd, 'rev-parse', '--path-format=absolute', '--git-dir');
     const common = git(cwd, 'rev-parse', '--path-format=absolute', '--git-common-dir');
-    if (common && path.basename(common) === '.git') {
-      const candidate = path.dirname(common);
-      if (fs.realpathSync(candidate) !== fs.realpathSync(top)) mainRoot = candidate;
+    if (gitDir && common && fs.realpathSync(gitDir) !== fs.realpathSync(common)) {
+      if (path.basename(common) === '.git') mainRoot = path.dirname(common);
+      else if (git(cwd, 'config', '--file', path.join(common, 'config'), '--bool', 'core.bare') !== 'true') mainUnknown = true;
     }
-    return { root: top, mainRoot, isGit: true };
+    return { root: top, mainRoot, mainUnknown, isGit: true };
   }
   for (let dir = path.resolve(cwd); ; dir = path.dirname(dir)) {
-    if (fs.existsSync(path.join(dir, '.devkit'))) return { root: dir, mainRoot: null, isGit: false };
-    if (path.dirname(dir) === dir) return { root: null, mainRoot: null, isGit: false };
+    if (fs.existsSync(path.join(dir, '.devkit'))) return { root: dir, mainRoot: null, mainUnknown: false, isGit: false };
+    if (path.dirname(dir) === dir) return { root: null, mainRoot: null, mainUnknown: false, isGit: false };
   }
 }
 
@@ -65,7 +73,17 @@ export function layers(cwd) {
   return { project, layers: list };
 }
 
-// Split a markdown file into its `## name` sections. Fenced code is content, never a heading.
+// CommonMark fences: an opening backtick fence's info string has no backticks (else the
+// line is inline code), and only a bare fence of the same character, at least as long, closes it.
+const FENCE_OPEN = /^ {0,3}(?:(`{3,})[^`]*|(~{3,}).*)$/;
+
+function closesFence(line, fence) {
+  const m = line.match(/^ {0,3}(`{3,}|~{3,})\s*$/);
+  return m !== null && m[1][0] === fence[0] && m[1].length >= fence.length;
+}
+
+// Split a markdown file into its `## name` sections. Fenced code is content, never a heading,
+// and a marker line inside fenced code is kept as content.
 export function parseSections(text) {
   const sections = new Map();
   const warnings = [];
@@ -78,12 +96,18 @@ export function parseSections(text) {
     else sections.set(current.name, bodyText);
   };
   for (const line of text.split(/\r?\n/)) {
-    const fenceMatch = line.match(/^\s*(```+|~~~+)/);
-    if (fenceMatch) {
-      if (!fence) fence = fenceMatch[1][0];
-      else if (fenceMatch[1][0] === fence) fence = null;
+    if (fence) {
+      if (closesFence(line, fence)) fence = null;
+      if (current) current.lines.push(line);
+      continue;
     }
-    const heading = !fence && !fenceMatch && line.match(/^##\s+(.+?)\s*#*\s*$/);
+    const open = line.match(FENCE_OPEN);
+    if (open) {
+      fence = open[1] || open[2];
+      if (current) current.lines.push(line);
+      continue;
+    }
+    const heading = line.match(/^##\s+(.+?)\s*#*\s*$/);
     if (heading) {
       flush();
       current = { name: heading[1].trim(), lines: [] };
@@ -131,21 +155,22 @@ export function resolve(loaded, name) {
   return null;
 }
 
-function warn(loaded) {
-  for (const layer of loaded) {
-    for (const w of layer.warnings) process.stderr.write(`devkit-config: ${layer.file}: ${w}\n`);
-  }
-}
-
+// Read layers in order and stop at the first that resolves the section, so a broken
+// lower layer that cannot change the answer cannot block it either.
 function printSection(cwd, name) {
-  const { loaded } = loadLayers(cwd);
-  warn(loaded);
-  const hit = resolve(loaded, name);
-  if (!hit) {
-    process.stdout.write('# source: default\n');
-    return 0;
+  const { project, layers: list } = layers(cwd);
+  if (project.mainUnknown) process.stderr.write(`devkit-config: ${MAIN_UNKNOWN}\n`);
+  for (const layer of list) {
+    const read = readLayer(layer);
+    if (!read) continue;
+    for (const w of read.warnings) process.stderr.write(`devkit-config: ${read.file}: ${w}\n`);
+    const content = read.sections.get(name);
+    if (content) {
+      process.stdout.write(`# source: ${read.file} (${read.label})\n${content}\n`);
+      return 0;
+    }
   }
-  process.stdout.write(`# source: ${hit.layer.file} (${hit.layer.label})\n${hit.content}\n`);
+  process.stdout.write('# source: default\n');
   return 0;
 }
 
@@ -173,21 +198,32 @@ function doctor(cwd) {
   }
 
   for (const layer of loaded) for (const w of layer.warnings) notes.push(`${layer.file}: ${w}`);
+  if (project.mainUnknown) notes.push(MAIN_UNKNOWN);
 
   if (project.isGit) {
-    for (const layer of loaded.filter(l => l.label.startsWith('local'))) {
+    const locals = loaded.filter(l => l.label.startsWith('local'));
+    for (const layer of locals) {
       const repoRoot = path.dirname(path.dirname(layer.file));
-      const ignored = spawnSync('git', ['check-ignore', '-q', layer.file], { cwd: repoRoot }).status === 0;
-      if (!ignored) problems.push(`${layer.file} is not ignored by git; add ".devkit/${LOCAL_FILE}" to .git/info/exclude`);
+      const tracked = spawnSync('git', ['ls-files', '--error-unmatch', '--', layer.file], { cwd: repoRoot, stdio: 'ignore' }).status === 0;
+      const ignored = spawnSync('git', ['check-ignore', '-q', '--', layer.file], { cwd: repoRoot }).status === 0;
+      if (tracked) problems.push(`${layer.file} is committed to git; run "git rm --cached .devkit/${LOCAL_FILE}" and add it to .git/info/exclude`);
+      else if (!ignored) problems.push(`${layer.file} is not ignored by git; add ".devkit/${LOCAL_FILE}" to .git/info/exclude`);
       if (!startsWithMarker(layer.file)) notes.push(`${layer.file} does not start with the "<!-- ${LOCAL_MARKER} — never commit -->" marker`);
     }
     // Any marked file git would commit (tracked, or untracked and not ignored) is a leak waiting to happen.
-    const listed = git(project.root, 'ls-files', '-co', '--exclude-standard');
-    for (const rel of (listed ? listed.split('\n') : [])) {
-      if (!rel) continue;
-      const abs = path.join(project.root, rel);
-      if (loaded.some(l => l.file === abs)) continue;
-      if (startsWithMarker(abs)) problems.push(`${rel} is marked ${LOCAL_MARKER} but is not ignored by git`);
+    // NUL-delimited so git never quotes a name, and a listing failure is a problem, never "no files".
+    const listing = spawnSync('git', ['ls-files', '-z', '-co', '--exclude-standard'], {
+      cwd: project.root, encoding: 'utf8', maxBuffer: 1024 * 1024 * 1024,
+    });
+    if (listing.status !== 0) {
+      problems.push(`cannot list the files git would commit, so the leak scan did not run: ${(listing.error && listing.error.message) || listing.stderr.trim()}`);
+    } else {
+      for (const rel of listing.stdout.split('\0')) {
+        if (!rel) continue;
+        const abs = path.join(project.root, rel);
+        if (locals.some(l => l.file === abs)) continue;
+        if (startsWithMarker(abs)) problems.push(`${rel} is marked ${LOCAL_MARKER} but is not ignored by git`);
+      }
     }
   } else if (project.root) {
     notes.push('not a git repository: ignore checks skipped');
@@ -237,7 +273,7 @@ export function main(argv, cwd = process.cwd()) {
 
 const invokedDirectly = (() => {
   try {
-    return fs.realpathSync(process.argv[1]) === fs.realpathSync(new URL(import.meta.url).pathname);
+    return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url));
   } catch {
     return false;
   }

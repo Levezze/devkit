@@ -205,7 +205,7 @@ If you move the checkout, rerun `node install.js` so the symlinks point at the n
 
 ## Workflow Config
 
-People keep plans, tasks, published specs and review tools in different places: local markdown, a shared docs repo, GitHub, Notion, Confluence, Jira. Skills never hardcode one. At the step that needs a setting, a skill runs
+People keep plans, tasks, published specs and review tools in different places: local markdown, a shared docs repo, GitHub, Notion, Confluence, Jira. The installer adds a small resolver so skills don't have to hardcode one. At the step that needs a setting, a skill runs
 
 ```bash
 ~/.config/devkit/bin/devkit-config publish
@@ -215,12 +215,14 @@ and follows what it prints, or its built-in default when it prints `# source: de
 
 1. `<repo>/.devkit/workflow.local.md`: yours, gitignored (a linked worktree also checks the main checkout's copy)
 2. `<repo>/.devkit/workflow.md`: the project's, usually committed
-3. `~/.config/devkit/workflow.md`: yours, for every project
+3. `~/.config/devkit/workflow.md`: yours, for every project (`$DEVKIT_CONFIG_HOME/workflow.md` or `$XDG_CONFIG_HOME/devkit/workflow.md` when set)
 4. the skill's default
 
-Sections are `docs`, `tracking`, `publish`, `review-peers` and `review-rules`. A section is replaced whole, never merged, so an agent never reads two competing versions. `none` switches a section off. Local-only files start with `<!-- devkit:local — never commit -->`, and `devkit-config --doctor` fails if any marked file is not ignored by git.
+Sections are `docs`, `tracking`, `publish`, `review-peers` and `review-rules`. A section is replaced whole, never merged, so an agent never reads two competing versions. `none` switches a section off. Local-only files start with `<!-- devkit:local — never commit -->`, and `~/.config/devkit/bin/devkit-config --doctor` fails if any marked file is not ignored by git.
 
 Start from [`workflow.example.md`](workflow.example.md). Nothing in this repo holds anyone's actual workflow.
+
+This release installs the resolver only. No skill reads it yet: `write-a-prd` and `prd-to-issues`, for example, still create GitHub issues whatever `publish` says. Skills start honouring each section as they are migrated; the plan is in [`docs/plans/skill-workflow/`](docs/plans/skill-workflow/README.md).
 
 ## Included Agents
 
