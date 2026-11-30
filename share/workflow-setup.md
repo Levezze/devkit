@@ -1,0 +1,123 @@
+# Writing a devkit workflow file
+
+Shared reference for `/setup-devkit` and `/setup-project`. Both write a workflow file the resolver (`~/.config/devkit/bin/devkit-config`) reads; this file is how to write one it reads correctly, and what each section usually says.
+
+## File format
+
+The resolver's parser is strict, and a file that breaks these rules is read wrong without failing:
+
+- A section is a `## <name>` heading. Only five names exist: `docs`, `tracking`, `publish`, `review-peers`, `review-rules`. Any other `##` heading is ignored with a warning.
+- Inside a section, structure with `###` subheads, lists and fenced code. A `##` line outside a code fence ends the section.
+- A section is replaced whole, never merged with a lower layer. Write each one complete.
+- To switch a section off, write `none` as its whole body. That stops the fall-through to lower layers, and the skills reading it skip that step. An empty body is ignored, so it falls through instead.
+- Leave a section out to fall through to the next layer that sets it, in the resolver's order: this checkout's personal file, the main checkout's personal file (from a linked worktree), the committed project file, the user file, then the skill's built-in default.
+- Anything before the first `##` heading is a preamble the resolver ignores. Keep the one that is there.
+- A personal, never-committed file has this exact first line, em dash included:
+
+      <!-- devkit:local — never commit -->
+
+- Write each section body as instructions to an agent: name the tool, the place, and what to create there. Use `example.com` / `acme`-style placeholders only when the user has not given the real value.
+
+## Section shapes
+
+Offer the shapes as examples and take the user's own words. Every example below is illustrative.
+
+### docs: where plan folders live
+
+- In the repo: `Plans live in docs/plans/<type>/<slug>/ in the repo that owns the work. Context maps are named *.map.md and are not committed.`
+- A shared docs repo: `Plans live in the acme-docs repo (git@example.com:acme/docs.git), under plans/<project>/<slug>/. Clone it beside this repo if it is missing.`
+- Google Drive: `Plans live in the Google Drive folder "Acme / Plans / <project>" (https://drive.google.com/drive/folders/<id>). Create one doc per plan, named <slug>.`
+
+### tracking: where work is managed
+
+Tracking is where work items are managed; it is separate from publishing.
+
+- Notion: `Track each plan as a row in the Notion database <database URL>: Name = plan title, Status = Now / Next / Later, Link = the plan folder.`
+- Jira: `Create a Jira story in project ACME for each slice; put the plan folder path in the description. Move it to In Progress when implementation starts.`
+- Linear: `Create a Linear issue in team ACME for each slice, labelled "planned", linking back to the plan folder.`
+- GitHub as project management: `Create a GitHub issue per slice with gh, add it to the project board <board URL>, and close it from the PR that implements it.` This is the full GitHub-issues-as-backlog flow, and only this value turns it on.
+- Local: `Track work in <plan folder>/STATUS.md: one line per slice, with its state and PR link.`
+- `none`
+
+### publish: where finished PRDs and slice issues go
+
+- GitHub issues: `When planning finishes, create one GitHub issue for the PRD and one per slice with gh. Each links back to its section in the plan folder; the plan folder stays the source.`
+- Confluence: `Publish the PRD as a page under the Confluence space ACME, parent page "Specs". Link back to the plan folder.`
+- Notion: `Publish the PRD as a page under <parent page URL>, one sub-page per slice.`
+- `none`: keep everything in the plan folder.
+
+### review-peers: which external reviewer CLIs review a PR
+
+Usually machine-wide, since it depends on what this machine has installed. Without this section, `pr-review` follows its built-in `PEERS.md`, in the `pr-review` skill's folder. **A configured `review-peers` section replaces that whole file**: `pr-review` then follows the section alone, so the section must say everything it needs. Those are the tier counts, the fallback order, the rule that skips the running harness's own CLI, the fallback policy, and, for each peer, its launch line and liveness check.
+
+For peers `PEERS.md` covers (it has a `## <cli>` section for them; `codex` and `agy` in the current release), point at those sections instead of copying them, so a fix there reaches this machine. First confirm the installed `pr-review` folder has a `PEERS.md` with that section; an older `pr-review` has none, and then the peer needs a full block. With only covered peers, the section sets just the counts and the order:
+
+````markdown
+## review-peers
+
+Peers per tier: light 0, standard 1, deep 2.
+Peers in fallback order: `agy`, then `codex`. A peer is available when its CLI is on PATH and it is not the harness running this review: skip `codex` under Codex and `agy` under Antigravity.
+A dead peer is replaced by the next available peer not yet launched, in this order, and the verdict names the swap. The review fails with a peer shortfall only when the tier's count cannot be met after fallback.
+For each peer's launch line, placeholders, traps and liveness check, follow the `## agy` and `## codex` sections of `pr-review`'s built-in `PEERS.md`. Only the tier counts and the order above come from this section.
+````
+
+The pointer sentence names only the covered peers the user kept. When the section also has its own peer blocks, end the sentence with "Every other peer is defined in its block below." in place of the last sentence.
+
+The user may raise standard to 2. To switch peers off, write `none` as the whole body.
+
+A peer `PEERS.md` does not cover, or a covered peer the user wants with a different model or flags, gets its own `### <cli>` block in the section, after the lines above, with a model, a launch line and a liveness check. The placeholders are `PEERS.md`'s, which `pr-review` fills in before running a line; use these and no others:
+
+| placeholder | `pr-review` fills in |
+|---|---|
+| `<worktree>` | absolute path of the checkout under review |
+| `<base>` | `origin/<baseRefName>` of the PR, fetched |
+| `<output-file>` | `<run>/<peer>.md`, in the review's private run directory under `/tmp` |
+| `<rubric>` | the run directory's copy of the adversarial-reviewer rubric |
+| `<intent>` | the intent-source paths, comma-separated |
+
+Rules for a launch line:
+
+- Write every path placeholder in double quotes, `"<worktree>"`, `"<base>"`, `"<output-file>"`, so a checkout path with spaces stays one argument. `<rubric>` and `<intent>` go inside the peer's quoted prompt.
+- `cd "<worktree>"` first, then the CLI's read-only review of `<base>...HEAD`, redirected with `> "<output-file>" 2>&1`.
+- Hand the peer `<rubric>` and `<intent>` the way that CLI accepts them, usually in its prompt.
+- Ask for evidence the liveness check can read: a first line `Files reviewed: ` listing the diff files it read, and a last line `Verdict: PASS` or `Verdict: FAIL`.
+
+Rules for a liveness check:
+
+- It proves the review ran from positive evidence in the output, the way `PEERS.md`'s checks do: a `Verdict:` line, and a `Files reviewed:` line naming at least one file in `git -C "<worktree>" diff --name-only "<base>...HEAD"`. It prints nothing for a live run.
+- It never decides liveness by grepping for an error string: a live review can quote any error message from the diff it read. A dead run often exits 0, so it never trusts the exit code either.
+
+Example block for a peer `PEERS.md` does not cover (the `acme-review` CLI is illustrative):
+
+````markdown
+### acme-review
+- Model: `acme-large`
+- Launch:
+  ```bash
+  cd "<worktree>" && acme-review --model acme-large --read-only \
+    --prompt "Review this branch against <base> (git diff <base>...HEAD). Apply the rubric in <rubric>; intent sources: <intent>. Begin with a line 'Files reviewed: ' listing the diff files you read, comma-separated. End with a line 'Verdict: PASS' or 'Verdict: FAIL'." \
+    > "<output-file>" 2>&1
+  ```
+- Live when: `PEERS.md`'s `## agy` check prints nothing for `"<output-file>"`. It checks the same two lines.
+````
+
+### review-rules: project review rules
+
+Usually project-level. Example: `Paths under src/billing/ are always reviewed at the deep tier. Migrations need a rollback note in the PR body.`
+
+## Editing an existing file
+
+Re-running a setup skill edits the file section by section:
+
+1. Read the existing file whole.
+2. For each section, show its current body and ask: keep, replace, switch off (`none`), or remove (fall through to the next layer). Change only the sections the user changes.
+3. Keep the preamble, the marker line and every untouched section byte for byte.
+
+## Write and verify
+
+1. Compose the whole file and show it to the user in full.
+2. Write only after the user says yes. A change of mind after that is a new edit pass.
+3. Run `~/.config/devkit/bin/devkit-config --doctor` from the directory the skill names, and show its output verbatim.
+   - Exit 0: done.
+   - Exit 1: a git-ignore problem, such as a personal file git would commit. Show the `Problems:` lines and offer the fix each one names.
+   - Exit 2, or the resolver is missing: stop and show the error. A missing resolver means devkit's installer has not run with its skills: `node install.js` in a devkit checkout, choosing Full, or Categories with Skills selected.

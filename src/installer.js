@@ -1,9 +1,9 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import inquirer from 'inquirer';
 import chalk from 'chalk';
 import { syncSkillMetadata } from './skill-sync.js';
+import { ask } from './prompt.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -94,9 +94,15 @@ export function applyOpus200kPreference(enabled) {
   return { changed, reason: changed ? 'written' : 'already' };
 }
 
+// The devkit checkout's .env holds API keys between runs. DEVKIT_ENV_FILE points elsewhere,
+// so a test never reads or writes a real key.
+function envFilePath() {
+  return process.env.DEVKIT_ENV_FILE || path.join(ROOT_DIR, '.env');
+}
+
 // Load .env file into a key-value map
 function loadEnv() {
-  const envPath = path.join(ROOT_DIR, '.env');
+  const envPath = envFilePath();
   const vars = {};
   try {
     const content = fs.readFileSync(envPath, 'utf-8');
@@ -115,20 +121,21 @@ function loadEnv() {
 
 // Save resolved vars back to .env for future runs
 function saveEnv(vars) {
-  const envPath = path.join(ROOT_DIR, '.env');
+  const envPath = envFilePath();
   const lines = Object.entries(vars).map(([k, v]) => `${k}=${v}`);
   fs.writeFileSync(envPath, lines.join('\n') + '\n', 'utf-8');
 }
 
-// Scan source files for __PLACEHOLDER__ tokens, return unique keys
+// Scan source files for __PLACEHOLDER__ tokens: key -> destinations that carry it
 function findPlaceholders(files) {
-  const keys = new Set();
+  const keys = new Map();
   for (const file of files) {
     const srcPath = path.join(ROOT_DIR, file.src);
     try {
       const content = fs.readFileSync(srcPath, 'utf-8');
       for (const match of content.matchAll(/__([A-Z0-9_]+)__/g)) {
-        keys.add(match[1]);
+        if (!keys.has(match[1])) keys.set(match[1], new Set());
+        keys.get(match[1]).add(file.dest);
       }
     } catch { /* skip missing files */ }
   }
@@ -138,10 +145,15 @@ function findPlaceholders(files) {
 // Prompt user for any missing API keys before installation
 async function resolveApiKeys(files) {
   const envVars = loadEnv();
-  const needed = findPlaceholders(files);
+  // Without a terminal an existing destination is always kept, so only a file about to be
+  // copied fresh can carry a placeholder, and only those count.
+  const writable = process.stdin.isTTY === true
+    ? files
+    : files.filter(file => file.mode !== 'link' && !fileExists(expandPath(file.dest)));
+  const needed = findPlaceholders(writable);
   let changed = false;
 
-  for (const key of needed) {
+  for (const [key, dests] of needed) {
     if (envVars[key]) continue;
 
     const info = API_KEYS[key];
@@ -153,11 +165,10 @@ async function resolveApiKeys(files) {
       console.log(chalk.gray(`  Get one at: ${info.url}`));
     }
 
-    const { value } = await inquirer.prompt([{
+    const value = await ask({
       type: 'input',
-      name: 'value',
       message: `Enter your ${label} (or press Enter to skip):`,
-    }]);
+    }, '', `skipped; ${[...dests].join(', ')} keeps the __${key}__ placeholder. To fill it in later, edit that file, or put ${key} in devkit's .env and re-run in a terminal, choosing to overwrite it`);
 
     if (value.trim()) {
       envVars[key] = value.trim();
@@ -217,25 +228,29 @@ function isCorrectSymlink(destPath, expectedTarget) {
   }
 }
 
+// Is this item's destination a symlink back into devkit? After an install, that is the test
+// for "this skill is usable": a kept conflicting destination is not.
+export function isLinkedFromDevkit(file) {
+  return isCorrectSymlink(expandPath(file.dest), path.join(ROOT_DIR, file.src));
+}
+
 // Prompt for overwrite handling
 async function handleExistingFile(destPath, fileName) {
   // If we have a global strategy, use it
   if (overwriteStrategy === 'all') return true;
   if (overwriteStrategy === 'none') return false;
 
-  const { action } = await inquirer.prompt([
-    {
-      type: 'list',
-      name: 'action',
-      message: chalk.yellow(`${destPath} already exists. How to handle?`),
-      choices: [
-        { name: 'Overwrite this file', value: 'overwrite' },
-        { name: 'Skip this file', value: 'skip' },
-        { name: 'Overwrite all remaining', value: 'overwrite-all' },
-        { name: 'Skip all remaining', value: 'skip-all' }
-      ]
-    }
-  ]);
+  // With no terminal, keep every existing file: the note prints once, for the first one.
+  const action = await ask({
+    type: 'list',
+    message: `${destPath} already exists. How to handle?`,
+    choices: [
+      { name: 'Overwrite this file', value: 'overwrite' },
+      { name: 'Skip this file', value: 'skip' },
+      { name: 'Overwrite all remaining', value: 'overwrite-all' },
+      { name: 'Skip all remaining', value: 'skip-all' }
+    ]
+  }, 'skip-all', 'keep it and every other existing file');
 
   switch (action) {
     case 'overwrite':

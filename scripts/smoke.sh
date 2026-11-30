@@ -4,7 +4,7 @@
 # Verifies the filesystem contract documented in README.md:
 # - Skill DIRECTORIES (not files) are symlinked into ~/.claude/skills/<name>
 # - Skill DIRECTORIES are symlinked into ~/.codex/skills/<name>, ~/.cursor/skills/<name>, and ~/.gemini/config/skills/<name>
-# - Cursor subagents are symlinked into ~/.cursor/agents/<name>.md
+# - Claude and Cursor subagents are symlinked into ~/.claude/agents and ~/.cursor/agents
 # - CLAUDE.md and AGENTS.md instruction files are symlinked
 # - Files added to a skill directory in devkit appear in ~/.claude (no re-register)
 # - mcp.json stays a real file (placeholder substitution preserved)
@@ -226,14 +226,19 @@ pass "new skills are discovered and Codex metadata is generated"
 
 echo
 echo "[3/9] Run installer against sandbox HOME"
-HOME="$SANDBOX" node -e "
+HOME="$SANDBOX" DEVKIT_ENV_FILE="$SANDBOX/devkit.env" node -e "
 import('$REPO_ROOT/src/packages.js').then(async m => {
   const { installFiles } = await import('$REPO_ROOT/src/installer.js');
   const files = m.getFilesForPackages(['settings','agents','skills','plugins','shell'], ['claude','codex','cursor','antigravity']);
-  await installFiles(files);
+  const results = await installFiles(files);
+  if (results.failed > 0) { console.error(results.failed + ' file(s) failed to install'); process.exit(1); }
 });
-" > /dev/null
-pass "installer ran"
+" < /dev/null > "$SANDBOX/install.log" 2>&1 || fail "installer exited non-zero: $(tail -5 "$SANDBOX/install.log")"
+# stdin is /dev/null on purpose: with no terminal every prompt (e.g. the Context7 key) must
+# take its default instead of aborting the install, so later steps can rely on the links.
+# DEVKIT_ENV_FILE keeps a real key in the checkout's .env out of the sandbox and the prompt.
+grep -q "Done!" "$SANDBOX/install.log" || fail "installer did not finish without a terminal: $(tail -5 "$SANDBOX/install.log")"
+pass "installer ran without a terminal"
 
 echo
 echo "[4/9] Verify whole-directory skill symlinks"
@@ -247,7 +252,7 @@ done
 pass "skill directories symlinked correctly"
 
 echo
-echo "[5/9] Verify Codex, Cursor, and Antigravity symlinks"
+echo "[5/9] Verify Codex, Cursor, Antigravity and Claude agent symlinks"
 for skill in tdd ddd handoff fix-pr-review sync-skills; do
   link="$SANDBOX/.codex/skills/$skill"
   [ -L "$link" ] || fail "$link is not a symlink"
@@ -274,13 +279,31 @@ for agent in git-master code-reviewer testing-wizard; do
   [ "$target" = "$expected" ] || fail "Cursor $link → $target (expected $expected)"
 done
 
+for src in "$REPO_ROOT/claude/agents"/*.md; do
+  agent="$(basename "$src" .md)"
+  link="$SANDBOX/.claude/agents/$agent.md"
+  [ -L "$link" ] || fail "$link is not a symlink (every claude/agents file must be registered in src/packages.js)"
+  target="$(readlink "$link")"
+  expected="$REPO_ROOT/claude/agents/$agent.md"
+  [ "$target" = "$expected" ] || fail "Claude $link → $target (expected $expected)"
+done
+p="$SANDBOX/.cursor/agents/low-effort-coder.md"
+[ ! -e "$p" ] && [ ! -L "$p" ] || fail "low-effort-coder is Claude-only but was installed for Cursor"
+node -e "
+import('$REPO_ROOT/src/packages.js').then(m => {
+  const files = m.getFilesForPackages(['agents'], ['cursor']);
+  if (!files.some(f => f.dest.includes('/.cursor/agents/'))) throw new Error('Cursor-only install selected no Cursor agents');
+  if (files.some(f => f.src === 'claude/agents/low-effort-coder.md')) throw new Error('Claude-only agent selected for a Cursor-only install');
+});
+" || fail "Cursor-only agent environment filter check failed"
+
 for instructions in "$SANDBOX/CLAUDE.md" "$SANDBOX/.codex/AGENTS.md" "$SANDBOX/.cursor/AGENTS.md" "$SANDBOX/.cursor/CLAUDE.md" "$SANDBOX/.gemini/AGENTS.md"; do
   [ -L "$instructions" ] || fail "$instructions is not a symlink"
   target="$(readlink "$instructions")"
   expected="$REPO_ROOT/claude/CLAUDE.md"
   [ "$target" = "$expected" ] || fail "$instructions → $target (expected $expected)"
 done
-pass "Codex, Cursor, and Antigravity symlinks created"
+pass "Codex, Cursor, Antigravity and Claude agent symlinks created"
 
 echo
 echo "[6/9] Verify copy-mode files are real (mcp.json, settings.json)"
@@ -290,13 +313,13 @@ pass "copy-mode files preserved"
 
 echo
 echo "[7/9] Idempotent re-run"
-HOME="$SANDBOX" node -e "
+HOME="$SANDBOX" DEVKIT_ENV_FILE="$SANDBOX/devkit.env" node -e "
 import('$REPO_ROOT/src/packages.js').then(async m => {
   const { installFiles } = await import('$REPO_ROOT/src/installer.js');
   const files = m.getFilesForPackages(['skills','agents'], ['claude','codex','cursor','antigravity']);
   await installFiles(files);
 });
-" > "$SANDBOX/idempotent.log" 2>&1
+" < /dev/null > "$SANDBOX/idempotent.log" 2>&1
 grep -q "Linked" "$SANDBOX/idempotent.log" && fail "second run created new symlinks (not idempotent)"
 pass "second run was a silent no-op"
 

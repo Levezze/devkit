@@ -1,0 +1,6 @@
+interface:
+  display_name: "Setup Project"
+  short_description: "Interview the user about how this repo plans, tracks, publishes and reviews work, and write its devkit workflow file, shared or personal."
+  default_prompt: "Use the /setup-project skill: Interview the user about how this repo plans, tracks, publishes and reviews work, and write its devkit workflow file, shared or personal."
+policy:
+  allow_implicit_invocation: false

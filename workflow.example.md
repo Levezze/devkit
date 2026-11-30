@@ -24,7 +24,7 @@ Rules:
 
       <!-- devkit:local — never commit -->
 
-Delete the sections you don't need. Every value below is an example.
+Delete the sections you don't need. Every value below is an example. The `review-peers` section points at `pr-review`'s built-in `PEERS.md`; if your `pr-review` folder has no `PEERS.md`, write each peer's launch line and liveness check out instead, as `share/workflow-setup.md` shows.
 
 ## docs
 
@@ -42,12 +42,10 @@ Each issue links back to its section in the plan folder; the plan folder stays t
 
 ## review-peers
 
-Light tier: no peers. Standard: one peer. Deep: two peers, run as adversaries.
-Peers in fallback order:
-
-### codex
-`codex -C <worktree> review --base origin/main > /tmp/codex-review-<branch>.md 2>&1`
-Alive when the output has a verdict sentence and no 4xx status.
+Peers per tier: light 0, standard 2, deep 2.
+Peers in fallback order: `agy`, then `codex`. A peer is available when its CLI is on PATH and it is not the harness running this review: skip `codex` under Codex and `agy` under Antigravity.
+A dead peer is replaced by the next available peer not yet launched, in this order, and the verdict names the swap. The review fails with a peer shortfall only when the tier's count cannot be met after fallback.
+For each peer's launch line, placeholders, traps and liveness check, follow the `## agy` and `## codex` sections of `pr-review`'s built-in `PEERS.md`. Only the tier counts and the order above come from this section.
 
 ## review-rules
 

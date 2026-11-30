@@ -82,6 +82,9 @@ export const packages = {
       ...skillFilesForEnvironment('antigravity', '~/.gemini/config/skills'),
       // Skills call the resolver by absolute path: GUI agent shells often lack the user's PATH.
       { src: 'bin/devkit-config.mjs', dest: '~/.config/devkit/bin/devkit-config', name: 'devkit-config resolver' },
+      // Shared reference for /setup-devkit and /setup-project, installed beside the resolver they
+      // already depend on, so it resolves whichever of the two skills is linked.
+      { src: 'share/workflow-setup.md', dest: '~/.config/devkit/share/workflow-setup.md', name: 'workflow setup reference' },
     ]
   },
   plugins: {
@@ -103,6 +106,21 @@ export const packages = {
     ]
   }
 };
+
+// The setup skills cannot run without the resolver and their shared reference. Manual mode
+// installs exactly the picked items, so picking a setup skill brings both along.
+const SETUP_SKILL_SRCS = ['skills/setup-devkit', 'skills/setup-project'];
+export const SETUP_PREREQUISITE_SRCS = ['bin/devkit-config.mjs', 'share/workflow-setup.md'];
+
+export function withSetupPrerequisites(items) {
+  if (!items.some(item => SETUP_SKILL_SRCS.includes(item.src))) return items;
+  const pkg = packages.skills;
+  const missing = pkg.files
+    .filter(file => SETUP_PREREQUISITE_SRCS.includes(file.src))
+    .filter(file => !items.some(item => item.src === file.src))
+    .map(file => ({ ...file, mode: resolveMode(file, pkg), package: 'skills', packageName: pkg.name }));
+  return [...items, ...missing];
+}
 
 // Installation modes
 export const modes = {
