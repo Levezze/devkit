@@ -4,7 +4,7 @@ Turn devkit's collected skills into one planning-to-merge workflow that captures
 
 ## §0.1 Where we are
 
-- **Phase:** A to F merged (#29, #37, #31, #38, #25, #43), and the workflow section for instruction files (#45). G is in review (#47). Updated 2026-11-30.
+- **Phase:** A to F merged (#29, #37, #31, #38, #25, #43), and the workflow section for instruction files (#45). G merged (#47): the plan is complete. Updated 2026-11-30.
 - **Next action:** review and merge G. Deferred review findings: #40 (planning), #41 (review). Module specs: [design.md](design.md). Resume by reading both files.
 - **Waiting on:** nothing.
 
@@ -64,7 +64,7 @@ D-18 in full:
 | D | `adversarial-reviewer`; `pr-review` and `fix-pr-review` read `review-peers` / `review-rules`; reviewer CLI details leave `claude/CLAUDE.md` | A | merged (#38) |
 | E | `plan-feature`, `plan-implementation`, `pseudocode` on #25's branch; `write-a-prd` / `prd-to-issues` use `publish` | A | merged (#25) |
 | F | `implement` with the questions file, unit checkpoints and AFK report | D, E | merged (#43); workflow section for instruction files merged (#45) |
-| G | Retire overlapping skills, sizing router (shipped in #45 as `claude/devkit-workflow.md`), `pr-review` intent and docs-drift checks, `/sync-skills` | all | in review (#47) |
+| G | Retire overlapping skills, sizing router (shipped in #45 as `claude/devkit-workflow.md`), `pr-review` intent and docs-drift checks, `/sync-skills` | all | merged (#47) |
 
 ## §0.5 Roadmap
 
