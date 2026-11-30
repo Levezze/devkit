@@ -321,12 +321,12 @@ A link no rule matches stays in `links.local.md`, and the planner asks: commit i
 
 Setting `tracking` to GitHub as project management (an issue per slice on a project board) turns on Matt Pocock's GitHub flow. Two skills from [Matt Pocock's skills collection](https://github.com/mattpocock/skills) belong to it:
 
-- `/triage`, vendored unchanged: moves issues and external PRs through triage labels (`needs-triage`, `ready-for-agent`, …) and writes agent-ready briefs. It expects the label mapping that his `/setup-matt-pocock-skills` writes; with any other `tracking` value you won't need it.
+- `/triage`, adapted from Matt Pocock's: moves issues and external PRs through triage labels (`needs-triage`, `ready-for-agent`, …) and writes agent-ready briefs. devkit's changes: when it grills a request without a Skill tool, it reads `grilling` and `domain-modeling` from devkit's `skills/` directory, and it updates the glossary in `GLOSSARY.md` (or a legacy `CONTEXT.md`). It expects the label mapping that his `/setup-matt-pocock-skills` writes; with any other `tracking` value you won't need it.
 - `wayfinder`, not vendored: Matt Pocock's skill for work too big for one session, which charts it as decision tickets on the tracker. Install it from https://github.com/mattpocock/skills. `/plan-feature`'s XL mode covers the same ground in the local plan folder.
 
 ### PR body checks
 
-`/implement` writes two things into every PR body: a **How this meets your intent** section, one line per user story the slice carries and per decision the change touches, and a `Docs:` line naming the docs it updated or saying there was no impact. `/pr-review` checks both. On a PR `/implement` opened (its body has a `Questions file:` line), a missing intent section, or one the diff or the plan contradicts, is a finding. On any PR, docs drift is a finding: the diff changes behaviour that the README, `docs/`, a skill's text or `CLAUDE.md` / `AGENTS.md` describes, and neither the diff nor the `Docs:` line covers it. A tiny fix with `Docs: no impact` and a plausible reason passes.
+`/implement` writes two things into every PR body: a **How this meets your intent** section, one line per user story the slice carries and per decision the change touches, and a `Docs:` line naming the docs it updated or saying there was no impact. `/pr-review` checks both. On a PR `/implement` opened (its body has a `Questions file:` line), a missing intent section, one that skips a story or decision, or one the diff or the plan contradicts, is a finding; a story deferred under `## Not built` may be left out. With no plan, issue or recorded request to check against, the section is reported `unverified`, which doesn't fail the review. On any PR, docs drift is a finding: the diff changes behaviour that the README, `docs/`, a skill's text or `CLAUDE.md` / `AGENTS.md` describes and leaves that text stale. The `Docs:` line covers it only by naming the doc as updated or giving a concrete reason it is out of scope; a bare `Docs: no impact` passes when no doc is stale.
 
 ### Review questions
 
@@ -469,7 +469,7 @@ Some skills were adapted from [Matt Pocock's skills collection](https://github.c
 
 - `/write-a-prd`
 - `/prd-to-issues`
-- `/triage` (vendored unchanged)
+- `/triage` (adapted: reads `grilling` and `domain-modeling` from devkit's `skills/` directory and writes `GLOSSARY.md`)
 - `/improve-codebase-architecture`
 - `/tdd`
 - `/grilling`

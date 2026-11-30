@@ -151,7 +151,7 @@ With the override, a blocker question doesn't fail the verdict. Pick the option 
    ## Synthesis notes
    ```
 
-1. **Intent sources.** Read the PR title and body, the issue it closes (`gh pr view <pr> --json number,body,closingIssuesReferences`), and the PRD the issue names. Write those bodies to `<run>/intent.md`. Then find where plans live, as the base branch says:
+1. **Intent sources.** Read the PR title and body, the issue it closes (`gh pr view <pr> --json number,body,closingIssuesReferences`), and the PRD the issue names. Write those bodies to `<run>/intent.md`. When this review runs in the conversation where the user asked for the change, and no plan or issue states the request, add a `## Request` block to `intent.md`: the user's request and their answers to `/implement`'s clarifying questions, in their own words. That gives every reviewer an independent statement to check the PR's intent section against; without it, the plan-less intent check reports `unverified`. Then find where plans live, as the base branch says:
 
    ```
    cd "$(cat "<run>/pr/WT")" && ~/.config/devkit/bin/devkit-config docs --project-ref "$(cat "<run>/pr/BASE_OID")"
@@ -354,7 +354,7 @@ Coverage:
 Intent conformance:
 - US-<n> — met | broken | not addressed | deferred (<reason>) — <evidence>
 - Unrecorded deviations: <or "none">
-- Intent section: matches | missing | contradicts <US-n or D-n> | n/a (no `Questions file:` line)
+- Intent section: matches | missing | skips <US-n or D-n> | contradicts <US-n or D-n> | unverified (no independent request) | n/a (no `Questions file:` line)
 - Docs: covered | drift: <file:line>
 
 ## Questions for the human

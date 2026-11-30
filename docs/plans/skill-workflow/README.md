@@ -42,7 +42,7 @@ Turn devkit's collected skills into one planning-to-merge workflow that captures
 | D-15 | `implement` stops at an open PR. In AFK mode it hands off to `afk-merge`; `afk-merge` and `merge-pr` print the questions file in their final report. |
 | D-16 | The agent merges PRs once reviews pass, and stops for the user on anything that needs their word. `merge-pr` merges only on a passing review whose `Reviewed head:` is the PR head and whose `Base:` matches, with every check in the PR's own check rollup green. |
 | D-17 | Links live in a per-plan link library, `<plan>/links.local.md` (never committed); committed files hold only keys (`PRD`, `S<n>`, …). The `links` config section sets `share:`/`private:` prefixes, longest prefix winning; an unmatched link is kept local and the agent asks whether to commit it, keep it, or add a rule. |
-| D-18 | Q-2's keep/retire call: `teach`, `to-questionnaire`, `wait-what` and `ask` stay, user-invoked only; `triage` stays as part of the optional Pocock GitHub tracking mode, vendored unchanged; `evaluate` and `document` retire, folded into `implement` (the PR body's intent section, the docs-impact step) and `pr-review` (which checks both). Retired skills stay as pointer stubs that are never model-invoked. |
+| D-18 | Q-2's keep/retire call: `teach`, `to-questionnaire`, `wait-what` and `ask` stay, user-invoked only; `triage` stays as part of the optional Pocock GitHub tracking mode, adapted from upstream; `evaluate` and `document` retire, folded into `implement` (the PR body's intent section, the docs-impact step) and `pr-review` (which checks both). Retired skills stay as pointer stubs that are never model-invoked. |
 
 D-18 in full:
 

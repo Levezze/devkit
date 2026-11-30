@@ -157,7 +157,10 @@ export const packages = {
 // afk-merge runs pr, merge-pr and fix-pr-review. implement hands its coding to tdd or
 // delegate-build, opens the PR with pr, hands an AFK run to afk-merge, and reads the plan layout
 // from plan-implementation, the questions format from fix-pr-review and the blocker definition
-// from adversarial-reviewer. plan-feature reads its shared procedure from plan-implementation.
+// from adversarial-reviewer. plan-implementation runs the resolver and reads write-a-prd,
+// prd-to-issues, pseudocode and setup-project; plan-feature reads its shared procedure from
+// plan-implementation and also runs grilling. A retired skill's stub names its replacements, so
+// picking the stub brings them.
 // Prerequisites are followed transitively.
 export const SETUP_PREREQUISITE_SRCS = ['bin/devkit-config.mjs', 'share/workflow-setup.md'];
 const PREREQUISITES = {
@@ -168,7 +171,13 @@ const PREREQUISITES = {
   'skills/adversarial-reviewer': ['bin/devkit-config.mjs'],
   'skills/merge-pr': ['skills/pr-review'],
   'skills/afk-merge': ['skills/pr', 'skills/merge-pr', 'skills/fix-pr-review'],
-  'skills/plan-feature': ['skills/plan-implementation'],
+  'skills/plan-implementation': ['bin/devkit-config.mjs', 'skills/write-a-prd', 'skills/prd-to-issues', 'skills/pseudocode', 'skills/setup-project'],
+  'skills/plan-feature': ['skills/plan-implementation', 'skills/grilling', 'skills/write-a-prd', 'skills/prd-to-issues'],
+  'skills/grill-me': ['skills/grilling'],
+  'skills/ubiquitous-language': ['skills/domain-modeling'],
+  'skills/review-code': ['skills/adversarial-reviewer'],
+  'skills/evaluate': ['skills/implement', 'skills/pr-review'],
+  'skills/document': ['skills/implement', 'skills/pr-review', 'skills/documentation-pass'],
   'skills/implement': ['bin/devkit-config.mjs', 'skills/tdd', 'skills/delegate-build', 'skills/pr', 'skills/afk-merge', 'skills/fix-pr-review', 'skills/git-commit', 'skills/plan-implementation', 'skills/adversarial-reviewer'],
 };
 

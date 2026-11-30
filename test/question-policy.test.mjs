@@ -262,3 +262,28 @@ test('the rubric checks the intent section of an /implement PR and docs drift, a
   assert.match(readme, /How this meets your intent/);
   assert.match(readme, /docs drift/i);
 });
+
+// Round 1 of #47's review: what "covers" means for the Docs: line, an unverified outcome when no
+// independent request exists, a skips value, and Not built stories that the intent section may omit.
+test('the Docs: line covers drift only by naming the updated doc or a concrete out-of-scope reason', () => {
+  const intent = rubric.slice(rubric.indexOf('### Intent'), rubric.indexOf('### Patch smell'));
+  assert.match(intent, /covers/);
+  assert.match(intent, /concrete reason/);
+  assert.match(intent, /bare `Docs: no impact` passes when no doc is stale/);
+  assert.match(intent, /deferred/);
+  const body = read('skills/implement/pr-body.md');
+  assert.match(body, /reason is optional when no doc is stale/);
+});
+
+test('a plan-less intent section with no independent request is unverified, not a finding', () => {
+  for (const doc of [rubric, review]) {
+    assert.match(doc, /Intent section: [^\n]*skips <US-n or D-n>/);
+    assert.match(doc, /Intent section: [^\n]*unverified \(no independent request\)/);
+  }
+  const intent = rubric.slice(rubric.indexOf('### Intent'), rubric.indexOf('### Patch smell'));
+  assert.match(intent, /unverified/);
+  assert.match(intent, /not a finding/);
+  assert.match(intent, /## Not built/);
+  const sources = review.slice(review.indexOf('1. **Intent sources.**'), review.indexOf('2. **Project rules.**'));
+  assert.match(sources, /## Request/);
+});
