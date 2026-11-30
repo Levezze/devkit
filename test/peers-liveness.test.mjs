@@ -126,6 +126,25 @@ for (const sh of shells) {
     assert.ok(!w.pwned());
   });
 
+  test(`${sh}: codex liveness counts an interrupted review as dead`, () => {
+    const w = world(sh, 'codex');
+    const check = peerBlocks('codex')[1];
+    fs.writeFileSync(w.out, `workdir: ${w.wt}\ncodex\n\nReview was interrupted. Please re-run.\ndevkit-exit: 0\n`);
+    assert.match(w.exec(check), /dead: interrupted/);
+  });
+
+  for (const name of ['codex', 'agy']) {
+    test(`${sh}: ${name} liveness counts a nonzero exit as dead, whatever the transcript says`, () => {
+      const w = world(sh, name);
+      const check = peerBlocks(name)[1];
+      const body = name === 'codex' ? `workdir: ${w.wt}\ncodex\nThe change looks fine.\n` : `Reviewed HEAD: ${HEAD}\nVerdict: PASS\n`;
+      fs.writeFileSync(w.out, `${body}devkit-exit: 0\n`);
+      assert.equal(w.exec(check), '', 'the same transcript with exit 0 is live');
+      fs.writeFileSync(w.out, `${body}devkit-exit: 1\n`);
+      assert.match(w.exec(check), /dead: devkit-exit: 1/);
+    });
+  }
+
   test(`${sh}: agy liveness reads the first Reviewed HEAD line`, () => {
     const w = world(sh, 'agy');
     const check = peerBlocks('agy')[1];
