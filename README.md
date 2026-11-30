@@ -81,7 +81,9 @@ npm install
 node install.js
 ```
 
-Without a terminal on stdin (CI, a piped run, an agent shell), every prompt takes its default and prints one line saying so: minimal mode, all environments, existing files kept, API keys skipped. `DEVKIT_AI_ONLY`, `DEVKIT_AI_ENVS` and `DEVKIT_OPUS_200K` set those answers explicitly.
+Without a terminal on stdin (CI, a piped run, an agent shell), `node install.js` writes nothing: it prints what it would install and exits 0. To install unattended, pass `--yes` or set `DEVKIT_YES=1`. Every prompt then takes its default and prints one line saying so: minimal mode, all environments, existing files kept (copied or linked), API keys skipped, and `~/.claude/settings.json` left alone by the auto-compact preference. `DEVKIT_AI_ENVS` picks the environments and `DEVKIT_OPUS_200K` applies the preference.
+
+A skipped API key leaves its `__NAME__` placeholder in the installed file (for example `~/.mcp.json`). Edit that file, or put the key in devkit's `.env` and re-run in a terminal, choosing to overwrite it.
 
 ## What Gets Installed
 
@@ -178,7 +180,8 @@ The patch is idempotent and preserves your other settings (and strips a stale
 `CLAUDE_CODE_DISABLE_1M_CONTEXT` env flag if present). Re-running the installer and
 answering no removes the key again — but only when it still equals `233000`, so a
 custom value you set yourself is never clobbered. For non-interactive installs, set
-`DEVKIT_OPUS_200K=1` (or `0`) to skip the prompt. You can also set
+`DEVKIT_OPUS_200K=1` (or `0`) to skip the prompt; left unset, a non-interactive
+install does not touch `settings.json` at all. You can also set
 `"autoCompactWindow"` by hand at any time. Restart Claude Code to apply — settings
 are read at launch.
 
@@ -226,7 +229,7 @@ Two skills write these files for you, by interview. Each shows the whole file an
 - `/setup-devkit` writes your user-level file, above all `review-peers`: which reviewer CLIs this machine has, their models, invocations and liveness checks, and how many review at each tier.
 - `/setup-project`, run inside a repo, writes either the committed `.devkit/workflow.md` or your personal `.devkit/workflow.local.md`. For the personal file it adds the marker line and lists the file in `.git/info/exclude`. It also offers to ignore the plan folder's `*.map.md` context maps.
 
-Both finish by running `devkit-config --doctor`. The installer only reminds you of them at the end; it never runs them. To write a file by hand, start from [`workflow.example.md`](workflow.example.md). Nothing in this repo holds anyone's actual workflow.
+Both finish by running `~/.config/devkit/bin/devkit-config --doctor`. The installer only reminds you of them at the end; it never runs them. To write a file by hand, start from [`workflow.example.md`](workflow.example.md). Nothing in this repo holds anyone's actual workflow.
 
 Other skills do not read the config yet: `write-a-prd` and `prd-to-issues`, for example, still create GitHub issues whatever `publish` says. Skills start honouring each section as they are migrated; the plan is in [`docs/plans/skill-workflow/`](docs/plans/skill-workflow/README.md).
 
@@ -281,7 +284,7 @@ node install.js     # AI coding config only
 
 Choose "Overwrite all remaining" if you want the installer to refresh every managed file.
 
-`git pull` alone updates skills, since they are symlinks, but a file the installer newly places (such as `~/.config/devkit/share/workflow-setup.md`, which `/setup-devkit` and `/setup-project` read) appears only after `node install.js`.
+`git pull` alone updates skills, since they are symlinks, but a file the installer newly places (such as `~/.config/devkit/share/workflow-setup.md`, which `/setup-devkit` and `/setup-project` read) appears only after `node install.js` with its skills: choose Full, or Categories with Skills selected. In Manual mode, picking either setup skill brings the resolver and that file along.
 
 ## Testing The Installer
 

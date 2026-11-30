@@ -1,8 +1,10 @@
-// A non-interactive install (CI, a piped run, an agent shell) must complete: with no
-// terminal on stdin, every installer prompt takes its default or skip value and says so,
-// instead of throwing from inquirer and leaving a half-done install behind.
+// install.js with no terminal on stdin (CI, a piped run, an agent shell).
+// - Without an opt-in (--yes or DEVKIT_YES=1) it only says what it would install.
+// - With one, every prompt takes its default or skip value and says so, and nothing that
+//   already exists at a destination is changed: not a copied file, not a linked one, not
+//   ~/.claude/settings.json through the auto-compact preference.
 // Run: node --test test/*.test.mjs
-import { test, after } from 'node:test';
+import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -11,35 +13,110 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const HOME = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'devkit-no-tty-')));
-after(() => fs.rmSync(HOME, { recursive: true, force: true }));
+const homes = [];
+afterEach(() => { while (homes.length) fs.rmSync(homes.pop(), { recursive: true, force: true }); });
 
-// Only PATH and HOME: an inherited DEVKIT_* answer would skip the prompt under test.
-function installWithoutTerminal() {
-  return spawnSync(process.execPath, [path.join(ROOT, 'install.js')], {
+function freshHome() {
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'devkit-no-tty-')));
+  homes.push(home);
+  return home;
+}
+
+function write(file, content) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, content);
+}
+
+// Only PATH, HOME and an empty env file: an inherited DEVKIT_* answer would skip the prompt
+// under test, and the repo's real .env could copy a real key into the temp HOME.
+function install(home, { args = [], env = {}, input } = {}) {
+  const r = spawnSync(process.execPath, [path.join(ROOT, 'install.js'), ...args], {
     cwd: ROOT,
-    env: { PATH: process.env.PATH, HOME },
-    stdio: ['ignore', 'pipe', 'pipe'],
+    env: { PATH: process.env.PATH, HOME: home, DEVKIT_ENV_FILE: path.join(home, 'devkit.env'), ...env },
+    input,
+    stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
     encoding: 'utf8',
     timeout: 30000,
   });
+  return { ...r, out: r.stdout + r.stderr };
 }
 
-test('install.js with no terminal completes, keeps existing files and notes each skipped prompt', () => {
-  const existing = path.join(HOME, '.claude', 'settings.json');
-  fs.mkdirSync(path.dirname(existing), { recursive: true });
-  fs.writeFileSync(existing, '{"mine": true}\n');
+// Every path under home, with what it is: a file's bytes, a link's target, or "dir".
+function snapshot(home) {
+  const seen = {};
+  const walk = dir => {
+    for (const name of fs.readdirSync(dir)) {
+      const p = path.join(dir, name);
+      const st = fs.lstatSync(p);
+      const rel = path.relative(home, p);
+      if (st.isSymbolicLink()) seen[rel] = `link -> ${fs.readlinkSync(p)}`;
+      else if (st.isDirectory()) { seen[rel] = 'dir'; walk(p); }
+      else seen[rel] = fs.readFileSync(p, 'utf8');
+    }
+  };
+  walk(home);
+  return seen;
+}
 
-  const r = installWithoutTerminal();
-  const out = r.stdout + r.stderr;
-  assert.equal(r.status, 0, out);
-  assert.doesNotMatch(out, /Error|cancelled/i, out);
-  assert.match(out, /No terminal/, 'skipped prompts are not noted');
-  assert.match(out, /Done!/, out);
+const SETTINGS = '{"autoCompactWindow": 233000, "env": {"CLAUDE_CODE_DISABLE_1M_CONTEXT": "1"}}\n';
 
-  // The pre-existing file is kept: skipping is the safe answer to "overwrite?".
-  assert.equal(fs.readFileSync(existing, 'utf8'), '{"mine": true}\n');
-  // The rest of the default (minimal) install landed.
-  assert.ok(fs.lstatSync(path.join(HOME, 'CLAUDE.md')).isSymbolicLink(), 'CLAUDE.md not linked');
-  assert.ok(fs.existsSync(path.join(HOME, '.mcp.json')), '.mcp.json not installed');
+// Something already at every kind of destination the minimal install touches.
+function seedExisting(home) {
+  write(path.join(home, '.claude', 'settings.json'), SETTINGS);            // copy mode
+  write(path.join(home, '.mcp.json'), '{"mine": "mcp"}\n');                // second copy-mode file
+  write(path.join(home, 'CLAUDE.md'), 'my own instructions\n');           // link dest: regular file
+  write(path.join(home, '.codex', 'AGENTS.md', 'keep.txt'), 'kept\n');    // link dest: directory
+  write(path.join(home, 'elsewhere.md'), 'other\n');
+  fs.mkdirSync(path.join(home, '.cursor'), { recursive: true });
+  fs.symlinkSync(path.join(home, 'elsewhere.md'), path.join(home, '.cursor', 'AGENTS.md')); // wrong symlink
+  fs.symlinkSync(path.join(home, 'missing.md'), path.join(home, '.cursor', 'CLAUDE.md'));   // dangling symlink
+}
+
+test('no terminal and no opt-in: lists what it would install, writes nothing, exits 0', () => {
+  const home = freshHome();
+  seedExisting(home);
+  const before = snapshot(home);
+  const r = install(home);
+  assert.equal(r.status, 0, r.out);
+  assert.match(r.out, /would install/i, r.out);
+  assert.match(r.out, /--yes/, r.out);
+  assert.match(r.out, /~\/CLAUDE\.md/, 'the destinations are not listed');
+  assert.deepEqual(snapshot(home), before);
+});
+
+test('no terminal with --yes: every existing destination is left exactly as it was', () => {
+  const home = freshHome();
+  seedExisting(home);
+  const before = snapshot(home);
+  const r = install(home, { args: ['--yes'] });
+  assert.equal(r.status, 0, r.out);
+  assert.doesNotMatch(r.out, /Error|cancelled/i, r.out);
+  assert.match(r.out, /No terminal/, 'skipped prompts are not noted');
+  assert.match(r.out, /Done!/, r.out);
+
+  const after = snapshot(home);
+  for (const [rel, what] of Object.entries(before)) assert.equal(after[rel], what, `${rel} changed`);
+  // Only the destination that was free is new.
+  assert.deepEqual(Object.keys(after).filter(rel => !(rel in before)).sort(), ['.gemini', '.gemini/AGENTS.md']);
+  assert.equal(fs.realpathSync(path.join(home, '.gemini', 'AGENTS.md')), fs.realpathSync(path.join(ROOT, 'claude', 'CLAUDE.md')));
+});
+
+test('piped answers never drive a prompt', () => {
+  const home = freshHome();
+  seedExisting(home);
+  const before = snapshot(home);
+  const r = install(home, { env: { DEVKIT_YES: '1' }, input: 'y\ny\ny\ny\ny\ny\n' });
+  assert.equal(r.status, 0, r.out);
+  assert.match(r.out, /No terminal/, r.out);
+  const after = snapshot(home);
+  for (const [rel, what] of Object.entries(before)) assert.equal(after[rel], what, `${rel} changed`);
+});
+
+test('a skipped API key leaves the placeholder, and the repo .env is never read', () => {
+  const home = freshHome();
+  const r = install(home, { args: ['--yes'] });
+  assert.equal(r.status, 0, r.out);
+  assert.match(fs.readFileSync(path.join(home, '.mcp.json'), 'utf8'), /__CONTEXT7_API_KEY__/);
+  assert.equal(fs.existsSync(path.join(home, 'devkit.env')), false, 'a skipped key must not write the env file');
+  assert.match(r.out, /\.mcp\.json/, 'the note does not say which file keeps the placeholder');
 });

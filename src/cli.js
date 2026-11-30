@@ -1,7 +1,7 @@
 import inquirer from 'inquirer';
 import chalk from 'chalk';
-import { aiEnvironments, packages, modes, getFilesForPackages, getAllItems } from './packages.js';
-import { installFiles, applyOpus200kPreference, currentOpus200kPreference } from './installer.js';
+import { aiEnvironments, packages, modes, getFilesForPackages, getAllItems, withSetupPrerequisites } from './packages.js';
+import { installFiles, applyOpus200kPreference, currentOpus200kPreference, isLinkedFromDevkit } from './installer.js';
 import { setupHints } from './setup-offer.js';
 import { ask } from './prompt.js';
 
@@ -143,13 +143,13 @@ async function selectItems(selectedEnvironments, aiOnly) {
 async function selectOpus200k() {
   if (process.env.DEVKIT_OPUS_200K === '1') return true;
   if (process.env.DEVKIT_OPUS_200K === '0') return false;
-  // Non-interactive (CI/headless/piped): keep the current state.
-  const current = currentOpus200kPreference();
+  // Non-interactive (CI/headless/piped): null means "leave settings.json untouched",
+  // which is not the same as re-applying the current state (that migrates old keys).
   return ask({
     type: 'confirm',
     message: 'Auto-compact Opus at ~200k tokens (sets autoCompactWindow=233000)?',
-    default: current
-  }, current, current ? 'keep it on' : 'keep it off');
+    default: currentOpus200kPreference()
+  }, null, 'leave ~/.claude/settings.json untouched');
 }
 
 // Confirm installation
@@ -161,9 +161,19 @@ async function confirmInstall(fileCount) {
   }, true, 'yes');
 }
 
+// Without a terminal nothing is written unless the run opts in, so a stray piped run can't
+// install anything by accident.
+function printDryRun(files) {
+  console.log('');
+  console.log(chalk.yellow(`No terminal: would install ${files.length} file(s):`));
+  for (const file of files) console.log(`  ${file.dest}  (${file.mode})`);
+  console.log(chalk.yellow('Nothing was written. Re-run with --yes (or DEVKIT_YES=1) to install.'));
+}
+
 // Main CLI function
-export async function runCLI() {
+export async function runCLI(argv = process.argv.slice(2)) {
   printHeader();
+  const assumeYes = argv.includes('--yes') || argv.includes('-y') || process.env.DEVKIT_YES === '1';
 
   try {
     const aiOnly = await selectScope();
@@ -202,32 +212,38 @@ export async function runCLI() {
           console.log(chalk.yellow('\nNo items selected. Exiting.'));
           return;
         }
-        filesToInstall = selectedItems;
+        filesToInstall = withSetupPrerequisites(selectedItems);
         break;
       }
     }
 
     // Opus auto-compact-at-200k preference — only relevant when Claude settings.json is installed
     const claudeSettingsInstalled = filesToInstall.some(file => file.dest === '~/.claude/settings.json');
-    const opus200k = claudeSettingsInstalled ? await selectOpus200k() : false;
+    const opus200k = claudeSettingsInstalled ? await selectOpus200k() : null;
 
     // Show summary
     console.log('');
     console.log(chalk.cyan(`Environments: ${selectedEnvironments.map(env => aiEnvironments[env].name).join(', ')}`));
     console.log(chalk.cyan(`Files to install: ${filesToInstall.length}`));
 
+    if (process.stdin.isTTY !== true && !assumeYes) {
+      printDryRun(filesToInstall);
+      return;
+    }
+
     // Confirm
-    const confirmed = await confirmInstall(filesToInstall.length);
+    const confirmed = assumeYes || await confirmInstall(filesToInstall.length);
     if (!confirmed) {
       console.log(chalk.yellow('\nInstallation cancelled.'));
       return;
     }
 
     // Install
-    const results = await installFiles(filesToInstall);
+    await installFiles(filesToInstall);
 
-    // Apply Opus auto-compact-at-200k preference after settings.json is in place (idempotent)
-    if (claudeSettingsInstalled) {
+    // Apply Opus auto-compact-at-200k preference after settings.json is in place (idempotent).
+    // null: nobody answered, so settings.json is left exactly as it is.
+    if (opus200k !== null) {
       const result = applyOpus200kPreference(opus200k);
       if (result.changed) {
         console.log(chalk.green(opus200k
@@ -239,7 +255,7 @@ export async function runCLI() {
     }
 
     // The setup skills run inside an agent, so the installer only says what to type.
-    const hints = setupHints({ installedFiles: filesToInstall, results });
+    const hints = setupHints({ installedFiles: filesToInstall, isAvailable: isLinkedFromDevkit });
     if (hints.length) {
       console.log('');
       for (const line of hints) console.log(chalk.cyan(`  ${line}`));

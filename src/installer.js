@@ -94,9 +94,15 @@ export function applyOpus200kPreference(enabled) {
   return { changed, reason: changed ? 'written' : 'already' };
 }
 
+// The devkit checkout's .env holds API keys between runs. DEVKIT_ENV_FILE points elsewhere,
+// so a test never reads or writes a real key.
+function envFilePath() {
+  return process.env.DEVKIT_ENV_FILE || path.join(ROOT_DIR, '.env');
+}
+
 // Load .env file into a key-value map
 function loadEnv() {
-  const envPath = path.join(ROOT_DIR, '.env');
+  const envPath = envFilePath();
   const vars = {};
   try {
     const content = fs.readFileSync(envPath, 'utf-8');
@@ -115,20 +121,21 @@ function loadEnv() {
 
 // Save resolved vars back to .env for future runs
 function saveEnv(vars) {
-  const envPath = path.join(ROOT_DIR, '.env');
+  const envPath = envFilePath();
   const lines = Object.entries(vars).map(([k, v]) => `${k}=${v}`);
   fs.writeFileSync(envPath, lines.join('\n') + '\n', 'utf-8');
 }
 
-// Scan source files for __PLACEHOLDER__ tokens, return unique keys
+// Scan source files for __PLACEHOLDER__ tokens: key -> destinations that carry it
 function findPlaceholders(files) {
-  const keys = new Set();
+  const keys = new Map();
   for (const file of files) {
     const srcPath = path.join(ROOT_DIR, file.src);
     try {
       const content = fs.readFileSync(srcPath, 'utf-8');
       for (const match of content.matchAll(/__([A-Z0-9_]+)__/g)) {
-        keys.add(match[1]);
+        if (!keys.has(match[1])) keys.set(match[1], new Set());
+        keys.get(match[1]).add(file.dest);
       }
     } catch { /* skip missing files */ }
   }
@@ -141,7 +148,7 @@ async function resolveApiKeys(files) {
   const needed = findPlaceholders(files);
   let changed = false;
 
-  for (const key of needed) {
+  for (const [key, dests] of needed) {
     if (envVars[key]) continue;
 
     const info = API_KEYS[key];
@@ -156,7 +163,7 @@ async function resolveApiKeys(files) {
     const value = await ask({
       type: 'input',
       message: `Enter your ${label} (or press Enter to skip):`,
-    }, '', `skipped; set ${key} in .env and re-run to fill it in`);
+    }, '', `skipped; ${[...dests].join(', ')} keeps the __${key}__ placeholder. To fill it in later, edit that file, or put ${key} in devkit's .env and re-run in a terminal, choosing to overwrite it`);
 
     if (value.trim()) {
       envVars[key] = value.trim();
@@ -214,6 +221,12 @@ function isCorrectSymlink(destPath, expectedTarget) {
   } catch {
     return false;
   }
+}
+
+// Is this item's destination a symlink back into devkit? After an install, that is the test
+// for "this skill is usable": a kept conflicting destination is not.
+export function isLinkedFromDevkit(file) {
+  return isCorrectSymlink(expandPath(file.dest), path.join(ROOT_DIR, file.src));
 }
 
 // Prompt for overwrite handling
