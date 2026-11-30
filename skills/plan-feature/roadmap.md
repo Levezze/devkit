@@ -36,7 +36,7 @@ Some work is in scope but must not be built before a date: a contract that isn't
 |---|---|---|
 | S4 | 2027-02-01 | partner API goes live then |
 
-- The heading and table shape are fixed, because `implement` reads them mechanically: it treats every row whose *Not before* date is after today as frozen, and never builds it.
+- The heading and table shape are fixed, because `implement` reads them mechanically. What frozen means is stated once, in the README's §0.4 (from `plan-implementation/templates/README.md`).
 - A frozen ID still sits in its bucket on the diagram; add ` · not before <date>` to its node label.
 - Ask about dates in the full grill (topic 7). A date the user gives later is a D that adds the row.
 

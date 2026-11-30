@@ -21,7 +21,7 @@ The shared files in [`shared/`](shared/) are read by `plan-feature` too, as `../
 Follow [`shared/opening.md`](shared/opening.md).
 
 - **Entered directly:** all of it. The route on the card is `plan-implementation`; if the scale answers say several slices or fog, recommend `/plan-feature` before the card instead. The plan has one slice, `S1-<slug>`: write its `slice.md` as [`../prd-to-issues/SKILL.md`](../prd-to-issues/SKILL.md) step 5 does, covering every US-id.
-- **Slice of a plan:** read README §0.1–§0.6, `prd.md` and the slice's `slice.md`. If the slice is in §0.4 Frozen scope, say so and stop unless the user lifts it (a D). Skip to the opening's §4 and write only the micro map, then the pause.
+- **Slice of a plan:** read README §0.1–§0.6, `prd.md` and the slice's `slice.md`. If the slice is in §0.4 Frozen scope, say so on the map card: it can be designed now, and §0.4 still keeps `implement` from building it early. Skip to the opening's §4 and write only the micro map, then the pause.
 
 *Ends when* in the card: `design + walkthrough written → PRD delta → views updated`.
 

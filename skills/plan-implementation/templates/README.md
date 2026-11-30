@@ -14,7 +14,14 @@
 
 ## §0.3 Roadmap
 
-<the Now / Next / Later mermaid — see plan-feature/roadmap.md; a single-slice plan has one Now node>
+<the Now / Next / Later mermaid, slices as nodes, blocking as arrows. A single-slice plan has one node:>
+
+```mermaid
+flowchart TD
+  subgraph now["Now · due <YYYY-MM-DD | no date>"]
+    S1["S1 <name>"]
+  end
+```
 
 | Slice | Bucket | Stories | Blocked by | Status | View |
 |---|---|---|---|---|---|
@@ -24,7 +31,7 @@ Status is one of: `planned` · `designed` · `in progress` · `done` · `dropped
 
 ## §0.4 Frozen scope
 
-In scope, but not to be built before the date. `implement` reads this table and skips every row whose date is in the future. A row leaves the table only by a D.
+In scope, but not to be built before its date. `implement` treats every row whose *Not before* date is after today as frozen and does not build it; once the date has passed, the row no longer blocks the build. Designing a frozen slice is allowed. A row is added or removed only by a D.
 
 | ID | Not before | Why |
 |---|---|---|
