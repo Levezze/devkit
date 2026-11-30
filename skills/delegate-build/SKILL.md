@@ -47,6 +47,10 @@ The test: **if writing the spec costs as much as writing the code, don't delegat
   exists, Claude Code needs a restart to load it; if the file is missing too, the user needs devkit's
   `agents` package, which ships separately from `skills`. Either way, tell the user, or implement
   directly without delegating.
+- **The working tree is clean** (`git status --porcelain` prints nothing), on a feature branch or
+  in a worktree of its own. Then every later change is yours or a coder's, which is what makes the
+  snapshots below attributable. If the tree is dirty, ask the user to commit or move that work
+  first; never stage, stash or commit it for them.
 
 ## Step 1 — Plan gate (blocking; you, at high effort)
 
@@ -114,18 +118,22 @@ Split the work, then let the **dependency structure** pick the cadence:
 **Never fire-all-then-review-once for dependent work** — a wrong turn in chunk 1 silently poisons
 chunks 2..N before you look.
 
-Before each delegation, checkpoint the chunk's files in git's index, so the coder's changes are
-exactly the unstaged diff on top of them:
+Before each delegation, snapshot every file that differs from `HEAD` (your `--tdd` tests, earlier
+accepted chunks). The snapshot lives outside git, so it touches neither the index nor the history,
+and nothing the coder does can change it:
 
 ```bash
-git add -- <the chunk's listed paths that exist now, plus its --tdd test files>   # skip if none exist
-git status --porcelain -uall                            # note it, to spot new paths later
+snap="$(mktemp -d)"   # once per run: owner-only. Write its path at the top of the spec file.
+git status --porcelain -uall > "$snap/chunk<N>.status"
+git ls-files -z -m -o --exclude-standard \
+  | xargs -0 sh -c 'for p; do [ -e "$p" ] && printf "%s\0" "$p"; done' _ \
+  | tar --null -cf "$snap/chunk<N>.tar" -T -
+mkdir "$snap/chunk<N>" && tar -xf "$snap/chunk<N>.tar" -C "$snap/chunk<N>"
 ```
 
-The index holds the contents, including your own uncommitted edits and `--tdd` tests, so a file
-that was already modified still has a baseline. Listed paths that don't exist yet are the ones the
-coder creates; they show up as untracked. For a parallel fan-out, checkpoint every chunk's paths
-once, before spawning. Delegate by spawning the coder
+A file's baseline is its copy in `$snap/chunk<N>/` if it has one, otherwise `HEAD`. The pipeline
+works with nothing dirty and skips deleted paths. For a parallel fan-out, take one snapshot before
+spawning. Delegate by spawning the coder
 with the spec file path, the mode, the chunk, and the verification decision:
 
 > Implement chunk N of the spec at `/tmp/delegate-<slug>.md`, `<--tdd | --spec>` mode. Follow the
@@ -149,8 +157,9 @@ For each returned chunk, check the diff against the spec:
   hardcoded expected outputs, special-cased test inputs, `try/catch` that swallows, or a silenced/
   loosened assertion. A green suite is necessary, not sufficient — your own project rules ("never
   patch a test to pass", "green after a destructive refactor is suspicious") apply doubly here.
-- **`--tdd`: the tests are untouched.** `git diff -- <the chunk's test files>` must be empty; any
-  change there is a contract breach, so restore it and treat the chunk as failed.
+- **`--tdd`: the tests are untouched.** Each test file must match its baseline
+  (`diff -r "$snap/chunk<N>/<test path>" <test path>`). Any change is a contract breach: restore
+  the baseline copy and treat the chunk as failed.
 - Run the chunk's verification command yourself. Don't trust the coder's report that it passed — confirm.
   Use the chunk's targeted command: in sequential `--tdd` later chunks' tests don't exist yet, and
   the full-suite command is the final gate in Step 5.
@@ -161,24 +170,20 @@ coder (it keeps its context) rather than spawning a new one.
 
 - **Two failed fixups on one chunk → take it over yourself.** More review rounds cost more than the
   delegation saved.
-- **The coder stopped early** (a spec gap, or it ran out of turns without a report): read
-  `git diff -- <chunk paths>` and the untracked files on the chunk's list. Keep the edits that match
-  the spec. Restore the rest from the checkpoint with `git restore -- <path>` (it restores the
-  index copy, so your earlier work survives), and delete created files that don't match. Then fix
-  the spec and re-delegate only the remainder.
-- **Paths outside the chunk's list changed.** git shows that a path changed, not who changed it: it
-  may be the coder, a sibling coder, or the user. Revert only what you can confirm is this coder's
-  (its report or transcript names the edit). Report the rest to the user and leave it alone.
-
-When you accept a sequential chunk, `git add` its paths, which moves the checkpoint forward for the
-next chunk.
+- **The coder stopped early** (a spec gap, or it ran out of turns without a report): diff each
+  changed file against its baseline. Keep the edits that match the spec, and revert rejected hunks
+  by editing them out. Copy the whole baseline back only when every change in that file goes.
+  Delete created files that don't match. Then fix the spec and re-delegate only the remainder.
+- **Paths outside the chunk's list changed** (compare `git status --porcelain -uall` with the saved
+  status). git shows that a path changed, not who changed it: it may be this coder, a sibling, or
+  the user. Revert only what you can attribute to this coder (its report or transcript names the
+  edit), and report the rest to the user.
 
 ## Step 5 — Finish
 
 Once chunks pass review, run the full gates yourself: the spec's verification command, then the
 project's build and full test/e2e per its rules. Only when all are green, commit via the
-`git-commit` skill / `git-master` (the coder never commits). The index was only a checkpoint:
-check `git diff --cached --stat` before committing, and commit only the spec's files.
+`git-commit` skill / `git-master` (the coder never commits). Then delete the snapshot directory.
 
 ## Anti-patterns
 
