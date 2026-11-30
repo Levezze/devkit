@@ -34,51 +34,31 @@ function markerOf(line) {
   return m;
 }
 // A fenced code block opens with three or more backticks or tildes, indented at most three
-// spaces, and closes on a line of the same character at least as long. Markers inside are text.
-// The fence may open on a list item's own line (`- ```sh`, `10. ```sh`, `- 1) ~~~`); its closing
-// line then sits at the item's content column, so it may be indented (tabs included) up to that
-// column plus three. A non-blank line indented less than that column ends the item, and the fence
-// with it, so a column-0 marker is never inside a list item's fence, and an appended section ends
-// one left open. A blank line is empty or holds only spaces and tabs; any other character, a
-// nonbreaking space included, is text. Trailing CRs are not part of a line: a lone CR kept before
-// an appended CRLF leaves `\r\r\n`, and the line before it must still read as a marker or a
-// closing fence.
+// spaces past its container, and closes on a line of the same character at least as long. Markers
+// inside are text. A fence inside a list item, or opened on the item's own line (`- ```sh`,
+// `10. ```sh`, `- 1) ~~~`), belongs to the item: its closing line sits at the item's content
+// column, so it may be indented (tabs included) up to that column plus three, and a non-blank line
+// indented less than that column ends the item, and the fence with it. So a column-0 marker is
+// never inside a list item's fence, and an appended section ends one left open. A blank line is
+// empty or holds only spaces and tabs; any other character, a nonbreaking space included, is
+// text. Trailing CRs are not part of a line: a lone CR kept before an appended CRLF leaves
+// `\r\r\n`, and the line before it must still read as a marker or a closing fence.
 const FENCE_LINE = /^([ \t]*)(`{3,}|~{3,})(.*)$/;
 const LIST_MARKER = /(?:[-+*]|(\d{1,9})[.)])/y;
+const ITEM_AT = /(?:[-+*]|(\d{1,9})[.)])(?=[ \t]|$)/y;
 const FENCE_RUN = /(`{3,}|~{3,})(.*)$/y;
 const FENCE_CLOSE = /^([ \t]*)(`{3,}|~{3,})[ \t]*$/;
-const ITEM = /^( {0,3})(?:[-+*]|(\d{1,9})[.)])(?=[ \t]|$)/;
 const HEADING = /^ {0,3}#{1,6}(?:[ \t]|$)/;
 const SETEXT = /^ {0,3}(?:=+|-+)[ \t]*$/;
 const QUOTE = /^ {0,3}> ?/;
 const HTML_COMMENT = /^ {0,3}<!--/;
 const BLANK = /^[ \t]*$/;
+const LEAD = /^[ \t]*/;
+const TRAIL = /[ \t]*$/y;
 const BOM = '﻿';
 
 // A backtick fence's info string has no backticks; with one, the line is inline code.
 const fenceOf = (chars, info, indent) => (chars[0] === '`' && info.includes('`') ? null : { chars, indent });
-
-// The fence a list item's line opens, or null. Read left to right, one list marker at a time, so
-// the time is linear in the line. Each marker is followed by one to four columns of spaces or
-// tabs (five or more start indented code); the fence's column is the item's content column.
-function itemFence(line) {
-  let pos = 0;
-  while (pos < 3 && line[pos] === ' ') pos++;
-  let col = pos;
-  for (;;) {
-    LIST_MARKER.lastIndex = pos;
-    if (!LIST_MARKER.exec(line)) return null;
-    col += LIST_MARKER.lastIndex - pos;
-    pos = LIST_MARKER.lastIndex;
-    let gap = 0;
-    for (; line[pos] === ' ' || line[pos] === '\t'; pos++) gap += line[pos] === ' ' ? 1 : 4 - ((col + gap) % 4);
-    if (gap < 1 || gap > 4) return null;
-    col += gap;
-    FENCE_RUN.lastIndex = pos;
-    const run = FENCE_RUN.exec(line);
-    if (run) return fenceOf(run[1], run[2], col);
-  }
-}
 
 // Every line with its start offset and the offset just past its newline.
 function lines(text) {
@@ -109,42 +89,154 @@ function isBreak(line) {
   return indentOf(line) <= 3 && /^(?:-{3,}|\*{3,}|_{3,})$/.test(line.replace(/[ \t]/g, ''));
 }
 
-// Whether a quote line holds paragraph text, not a fence, heading or break of its own.
-function quotedText(line) {
-  const rest = line.replace(QUOTE, '');
-  return !BLANK.test(rest) && !HEADING.test(rest) && !isBreak(rest) && !(FENCE_LINE.test(rest) && indentOf(rest) <= 3);
+// The fence a line's own text opens, indented at most three, or null.
+function fenceAt(s) {
+  const f = FENCE_LINE.exec(s);
+  return f && indentOf(f[1]) <= 3 ? fenceOf(f[2], f[3], 0) : null;
 }
 
-// A list item's line: whether it is ordered and not 1, whether it is empty, and its content column
-// (the marker's end plus the one to four spaces after it, or plus one when five or more follow,
-// or nothing does).
-function listItem(line) {
-  const m = ITEM.exec(line);
-  if (!m) return null;
-  const end = m[0].length;
-  const rest = line.slice(end);
-  const empty = BLANK.test(rest);
-  const gap = indentOf(rest, end);
-  return { notOne: m[2] !== undefined && Number(m[2]) !== 1, empty, col: end + (empty || gap > 4 ? 1 : gap) };
+// The list item a line starts at column `indent` (its leading whitespace), or null: whether it is
+// ordered and not 1, whether it is empty, and the content columns of it and of any item nested on
+// the same line (`- 1. x`), each the marker's end plus the one to four columns after it, or plus
+// one when five or more follow, or nothing does. Read left to right, so linear in the line.
+function listItem(line, indent) {
+  let pos = LEAD.exec(line)[0].length;
+  let col = indent;
+  const cols = [];
+  let first = null;
+  let empty = false;
+  for (;;) {
+    ITEM_AT.lastIndex = pos;
+    const m = ITEM_AT.exec(line);
+    if (!m) break;
+    first ??= m;
+    pos += m[0].length;
+    const end = col + m[0].length;
+    TRAIL.lastIndex = pos;
+    empty = TRAIL.test(line);
+    let gap = 0;
+    for (; line[pos] === ' ' || line[pos] === '\t'; pos++) gap += line[pos] === ' ' ? 1 : 4 - ((end + gap) % 4);
+    col = end + (empty || gap > 4 ? 1 : gap);
+    cols.push(col);
+    if (empty || gap > 4) break;
+  }
+  if (!first) return null;
+  return { notOne: first[1] !== undefined && Number(first[1]) !== 1, empty: cols.length === 1 && empty, innerEmpty: empty, cols };
+}
+
+// The fence a list item's line opens, or null. Read left to right, one list marker at a time, so
+// the time is linear in the line. Each marker is followed by one to four columns of spaces or
+// tabs (five or more start indented code); the fence's column is the item's content column.
+function itemFence(line, indent) {
+  let pos = LEAD.exec(line)[0].length;
+  let col = indent;
+  for (;;) {
+    LIST_MARKER.lastIndex = pos;
+    if (!LIST_MARKER.exec(line)) return null;
+    col += LIST_MARKER.lastIndex - pos;
+    pos = LIST_MARKER.lastIndex;
+    let gap = 0;
+    for (; line[pos] === ' ' || line[pos] === '\t'; pos++) gap += line[pos] === ' ' ? 1 : 4 - ((col + gap) % 4);
+    if (gap < 1 || gap > 4) return null;
+    col += gap;
+    FENCE_RUN.lastIndex = pos;
+    const run = FENCE_RUN.exec(line);
+    if (run) return fenceOf(run[1], run[2], col);
+  }
+}
+
+// A quote line's text past every `>`, and how many it had.
+function quoteBody(line) {
+  let s = line;
+  let depth = 0;
+  for (; QUOTE.test(s); depth++) s = s.replace(QUOTE, '');
+  return { body: s, depth };
+}
+
+// Whether text (its leading whitespace removed) starts a block that ends an open paragraph: a
+// heading, break, fence, comment, quote, or a list item. In the paragraph's own container
+// (`inside`), only a bullet or 1. with text does; outside it, the paragraph continues only lazily,
+// and any item starts a list.
+function interrupts(s, inside) {
+  if (HEADING.test(s) || isBreak(s) || HTML_COMMENT.test(s) || fenceAt(s) || s.startsWith('>')) return true;
+  const item = listItem(s, 0);
+  return item !== null && (!inside || (!item.empty && !item.notOne));
+}
+
+// What a line that starts a block holds once its quote and list markers are read past: whether
+// it is paragraph text, how many quotes it sits in, the content column of the list item it sits in
+// inside the innermost quote (counted from that quote's text), and the fence it opens inside a
+// quote, if any (a heading, break, fence, comment, empty item or indented code is no paragraph text).
+function textOf(line) {
+  let s = line.replace(LEAD, '');
+  let depth = 0;
+  let col = 0;
+  let item = null;
+  const done = (text, fence = null) => ({ text, depth, item, fence: depth > 0 ? fence : null });
+  for (;;) {
+    const fence = fenceAt(s);
+    if (fence) return done(false, fence.chars);
+    if (BLANK.test(s) || HEADING.test(s) || isBreak(s) || HTML_COMMENT.test(s)) return done(false);
+    const quote = s[0] === '>';
+    let width;
+    if (quote) {
+      width = s[1] === ' ' ? 2 : 1;
+      depth += 1;
+    } else {
+      ITEM_AT.lastIndex = 0;
+      const m = ITEM_AT.exec(s);
+      if (!m) return done(true);
+      width = m[0].length;
+    }
+    const rest = s.slice(width);
+    const gap = indentOf(rest, width);
+    if ((!quote && BLANK.test(rest)) || gap > (quote ? 3 : 4)) return done(false);
+    if (quote) {
+      col = gap;
+      item = null;
+    } else {
+      item = col + width + gap;
+      col = item;
+    }
+    s = rest.replace(LEAD, '');
+  }
 }
 
 // The marker lines outside code fences, and the top-level fence still open at the end of the
 // text, if any. A byte order mark is not part of the first line: it is skipped for matching, and
 // a marker on that line starts after it, so a change to the section keeps it.
 //
-// Lists are followed as far as fences need: the content columns of the open list items, and
-// whether the open paragraph sits at the top level or inside an item or quote. A line that would
-// continue a paragraph (one at the top level, or in the item the line stays in) cannot start an
-// ordered item other than 1, or an empty item: it is that paragraph's text. After a paragraph in
-// an item the line has left, or in a quote, it starts a new list. A line that starts no block
-// continues the open paragraph, even dedented (a lazy line), and keeps its items open; any other
-// line indented less than an item's content column closes that item.
+// Lists and quotes are followed as far as fences need, after CommonMark: the content columns of
+// the open list items, and where the open paragraph sits: at the top level, in an item, or in a
+// quote. A line that would continue a paragraph (one at the top level, or in the item the line
+// stays in) cannot start an ordered item other than 1, or an empty item: it is that paragraph's
+// text. After a paragraph the line has left, such as one in a quote or an item it is dedented
+// from, it starts a new list. A line that starts no block continues the open paragraph, even
+// dedented (a lazy line), and keeps its items open; any other line indented less than an item's
+// content column closes that item. A line is read relative to the innermost item it is indented
+// into, so a heading or fence there counts as one.
 function scan(text) {
   const found = [];
   let fence = null;
+  let quoted = null;
+  let quoteAt = 0;
+  let quoteDepth = 0;
+  let quoteItem = null;
   let paragraph = null;
   let emptyItem = false;
   const items = [];
+  // The content column of the innermost open item a line indented `indent` sits in, or 0. The
+  // columns increase inward, so a binary search finds it.
+  const containerOf = indent => {
+    let lo = 0;
+    let hi = items.length - 1;
+    let col = 0;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (items[mid] <= indent) { col = items[mid]; lo = mid + 1; } else hi = mid - 1;
+    }
+    return col;
+  };
   for (const l of lines(text)) {
     const skip = l.start === 0 && l.line.startsWith(BOM) ? BOM.length : 0;
     const raw = l.line.slice(skip);
@@ -165,28 +257,51 @@ function scan(text) {
     }
     if (blank) {
       paragraph = null;
+      quoted = null;
       continue;
     }
+    // Inside a quote: a fence opened there holds its lines until it closes, and a paragraph
+    // there takes every line that starts no block. A line continues the quote only from the
+    // container the quote opened in. A line outside the quote ends a fence in it, since code has
+    // no lazy lines.
+    if ((quoted !== null || paragraph === 'quote') && indent - quoteAt <= 3 && containerOf(indent) === quoteAt && line.replace(LEAD, '').startsWith('>')) {
+      const { body, depth } = quoteBody(line.replace(LEAD, ''));
+      if (quoted !== null) {
+        // A fence opened in a list item inside the quote ends with the item: on a line with text
+        // left of the item's content column. That line is then read like any other.
+        if (quoteItem === null || BLANK.test(body) || indentOf(body) >= quoteItem) {
+          const close = FENCE_CLOSE.exec(body);
+          if (close && indentOf(close[1]) <= 3 && close[2][0] === quoted[0] && close[2].length >= quoted.length) quoted = null;
+          continue;
+        }
+      } else {
+        // The paragraph's own container: its quote, and the list item in that quote, if any.
+        const inside = depth >= quoteDepth && (quoteItem === null || indentOf(body) >= quoteItem);
+        if (inside && SETEXT.test(body)) {
+          paragraph = null;
+          continue;
+        }
+        if (!BLANK.test(body) && (indentOf(body) >= 4 || !interrupts(body.replace(LEAD, ''), inside))) continue;
+      }
+    }
+    quoted = null;
+    const base = containerOf(indent);
+    const body = indent - base <= 3 ? line.replace(LEAD, '') : null;
     const innermost = items.length ? items[items.length - 1] : 0;
-    const continues = paragraph === 'top' || (paragraph === 'inner' && items.length > 0 && indent >= innermost);
-    if (continues && SETEXT.test(line)) {
+    const continues = paragraph === 'top' || (paragraph === 'item' && items.length > 0 && indent >= innermost);
+    if (continues && body !== null && SETEXT.test(body)) {
       paragraph = null;
       continue;
     }
-    const brk = isBreak(line);
-    const item = brk ? null : listItem(line);
+    const brk = body !== null && isBreak(body);
+    const item = body === null || brk ? null : listItem(line, indent);
     const starts = item !== null && (!continues || !(item.empty || item.notOne));
-    // A fence line belongs to the innermost item it is indented into, and to the top level
-    // without one: indented up to three past that column, it opens a fence that item ends.
-    const fenceLine = FENCE_LINE.exec(line);
-    let base = 0;
-    if (fenceLine) for (let i = items.length - 1; i >= 0; i--) if (items[i] <= indent) { base = items[i]; break; }
-    const own = fenceLine && indent - base <= 3 ? fenceOf(fenceLine[2], fenceLine[3], base) : null;
-    const block = starts || brk || own || HEADING.test(line) || QUOTE.test(line) || HTML_COMMENT.test(line);
+    const own = body === null ? null : fenceAt(body);
+    const block = starts || brk || own || (body !== null && (HEADING.test(body) || body.startsWith('>') || HTML_COMMENT.test(body)));
     if (paragraph !== null && !block) continue;
     while (items.length && items[items.length - 1] > indent) items.pop();
-    if (starts) items.push(item.col);
-    const open = own ?? (starts ? itemFence(line) : null);
+    if (starts) items.push(...item.cols);
+    const open = own ? { chars: own.chars, indent: base } : starts ? itemFence(line, indent) : null;
     if (open) {
       fence = open;
       paragraph = null;
@@ -194,11 +309,17 @@ function scan(text) {
     }
     const m = markerOf(line);
     if (m) found.push({ start: l.start + skip, end: l.end, kind: m[1], id: m[2] });
-    const inside = items.length ? items[items.length - 1] : 0;
-    emptyItem = starts && item.empty;
-    if (brk || HEADING.test(line) || HTML_COMMENT.test(line) || emptyItem || (!starts && indent >= inside + 4)) paragraph = null;
-    else if (QUOTE.test(line)) paragraph = quotedText(line) ? 'inner' : null;
-    else paragraph = starts || items.length ? 'inner' : 'top';
+    emptyItem = starts && item.innerEmpty;
+    const held = body === null ? null : textOf(line);
+    // A quote opened on an item's line sits in that item.
+    if (held && held.depth > 0) {
+      quoteAt = starts ? items[items.length - 1] : base;
+      quoteDepth = held.depth;
+      quoteItem = held.item;
+    }
+    quoted = held?.fence ?? null;
+    if (!held?.text) paragraph = null;
+    else paragraph = held.depth > 0 ? 'quote' : starts || items.length ? 'item' : 'top';
   }
   return { markers: found, openFence: fence && fence.indent === 0 ? fence.chars : null };
 }

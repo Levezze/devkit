@@ -1079,3 +1079,18 @@ test('a fence inside a list item ends with the item, so a column-0 fence after i
   keepsExample(`1.\n\n   \`\`\`\n${EXAMPLE}   \`\`\`\n`, 'an empty item then a blank line ends the item');
   keepsExample(`> \`\`\`\n\u00a0\n-\n  \`\`\`\n${EXAMPLE}  \`\`\`\n`, 'a quoted fence is no paragraph');
 });
+
+test('a block opened inside a list item or quote is no paragraph, so the line after it starts one', () => {
+  const tail = `2. ~~~\n   \`\`\`\n${EXAMPLE}   \`\`\`\n`;
+  for (const lead of [
+    '- # h\nlazy\n',
+    '- <!-- c -->\nlazy\n',
+    '- ***\nlazy\n',
+    '10. a\n\n    # h\nlazy\n',
+    '> 1.\npara\n',
+    '> ```\n> q\npara\n',
+    '> - a\n> 2. ~~~\npara\n',
+  ]) keepsExample(lead + tail, JSON.stringify(lead));
+  keepsExample(`- > \`\`\`\n   > q\npara\n  ~~~\n${tail}  ~~~\n`, 'a quoted fence in a list item');
+  keepsExample(`> 2. ~~~\n> q\n\u00a0\n2. ~~~\n   \`\`\`\n\`\`\`\n${EXAMPLE}\`\`\`\n`, 'a fence in a quoted item ends with the item');
+});
