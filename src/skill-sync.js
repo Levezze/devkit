@@ -36,6 +36,17 @@ function isUserSkillName(name) {
 
 const REPLICATE_FILE = 'sync-skills.replicate';
 
+// A replicate entry is joined onto ~/.claude/skills and every target skills dir, so it must be
+// exactly one path component: non-empty, no separator of either platform (`/` or `\`), no NUL,
+// and no leading dot (which also excludes `.` and `..`). Anything else could address a path
+// outside the skills directories.
+export function isBareSkillName(name) {
+  return typeof name === 'string'
+    && name.length > 0
+    && !name.startsWith('.')
+    && !/[/\\\0]/.test(name);
+}
+
 // Read an optional, per-user list file (one entry per line; blank lines and `#` comments,
 // whole-line or trailing, are stripped). These files are gitignored — contents are
 // user-specific and must never reach the public repo; only the matching `.example` is
@@ -420,15 +431,22 @@ export function syncInstalledSkillLinks({
   forceRelinkTargets = [],
   plannedRepoSkills = [],
   ignoredSkills = [],
+  // Skills this pass must neither link nor report, because a caller already reported them
+  // (syncAllSkills passes replicate/devkit ownership conflicts here).
+  excludedSkills = [],
 } = {}) {
   const result = {
     fixed: [],
     current: [],
     bigGaps: [],
   };
+  const excludedSet = new Set(excludedSkills);
   const repoSkills = new Set(discoverSkills(rootDir));
   for (const skillName of plannedRepoSkills) {
     repoSkills.add(skillName);
+  }
+  for (const skillName of excludedSet) {
+    repoSkills.delete(skillName);
   }
   const forceRelinkSet = new Set(forceRelinkSkills);
   const forceRelinkTargetSet = new Set(forceRelinkTargets);
@@ -533,6 +551,7 @@ export function syncInstalledSkillLinks({
 
     for (const skillName of installed) {
       if (repoSkills.has(skillName)) continue;
+      if (excludedSet.has(skillName)) continue;
       if (ignoredSet.has(skillName) || ignoredSet.has(`${environment}/${skillName}`)) continue;
       result.bigGaps.push({
         environment,
@@ -545,10 +564,63 @@ export function syncInstalledSkillLinks({
   return result;
 }
 
+// Split raw replicate-list entries into unique valid names and one error per unique invalid
+// entry. Deduping here keeps a dry run's plan identical to what apply does: without it the
+// second copy of a name would re-report every link the first copy only planned.
+function partitionReplicateList(entries) {
+  const names = [];
+  const errors = [];
+  const seen = new Set();
+  for (const entry of entries) {
+    const key = typeof entry === 'string' ? entry : String(entry);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (isBareSkillName(entry)) {
+      names.push(entry);
+    } else {
+      errors.push({
+        skill: key,
+        message: 'invalid replicate entry: must be a single skill name (no path separators, no leading dot)',
+      });
+    }
+  }
+  return { names, errors };
+}
+
+// Classify ~/.claude/skills/<name> as an owner copy. Only a REAL directory (lstat, not a
+// symlink) holding SKILL.md qualifies. A symlinked owner could resolve through one of the very
+// targets we are about to replace — claude/x -> codex/x -> real install — and repointing
+// codex/x at claude/x would then close a loop and break the skill in both environments.
+function inspectOwnerCopy(ownerPath) {
+  let stat;
+  try {
+    stat = fs.lstatSync(ownerPath);
+  } catch (error) {
+    if (error.code === 'ENOENT') return { state: 'absent' };
+    return { state: 'invalid', reason: `cannot inspect owner copy ${ownerPath}: ${error.message}` };
+  }
+  if (stat.isSymbolicLink()) {
+    return {
+      state: 'invalid',
+      reason: `owner copy ${ownerPath} is a symlink, not a real directory; replicating it could create a link cycle`,
+    };
+  }
+  if (!stat.isDirectory()) {
+    return { state: 'invalid', reason: `owner copy ${ownerPath} is not a directory` };
+  }
+  try {
+    if (!fs.statSync(path.join(ownerPath, 'SKILL.md')).isFile()) throw new Error('not a file');
+  } catch {
+    return { state: 'invalid', reason: `owner copy ${ownerPath} has no SKILL.md` };
+  }
+  return { state: 'ok' };
+}
+
 // Skills OWNED by another tool live as a real directory in the Claude Code user scope
 // (~/.claude/skills/<name>) — that tool (e.g. the `cbc` binary) installs and updates them, NOT
-// devkit. This fans the owner copy OUT to the other AI environments by symlinking
-// ~/.{codex,cursor}/skills/<name> -> ~/.claude/skills/<name>, so a skill the owner ships once is
+// devkit. This fans the owner copy OUT to every selected non-owner environment (Codex, Cursor
+// and Antigravity when all are selected, which is the CLI default) by symlinking
+// <env skills dir>/<name> -> ~/.claude/skills/<name>, so a skill the owner ships once is
 // reachable from every agent without devkit importing or owning it.
 //
 // Deliberately NARROW vs syncInstalledSkillLinks: the link target is the owner's env dir, never
@@ -556,6 +628,11 @@ export function syncInstalledSkillLinks({
 // symlink) — a real dir there is someone else's data, so it's reported as a bigGap, not clobbered.
 // If the owner copy is absent the whole entry is inert: this is what keeps devkit CBC-agnostic —
 // an empty replicate list, or a list naming skills the owning tool hasn't installed, does nothing.
+//
+// Before touching the filesystem each entry must be a bare skill name (else `errors`), must not
+// also be a devkit skill — present in devkit/skills or in `plannedRepoSkills` — (else an
+// ownership conflict: listed in `conflicts` and reported as a bigGap, linked nowhere), and must
+// have a real-directory owner copy (else a bigGap).
 //
 // V1 caveat: replicated skills get the symlink only. They do NOT get a generated Codex
 // agents/openai.yaml (syncSkillMetadata runs over devkit/skills, which these are not in), so the
@@ -566,29 +643,45 @@ export function syncReplicatedSkills({
   apply = false,
   environments = Object.keys(ENVIRONMENTS),
   replicateSkills = [],
+  plannedRepoSkills = [],
 } = {}) {
+  const { names, errors } = partitionReplicateList(replicateSkills);
   const result = {
     fixed: [],
     current: [],
     bigGaps: [],
+    errors,
+    conflicts: [],
   };
 
   const ownerParts = ENVIRONMENTS.claude;
-  // Replicate only to the SELECTED non-owner envs; the owner (claude) is the source, not a target.
+  // Replicate to every SELECTED non-owner env; the owner (claude) is the source, not a target.
   const targetEntries = selectedEnvironmentEntries(environments)
     .filter(([environment]) => environment !== 'claude');
+  const repoSkills = new Set([...discoverSkills(rootDir), ...plannedRepoSkills]);
 
-  for (const skillName of replicateSkills) {
-    if (!isUserSkillName(skillName)) {
-      result.bigGaps.push({ skill: skillName, reason: `invalid skill name: ${skillName}` });
+  for (const skillName of names) {
+    // Checked before the owner: a devkit-owned skill's ~/.claude copy is itself a symlink into
+    // devkit/skills, and the conflict is the actionable report, not "owner is a symlink".
+    if (repoSkills.has(skillName)) {
+      result.conflicts.push(skillName);
+      result.bigGaps.push({
+        skill: skillName,
+        reason: 'ownership conflict: listed in sync-skills.replicate but also a devkit skill '
+          + '(in devkit/skills or requested via --force-import); not linked in any environment '
+          + 'until it is removed from one side',
+      });
       continue;
     }
 
     const ownerPath = path.join(homeDir, ...ownerParts, skillName);
-    // exists() passes for a dangling symlink/non-dir, so gate on the SKILL.md itself: the owner
-    // copy must be a real installed skill before we point other envs at it.
-    if (!exists(path.join(ownerPath, 'SKILL.md'))) {
+    const owner = inspectOwnerCopy(ownerPath);
+    if (owner.state === 'absent') {
       result.current.push({ skill: skillName, reason: 'owner copy not installed; nothing to replicate' });
+      continue;
+    }
+    if (owner.state === 'invalid') {
+      result.bigGaps.push({ skill: skillName, reason: owner.reason });
       continue;
     }
 
@@ -650,14 +743,43 @@ export function syncReplicatedSkills({
 }
 
 export function syncAllSkills(options = {}) {
-  const imports = importExternalSkills(options);
+  const replicateSkills = options.replicateSkills ?? [];
+  const { names: replicateNames } = partitionReplicateList(replicateSkills);
+  const replicateSet = new Set(replicateNames);
+
+  // A force-import of a replicate-listed skill is an ownership conflict. Catch it BEFORE the
+  // import runs: importing copies the skill into devkit/skills on apply, which would turn a
+  // one-run conflict into a permanent one. Held-back names are handed to the replicate pass
+  // below as planned repo skills so the conflict is reported there.
+  const heldBackImports = [];
+  const forceImports = [];
+  for (const selector of options.forceImports ?? []) {
+    let skillName = null;
+    try {
+      ({ skillName } = validateSkillSelector(selector));
+    } catch {
+      // Malformed selectors pass through so importExternalSkills reports them as usual.
+    }
+    if (skillName !== null && replicateSet.has(skillName)) {
+      heldBackImports.push(skillName);
+    } else {
+      forceImports.push(selector);
+    }
+  }
+
+  const imports = importExternalSkills({ ...options, forceImports });
   const importedSkillNames = imports.imported.map(item => item.skill);
   const metadata = syncSkillMetadata(options.rootDir, { apply: options.apply });
-  const replicateSkills = options.replicateSkills ?? [];
-  const replicate = syncReplicatedSkills({ ...options, replicateSkills });
+  // Conflicts are resolved here, before either link pass writes anything.
+  const replicate = syncReplicatedSkills({
+    ...options,
+    replicateSkills,
+    plannedRepoSkills: [...heldBackImports, ...importedSkillNames],
+  });
   const links = syncInstalledSkillLinks({
     ...options,
     plannedRepoSkills: importedSkillNames,
+    excludedSkills: replicate.conflicts,
     forceRelinkSkills: [
       ...(options.forceRelinkSkills ?? []),
     ],
@@ -668,9 +790,11 @@ export function syncAllSkills(options = {}) {
     // Replicated skills are real dirs in ~/.claude and symlinks in the other envs — none live in
     // devkit/skills, so without this every replicated skill would be flagged as an "installed but
     // not in devkit" gap in every env. Acknowledge them so links treats them as known-not-owned.
+    // Only VALID names are folded in: a raw entry like `codex/foo` would otherwise act as a
+    // scoped ignore and silently hide a real gap.
     ignoredSkills: [
       ...(options.ignoredSkills ?? []),
-      ...replicateSkills,
+      ...replicateNames,
     ],
   });
   return { imports, metadata, replicate, links };

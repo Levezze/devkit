@@ -25,7 +25,8 @@ const importCount = result.imports.imported.length;
 const metadataCount = result.metadata.updated.length;
 const replicateCount = result.replicate.fixed.length;
 const linkCount = result.links.fixed.length;
-const gapCount = result.links.bigGaps.length + result.replicate.bigGaps.length + result.metadata.errors.length + result.imports.errors.length;
+const gapCount = result.links.bigGaps.length + result.replicate.bigGaps.length + result.replicate.errors.length
+  + result.metadata.errors.length + result.imports.errors.length;
 
 if (importCount > 0) {
   const verb = apply ? 'Imported' : 'Would import';
@@ -71,6 +72,14 @@ if (result.imports.errors.length > 0) {
   console.log('Import errors:');
   for (const item of result.imports.errors) {
     console.log(`- ${item.skill}: ${item.message}`);
+  }
+}
+
+if (result.replicate.errors.length > 0) {
+  console.log('');
+  console.log('Replicate list errors (sync-skills.replicate):');
+  for (const item of result.replicate.errors) {
+    console.log(`- ${JSON.stringify(item.skill)}: ${item.message}`);
   }
 }
 
