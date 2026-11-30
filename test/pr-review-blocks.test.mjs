@@ -4,11 +4,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isolatedGitEnv } from './helpers/git-env.mjs';
-import { prFixture, runScript, pwned, shells, stepBlock, setGh, upperSchemeRemote, HOSTILE_FILE } from './helpers/pr-fixture.mjs';
+import { prFixture, runScript, pwned, shells, stepBlock, setGh, upperSchemeRemote, installDevkitConfig, HOSTILE_FILE } from './helpers/pr-fixture.mjs';
 
 const review = fs.readFileSync(process.env.PR_REVIEW_SKILL || new URL('../skills/pr-review/SKILL.md', import.meta.url), 'utf8');
 
 const isolated = isolatedGitEnv('pr-review-home-');
+installDevkitConfig(isolated.home);
 const fixtures = [];
 after(() => { isolated.cleanup(); for (const f of fixtures) fs.rmSync(f.d, { recursive: true, force: true }); });
 
@@ -75,6 +76,56 @@ for (const sh of shells) {
     fs.mkdirSync(path.join(f.wt, '.devkit'));
     fs.writeFileSync(path.join(f.wt, '.devkit/workflow.local.md'), '## docs\nnone\n');
     assert.doesNotMatch(setup(f, sh, f.wt), /STOP/);
+  });
+
+  // A staged copy sits in the index, so devkit-config skips the local layer: the reviewers would
+  // read other rules than the ones on disk.
+  test(`${sh}: step 0 stops on a staged workflow.local.md the PR doesn't track`, () => {
+    const f = fixture();
+    fs.mkdirSync(path.join(f.wt, '.devkit'));
+    fs.writeFileSync(path.join(f.wt, '.devkit/workflow.local.md'), '## docs\nnone\n');
+    f.git(f.wt, 'add', '-f', '.devkit/workflow.local.md');
+    assert.match(setup(f, sh, f.wt), /STOP: local edit: .*workflow\.local\.md/);
+  });
+
+  // The policy inputs are read once; the reviewers and the hash use those same bytes.
+  test(`${sh}: step 0 saves the policy inputs once and hashes them from any directory`, () => {
+    const f = fixture();
+    assert.doesNotMatch(setup(f, sh, f.wt), /STOP/);
+    setGh(f, { body: 'Fixes the thing.\n\n- **Tier:** Standard.\n> tier: deep\n' });
+    const capture = fill(stepBlock(review, '0. **Set up.**', '1. **Intent sources.**', 1), f);
+    const out = runScript(f, sh, 'capture.sh', capture, f.d);
+    assert.doesNotMatch(out, /STOP/, out);
+    assert.equal(saved(f, 'tiers'), 'standard\ndeep\n');
+    const policy = saved(f, 'POLICY');
+    assert.match(policy, /^[0-9a-f]{40,64}\n$/);
+    runScript(f, sh, 'capture.sh', capture, f.wt);
+    assert.equal(saved(f, 'POLICY'), policy, 'the hash does not depend on the directory it runs in');
+  });
+
+  test(`${sh}: step 4 stops on a touched file whose name holds a newline, and indexes nothing for it`, () => {
+    const f = fixture();
+    assert.doesNotMatch(setup(f, sh, f.wt), /STOP/);
+    fs.writeFileSync(path.join(f.wt, 'two\nlines.txt'), 'x\n');
+    f.git(f.wt, 'add', '-A'); f.git(f.wt, 'commit', '-qm', 'nl');
+    fs.writeFileSync(path.join(f.run, 'pr/HEAD_OID'), `${f.git(f.wt, 'rev-parse', 'HEAD')}\n`);
+    fs.writeFileSync(path.join(f.run, 'pr/changed'), 'b\0two\nlines.txt\0');
+    const out = runScript(f, sh, 'files.sh', fill(stepBlock(review, '4. **Peers.**', '5. **Read the diff in full**'), f), f.wt);
+    assert.match(out, /STOP: .*newline/, out);
+    const index = fs.readFileSync(path.join(f.run, 'head/index'), 'utf8');
+    for (const line of index.split('\n').filter(Boolean)) assert.match(line, new RegExp(`^${f.run}/head/file-\\d+\t`), index);
+    assert.doesNotMatch(index, /lines\.txt/, index);
+  });
+
+  test(`${sh}: step 4 stops when a touched regular file can't be copied`, () => {
+    const f = fixture();
+    assert.doesNotMatch(setup(f, sh, f.wt), /STOP/);
+    const oid = f.git(f.wt, 'rev-parse', `${f.head}:b`);
+    const obj = path.join(f.g, '.git/objects', oid.slice(0, 2), oid.slice(2));
+    assert.ok(fs.existsSync(obj), 'the blob is a loose object');
+    fs.rmSync(obj);
+    const out = runScript(f, sh, 'files.sh', fill(stepBlock(review, '4. **Peers.**', '5. **Read the diff in full**'), f), f.wt);
+    assert.match(out, /STOP: cannot copy a touched file/, out);
   });
 
   test(`${sh}: step 0 stops when no checkout holds the PR head`, () => {
@@ -231,4 +282,23 @@ test('the plan line implement writes, under its marker, still matches step 1\'s 
   fs.writeFileSync(path.join(d, 'design.md'), `# S1\n\n${snippet[1]}`);
   const r = spawnSync('sh', ['-c', grep[0].replace('"$c"', '"$1"'), 'sh', path.join(d, 'design.md')]);
   assert.equal(r.status, 0);
+});
+
+// Steps 1 to 3 read the inputs step 0 saved; a second read could see a different PR body or base.
+test('steps 1 to 3 read the saved policy inputs, never a fresh copy', () => {
+  const steps = review.slice(review.indexOf('1. **Intent sources.**'), review.indexOf('4. **Peers.**'));
+  assert.doesNotMatch(steps, /devkit-config"? (docs|review-rules) --project-ref/);
+  assert.doesNotMatch(steps, /--json [\w,]*body/);
+  assert.match(steps, /<run>\/pr\/body/);
+  assert.match(steps, /<run>\/pr\/tiers/);
+});
+
+// The tier picker reads <run>/pr/tiers, and merge-pr must extract the same values to reach the same hash.
+test('pr-review and merge-pr extract Tier lines the same way', () => {
+  const merge = fs.readFileSync(new URL('../skills/merge-pr/SKILL.md', import.meta.url), 'utf8');
+  const extract = (doc) => doc.match(/tr -d '\\r' < "\$\w+\/body" \| (.*) > "\$\w+\/tiers"/)?.[1];
+  assert.ok(extract(review), 'pr-review extracts the Tier lines');
+  assert.equal(extract(merge), extract(review));
+  assert.match(review, /git -C "\$\(L WT\)" hash-object --stdin/);
+  assert.match(merge, /git -C "\$G" hash-object --stdin/);
 });

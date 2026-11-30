@@ -44,7 +44,7 @@ It is under `/tmp` because both built-in peers' sandboxes can read `/tmp`. The s
 - `subagent.md` — the code-reviewer sub-agent's audit, written by the sub-agent via its `OUTPUT_FILE` protocol.
 - `<peer>.md` — one raw transcript per peer reviewer (e.g. `codex.md`, `agy.md`), written by the shell redirect, not by an agent.
 - `intent.md` — the PR body and the bodies of any issue or PRD it links, so peers read intent from a file instead of the network.
-- `rules.md` — the project rules printed at step 2, so every reviewer, and `fix-pr-review` after them, applies the same ones.
+- `rules.md` — the project rules as the base has them (step 2), so every reviewer, and `fix-pr-review` after them, applies the same ones.
 - `rubric.md` — a copy of the adversarial-reviewer rubric, readable from any peer's sandbox.
 - `head/` — the touched regular files as they are at the PR head (step 4), with `head/index` mapping each copy to its path.
 - `final.md` — the synthesized Output block, written *before* echoing it to chat. Include this path in the chat output so the user can recover the full review if the chat message itself truncates.
@@ -70,7 +70,7 @@ The tier sets how many peers review the PR alongside this skill's own audit:
 Those are the built-in counts; a configured `review-peers` section (step 4) can change them, light included. An explicit argument, `--light`, `--standard` or `--deep`, sets the tier alone. Otherwise the tier is the deeper of:
 
 - **the base tier:** a path override in the project rules (step 2), e.g. "paths under `src/billing/` are always deep"; else **standard**, or **light** when every file in `<run>/pr/changed` (step 0) is docs or copy. Instruction files an agent follows (`SKILL.md`, `CLAUDE.md`, `AGENTS.md`, prompts) are behaviour, not docs.
-- **a `Tier:` line** in the slice design doc or the PR body. The PR carries both, so this can raise the tier but never lower it.
+- **a `Tier:` line** in the slice design doc or the PR body. The PR carries both, so this can raise the tier but never lower it. Take the PR body's from `<run>/pr/tiers` (step 0), one value per line, and no other copy of the body: that file is what the review's `Policy:` hashed.
 
 When two sources of one kind disagree (the design doc and the PR body, or two path overrides), the deeper tier wins.
 
@@ -115,8 +115,7 @@ With the override, a blocker question doesn't fail the verdict. Pick the option 
    git -C "$WT" fetch -q "$SRC" "$BASE_OID" || echo "STOP: cannot fetch the base"
    [ "$(git -C "$WT" rev-parse HEAD)" = "$HEAD_OID" ] || echo "STOP: HEAD is not the PR head"
    MERGE_BASE=$(git -C "$WT" merge-base "$BASE_OID" "$HEAD_OID") || echo "STOP: no merge base"
-   X=':!.devkit/workflow.local.md'; git -C "$WT" cat-file -e "$HEAD_OID:.devkit/workflow.local.md" 2>/dev/null && X=.
-   git -C "$WT" status --porcelain --untracked-files=no -- . "$X" > "$RUN/pr/status" || echo "STOP: git status failed"
+   git -C "$WT" status --porcelain --untracked-files=no > "$RUN/pr/status" || echo "STOP: git status failed"
    sed 's/^/STOP: local edit: /' "$RUN/pr/status"
    git -C "$WT" diff --name-only -z --no-renames "$MERGE_BASE" "$HEAD_OID" > "$RUN/pr/changed" || echo "STOP: cannot diff the PR"
    save() { printf '%s\n' "$2" > "$RUN/pr/$1"; }
@@ -125,7 +124,7 @@ With the override, a blocker question doesn't fail the verdict. Pick the option 
    ```
 
    - The base comes from the PR's own repository, which in a contributor's clone is often not `origin`: through the remote whose URL names it, whatever the transport, else the URL `gh` reports. `$BASE_OID` is the base commit GitHub compares against; every reviewer and the resolver use that SHA.
-   - The last checks confirm the checkout holds exactly the commit under review, with no local edits to anything a reviewer reads. The personal config file `.devkit/workflow.local.md` is left out of that check only when the PR doesn't track it; when the PR does, an edit to it is an edit to the PR.
+   - The last checks confirm the checkout holds exactly the commit under review, with no local edits to anything a reviewer reads. Untracked files don't count, so the usual untracked `.devkit/workflow.local.md` passes. A tracked or staged copy does count: `devkit-config` skips a local layer the index holds, so the reviewers would read other rules.
    - `<run>/pr/changed` is the PR's changed-file list, NUL-separated, from the pinned diff `$MERGE_BASE..$HEAD_OID`. Every later step takes the PR's files from it or from that diff, never from `gh pr diff`, which follows the live PR. Read it with `tr '\0' '\n' < "<run>/pr/changed"`.
    - Any `STOP` line → stop and show it. For a wrong HEAD or a local edit, tell the user that you and the peers would review different code from the PR; a clean `gh pr checkout <pr>` fixes it.
 
@@ -155,15 +154,24 @@ With the override, a blocker question doesn't fail the verdict. Pick the option 
    ## Synthesis notes
    ```
 
-1. **Intent sources.** Read the PR title and body, the issue it closes (`gh pr view <pr> --json number,body,closingIssuesReferences`), and the PRD the issue names. Write those bodies to `<run>/intent.md`. When this review runs in the conversation where the user asked for the change, and no plan or issue states the request, add a `## Request` block to `intent.md`: the user's request and their answers to `/implement`'s clarifying questions, in their own words. That gives every reviewer an independent statement to check the PR's intent section against; without it, the plan-less intent check reports `unverified`. Then find where plans live, as the base branch says:
+   Then capture, once, what sets this review's **policy**: the PR body, and the base's resolved `review-rules` and `docs`. Every later step reads these saved copies, never a fresh one, and `<run>/pr/POLICY` hashes the same bytes. Run it as one call; any `STOP` line → stop and show it:
 
+   ```bash
+   L() { cat "<run>/pr/$1"; }; P="<run>/pr"; CFG=~/.config/devkit/bin/devkit-config
+   gh pr view "$(L N)" --json body -q .body > "$P/body" || echo "STOP: cannot read the PR body"
+   (cd "$(L WT)" && "$CFG" review-rules --project-ref "$(L BASE_OID)" > "$P/policy-rules" && "$CFG" docs --project-ref "$(L BASE_OID)" > "$P/policy-docs") || echo "STOP: cannot resolve the base's review policy"
+   tr -d '\r' < "$P/body" | tr 'A-Z' 'a-z' | grep -E '^[[:space:]>*_#-]*tier[*_]*:' | sed -E 's/^[[:space:]>*_#-]*tier[*_]*:[[:space:]*_]*//; s/[[:space:]*_.]*$//' > "$P/tiers"
+   { sed 1d "$P/policy-rules"; echo '-- docs'; sed 1d "$P/policy-docs"; echo '-- tier'; cat "$P/tiers"; } | git -C "$(L WT)" hash-object --stdin > "$P/POLICY" || echo "STOP: cannot hash the policy"
    ```
-   cd "$(cat "<run>/pr/WT")" && ~/.config/devkit/bin/devkit-config docs --project-ref "$(cat "<run>/pr/BASE_OID")"
-   ```
-   - If it prints instructions, follow them exactly to find where plans live; they replace the default below.
-   - If it prints `# source: default` and nothing else, plans live under `docs/plans/`.
+
+   - `<run>/pr/tiers` holds the value of each `Tier:` line in the PR body, one per line, lowercased: a line whose text, after any indent, list marker, `>` or bold, starts `Tier:` (`Tier: deep`, `- **Tier:** Deep`). Step 3 takes the PR body's tier from this file only, so the tier the review applied and the tier it hashed are the same.
+   - The hash leaves out each section's `# source:` line, which names the base commit. `merge-pr` recomputes it from the PR's base at merge time and refuses the merge when it differs, so a rule or tier requirement the base adds after this review voids its PASS, and an unrelated commit to the base doesn't. The local layers (`workflow.local.md`) count too: `merge-pr` resolves them from its own checkout, so a personal file that differs there makes it ask for a fresh review.
+   - `<run>/pr/POLICY` is the Output block's `Policy:` line.
+
+1. **Intent sources.** Read the PR title, its body as step 0 saved it in `<run>/pr/body`, the issue it closes (`gh pr view <pr> --json number,closingIssuesReferences`), and the PRD the issue names. Write those bodies to `<run>/intent.md`, the PR body copied from `<run>/pr/body`. When this review runs in the conversation where the user asked for the change, and no plan or issue states the request, add a `## Request` block to `intent.md`: the user's request and their answers to `/implement`'s clarifying questions, in their own words. That gives every reviewer an independent statement to check the PR's intent section against; without it, the plan-less intent check reports `unverified`. Then find where plans live, as the base branch says: read `<run>/pr/policy-docs`, what `devkit-config docs` printed at the base commit in step 0.
+   - If it holds instructions, follow them exactly to find where plans live; they replace the default below.
+   - If it holds `# source: default` and nothing else, plans live under `docs/plans/`.
    - If the body is `none`, there is no plans location: use only a plan folder the PR or issue links inside the repository, and search for none.
-   - If it fails (exit 2), stop and show the error.
 
    The plan folder is the one the PR body or the issue links (a PR body's Assumptions & Deviations block names its questions file), else the one there matching the branch or the issue. From it, take the slice design doc, the PRD with its user stories (`US-n`), the decisions (`D-n`) and the plan's open questions: README §0.6 or `questions.md` (read both when both exist).
 
@@ -194,30 +202,14 @@ With the override, a blocker question doesn't fail the verdict. Pick the option 
 
    Read the plan only from those copies; `index` maps each copy to its path. A `no-block override` line means a copy holds the plan line (see **Questions**): note it under `## Intent sources`. A `plan line ignored` line means the PR is from a fork, or `gh` couldn't tell: the plan line doesn't count, so say so in Notes. A plan outside the repository is beyond a sandboxed peer's reach: copy it into `<run>/intent/` with your file tools (read, then write), never through a shell command, and only when it lies under the location found above. Any other path, such as one the PR body links elsewhere, needs the user's go-ahead before you read or copy it. List every path a reviewer reads under `## Intent sources`: `<run>/intent.md` first, then `<run>/intent/index` and the copies. With no plan folder (a hotfix), `intent.md` is the whole intent.
 
-2. **Project rules.** Read them as the base branch has them, so the PR under review can't rewrite the rules it is judged by:
-
-   ```
-   cd "$(cat "<run>/pr/WT")" && ~/.config/devkit/bin/devkit-config review-rules --project-ref "$(cat "<run>/pr/BASE_OID")"
-   ```
-   - If it prints instructions, follow them exactly; they add project-specific checks, grep gates and tier overrides to the rubric.
-   - If it prints `# source: default` and nothing else, there are no project rules; the rubric applies alone.
+2. **Project rules.** Read them as the base branch has them, so the PR under review can't rewrite the rules it is judged by: `<run>/pr/policy-rules` is what `devkit-config review-rules` printed at the base commit in step 0. Copy it to `<run>/rules.md` (`cp "<run>/pr/policy-rules" "<run>/rules.md"`).
+   - If it holds instructions, follow them exactly; they add project-specific checks, grep gates and tier overrides to the rubric.
+   - If it holds `# source: default` and nothing else, there are no project rules; the rubric applies alone.
    - If the body is `none`, project rules are switched off; the rubric applies alone.
-   - If it fails (exit 2), stop and show the error.
 
-   Write what it printed to `<run>/rules.md`. If `<run>/pr/changed` lists anything under `.devkit/`, add a Note: "review-rules read from the base commit; this PR's `.devkit/` changes take effect after merge."
+   If `<run>/pr/changed` lists anything under `.devkit/`, add a Note: "review-rules read from the base commit; this PR's `.devkit/` changes take effect after merge."
 
-   Then record the review's **policy**: the base's resolved `review-rules` and `docs`, and the PR body's `Tier:` lines, the inputs that set what this review had to check and how deep. `merge-pr` recomputes it from the PR's base at merge time and refuses the merge when it differs, so a rule or tier requirement the base adds after this review voids its PASS, and an unrelated commit to the base doesn't. Run this as one call; any `STOP` line → stop and show it:
-
-   ```bash
-   L() { cat "<run>/pr/$1"; }; P="<run>/pr"; CFG=~/.config/devkit/bin/devkit-config
-   gh pr view "$(L N)" --json body -q .body > "$P/body" || echo "STOP: cannot read the PR body"
-   (cd "$(L WT)" && "$CFG" review-rules --project-ref "$(L BASE_OID)" > "$P/policy-rules" && "$CFG" docs --project-ref "$(L BASE_OID)" > "$P/policy-docs") || echo "STOP: cannot resolve the base's review policy"
-   { sed 1d "$P/policy-rules"; echo '-- docs'; sed 1d "$P/policy-docs"; echo '-- tier'; tr -d '\r' < "$P/body" | grep -E '^Tier:'; } | git hash-object --stdin > "$P/POLICY"
-   ```
-
-   It hashes each section's body without its `# source:` line, which names the base commit. `<run>/pr/POLICY` is the Output block's `Policy:` line. The local layers (`workflow.local.md`) count too: `merge-pr` resolves them from its own checkout, so a personal file that differs there makes it ask for a fresh review.
-
-3. **Tier.** Apply the precedence in **Tiers** and record the tier and the rule that chose it under `## Tier and peers`.
+3. **Tier.** Apply the precedence in **Tiers**, the PR body's `Tier:` values read from `<run>/pr/tiers`, and record the tier and the rule that chose it under `## Tier and peers`.
 
 4. **Peers.** First copy the rubric into the run directory from this skill's real folder, so a symlinked install still finds its sibling. Every tier needs it, light included: the sub-agent (step 6) reads it too.
 
@@ -227,18 +219,19 @@ With the override, a blocker question doesn't fail the verdict. Pick the option 
 
    `<this SKILL.md>` is this file's path in your own skills install, not a value from the PR; if it contains `"`, `$`, a backtick, `\` or a newline, copy the rubric with your file tools instead.
 
-   Then copy the touched files, on every tier, before any reviewer reads one. A touched file is read from `$HEAD_OID`, never from the checkout, as the rubric's **Reading touched files** says. Its name comes from the PR, so it never goes into a command: this one call copies each touched regular file (mode `100644` or `100755`) at `$HEAD_OID` into `<run>/head/` under a name it picks, records the original path in `<run>/head/index`, and names every other touched path.
+   Then copy the touched files, on every tier, before any reviewer reads one. A touched file is read from `$HEAD_OID`, never from the checkout, as the rubric's **Reading touched files** says. Its name comes from the PR, so it never goes into a command: this one call copies each touched regular file (mode `100644` or `100755`) at `$HEAD_OID` into `<run>/head/` under a name it picks, records the original path in `<run>/head/index`, and names every other touched path. Any `STOP` line → stop and show it, before any peer launches: a file that can't be copied would otherwise get a diff-only review that looks like a symlink's. The index is one line per copy, so a touched name holding a newline is refused here, as `fix-pr-review` refuses one; every first field is then `<run>/head/file-<n>`.
 
    ```bash
-   L() { cat "<run>/pr/$1"; }; WT=$(L WT); HEAD_OID=$(L HEAD_OID); OUT="<run>/head"; i=0; TAB=$(printf '\t')
-   mkdir -p "$OUT" && : > "$OUT/index"
+   L() { cat "<run>/pr/$1"; }; WT=$(L WT); HEAD_OID=$(L HEAD_OID); OUT="<run>/head"; i=0; TAB=$(printf '\t'); NL=$(printf '\nx'); NL=${NL%x}
+   mkdir -p "$OUT" && : > "$OUT/index" || echo "STOP: cannot write the index"
    while IFS= read -r -d '' p; do
+     case "$p" in *"$NL"*) echo "STOP: a touched file's name holds a newline, which the index can't name"; continue ;; esac
      GIT_LITERAL_PATHSPECS=1 git -C "$WT" ls-tree -z --full-tree "$HEAD_OID" -- "$p" > "<run>/pr/tree" || { echo "STOP: cannot list a touched path"; continue; }
      [ -s "<run>/pr/tree" ] || continue   # deleted: the diff is all there is
      while IFS= read -r -d '' e; do
        meta=${e%%"$TAB"*}; rel=${e#*"$TAB"}; mode=${meta%% *}; oid=${meta##* }
        case "$mode" in
-         100644|100755) i=$((i + 1)); git -C "$WT" cat-file blob "$oid" > "$OUT/file-$i" && printf '%s\t%s\n' "$OUT/file-$i" "$rel" >> "$OUT/index" ;;
+         100644|100755) i=$((i + 1)); { git -C "$WT" cat-file blob "$oid" > "$OUT/file-$i" && printf '%s\t%s\n' "$OUT/file-$i" "$rel" >> "$OUT/index"; } || echo "STOP: cannot copy a touched file" ;;
          *) printf 'from the diff only (mode %s): %s\n' "$mode" "$rel" ;;
        esac
      done < "<run>/pr/tree"
@@ -378,7 +371,7 @@ Reviewed head: <sha>
 
 Base: <baseRefName> @ <merge-base sha>
 
-Policy: <the contents of <run>/pr/POLICY, step 2>
+Policy: <the contents of <run>/pr/POLICY, step 0>
 
 Re-review: REDUNDANT | RECOMMENDED — <one-line reasoning citing issue count/severity, complexity, and size>
 

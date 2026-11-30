@@ -36,12 +36,20 @@ You return findings and questions to whoever called you. You report and nothing 
 
 For a PR or a committed diff, read a touched file from the commit under review, never from the checkout. A tracked symlink in a checkout can point anywhere on your machine, and a checkout can move to another branch while you read it.
 
-- When your caller hands you an index of copies (pr-review's `<files>`, `<run>/head/index`), read touched files from those copies only. Each line is a copy, a tab, and the path it came from. A touched path with no copy is a symlink, a submodule or a deleted file: review it from the diff.
-- Without an index, a path still comes from the PR and can hold shell syntax. Check its mode first, with the path in single quotes: `GIT_LITERAL_PATHSPECS=1 git ls-tree <head> -- '<path>'`. Read it with `git show '<head>:<path>'` only when the mode is `100644` or `100755`. Never run either for a path that holds a single quote or a newline: review that file from the diff.
+- When your caller hands you an index of copies (pr-review's `<files>`, `<run>/head/index`), read touched files from those copies only. Each line is a copy, a tab, and the path it came from; the copy is always `<run>/head/file-<n>`, so open no first field that isn't. A touched path with no copy is a symlink, a submodule or a deleted file: review it from the diff.
+- Without an index, a path still comes from the PR and can hold shell syntax. Check its mode first, from the repository root and with the path in single quotes: `GIT_LITERAL_PATHSPECS=1 git ls-tree --full-tree <head> -- '<path>'`. Read it with `git show '<head>:<path>'` only when the mode is `100644` or `100755`. Never run either for a path that holds a single quote or a newline: review that file from the diff.
 - A symlink (`120000`) is reviewed as its link text, from the diff. A submodule (`160000`) is reviewed as the commit it points to. Never open either path on disk.
 - `<head>` is the commit under review: the `<head>` your caller passes, or for a standalone run, the PR's head commit or `git rev-parse HEAD` of the branch you were asked to review.
 
-This applies to every reviewer: pr-review's own audit, its sub-agent, each peer, and a standalone run. An uncommitted working-tree diff has no commit to read from. Open a file from it only when `[ -f '<path>' ] && [ ! -L '<path>' ]`, under the same single-quote rule, and review a symlink from the diff.
+This applies to every reviewer: pr-review's own audit, its sub-agent, each peer, and a standalone run.
+
+An uncommitted working-tree diff has no commit to read from. Review a deleted path from the diff. Open any other touched path only when this prints `ok`, run from the repository root under the same single-quote rule; it refuses a symlink at the path or in any directory above it, since an uncommitted change can turn a tracked directory into a link out of the checkout:
+
+```sh
+p='<path>'; while [ ! -L "$p" ]; do case "$p" in */*) p=${p%/*} ;; *) [ -f '<path>' ] && echo ok; break ;; esac; done
+```
+
+Review a refused path from the diff.
 
 ## Procedure
 

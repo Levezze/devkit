@@ -55,7 +55,7 @@ Before doing anything, sniff the repo to know which commands map to which gates.
    - its `PR:` line is this PR's URL;
    - its `Reviewed head:` is the PR head, fetched from the PR's own repository through the remote whose URL names it (any transport), else the URL `gh` reports;
    - the PR targets the same branch from the same merge base as its `Base:` line (the base branch gaining commits doesn't count);
-   - its `Policy:` is the base's review policy now: `review-rules` and `docs` resolved at the PR's current base commit and the PR body's `Tier:` lines, hashed as `pr-review` step 2 does. A base commit that changes a review rule, the docs location or the tier requirement voids the review; any other base commit doesn't.
+   - its `Policy:` is the base's review policy now: `review-rules` and `docs` resolved at the PR's current base commit and the values of the PR body's `Tier:` lines, hashed as `pr-review` step 0 does. A base commit that changes a review rule, the docs location or the tier requirement voids the review; any other base commit doesn't.
    ```bash
    N=<N>; F="<final.md>"; T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; G=$(git rev-parse --show-toplevel); STOPPED=
    stop() { echo "STOP: $*"; STOPPED=1; }
@@ -82,7 +82,8 @@ Before doing anything, sniff the repo to know which commands map to which gates.
    [ -n "$POLICY" ] || stop "the review has no Policy line"
    gh pr view "$N" --json body -q .body > "$T/body" || stop "cannot read the PR body"
    (cd "$G" && "$CFG" review-rules --project-ref "$BASE_OID" > "$T/policy-rules" && "$CFG" docs --project-ref "$BASE_OID" > "$T/policy-docs") || stop "cannot resolve the base's review policy"
-   NOW=$({ sed 1d "$T/policy-rules"; echo '-- docs'; sed 1d "$T/policy-docs"; echo '-- tier'; tr -d '\r' < "$T/body" | grep -E '^Tier:'; } | git hash-object --stdin)
+   tr -d '\r' < "$T/body" | tr 'A-Z' 'a-z' | grep -E '^[[:space:]>*_#-]*tier[*_]*:' | sed -E 's/^[[:space:]>*_#-]*tier[*_]*:[[:space:]*_]*//; s/[[:space:]*_.]*$//' > "$T/tiers"
+   NOW=$({ sed 1d "$T/policy-rules"; echo '-- docs'; sed 1d "$T/policy-docs"; echo '-- tier'; cat "$T/tiers"; } | git -C "$G" hash-object --stdin)
    [ "$POLICY" = "$NOW" ] || stop "the base's review policy changed after the review"
    [ -z "$STOPPED" ] && echo "accepted head: $HEAD_OID"
    ```
@@ -96,7 +97,13 @@ Before doing anything, sniff the repo to know which commands map to which gates.
 
 5. **Confirm with the user**: "Merge PR #N to main?" Wait for explicit yes. Don't proceed on assumption. If the invocation message itself contains broad authorization ("yes to all", "go", "merge it"), honor it for steps that don't involve destructive prod actions; still STOP at any step that requires `--production` or destructive-migration prompts (see Mode B).
 
-6. **Merge.** Default to `gh pr merge <N> --squash --match-head-commit <accepted head>`, the full SHA step 3 printed (no value → STOP and rerun step 3), so a push after the check makes GitHub refuse the merge instead of merging unreviewed code. Keep `--match-head-commit` with any strategy. Only deviate if the repo's `CLAUDE.md` explicitly mandates a different strategy (e.g. `--merge` for preserving multi-commit history on long branches, or `--rebase` for linear-history repos). NEVER pass `--no-verify` or hook-skip flags. If the user has overridden the strategy in the current conversation, honor that; otherwise squash.
+6. **Merge.** Merge in the same call as a fresh run of step 3's gate, right now, after the build and the confirmation: either can take long, and in that time the base can add a review rule or the PR body can raise its tier, which `--match-head-commit` doesn't see. Run step 3's gate block again, filled in the same way, with this line appended, as **one** shell call:
+
+   ```bash
+   [ -z "$STOPPED" ] && [ -n "$HEAD_OID" ] && gh pr merge "$N" --squash --match-head-commit "$HEAD_OID"
+   ```
+
+   Any `STOP` line → no merge happened; run a fresh `/pr-review`. `$HEAD_OID` is the head the gate just accepted, so a push after the check makes GitHub refuse the merge instead of merging unreviewed code. Keep `--match-head-commit` with any strategy. Only deviate from `--squash` if the repo's `CLAUDE.md` explicitly mandates a different strategy (e.g. `--merge` for preserving multi-commit history on long branches, or `--rebase` for linear-history repos). NEVER pass `--no-verify` or hook-skip flags. If the user has overridden the strategy in the current conversation, honor that; otherwise squash.
 
 7. **Checkout main (or default branch) and pull.** `D=$(gh repo view --json defaultBranchRef -q .defaultBranchRef.name) && git checkout "$D" && git pull`.
 

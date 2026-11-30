@@ -13,14 +13,14 @@ installDevkitConfig(isolated.home);
 const fixtures = [];
 after(() => { isolated.cleanup(); for (const f of fixtures) fs.rmSync(f.d, { recursive: true, force: true }); });
 
-// The base's review policy as pr-review records it: its step 0, then its step 2 policy block,
-// run as documented. merge-pr must reach the same hash on its own.
+// The base's review policy as pr-review records it: its step 0 setup, then the capture block that
+// follows it, run as documented. merge-pr must reach the same hash on its own.
 function reviewPolicy(f, sh = shells[0]) {
   const run = fs.mkdtempSync(path.join(f.d, 'run-'));
   const fill = (block) => block.replaceAll('<pr>', '7').replaceAll('<run>', run);
   const setup = runScript(f, sh, 'setup.sh', fill(stepBlock(review, '0. **Set up.**', '1. **Intent sources.**')), f.wt);
   assert.doesNotMatch(setup, /STOP/, setup);
-  const out = runScript(f, sh, 'policy.sh', fill(stepBlock(review, '2. **Project rules.**', '3. **Tier.**')), f.wt);
+  const out = runScript(f, sh, 'policy.sh', fill(stepBlock(review, '0. **Set up.**', '1. **Intent sources.**', 1)), f.wt);
   assert.doesNotMatch(out, /STOP/, out);
   const policy = fs.readFileSync(path.join(run, 'pr/POLICY'), 'utf8').trim();
   assert.match(policy, /^[0-9a-f]{40,64}$/, policy);
@@ -115,6 +115,47 @@ for (const sh of shells) {
     const f = fixture((f) => advanceBase(f, '.devkit/workflow.md', '## docs\nPlans live in docs/plans/.\n'));
     advanceBase(f, '.devkit/workflow.md', '## docs\nPlans live in plans/.\n');
     refused(gate(f, sh), /STOP: the base's review policy changed after the review/);
+  });
+
+  // Tier lines count however the body formats them, the way pr-review's tier picker reads them.
+  test(`${sh}: a PR body raising its tier in a bulleted bold line is a hard stop`, () => {
+    const f = fixture();
+    setGh(f, { body: 'Fixes the thing.\n\n- **Tier:** deep\n' });
+    refused(gate(f, sh), /STOP: the base's review policy changed after the review/);
+  });
+
+  test(`${sh}: a PR body reformatting the same tier keeps the review`, () => {
+    const f = fixture();
+    setGh(f, { body: 'Fixes the thing, reworded.\n\n  - **Tier:** Standard.\n' });
+    accepted(gate(f, sh), f);
+  });
+
+  // Step 6 reruns the gate in the merge call itself, so a policy change during the build or the
+  // wait for confirmation still stops the merge.
+  function merge(f, sh) {
+    fs.writeFileSync(path.join(f.d, 'bin/gh'), `#!/bin/sh\ncase " $* " in *" merge "*) printf '%s\\n' "$*" >> "${f.d}/merged"; exit 0 ;; esac\nfor a in "$@"; do [ -f "${f.d}/gh.$a" ] && exec cat "${f.d}/gh.$a"; done\nexit 1\n`, { mode: 0o755 });
+    const finalMd = writeFinal(f);
+    const gateBlock = stepBlock(skill, '**Review passed on this head.**', '4. **Local production-build gate');
+    const mergeLine = stepBlock(skill, '6. **Merge.**', '7. **Checkout main');
+    const out = runScript(f, sh, 'merge.sh', (gateBlock + mergeLine).replaceAll('<N>', '7').replaceAll('<final.md>', finalMd), f.g);
+    const merged = path.join(f.d, 'merged');
+    return { out, merged: fs.existsSync(merged) ? fs.readFileSync(merged, 'utf8') : '' };
+  }
+
+  test(`${sh}: step 6 merges the accepted head when nothing changed since the gate`, () => {
+    const f = fixture();
+    const { out, merged } = merge(f, sh);
+    assert.doesNotMatch(out, /STOP/, out);
+    assert.match(merged, new RegExp(`pr merge 7 .*--match-head-commit ${f.head}`), merged);
+  });
+
+  test(`${sh}: step 6 does not merge when the policy changed after the gate`, () => {
+    const f = fixture();
+    accepted(gate(f, sh), f);
+    advanceBase(f, '.devkit/workflow.md', '## review-rules\nPaths under src/billing/ are always deep.\n');
+    const { out, merged } = merge(f, sh);
+    assert.match(out, /STOP: the base's review policy changed after the review/, out);
+    assert.equal(merged, '', 'merged after the policy changed');
   });
 
   test(`${sh}: with project review rules in place, an unrelated base commit keeps the review`, () => {

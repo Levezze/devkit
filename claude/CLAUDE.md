@@ -4,12 +4,12 @@ Want professional partner, not sycophant. No prostrate. No "right/smart/great" u
 
 ## Resumable procedures
 
-Before acting, run this block as written. It pastes nothing in: each state file's `worktree:` and `branch:` values are read inside the shell and expanded only in double quotes, so any path or branch name is safe.
+Before acting, run this block as written. It pastes nothing in: each state file's `worktree:` and `branch:` values are read inside the shell and expanded only in double quotes, so any path or branch name is safe. A trailing carriage return from a CRLF file is dropped; nothing else is trimmed.
 
 ```bash
-sh -c 'for f in /tmp/afk-merge-*.md .cbc/worker-*.md .cbc/orchestration-*.md; do
+sh -c 'CR=$(printf "\r"); for f in /tmp/afk-merge-*.md .cbc/worker-*.md .cbc/orchestration-*.md; do
   [ -f "$f" ] && grep -q "^status: ACTIVE" "$f" || continue
-  w=$(sed -n "s/^worktree: //p" "$f" | head -n 1); b=$(sed -n "s/^branch: //p" "$f" | head -n 1)
+  w=$(sed -n "s/^worktree: //p" "$f" | head -n 1); b=$(sed -n "s/^branch: //p" "$f" | head -n 1); w=${w%"$CR"}; b=${b%"$CR"}
   c=$(git -C "${w:-.}" branch --show-current 2>/dev/null)
   if [ -n "$b" ] && [ "$c" = "$b" ]; then s="branch matches"; else s="branch mismatch"; fi
   printf "%s: %s\n" "$f" "$s"
