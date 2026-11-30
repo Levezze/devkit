@@ -114,14 +114,27 @@ Split the work, then let the **dependency structure** pick the cadence:
 **Never fire-all-then-review-once for dependent work** — a wrong turn in chunk 1 silently poisons
 chunks 2..N before you look.
 
-Before each delegation, snapshot the tree (`git status --porcelain`) so you can tell this coder's
-changes apart later. Delegate by spawning the coder with the spec file path + the mode + the
-specific chunk:
+Before each delegation, save what the chunk's files contain now, because recovery has to restore
+that exact state, including your own uncommitted edits and tests. A `git status` snapshot is not
+enough: it records paths, not contents, so a file that was already modified looks the same after
+the coder edits it again.
+
+```bash
+tar -cf /tmp/delegate-<slug>-chunk<N>.tar <the chunk's listed paths that exist now>
+git status --porcelain > /tmp/delegate-<slug>-chunk<N>.status
+```
+
+Listed paths that don't exist yet are the ones the coder creates. Delegate by spawning the coder
+with the spec file path, the mode, the chunk, and the verification decision:
 
 > Implement chunk N of the spec at `/tmp/delegate-<slug>.md`, `<--tdd | --spec>` mode. Follow the
 > contract in your agent definition: exactly the spec, stop-and-report on ambiguity, no commits.
-> (`--tdd`: the tests are frozen. `--spec`: write tests only where the spec asks.) Report edits as
-> file:line and the verification command you ran.
+> (`--tdd`: the tests are frozen. `--spec`: write tests only where the spec asks.)
+> Verification: `<run: the chunk's command>` | `<skip: the manager runs checks after the fan-out>`.
+> Report edits as file:line and the verification you ran or skipped.
+
+Always state the verification line. In a parallel fan-out where checks must wait (above), it says
+skip, so two coders never build in the same tree at once.
 
 ## Step 4 — Review gate (you, at high effort; NON-optional)
 
@@ -145,11 +158,14 @@ coder (it keeps its context) rather than spawning a new one.
 
 - **Two failed fixups on one chunk → take it over yourself.** More review rounds cost more than the
   delegation saved.
-- **The coder stopped early** (a spec gap, or it ran out of turns without a report): compare
-  `git status` (tracked and untracked) against the snapshot you took before delegating the chunk.
-  Only changes inside that chunk's file list are this coder's; other coders' work in the same tree
-  is not yours to revert. Keep the edits that match the spec, revert or delete the rest of this
-  coder's changes, fix the spec, then re-delegate only the remainder.
+- **The coder stopped early** (a spec gap, or it ran out of turns without a report): diff the
+  chunk's files against the tarball you saved before delegating it. Keep the edits that match the
+  spec. Restore the rest with `tar -xf /tmp/delegate-<slug>-chunk<N>.tar <path>`, never
+  `git checkout`, which would also discard work from before the delegation. Delete files the coder
+  created that don't match the spec. In a sequential run, also compare `git status --porcelain`
+  with the saved status: a new path outside the chunk's list is this coder's drift. In a parallel
+  run, other coders' work is in the same tree and is not yours to revert. Then fix the spec and
+  re-delegate only the remainder.
 
 ## Step 5 — Finish
 

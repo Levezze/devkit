@@ -34,11 +34,12 @@
 
 ## Verification command
 ```
-<exact build / test / lint invocation the coder runs and the manager re-runs — the final gate>
+<exact build / test / lint invocation — the final gate, which the manager runs>
 ```
 Per chunk (when split): a targeted command that covers only that chunk's tests. In sequential
 `--tdd`, later chunks' tests are written just before those chunks are delegated, so they don't
-exist yet while chunk 1 runs.
+exist yet while chunk 1 runs. Each handoff says whether the coder runs its chunk's command or
+skips it (a parallel fan-out whose checks share build output or other resources skips).
 
 ## Chunks (if split)
 1. <chunk 1 — files/scope> — depends on: none — verify: `<targeted command>`

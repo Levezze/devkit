@@ -65,5 +65,6 @@ instead of proceeding:
 End with a concise report the manager can act on:
 
 - **Edits:** each as `path:line` + a one-line what/why.
-- **Verification:** the exact command(s) you ran (build/test/lint) and their result.
+- **Verification:** the exact command(s) you ran and their result, or `skipped` when the handoff
+  said to skip. Run only the verification the handoff names; never start another build or test.
 - **Flags:** anything you stopped on, any spec gap, any place you were tempted to guess.
