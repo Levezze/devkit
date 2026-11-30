@@ -278,12 +278,13 @@ loop:
       → STOP → hand back: "Review needs <required> peers, got <live>: <peer status lines>.
         Install or repair a peer, configure review-peers, or rerun at a lower tier.
         Findings so far: <summary>." A fix round cannot meet a peer count.
-    ## Questions for the human lists any question
+    ## Questions for the human has an open question: any line other than `- none` or `- answered: …`
       → Update run-state: review-verdict=<verdict>, review-findings-file=<run>/final.md, next-action=STOPPED — review left questions for the human; wait for the user
         to answer them, then re-run /pr-review
       → STOP → hand back: "The review needs answers before merge: <questions>. Record each answer
-        on its `answer:` line in the plan's questions.md, or tell me and I'll record it there
-        verbatim in the PR's checkout and commit it; with no plan folder, answer here. Then resume."
+        on its `answer:` line in the plan's questions.md (adding the entry first, as fix-pr-review
+        does, when the review raised it after the last fix round), or tell me and I'll record it
+        there verbatim in the PR's checkout and commit it; with no plan folder, answer here. Then resume."
         An answer posted only as a PR comment is never read. Only the user answers; never pick an
         option yourself. On resume, record any answer given here, then re-run /pr-review: it lists
         answered questions as `- answered: …`, and the hard stop clears only when none is open.

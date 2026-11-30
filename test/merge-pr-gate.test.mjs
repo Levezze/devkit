@@ -71,6 +71,13 @@ for (const sh of shells) {
     refused(gate(f, sh, { base: `Base: main @ ${f.base.replace(/^./, (c) => (c === '0' ? '1' : '0'))}` }), /STOP: the base changed after the review/);
   });
 
+  test(`${sh}: a PR retargeted to another base branch is a hard stop`, () => {
+    const f = fixture();
+    f.git(f.bare, 'branch', 'release', f.base);
+    setGh(f, { baseRefName: 'release' });
+    refused(gate(f, sh), /STOP: the base changed after the review/);
+  });
+
   test(`${sh}: a FAIL verdict is a hard stop`, () => {
     const f = fixture();
     refused(gate(f, sh, { verdict: 'Verdict: FAIL' }), /STOP: the review's verdict is not PASS/);

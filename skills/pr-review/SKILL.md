@@ -245,7 +245,7 @@ A dead peer is replaced by the next available peer not yet launched, in the conf
    - Count the live peers against the tier. Short after fallback → `FAIL (peer shortfall)` (see **Tiers**).
 
 10. **Questions.** A question stays in the review until an answer is recorded, so `## Questions for the human` lists every question this PR has raised, not only new ones:
-    - **Carried forward:** the entries under `## From pr-review — PR #<this PR>` headings in the plan's `questions.md`, read from its step 1 copy (never the checkout). An entry is answered when its `answer:` line is non-empty. With no plan folder, carry forward the open questions of this PR's previous review in this conversation, when there is one.
+    - **Carried forward:** the entries under `## From pr-review — PR #<this PR>` headings in the plan's `questions.md`, read from its step 1 copy (never the checkout). An entry is answered when its `answer:` line is non-empty. Also carry forward every open question of this PR's previous review whenever you can find it, plan folder or not: its `Full review: <run>/final.md` line in this conversation, or `review-findings-file` in an `/afk-merge` run-state file. A question raised there may never have reached `questions.md`, since a passing review or a hard stop runs no fix round.
     - **New:** the questions from your audit, the `## Questions` section of `<run>/subagent.md`, and every live peer, not already carried forward.
     - **Answered in this conversation:** a question the user answered here counts as answered; quote the answer.
 
@@ -310,6 +310,8 @@ PR #<n> — Review
 
 Verdict: PASS | FAIL | FAIL (peer shortfall)
 
+(The Verdict line holds the verdict and nothing after it: `merge-pr` matches `Verdict: PASS` exactly. Its basis goes in Notes.)
+
 Tier: light | standard | deep — <the rule that chose it> — peers <live>/<required>
 
 Reviewed head: <sha>
@@ -347,7 +349,7 @@ If FAIL: do not merge. Surface the findings to the user and to the implementing 
 
 If `FAIL (peer shortfall)`: there is nothing for `fix-pr-review` to fix, and a re-run will fail the same way. Name what would meet the tier: install or repair a peer, configure `review-peers`, or pick a lower tier explicitly. Any findings listed still need fixing once the tier can be met.
 
-If PASS: green-light merge. State the basis for the pass — do not just say "looks good."
+If PASS: green-light merge. State the basis for the pass in Notes — do not just say "looks good."
 
 ## Anti-patterns in this skill
 
