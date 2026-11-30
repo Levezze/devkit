@@ -6,7 +6,7 @@ The body `/implement` passes to `/pr`. Write neutral summaries only: no links be
 Slice: <repo-relative path to slice.md | external>
 Design: <repo-relative path to design.md | external>
 Tier: <the design doc's Tier: value, when it has one>
-<Closes <slice issue>, only when every unit was built | Part of <slice issue>, for a partial slice | slice issue kept private>
+<Closes <slice issue>, only when every unit of the slice, in this run or an earlier one, is built | Part of <slice issue>, for a partial slice | slice issue kept private>
 
 ## How this meets your intent
 

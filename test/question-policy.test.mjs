@@ -193,3 +193,13 @@ test('the PR body names the slice issue only when it is shareable', () => {
   assert.match(b, /`share:`/);
   assert.match(b, /slice issue kept private/);
 });
+
+test('a resumed slice whose units are all built still opens its PR, and closes the slice', () => {
+  const s = impl();
+  assert.match(s, /every remaining unit is already built/);
+  for (const doc of [s, body()]) assert.match(doc, /every unit of the slice, in this run or an earlier one/);
+});
+
+test('a story with one unit deferred and another built is judged on the built units', () => {
+  for (const doc of [rubric, review]) assert.match(doc, /partly deferred/);
+});

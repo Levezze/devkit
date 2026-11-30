@@ -66,6 +66,14 @@ for (const sh of shells) {
     assert.doesNotMatch(run(sh, rows, '2999-02-01').out, /S4/);
   });
 
+  test(`${sh}: a malformed IMPLEMENT_TODAY stops the check instead of unfreezing rows`, () => {
+    for (const bad of ['zzz', '2026-02-30']) {
+      const { out } = run(sh, plan('| S4 | 2999-02-01 | x |\n'), bad);
+      assert.match(out, /^STOP: /m, out);
+      assert.doesNotMatch(out, /frozen check done/, out);
+    }
+  });
+
   test(`${sh}: an impossible calendar date counts as frozen`, () => {
     const { out } = run(sh, plan('| S7 | 2026-02-30 | x |\n| S8 | 2026-00-01 | x |\n| S10 | 2026-13-01 | x |\n| S11 | 2026-04-31 | x |\n| S12 | 2027-02-29 | x |\n| S13 | 2028-02-29 | leap day |\n| S15 | 2100-02-29 | century |\n| S16 | 2400-02-29 | quadricentennial |\n'));
     for (const [id, d] of [['S7', '2026-02-30'], ['S8', '2026-00-01'], ['S10', '2026-13-01'], ['S11', '2026-04-31'], ['S12', '2027-02-29'], ['S15', '2100-02-29']]) {

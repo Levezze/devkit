@@ -56,6 +56,7 @@ Read README §0.1–§0.6, `prd.md` (the `US-n` this slice carries), the slice's
     if (m == 2 && y % 4 == 0 && (y % 100 != 0 || y % 400 == 0)) dim = 29
     return n <= dim
   }
+  BEGIN { if (!real(today)) { print "STOP: today is not a real date: " today; bad = 1; exit 1 } }
   /^## / { s = ($0 ~ /^## §0\.4 /); t = 0; next }
   s && /^\|/ {
     split($0, c, "|"); id = trim(c[2]); d = trim(c[3])
@@ -64,14 +65,14 @@ Read README §0.1–§0.6, `prd.md` (the `US-n` this slice carries), the slice's
     if (!real(d)) print "frozen: " id " (unreadable date: " d ")"
     else if (today < d) print "frozen: " id " until " d
   }
-  END { if (!found) print "no frozen-scope table" }' README.md && echo "frozen check done"
+  END { if (bad) exit 1; if (!found) print "no frozen-scope table" }' README.md && echo "frozen check done"
 ```
 
 `no frozen-scope table` means nothing is frozen; continue. This slice frozen → stop and say until when. A frozen `US-n` → every unit carrying it is skipped.
 
 **Already built.** On an `in progress` slice, work out which units are already built before scheduling any: §0.1's next action, with the unit commits (`U<n>.<u>` in their messages) on the slice's branch, or on the default branch when a partial PR already merged. Skip them. After a partial merge, start the remaining work on a fresh branch off the updated default branch.
 
-**Buildable units.** Decide every skip before any coder runs. A unit is skipped when it carries a frozen story, or is HITL in an AFK run; every unit that depends on a skipped one is skipped too, transitively. An interactive run asks the user about each HITL unit now: do the human step, or skip it. No buildable unit left → stop before any status edit or PR, and report why.
+**Buildable units.** Decide every skip before any coder runs, among the units not already built. A unit is skipped when it carries a frozen story, or is HITL in an AFK run; every unit that depends on a skipped one is skipped too, transitively. An interactive run asks the user about each HITL unit now: do the human step, or skip it. Nothing left to build because every remaining unit is already built → go straight to §4 and §5. Nothing left because every remaining unit is skipped → stop before any status edit or PR, and report why.
 
 **Status.** Set the slice's §0.3 status to `in progress` and README §0.1 to `build in progress`, next action `build U<n>.<u>`, and update tracking as [`../plan-implementation/shared/views.md`](../plan-implementation/shared/views.md)'s *each checkpoint and close* row says (it writes the *Tracker* cell). Interactive: if the active slice's `design.md` has the line `Questions: do not block merge` (left by an earlier AFK run), remove it here and say so in the close report; the user opts into it per run. Commit all of it before the first unit. In AFK, a link no `links` rule matches stays in `links.local.md` without asking, and the close report lists it.
 
@@ -108,7 +109,7 @@ Before the PR, in every mode and size: find the docs whose claims this change ma
 
 One closing commit, then the PR:
 
-1. **The closing commit** holds the docs updates; in AFK, the line `Questions: do not block merge`, alone on its line, in the active slice's `design.md` (once, when the plan lives in this repo: `pr-review` honours it only there or in the plan's README/PRD, from the PR head's tree); and, when every unit was built, the slice's §0.3 status set to `done` with README §0.1's next action moved to the next eligible slice, so the status lands with the merge; in the same step run [`views.md`](../plan-implementation/shared/views.md)'s *each checkpoint and close* row for it, and record a tracker that can't be reached as pending in the close report. A partial slice stays `in progress`.
+1. **The closing commit** holds the docs updates; in AFK, the line `Questions: do not block merge`, alone on its line, in the active slice's `design.md` (once, when the plan lives in this repo: `pr-review` honours it only there or in the plan's README/PRD, from the PR head's tree); and, when every unit of the slice, in this run or an earlier one, is built, the slice's §0.3 status set to `done` with README §0.1's next action moved to the next eligible slice, so the status lands with the merge; in the same step run [`views.md`](../plan-implementation/shared/views.md)'s *each checkpoint and close* row for it, and record a tracker that can't be reached as pending in the close report. A partial slice stays `in progress`.
 2. **Push:** with a clean tree, `git push -u origin HEAD`, in every mode.
 3. **Open it yourself** through `/pr` against the default branch, never through `/afk-merge`'s bare `/pr`, with the body [`pr-body.md`](pr-body.md) describes. A partial slice references its slice issue as `Part of`, which `/pr` keeps.
 
