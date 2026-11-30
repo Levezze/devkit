@@ -136,3 +136,60 @@ test('merge-pr reports a fully built slice whose plan status never reached done'
   assert.match(step, /Not built/);
   assert.match(step, /never commits/i);
 });
+
+// Round 2: resume, scoped deferral, a per-run plan line, the canonical questions path, the tracker
+// at close, /pr's partial-slice mode, afk-merge's unreadable state and the slice-issue link.
+const impl = () => read('skills/implement/SKILL.md');
+const body = () => read('skills/implement/pr-body.md');
+
+test('implement resumes an in-progress slice without rebuilding its built units', () => {
+  const s = impl();
+  assert.match(s, /already built/);
+  assert.match(s, /fresh branch off the updated default branch/);
+});
+
+test('a Not built unit defers only its own work; every buildable unit is still verified', () => {
+  for (const doc of [rubric, review]) {
+    assert.match(doc, /every buildable unit's acceptance checks/i);
+    assert.match(doc, /any story the unit carries/);
+  }
+});
+
+test('an interactive run removes a leftover plan line in its status commit', () => {
+  const status = impl().slice(impl().indexOf('**Status.**'), impl().indexOf('**Plan-less path'));
+  assert.ok(status.includes(OVERRIDE_LINE), status);
+  assert.match(status, /[Ii]nteractive/);
+  assert.match(status, /remove/);
+});
+
+test('Questions file names the canonical path for a local plan, none only without one', () => {
+  const b = body();
+  assert.match(b, /whether or not this build asked anything/);
+  assert.match(b, /`none` only for a plan-less fix/);
+  for (const doc of [afk, merge]) assert.match(doc, /no open entries/);
+});
+
+test('the closing commit runs the tracker close hook, or reports it pending', () => {
+  const close = impl().slice(impl().indexOf('1. **The closing commit**'), impl().indexOf('2. **Push:**'));
+  assert.match(close, /views\.md/);
+  assert.match(close, /pending/);
+});
+
+test('/pr keeps a caller body\'s Part of and never adds Closes for that issue', () => {
+  const step = read('skills/pr/SKILL.md');
+  assert.match(step, /Part of <issue>/);
+  assert.match(step, /never add(s)? `Closes`/);
+});
+
+test('afk-merge records an unreadable Questions file line and reports it', () => {
+  const state = afk.slice(afk.indexOf('<!-- afk-merge run-state -->'), afk.indexOf('log:'));
+  assert.match(state, /questions-file:.*unreadable/);
+  const report = afk.slice(afk.indexOf('## Final report'), afk.indexOf('## Safety invariants'));
+  assert.match(report, /unreadable/);
+});
+
+test('the PR body names the slice issue only when it is shareable', () => {
+  const b = body();
+  assert.match(b, /`share:`/);
+  assert.match(b, /slice issue kept private/);
+});

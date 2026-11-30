@@ -62,7 +62,7 @@ state:
   review-re-review: pending | REDUNDANT | RECOMMENDED
   fresh-pass-attempted: false | true
   review-findings-file: <pr-review run directory>/final.md | pending
-  questions-file: pending | none | external | <the repository-relative path on the Questions file: line of the PR body>
+  questions-file: pending | none | external | unreadable | <the repository-relative path on the Questions file: line of the PR body>
   merge-sha: pending | <sha>
   migrations: pending | none | <list>
   seeds: pending | none | <list>
@@ -134,7 +134,7 @@ gh pr list --head "$(git branch --show-current)" --json number,title,baseRefName
 - **PR exists**: capture PR number and URL. Verify base is `main` (or repo default). Base is not `main` → stop; wrong target, PRs to non-default branches are forbidden. Update `pr:` in the run-state file.
 - **No PR**: run `/pr` immediately to create one, then continue pre-flight with the new PR number. (`/pr` commits nothing; it creates the PR description from existing commits.) Update `pr:` in the run-state file.
 
-Then read the PR body (`gh pr view <N> --json body -q .body`) and set `questions-file:` in the run-state file from the `Questions file:` line of its `## Assumptions & Deviations` section (`/implement` writes it). The value is one of three: a repository-relative path ending in `README.md` or `questions.md`, `none`, or `external` (the plan lives outside this repository). No such line → `none`; any other value → `none`, and the final report says the line was unreadable. It is how the plan's questions reach the final report after a `/compact`.
+Then read the PR body (`gh pr view <N> --json body -q .body`) and set `questions-file:` in the run-state file from the `Questions file:` line of its `## Assumptions & Deviations` section (`/implement` writes it). The value is one of three: a repository-relative path ending in `README.md` or `questions.md`, `none`, or `external` (the plan lives outside this repository). No such line → `none`; any other value → `unreadable`. It is how the plan's questions reach the final report after a `/compact`.
 
 ### P2 — CI state
 
@@ -450,7 +450,7 @@ Non-blocking questions (asked after the merge; an answer that changes the code i
 Assumptions & Deviations (from the PR body; omit when it has none):
 <the section, verbatim>
 
-Open questions in the plan (<questions-file>; omit when it is none, print the bare word when it is external):
+Open questions in the plan (<questions-file>; omit when it is none, or when the file has no open entries after you check it; print the bare word when it is external; when it is unreadable, say the PR body's Questions file: line could not be read):
 - <assumed blockers first, then other blockers, then non-blockers, read from the merge commit as /merge-pr step 11 reads them>
 ```
 

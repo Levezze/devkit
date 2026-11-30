@@ -24,7 +24,7 @@ Every `../<skill>/` path is relative to this skill's **real** directory: resolve
 
 ## 0. Start
 
-Check the live branch state before anything else (`git branch --show-current`, `git status`, `git log --oneline -5`, `git worktree list`). Work on a feature branch off the default branch, in your own worktree when the tree is dirty or another branch is checked out: `feat/S<n>-<name>` for a slice, `fix/<slug>` for a fix. A slice already `in progress` continues on its existing branch.
+Check the live branch state before anything else (`git branch --show-current`, `git status`, `git log --oneline -5`, `git worktree list`). Work on a feature branch off the default branch, in your own worktree when the tree is dirty or another branch is checked out: `feat/S<n>-<name>` for a slice, `fix/<slug>` for a fix. A slice already `in progress` continues on its open branch; after a partial PR merged, on a fresh branch (§1 *Already built*).
 
 ## 1. Load the contract
 
@@ -42,11 +42,11 @@ Read README §0.1–§0.6, `prd.md` (the `US-n` this slice carries), the slice's
 
 **Eligible.** The slice's §0.3 row is in the **Now** bucket, its status is `designed` or `in progress`, and every slice in its *Blocked by* is `done`. A `designed` slice in Next or Later → stop and report the promotion it needs ([`../plan-implementation/shared/resume.md`](../plan-implementation/shared/resume.md) step 6). `planned`, `needs redesign (D-n)` or no `design.md` → stop and recommend `/plan-implementation <plan> S<n>`. `done` and `dropped` are final: new work there is a follow-up slice.
 
-**Frozen scope (D-10).** Run this in the plan folder. With no local README, first write the §0.4 section you were given into `README.md` in a new `mktemp -d` folder with your file tool, and run it there. It reads only the planner's table (header `| ID | Not before | Why |` under `## §0.4`), prints each row whose *Not before* date is still ahead, and treats an unreadable or impossible date as frozen:
+**Frozen scope (D-10).** Run this in the plan folder. With no local README, first write the §0.4 section you were given into `README.md` in a new `mktemp -d` folder with your file tool, and run it there. It reads only the planner's table (header `| ID | Not before | Why |` under `## §0.4`), prints each row whose *Not before* date is still ahead, and treats an unreadable or impossible date as frozen. `IMPLEMENT_TODAY` (`YYYY-MM-DD`), when set, replaces today's date; it exists for tests, so never set it in a real run:
 
 ```bash
 [ -f README.md ] || echo "STOP: no README.md in this folder"
-[ -f README.md ] && awk -v today="$(date +%F)" '
+[ -f README.md ] && awk -v today="${IMPLEMENT_TODAY:-$(date +%F)}" '
   function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
   function real(d,   y, m, n, dim) {
     if (d !~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/) return 0
@@ -69,9 +69,11 @@ Read README §0.1–§0.6, `prd.md` (the `US-n` this slice carries), the slice's
 
 `no frozen-scope table` means nothing is frozen; continue. This slice frozen → stop and say until when. A frozen `US-n` → every unit carrying it is skipped.
 
+**Already built.** On an `in progress` slice, work out which units are already built before scheduling any: §0.1's next action, with the unit commits (`U<n>.<u>` in their messages) on the slice's branch, or on the default branch when a partial PR already merged. Skip them. After a partial merge, start the remaining work on a fresh branch off the updated default branch.
+
 **Buildable units.** Decide every skip before any coder runs. A unit is skipped when it carries a frozen story, or is HITL in an AFK run; every unit that depends on a skipped one is skipped too, transitively. An interactive run asks the user about each HITL unit now: do the human step, or skip it. No buildable unit left → stop before any status edit or PR, and report why.
 
-**Status.** Set the slice's §0.3 status to `in progress` and README §0.1 to `build in progress`, next action `build U<n>.<u>`, and update tracking as [`../plan-implementation/shared/views.md`](../plan-implementation/shared/views.md)'s *each checkpoint and close* row says (it writes the *Tracker* cell). Commit all of it before the first unit. In AFK, a link no `links` rule matches stays in `links.local.md` without asking, and the close report lists it.
+**Status.** Set the slice's §0.3 status to `in progress` and README §0.1 to `build in progress`, next action `build U<n>.<u>`, and update tracking as [`../plan-implementation/shared/views.md`](../plan-implementation/shared/views.md)'s *each checkpoint and close* row says (it writes the *Tracker* cell). Interactive: if the active slice's `design.md` has the line `Questions: do not block merge` (left by an earlier AFK run), remove it here and say so in the close report; the user opts into it per run. Commit all of it before the first unit. In AFK, a link no `links` rule matches stays in `links.local.md` without asking, and the close report lists it.
 
 **Plan-less path (tiny fix).** No plan folder is created. Interactive: ask one round of one or two clarifying questions, each with your recommendation, then build. AFK: ask nothing; take the most reversible reading. The fix is one unit; its intent is what the user said. If it outgrows one sitting or changes a contract, recommend `/plan-implementation` (interactive) or record it as a deviation (AFK).
 
@@ -106,9 +108,9 @@ Before the PR, in every mode and size: find the docs whose claims this change ma
 
 One closing commit, then the PR:
 
-1. **The closing commit** holds the docs updates; in AFK, the line `Questions: do not block merge`, alone on its line, in the active slice's `design.md` (once, when the plan lives in this repo: `pr-review` honours it only there or in the plan's README/PRD, from the PR head's tree); and, when every unit was built, the slice's §0.3 status set to `done` with README §0.1's next action moved to the next eligible slice, so the status lands with the merge. A partial slice stays `in progress`.
+1. **The closing commit** holds the docs updates; in AFK, the line `Questions: do not block merge`, alone on its line, in the active slice's `design.md` (once, when the plan lives in this repo: `pr-review` honours it only there or in the plan's README/PRD, from the PR head's tree); and, when every unit was built, the slice's §0.3 status set to `done` with README §0.1's next action moved to the next eligible slice, so the status lands with the merge; in the same step run [`views.md`](../plan-implementation/shared/views.md)'s *each checkpoint and close* row for it, and record a tracker that can't be reached as pending in the close report. A partial slice stays `in progress`.
 2. **Push:** with a clean tree, `git push -u origin HEAD`, in every mode.
-3. **Open it yourself** through `/pr` against the default branch, never through `/afk-merge`'s bare `/pr`, with the body [`pr-body.md`](pr-body.md) describes. A partial slice references its slice issue without a closing keyword.
+3. **Open it yourself** through `/pr` against the default branch, never through `/afk-merge`'s bare `/pr`, with the body [`pr-body.md`](pr-body.md) describes. A partial slice references its slice issue as `Part of`, which `/pr` keeps.
 
 ## 6. Stop, or hand off
 

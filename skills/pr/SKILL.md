@@ -12,7 +12,7 @@ Create a pull request for the current branch.
 5. Identify related GitHub issues from commit messages, branch name, or conversation context
 6. Create the PR via `gh pr create` with:
    - A concise title
-   - Body starting with `Closes #x, closes #y, ...` for all related issues (so they auto-close on merge)
+   - Body starting with `Closes #x, closes #y, ...` for all related issues (so they auto-close on merge). When the caller supplies the body, use it as given: an issue it references as `Part of <issue>` (a partial slice) keeps that line, and you never add `Closes` for it
    - A summary of what changed and why
    - A list of files changed (only if many files or complex changes)
    - `--assignee @me` to self-assign

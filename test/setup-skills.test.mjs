@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setupHints } from '../src/setup-offer.js';
-import { getFilesForPackages, getAllItems, withSetupPrerequisites } from '../src/packages.js';
+import { getFilesForPackages, getAllItems, withSetupPrerequisites, directPrerequisites } from '../src/packages.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -167,7 +167,5 @@ test('picking implement alone brings the skills it hands off to and the resolver
 });
 
 test('implement names adversarial-reviewer directly, not only through afk-merge', () => {
-  const direct = withSetupPrerequisites(getAllItems(['claude']).filter(item => item.src === 'skills/implement'))
-    .slice(0, 1 + 9);
-  assert.ok(direct.some(f => f.src === 'skills/adversarial-reviewer'), direct.map(f => f.src).join(', '));
+  assert.ok(directPrerequisites('skills/implement').includes('skills/adversarial-reviewer'));
 });

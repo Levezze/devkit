@@ -13,12 +13,15 @@ const block = stepBlock(skill, '**Frozen scope (D-10).**', '**Status.**');
 const dirs = [];
 after(() => { for (const d of dirs) fs.rmSync(d, { recursive: true, force: true }); });
 
-function run(sh, readme) {
+// The check reads IMPLEMENT_TODAY when it is set, so every case runs on a fixed day.
+const TODAY = '2026-11-30';
+
+function run(sh, readme, today = TODAY) {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'implement-frozen-'));
   dirs.push(d);
   if (readme !== undefined) fs.writeFileSync(path.join(d, 'README.md'), readme);
   fs.writeFileSync(path.join(d, 'frozen.sh'), block);
-  const r = spawnSync(sh, ['frozen.sh'], { cwd: d, encoding: 'utf8' });
+  const r = spawnSync(sh, ['frozen.sh'], { cwd: d, encoding: 'utf8', env: { ...process.env, IMPLEMENT_TODAY: today } });
   return { out: `${r.stdout}${r.stderr}`, d };
 }
 
@@ -52,17 +55,24 @@ for (const sh of shells) {
   });
 
   test(`${sh}: a row dated today is buildable`, () => {
-    const today = spawnSync('date', ['+%F'], { encoding: 'utf8' }).stdout.trim();
-    const { out } = run(sh, plan(`| S6 | ${today} | ships today |\n`));
+    const { out } = run(sh, plan(`| S6 | ${TODAY} | ships today |\n| S14 | 2026-12-01 | tomorrow |\n`));
     assert.doesNotMatch(out, /S6/, out);
+    assert.match(out, /^frozen: S14 until 2026-12-01$/m, out);
+  });
+
+  test(`${sh}: IMPLEMENT_TODAY sets the day the check runs on`, () => {
+    const rows = plan('| S4 | 2999-02-01 | x |\n');
+    assert.match(run(sh, rows, '2999-01-31').out, /^frozen: S4 until 2999-02-01$/m);
+    assert.doesNotMatch(run(sh, rows, '2999-02-01').out, /S4/);
   });
 
   test(`${sh}: an impossible calendar date counts as frozen`, () => {
-    const { out } = run(sh, plan('| S7 | 2026-02-30 | x |\n| S8 | 2026-00-01 | x |\n| S10 | 2026-13-01 | x |\n| S11 | 2026-04-31 | x |\n| S12 | 2027-02-29 | x |\n| S13 | 2028-02-29 | leap day |\n'));
-    for (const [id, d] of [['S7', '2026-02-30'], ['S8', '2026-00-01'], ['S10', '2026-13-01'], ['S11', '2026-04-31'], ['S12', '2027-02-29']]) {
+    const { out } = run(sh, plan('| S7 | 2026-02-30 | x |\n| S8 | 2026-00-01 | x |\n| S10 | 2026-13-01 | x |\n| S11 | 2026-04-31 | x |\n| S12 | 2027-02-29 | x |\n| S13 | 2028-02-29 | leap day |\n| S15 | 2100-02-29 | century |\n| S16 | 2400-02-29 | quadricentennial |\n'));
+    for (const [id, d] of [['S7', '2026-02-30'], ['S8', '2026-00-01'], ['S10', '2026-13-01'], ['S11', '2026-04-31'], ['S12', '2027-02-29'], ['S15', '2100-02-29']]) {
       assert.match(out, new RegExp(`^frozen: ${id} \\(unreadable date: ${d}\\)$`, 'm'), out);
     }
     assert.match(out, /^frozen: S13 until 2028-02-29$/m, out);
+    assert.match(out, /^frozen: S16 until 2400-02-29$/m, out);
   });
 
   test(`${sh}: a §0.4 that is not the planner's frozen-scope table is ignored`, () => {

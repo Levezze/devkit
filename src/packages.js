@@ -128,6 +128,11 @@ const PREREQUISITES = {
   'skills/implement': ['bin/devkit-config.mjs', 'skills/tdd', 'skills/delegate-build', 'skills/pr', 'skills/afk-merge', 'skills/fix-pr-review', 'skills/git-commit', 'skills/plan-implementation', 'skills/adversarial-reviewer'],
 };
 
+// The prerequisites a skill names itself, before the transitive walk.
+export function directPrerequisites(src) {
+  return [...(PREREQUISITES[src] || [])];
+}
+
 export function withSetupPrerequisites(items) {
   const pkg = packages.skills;
   const out = [...items];
