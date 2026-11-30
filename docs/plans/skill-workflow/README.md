@@ -4,8 +4,8 @@ Turn devkit's collected skills into one planning-to-merge workflow that captures
 
 ## §0.1 Where we are
 
-- **Phase:** A and C merged (#29, #31). B, D and E in progress in parallel. Updated 2026-11-29.
-- **Next action:** land B, D, E; then F; then G. Module specs: [design.md](design.md). Resume by reading both files.
+- **Phase:** A, B, C, D and E merged (#29, #37, #31, #38, #25). Updated 2026-11-30.
+- **Next action:** F, then G. Deferred review findings: #40 (planning), #41 (review). Module specs: [design.md](design.md). Resume by reading both files.
 - **Waiting on:** nothing.
 
 ## §0.2 Intent
@@ -27,7 +27,7 @@ Turn devkit's collected skills into one planning-to-merge workflow that captures
 |---|---|
 | D-1 | Build the planning split on PR #25's `/planning` branch rather than from scratch. |
 | D-2 | Per-user and per-project behaviour comes from config resolved at run time, never from editing or copying skills. |
-| D-3 | Config sections: `docs`, `tracking`, `publish`, `review-peers` (machine-owned), `review-rules` (project-owned). |
+| D-3 | Config sections: `docs`, `tracking`, `publish`, `links`, `review-peers`, `review-rules`. `links` and `review-peers` are machine-only: a committed `.devkit/workflow.md` can't set them. A local file the repo controls (tracked in HEAD or the index, a `.devkit` symlink, a submodule, a realpath mismatch, not a regular file) is skipped for every section; outside git, a local file is skipped only for the machine-only sections. |
 | D-4 | Resolution, first match wins per section, whole section replaced: worktree `.devkit/workflow.local.md` → main checkout's `.devkit/workflow.local.md` → `.devkit/workflow.md` → `~/.config/devkit/workflow.md` → the skill's built-in default. A section whose body is `none` stops the fall-through. |
 | D-5 | Skills call `~/.config/devkit/bin/devkit-config <section>` by absolute path; GUI agent shells often lack the user's PATH. |
 | D-6 | Local-only files start with `<!-- devkit:local — never commit -->`; setup adds them to `.git/info/exclude`; `--doctor` verifies with `git check-ignore`. The marker is a label, the exclude entry is the ignore. |
@@ -35,22 +35,23 @@ Turn devkit's collected skills into one planning-to-merge workflow that captures
 | D-8 | Tracking (where work is managed) and publishing (where finished PRDs and slice issues go) are separate settings. Using GitHub for publishing does not imply GitHub-as-project-management; that flow is one opt-in value of `tracking`. |
 | D-9 | Everything is committed except context maps (`*.map.md`), which are stamped with the commit they describe. |
 | D-10 | Coarse roadmap by default: Now (due date) / Next / Later, with date-gated scope that `implement` treats as frozen. Day estimates only on request. |
-| D-11 | Review tiers: light = 0 peers, standard = 1, deep = 2 adversarial. A dead peer falls back to the next configured one, noted in the verdict. |
-| D-12 | New `adversarial-reviewer` skill, handed to every peer by `pr-review`. Peers return findings and questions; `pr-review` is the only writer of the questions file. |
+| D-11 | Review tiers: light = 0 peers, standard = 1, deep = 2 adversarial. The tier is the deeper of the base tier (project path rules, else standard, or light for docs-only diffs) and a `Tier:` line, which can raise it but never lower it; an explicit argument sets it alone. A dead peer falls back to the next configured one, noted in the verdict; a tier that can't be met is `FAIL (peer shortfall)`. |
+| D-12 | New `adversarial-reviewer` skill, copied into the run directory for every peer by `pr-review`. Every question is `blocker: true` (unclear whether the change meets intent, a user story or an acceptance criterion) or `blocker: false`. A blocker fails the review until the user answers; a non-blocker is asked after the merge. The no-block override (`--no-question-block`, or the line `Questions: do not block merge` in the plan's README/PRD or the active slice's design doc, same-repository PRs only) lets the reviewer assume an answer, record it as `assumed:`, and merge; an unattended run never stops on a question. The PR comment carries question ids and neutral summaries only. `fix-pr-review` records questions in the plan's README §0.6, else `questions.md`. |
 | D-13 | `write-a-prd` and `prd-to-issues` stay as standalone skills, publishing through the `publish` setting. |
 | D-14 | Wayfinder's destination / not-yet-specified / out-of-scope ideas move into `plan-feature`'s mode for very large work; the upstream skill stays installable as-is. |
 | D-15 | `implement` stops at an open PR. In AFK mode it hands off to `afk-merge`; `afk-merge` and `merge-pr` print the questions file in their final report. |
-| D-16 | The agent merges PRs once reviews pass, and stops for the user on anything that needs their word. |
+| D-16 | The agent merges PRs once reviews pass, and stops for the user on anything that needs their word. `merge-pr` merges only on a passing review whose `Reviewed head:` is the PR head and whose `Base:` matches, with every check in the PR's own check rollup green. |
+| D-17 | Links live in a per-plan link library, `<plan>/links.local.md` (never committed); committed files hold only keys (`PRD`, `S<n>`, …). The `links` config section sets `share:`/`private:` prefixes, longest prefix winning; an unmatched link is kept local and the agent asks whether to commit it, keep it, or add a rule. |
 
 ## §0.4 Modules (one PR each)
 
 | ID | Module | Depends on | Status |
 |---|---|---|---|
 | A | `devkit-config` resolver, tests, installer entry, `workflow.example.md` | — | merged (#29) |
-| B | `/setup-devkit` and `/setup-project` skills | A | in progress |
+| B | `/setup-devkit` and `/setup-project` skills | A | merged (#37) |
 | C | Scrub private names from existing skills | — | merged (#31) |
-| D | `adversarial-reviewer`; `pr-review` and `fix-pr-review` read `review-peers` / `review-rules`; reviewer CLI details leave `claude/CLAUDE.md` | A | in progress |
-| E | `plan-feature`, `plan-implementation`, `pseudocode` on #25's branch; `write-a-prd` / `prd-to-issues` use `publish` | A | in progress |
+| D | `adversarial-reviewer`; `pr-review` and `fix-pr-review` read `review-peers` / `review-rules`; reviewer CLI details leave `claude/CLAUDE.md` | A | merged (#38) |
+| E | `plan-feature`, `plan-implementation`, `pseudocode` on #25's branch; `write-a-prd` / `prd-to-issues` use `publish` | A | merged (#25) |
 | F | `implement` with the questions file, unit checkpoints and AFK report | D, E | planned |
 | G | Retire overlapping skills, sizing router in `claude/CLAUDE.md`, `/sync-skills` | all | planned |
 
@@ -69,16 +70,15 @@ flowchart TD
   F --> G
 ```
 
-- **Done:** A, C.
-- **Now:** B, D, E, in parallel.
-- **Next:** F.
-- **Later:** G.
+- **Done:** A, B, C, D, E.
+- **Now:** F.
+- **Next:** G.
 
 ## §0.6 Open questions
 
 | ID | Question | Status |
 |---|---|---|
-| Q-1 | Can codex and agy read skill files outside the repo from inside their sandboxes? Decides whether `pr-review` passes a path or inlines the rubric. | open, answered in D |
+| Q-1 | Can codex and agy read skill files outside the repo from inside their sandboxes? Decides whether `pr-review` passes a path or inlines the rubric. | answered in D (#38): both read it, but `pr-review` copies the rubric into the run directory anyway → D-12 |
 | Q-2 | Which unused skills to retire (`evaluate`, `teach`, `to-questionnaire`, `wait-what`, `ask`, `document`, `triage`)? | open, decided in G |
 
 ## §0.7 Risks

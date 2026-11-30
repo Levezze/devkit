@@ -41,6 +41,8 @@ It asks which, explaining the trade-off (a client repo usually wants local). It 
 
 ## D — review
 
+> Shipped in #38. Where this spec and #38 differ, D-3, D-11, D-12 and D-16 in the README record what shipped: blocker questions, the no-block override, the rubric copied into the run directory, questions recorded by `fix-pr-review` in README §0.6 or `questions.md`, and the `merge-pr` gate.
+
 **`adversarial-reviewer`** (new skill). Works on any target: a diff, a PR, a plan doc, an idea.
 - Reads the intent sources when they exist: the slice design doc, user stories (`US-n`), decisions (`D-n`), and the questions file. With no plan (hotfix), it uses the PR description.
 - Answers two questions: is it built well, and does it do what was asked? Output includes an **Intent conformance** block: per `US-n`, met / broken / not addressed, and any deviation no recorded decision covers.
@@ -57,6 +59,8 @@ It asks which, explaining the trade-off (a client repo usually wants local). It 
 **`claude/CLAUDE.md`:** the reviewer CLI flags, models and liveness scripts leave; a two-line rule points at `/pr-review`. This file is loaded every turn, so the cut matters.
 
 ## E — planning split (on PR #25's branch, D-1)
+
+> Shipped in #25, with the link library (D-17) added.
 
 Split `/planning` into three skills plus one shared file:
 - **Shared opening** (one file both planners read, at a sibling-relative path inside the skills directory, since all skills install side by side): a short intent grill → a **context map** → a read-and-ask pause, where the user reads the map and asks questions before the second grill.
@@ -75,9 +79,9 @@ Split `/planning` into three skills plus one shared file:
 
 - **Plan-less path (tiny fix):** one or two clarifying questions up front, no plan folder, assumptions go straight into the PR body's Assumptions & Deviations section.
 - Thin orchestrator (~100–150 lines). It loads the slice contract (design doc, `US-n`, `D-n`, walkthrough) and hands coding to `/tdd` or `/delegate-build`. It does not duplicate them.
-- Keeps `<plan>/questions.md`: blocking ambiguity → ask (interactive) or record and take the most reversible option (AFK); non-blocking assumptions → record.
+- Keeps the plan's open questions (README §0.6 in a planner plan, else `<plan>/questions.md`, the same places `fix-pr-review` writes), each marked `blocker: true|false` as D-12 defines: blocker → ask (interactive) or record, take the most reversible option and mark it `assumed:` (AFK); non-blocker → record.
 - Interactive: stops at the end of each unit of work to show new questions.
-- AFK: never stops; writes an **Assumptions & Deviations** section into the PR body; hands off to `afk-merge`.
+- AFK: never stops; writes the line `Questions: do not block merge` into the active slice's design doc (D-12), so review doesn't stall on a question; writes an **Assumptions & Deviations** section into the PR body; hands off to `afk-merge`.
 - Never builds date-gated scope. Never merges (D-15).
 - `implement` records the questions file's path in the PR body's Assumptions & Deviations block (and in `afk-merge`'s run-state file), so a later session, including `merge-pr --production`, can find it.
 - `afk-merge` and `merge-pr` print the questions file and the Assumptions & Deviations block in their final report when the PR has one.
