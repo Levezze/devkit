@@ -323,6 +323,7 @@ With the override, a blocker question doesn't fail the verdict. Pick the option 
 If a prior `/pr-review` run was killed mid-flight, its run directory is still on disk with a partial `main.md` and possibly `subagent.md`. To resume:
 
 - The user pastes the run directory path (or its `main.md` path) back into chat with an instruction like "resume from this".
+- Never rerun step 0 or step 4's copy block. `<run>/pr/` and `<run>/head/` hold the PR body, policy, commits and files the reviewers already used; a fresh read could change them under the run, and the `Policy:` line would then hash bytes no reviewer saw.
 - Read the partial `main.md`. `## Tier and peers` says which peers ran and where their transcripts are. Use `## Files reviewed` as the coverage log: files listed there have been audited (clean audits leave findings empty but the path still appears). Continue with files not on that list, appending to the *same* file. Do not create a new run directory — that would orphan the partial work.
 - The `## Files reviewed` log is best-effort: if the previous run crashed mid-file, re-auditing that file is cheap insurance. Prefer redundant work over missed coverage.
 - The sub-agent can be resumed the same way: pass the existing `<run>/subagent.md` path as `OUTPUT_FILE:` and instruct it to read what's already there and continue.
