@@ -19,6 +19,8 @@ It writes in two places only:
 - its run directory under `/tmp` (below);
 - one PR comment per run listing, by id and a neutral one-line summary, the questions for the human not yet in the plan (step 10).
 
+A peer that reviews a checkout gets a detached worktree of the PR head inside the run directory (`<snapshot>`, step 4). Git records it in the repository's worktree list until that peer's liveness check removes it; nothing in the PR's branch or working tree changes.
+
 `fix-pr-review` may record those questions in the plan. A blocker question fails the review, which is what keeps `merge-pr` from merging (see **Questions**).
 
 After presenting findings, **stop and wait**. The user decides what to fix and explicitly authorizes any subsequent work. "Fix all", "address P1 and P2", "implement the cascade test" in chat is the green light. Silence, "thanks", or "noted" is not.
@@ -234,6 +236,7 @@ With the override, a blocker question doesn't fail the verdict. Pick the option 
    | `<output-file>` | `<run>/<peer>.md` |
    | `<rubric>` | `<run>/rubric.md` |
    | `<intent>` | every path under `## Intent sources`, plus `<run>/rules.md`, comma-separated: all in `<run>` |
+   | `<snapshot>` | `<run>/<peer>-head`, a directory that doesn't exist yet |
 
    Launch the tier's peer count from the available peers, first in order first, all in the background so they work while you audit. Record each launched peer and its output path under `## Tier and peers`.
 
