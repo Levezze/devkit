@@ -232,8 +232,11 @@ import('$REPO_ROOT/src/packages.js').then(async m => {
   const files = m.getFilesForPackages(['settings','agents','skills','plugins','shell'], ['claude','codex','cursor','antigravity']);
   await installFiles(files);
 });
-" > /dev/null
-pass "installer ran"
+" < /dev/null > "$SANDBOX/install.log" 2>&1 || fail "installer exited non-zero: $(tail -5 "$SANDBOX/install.log")"
+# stdin is /dev/null on purpose: with no terminal every prompt (e.g. the Context7 key) must
+# take its default instead of aborting the install, so later steps can rely on the links.
+grep -q "Done!" "$SANDBOX/install.log" || fail "installer did not finish without a terminal: $(tail -5 "$SANDBOX/install.log")"
+pass "installer ran without a terminal"
 
 echo
 echo "[4/9] Verify whole-directory skill symlinks"
@@ -296,7 +299,7 @@ import('$REPO_ROOT/src/packages.js').then(async m => {
   const files = m.getFilesForPackages(['skills','agents'], ['claude','codex','cursor','antigravity']);
   await installFiles(files);
 });
-" > "$SANDBOX/idempotent.log" 2>&1
+" < /dev/null > "$SANDBOX/idempotent.log" 2>&1
 grep -q "Linked" "$SANDBOX/idempotent.log" && fail "second run created new symlinks (not idempotent)"
 pass "second run was a silent no-op"
 

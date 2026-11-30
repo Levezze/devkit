@@ -81,6 +81,8 @@ npm install
 node install.js
 ```
 
+Without a terminal on stdin (CI, a piped run, an agent shell), every prompt takes its default and prints one line saying so: minimal mode, all environments, existing files kept, API keys skipped. `DEVKIT_AI_ONLY`, `DEVKIT_AI_ENVS` and `DEVKIT_OPUS_200K` set those answers explicitly.
+
 ## What Gets Installed
 
 ### Machine Tools

@@ -2,6 +2,7 @@ import inquirer from 'inquirer';
 import chalk from 'chalk';
 import { aiEnvironments, packages, modes, getFilesForPackages, getAllItems } from './packages.js';
 import { installFiles, applyOpus200kPreference, currentOpus200kPreference } from './installer.js';
+import { ask } from './prompt.js';
 
 // Print header
 function printHeader() {
@@ -26,35 +27,28 @@ async function selectScope() {
   if (process.env.DEVKIT_AI_ONLY === '1') return true;
   if (process.env.DEVKIT_AI_ONLY === '0') return false;
 
-  const { aiOnly } = await inquirer.prompt([
-    {
-      type: 'confirm',
-      name: 'aiOnly',
-      message: 'Only install AI coding related config? (skips shell config)',
-      default: true
-    }
-  ]);
-  return aiOnly;
+  return ask({
+    type: 'confirm',
+    message: 'Only install AI coding related config? (skips shell config)',
+    default: true
+  }, true, 'yes');
 }
 
 async function selectEnvironments() {
   const envFromShell = parseEnvironmentList(process.env.DEVKIT_AI_ENVS);
   if (envFromShell) return envFromShell;
 
-  const { selectedEnvironments } = await inquirer.prompt([
-    {
-      type: 'checkbox',
-      name: 'selectedEnvironments',
-      message: 'Select AI coding environments to configure:',
-      choices: Object.entries(aiEnvironments).map(([key, env]) => ({
-        name: `${env.name} ${chalk.gray(`(${env.description})`)}`,
-        value: key,
-        checked: true
-      })),
-      validate: selected => selected.length > 0 || 'Select at least one environment'
-    }
-  ]);
-  return selectedEnvironments;
+  const all = Object.keys(aiEnvironments);
+  return ask({
+    type: 'checkbox',
+    message: 'Select AI coding environments to configure:',
+    choices: Object.entries(aiEnvironments).map(([key, env]) => ({
+      name: `${env.name} ${chalk.gray(`(${env.description})`)}`,
+      value: key,
+      checked: true
+    })),
+    validate: selected => selected.length > 0 || 'Select at least one environment'
+  }, all, `all (${all.join(', ')})`);
 }
 
 function filterPackagesForScope(packageNames, aiOnly) {
@@ -73,12 +67,10 @@ function packagesForChoices(selectedEnvironments, aiOnly) {
 
 // Select installation mode
 async function selectMode() {
-  const { mode } = await inquirer.prompt([
-    {
-      type: 'list',
-      name: 'mode',
-      message: 'Select installation mode:',
-      choices: [
+  return ask({
+    type: 'list',
+    message: 'Select installation mode:',
+    choices: [
         {
           name: `${chalk.bold('Minimal')} ${chalk.gray('(core instructions + settings only)')}`,
           value: 'minimal'
@@ -96,26 +88,20 @@ async function selectMode() {
           value: 'manual'
         }
       ]
-    }
-  ]);
-  return mode;
+  }, 'minimal', 'minimal');
 }
 
 // Select packages (categories mode)
 async function selectPackages(selectedEnvironments, aiOnly) {
-  const { selectedPackages } = await inquirer.prompt([
-    {
-      type: 'checkbox',
-      name: 'selectedPackages',
-      message: 'Select packages to install:',
-      choices: packagesForChoices(selectedEnvironments, aiOnly).map(([key, pkg, fileCount]) => ({
-        name: `${pkg.name} ${chalk.gray(`(${fileCount} items)`)}`,
-        value: key,
-        checked: key === 'settings' // Settings checked by default
-      }))
-    }
-  ]);
-  return selectedPackages;
+  return ask({
+    type: 'checkbox',
+    message: 'Select packages to install:',
+    choices: packagesForChoices(selectedEnvironments, aiOnly).map(([key, pkg, fileCount]) => ({
+      name: `${pkg.name} ${chalk.gray(`(${fileCount} items)`)}`,
+      value: key,
+      checked: key === 'settings' // Settings checked by default
+    }))
+  }, ['settings'], 'settings');
 }
 
 // Select individual items (manual mode)
@@ -142,17 +128,12 @@ async function selectItems(selectedEnvironments, aiOnly) {
     });
   }
 
-  const { selectedItems } = await inquirer.prompt([
-    {
-      type: 'checkbox',
-      name: 'selectedItems',
-      message: 'Select items to install:',
-      choices,
-      pageSize: 20
-    }
-  ]);
-
-  return selectedItems;
+  return ask({
+    type: 'checkbox',
+    message: 'Select items to install:',
+    choices,
+    pageSize: 20
+  }, allItems.filter(item => item.package === 'settings'), 'settings items');
 }
 
 // Opt-in (off by default): make Opus auto-compact at ~200k by setting
@@ -161,31 +142,22 @@ async function selectItems(selectedEnvironments, aiOnly) {
 async function selectOpus200k() {
   if (process.env.DEVKIT_OPUS_200K === '1') return true;
   if (process.env.DEVKIT_OPUS_200K === '0') return false;
-  // Non-interactive (CI/headless/piped): never block on stdin — keep current state.
-  if (!process.stdin.isTTY) return currentOpus200kPreference();
-
-  const { autoCompact200k } = await inquirer.prompt([
-    {
-      type: 'confirm',
-      name: 'autoCompact200k',
-      message: 'Auto-compact Opus at ~200k tokens (sets autoCompactWindow=233000)?',
-      default: currentOpus200kPreference()
-    }
-  ]);
-  return autoCompact200k;
+  // Non-interactive (CI/headless/piped): keep the current state.
+  const current = currentOpus200kPreference();
+  return ask({
+    type: 'confirm',
+    message: 'Auto-compact Opus at ~200k tokens (sets autoCompactWindow=233000)?',
+    default: current
+  }, current, current ? 'keep it on' : 'keep it off');
 }
 
 // Confirm installation
 async function confirmInstall(fileCount) {
-  const { confirm } = await inquirer.prompt([
-    {
-      type: 'confirm',
-      name: 'confirm',
-      message: `Install ${fileCount} file(s)?`,
-      default: true
-    }
-  ]);
-  return confirm;
+  return ask({
+    type: 'confirm',
+    message: `Install ${fileCount} file(s)?`,
+    default: true
+  }, true, 'yes');
 }
 
 // Main CLI function

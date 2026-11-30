@@ -1,9 +1,9 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import inquirer from 'inquirer';
 import chalk from 'chalk';
 import { syncSkillMetadata } from './skill-sync.js';
+import { ask } from './prompt.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -153,11 +153,10 @@ async function resolveApiKeys(files) {
       console.log(chalk.gray(`  Get one at: ${info.url}`));
     }
 
-    const { value } = await inquirer.prompt([{
+    const value = await ask({
       type: 'input',
-      name: 'value',
       message: `Enter your ${label} (or press Enter to skip):`,
-    }]);
+    }, '', `skipped; set ${key} in .env and re-run to fill it in`);
 
     if (value.trim()) {
       envVars[key] = value.trim();
@@ -223,19 +222,17 @@ async function handleExistingFile(destPath, fileName) {
   if (overwriteStrategy === 'all') return true;
   if (overwriteStrategy === 'none') return false;
 
-  const { action } = await inquirer.prompt([
-    {
-      type: 'list',
-      name: 'action',
-      message: chalk.yellow(`${destPath} already exists. How to handle?`),
-      choices: [
-        { name: 'Overwrite this file', value: 'overwrite' },
-        { name: 'Skip this file', value: 'skip' },
-        { name: 'Overwrite all remaining', value: 'overwrite-all' },
-        { name: 'Skip all remaining', value: 'skip-all' }
-      ]
-    }
-  ]);
+  // With no terminal, keep every existing file: the note prints once, for the first one.
+  const action = await ask({
+    type: 'list',
+    message: `${destPath} already exists. How to handle?`,
+    choices: [
+      { name: 'Overwrite this file', value: 'overwrite' },
+      { name: 'Skip this file', value: 'skip' },
+      { name: 'Overwrite all remaining', value: 'overwrite-all' },
+      { name: 'Skip all remaining', value: 'skip-all' }
+    ]
+  }, 'skip-all', 'keep it and every other existing file');
 
   switch (action) {
     case 'overwrite':
