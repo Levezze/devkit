@@ -744,3 +744,111 @@ test('a file without owner write permission is refused even when access says wri
   }
   assert.equal(fs.readFileSync(file, 'utf8'), withSection);
 });
+
+// ── deferred edge cases (#46) ────────────────────────────────────────────────
+
+for (const [name, open, close] of [
+  ['a bullet', '- ```sh', '  ```'],
+  ['a two-digit ordered item', '10. ```sh', '    ```'],
+  ['a nested list', '- 1) ~~~', '     ~~~'],
+]) {
+  test(`a fence opened on ${name}'s line holds markers as text, and closes at the item's indent`, () => {
+    const doc = ['Steps:', '', open, '<!-- devkit:begin workflow -->', 'example', '<!-- devkit:end workflow -->', close, ''].join('\n');
+    const once = upsertSection(doc, 'workflow', BODY, URL);
+    assert.ok(once.startsWith(doc), 'the fenced example changed');
+    assert.equal(once.match(/devkit:begin workflow/g).length, 2);
+    assert.equal(upsertSection(once, 'workflow', BODY, URL), once);
+    assert.equal(removeSection(once, 'workflow').text, doc);
+  });
+}
+
+test('a list item\'s fence still counts backticks in its info string as inline code', () => {
+  const doc = '- ```not a fence```\n<!-- devkit:begin workflow -->\nold\n<!-- devkit:end workflow -->\n';
+  assert.deepEqual(removeSection(doc, 'workflow'), { text: '- ```not a fence```', removed: true });
+});
+
+test('a list item\'s fence left open at the end of the file is still refused', () => {
+  assert.throws(() => upsertSection('- ```sh\n  code\n', 'workflow', BODY, URL), /fence/);
+});
+
+const BOM = '﻿';
+
+test('a BOM before the first marker is kept outside the section, on update and on remove', () => {
+  const installed = BOM + upsertSection('', 'workflow', 'old\n', URL) + 'after\n';
+  const updated = upsertSection(installed, 'workflow', BODY, URL);
+  assert.ok(updated.startsWith(`${BOM}<!-- devkit:begin workflow ${URL} -->\n## devkit workflow\n`), JSON.stringify(updated.slice(0, 60)));
+  assert.equal(updated.match(/devkit:begin workflow/g).length, 1);
+  assert.equal(removeSection(updated, 'workflow').text, `${BOM}after\n`);
+});
+
+test('a BOM-only file gets the section right after the BOM, and removal gives the BOM back', () => {
+  const once = upsertSection(BOM, 'workflow', BODY, URL);
+  assert.ok(once.startsWith(`${BOM}<!-- devkit:begin workflow `), JSON.stringify(once.slice(0, 40)));
+  assert.equal(upsertSection(once, 'workflow', BODY, URL), once);
+  assert.equal(removeSection(once, 'workflow').text, BOM);
+});
+
+test('a BOM before a fence on the first line still opens the fence', () => {
+  const doc = `${BOM}\`\`\`\n<!-- devkit:begin workflow -->\n\`\`\`\n`;
+  const once = upsertSection(doc, 'workflow', BODY, URL);
+  assert.ok(once.startsWith(doc));
+  assert.equal(removeSection(once, 'workflow').text, doc);
+});
+
+test('a file saved with a BOM keeps its bytes through update and uninstall', async () => {
+  const d = tmp();
+  const file = path.join(d, 'AGENTS.md');
+  const bom = Buffer.from([0xef, 0xbb, 0xbf]);
+  fs.writeFileSync(file, Buffer.concat([bom, Buffer.from(upsertSection('', 'workflow', 'old\n', URL) + 'mine\n')]));
+  assert.equal(inspectSection(file, 'workflow').status, 'present');
+  assert.equal((await applySectionToFile(file, opts())).status, 'updated');
+  const updated = fs.readFileSync(file);
+  assert.ok(updated.subarray(0, 3).equals(bom), 'the BOM was lost');
+  assert.equal(updated.toString('utf8').match(/devkit:begin workflow/g).length, 1);
+  assert.equal((await removeSectionFromFile(file, opts())).status, 'removed');
+  assert.ok(fs.readFileSync(file).equals(Buffer.concat([bom, Buffer.from('mine\n')])));
+});
+
+for (const before of ['hello\r', 'x\r\r', 'a\r\nhello\r', 'mac\rclassic\r']) {
+  test(`a file ending in a lone CR is restored byte for byte (${JSON.stringify(before)})`, () => {
+    const once = upsertSection(before, 'workflow', BODY, URL);
+    assert.ok(once.startsWith(before));
+    assert.equal(upsertSection(once, 'workflow', BODY, URL), once);
+    assert.equal(removeSection(once, 'workflow').text, before);
+  });
+}
+
+test('a hard-linked file is refused, to be edited by hand, and the link is kept', async () => {
+  const d = tmp();
+  const file = path.join(d, 'AGENTS.md');
+  const other = path.join(d, 'other-name.md');
+  fs.writeFileSync(file, 'x\n');
+  fs.linkSync(file, other);
+  const r = await applySectionToFile(file, opts());
+  assert.equal(r.status, 'failed');
+  assert.equal(r.manual, true);
+  assert.match(r.message, /hard link.*by hand/);
+  assert.equal(fs.statSync(file).ino, fs.statSync(other).ino, 'the hard link was broken');
+  assert.equal(fs.readFileSync(file, 'utf8'), 'x\n');
+  assert.deepEqual(fs.readdirSync(d).sort(), ['AGENTS.md', 'other-name.md']);
+});
+
+test('a hard-linked file already current is unchanged, and removal is refused the same way', async () => {
+  const d = tmp();
+  const file = path.join(d, 'AGENTS.md');
+  const other = path.join(d, 'other-name.md');
+  const current = upsertSection('x\n', 'workflow', BODY, URL);
+  fs.writeFileSync(file, current);
+  fs.linkSync(file, other);
+  assert.equal((await applySectionToFile(file, opts())).status, 'unchanged');
+  const r = await removeSectionFromFile(file, opts());
+  assert.equal(r.status, 'failed');
+  assert.equal(r.manual, true);
+  assert.equal(fs.statSync(file).ino, fs.statSync(other).ino);
+  assert.equal(fs.readFileSync(other, 'utf8'), current);
+});
+
+test('five spaces after a list marker make indented code, not a fence', () => {
+  const doc = '-     ```\n<!-- devkit:begin workflow -->\nold\n<!-- devkit:end workflow -->\n';
+  assert.deepEqual(removeSection(doc, 'workflow'), { text: '-     ```', removed: true });
+});

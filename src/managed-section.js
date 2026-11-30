@@ -9,7 +9,8 @@
 // in place. Nothing outside the markers is ever changed, apart from the one line break that
 // separates an appended section from the text before it, which removal takes back, so install
 // then uninstall leaves the file byte-identical. The block takes the file's line ending, and a
-// changed file is replaced whole (temp file, fsync, rename), never truncated in place.
+// changed file is replaced whole (temp file, fsync, rename), never truncated in place. A rename
+// would break a hard link, so a file with more than one is left for the user to edit by hand.
 // Kept free of inquirer and chalk: callers inject the symlink prompt.
 
 import fs from 'fs';
@@ -34,8 +35,11 @@ function markerOf(line) {
 }
 // A fenced code block opens with three or more backticks or tildes, indented at most three
 // spaces, and closes on a line of the same character at least as long. Markers inside are text.
-const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})(.*)$/;
-const FENCE_CLOSE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
+// The fence may open on a list item's own line (`- ```sh`, `10. ```sh`, `- 1) ~~~`); its closing
+// line then sits at the item's content column, so it may be indented up to that column plus three.
+const FENCE_OPEN = /^(?: {0,3}|((?: {0,3}(?:[-+*]|\d{1,9}[.)]) {1,4})+))(`{3,}|~{3,})(.*)$/;
+const FENCE_CLOSE = /^( *)(`{3,}|~{3,})[ \t]*$/;
+const BOM = '\uFEFF';
 
 // Every line with its start offset and the offset just past its newline.
 function lines(text) {
@@ -51,26 +55,30 @@ function lines(text) {
 }
 
 // The marker lines outside code fences, and the fence still open at the end of the text, if any.
+// A byte order mark is not part of the first line: it is skipped for matching, and a marker on
+// that line starts after it, so a change to the section keeps it.
 function scan(text) {
   const found = [];
   let fence = null;
   for (const l of lines(text)) {
-    const line = l.line.replace(/\r$/, '');
+    const skip = l.start === 0 && l.line.startsWith(BOM) ? BOM.length : 0;
+    const raw = l.line.slice(skip);
+    const line = raw.replace(/\r$/, '');
     if (fence) {
       const close = FENCE_CLOSE.exec(line);
-      if (close && close[1][0] === fence[0] && close[1].length >= fence.length) fence = null;
+      if (close && close[1].length <= fence.indent + 3 && close[2][0] === fence.chars[0] && close[2].length >= fence.chars.length) fence = null;
       continue;
     }
     const open = FENCE_OPEN.exec(line);
     // A backtick fence's info string has no backticks; with one, the line is inline code.
-    if (open && !(open[1][0] === '`' && open[2].includes('`'))) {
-      fence = open[1];
+    if (open && !(open[2][0] === '`' && open[3].includes('`'))) {
+      fence = { chars: open[2], indent: open[1]?.length ?? 0 };
       continue;
     }
-    const m = markerOf(l.line);
-    if (m) found.push({ start: l.start, end: l.end, kind: m[1], id: m[2] });
+    const m = markerOf(raw);
+    if (m) found.push({ start: l.start + skip, end: l.end, kind: m[1], id: m[2] });
   }
-  return { markers: found, openFence: fence };
+  return { markers: found, openFence: fence?.chars ?? null };
 }
 
 // Every section in the text, by id. Throws MarkerError unless each id has one begin followed by
@@ -103,10 +111,21 @@ export function findSection(text, id) {
   return sections(text).get(id) ?? null;
 }
 
-// The file's line ending, read from its first line; LF when it has none.
+// The file's line ending, read from its first line; LF when it has none. A file with no LF that
+// ends in a lone CR takes CRLF: the break appended after that CR is CRLF, so its first line will
+// read as CRLF from then on.
 function eolOf(text) {
   const nl = text.indexOf('\n');
+  if (nl === -1) return text.endsWith('\r') ? '\r\n' : '\n';
   return nl > 0 && text[nl - 1] === '\r' ? '\r\n' : '\n';
+}
+
+// The break put between the user's text and an appended section: none for an empty file (a byte
+// order mark alone counts as empty), and CRLF after a lone CR, which an LF would pair with, so
+// removal could not tell the user's CR from devkit's break.
+function separatorFor(text, eol) {
+  if (text === '' || text === BOM) return '';
+  return text.endsWith('\r') ? '\r\n' : eol;
 }
 
 // The body as written into the file: LF, no trailing newline, and when there is a URL, a
@@ -143,7 +162,7 @@ export function upsertSection(text, id, body, url) {
     if (fence) {
       throw new MarkerError(`the file ends inside an unclosed ${fence} code fence, so an appended section would read as code. Close the fence, then re-run.`);
     }
-    out = `${text}${text === '' ? '' : eol}${fresh}${eol}`;
+    out = `${text}${separatorFor(text, eol)}${fresh}${eol}`;
   } else {
     const endText = text.slice(span.end.start, span.end.end).replace(/\r?\n$/, '');
     out = text.slice(0, span.begin.start) + fresh + text.slice(span.end.start + endText.length);
@@ -164,7 +183,7 @@ export function removeSection(text, id) {
   const sep = /\r?\n$/.exec(before)?.[0];
   if (sep) {
     const stripped = before.slice(0, -sep.length);
-    if (after === '' || stripped === '' || stripped.endsWith('\n')) before = stripped;
+    if (after === '' || stripped === '' || stripped === BOM || stripped.endsWith('\n')) before = stripped;
   }
   return { text: before + after, removed: true };
 }
@@ -380,11 +399,15 @@ function hasAcl(file) {
 
 // Replace an existing file whole, keeping its mode, owner and group. A file without its owner's
 // write bit stays unwritten, as an in-place write would have left it, even for root, for whom
-// access() always says yes. A file with an ACL, or whose group cannot be kept, is refused.
+// access() always says yes. A file with an ACL or a second hard link, or whose group cannot be
+// kept, is refused: the rename would drop the ACL, or leave the other name on the old text.
 function replaceFile(file, text) {
   const st = fs.statSync(file);
   if ((st.mode & 0o200) === 0) throw new Error('read-only (its owner has no write permission), so it is left as it is');
   fs.accessSync(file, fs.constants.W_OK);
+  if (st.nlink > 1) {
+    throw new ManualEditError(`has ${st.nlink} hard links, and replacing the file would leave the others on the old text; edit it by hand, pasting in the devkit block`);
+  }
   if (hasAcl(file)) {
     throw new ManualEditError('has an ACL, which replacing the file would drop; edit it by hand, pasting in the devkit block');
   }
