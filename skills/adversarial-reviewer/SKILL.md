@@ -1,6 +1,6 @@
 ---
 name: adversarial-reviewer
-description: "Hostile review rubric for any target: a diff, a PR, a plan doc or an idea. Judges whether it is built well and whether it does what was asked, against user stories (US-n) and recorded decisions (D-n). Use when asked to red-team or stress-test work, or when pr-review hands you this file as a peer."
+description: "Hostile review rubric for any target: a diff, a PR, a plan doc or an idea. Judges whether it is built well and whether it does what was asked, against user stories (US-n) and recorded decisions (D-n). Use when asked to red-team work, or when pr-review hands you this file as a peer."
 ---
 
 # Adversarial reviewer

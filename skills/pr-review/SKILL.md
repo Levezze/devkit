@@ -59,7 +59,7 @@ Those are the built-in counts; a configured `review-peers` section (step 4) can 
 1. An explicit argument: `--light`, `--standard` or `--deep`.
 2. A `Tier:` line in the slice design doc or the PR body.
 3. A path override in the project rules (step 2), e.g. "paths under `src/billing/` are always deep".
-4. Otherwise **standard**, or **light** when the diff touches only docs or copy.
+4. Otherwise **standard**, or **light** when every file in `gh pr diff <pr> --name-only` is docs or copy. Instruction files an agent follows (`SKILL.md`, `CLAUDE.md`, `AGENTS.md`, prompts) are behaviour, not docs.
 
 A dead peer is replaced by the next available one in the configured order, and the verdict notes the swap. **If the tier's peer count can't be met after fallback, the review FAILS**: deep with one available peer, or standard with none. Say which peers were missing or dead.
 

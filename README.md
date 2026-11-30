@@ -238,6 +238,7 @@ This release installs the resolver only. No skill reads it yet: `write-a-prd` an
 
 | Skill | What it does |
 |-------|--------------|
+| `/adversarial-reviewer` | Hostile review of a diff, PR, plan or idea against its user stories and decisions |
 | `/ask` | Answer questions without writing code |
 | `/ddd` | Design-Driven Development visual verification for UI work |
 | `/document` | Generate technical documentation via `documentation-scholar` |
