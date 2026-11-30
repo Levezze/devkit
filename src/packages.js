@@ -42,7 +42,6 @@ export const packages = {
     files: [
       { src: 'claude/CLAUDE.md', dest: '~/CLAUDE.md', name: 'Claude CLAUDE.md', mode: 'link', environments: ['claude'] },
       { src: 'claude/settings.json', dest: '~/.claude/settings.json', name: 'Claude settings.json', environments: ['claude'] },
-      { src: 'claude/settings.local.json', dest: '~/.claude/settings.local.json', name: 'Claude settings.local.json', environments: ['claude'] },
       { src: 'claude/mcp.json', dest: '~/.mcp.json', name: 'Claude mcp.json', environments: ['claude'] },
       { src: 'claude/CLAUDE.md', dest: '~/.codex/AGENTS.md', name: 'Codex AGENTS.md', mode: 'link', environments: ['codex'] },
       { src: 'claude/CLAUDE.md', dest: '~/.cursor/AGENTS.md', name: 'Cursor AGENTS.md', mode: 'link', environments: ['cursor'] },
@@ -80,6 +79,8 @@ export const packages = {
       ...skillFilesForEnvironment('codex', '~/.codex/skills'),
       ...skillFilesForEnvironment('cursor', '~/.cursor/skills'),
       ...skillFilesForEnvironment('antigravity', '~/.gemini/config/skills'),
+      // Skills call the resolver by absolute path: GUI agent shells often lack the user's PATH.
+      { src: 'bin/devkit-config.mjs', dest: '~/.config/devkit/bin/devkit-config', name: 'devkit-config resolver' },
     ]
   },
   plugins: {
