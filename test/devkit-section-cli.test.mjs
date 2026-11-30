@@ -282,3 +282,55 @@ test('a hard-linked file exits 2 pointing at print, and is left alone', () => {
   assert.match(r.out, /hard link.*devkit-section print workflow/s, r.out);
   assert.equal(fs.readFileSync(file, 'utf8'), 'mine\n');
 });
+
+// ── PR review round 1 ────────────────────────────────────────────────────────
+
+for (const [name, change] of [
+  ['replaced by a regular file', link => { fs.rmSync(link); fs.writeFileSync(link, 'mine now\n'); }],
+  ['deleted', link => fs.rmSync(link)],
+]) {
+  for (const command of ['apply', 'remove']) {
+    test(`${command}: a link ${name} after approval exits 3 naming both paths, and nothing is written`, () => {
+      const d = tmp();
+      const approved = path.join(d, 'dotfiles.md');
+      const start = `shared\n\n<!-- devkit:begin workflow ${URL} -->\nold\n<!-- devkit:end workflow -->\n`;
+      fs.writeFileSync(approved, start);
+      const link = path.join(d, 'CLAUDE.md');
+      fs.symlinkSync(approved, link);
+      change(link);
+      const before = fs.existsSync(link) ? fs.readFileSync(link, 'utf8') : null;
+      const r = cli([command, 'workflow', link, `--through-symlink=${approved}`]);
+      assert.equal(r.status, 3, r.out);
+      assert.ok(r.out.includes(approved) && r.out.includes(link), r.out);
+      assert.equal(fs.existsSync(link) ? fs.readFileSync(link, 'utf8') : null, before);
+      assert.equal(fs.readFileSync(approved, 'utf8'), start);
+    });
+  }
+}
+
+test('a linked directory replaced by a real one after approval exits 3 and creates nothing', () => {
+  const d = tmp();
+  const proj = path.join(d, 'proj');
+  const first = path.join(d, 'first');
+  fs.mkdirSync(proj);
+  fs.mkdirSync(first);
+  fs.symlinkSync(first, path.join(proj, 'docs'));
+  fs.rmSync(path.join(proj, 'docs'));
+  fs.mkdirSync(path.join(proj, 'docs'));
+  const r = cli(['apply', 'workflow', 'docs/CLAUDE.md', `--through-symlink=${path.join(first, 'CLAUDE.md')}`], { cwd: proj });
+  assert.equal(r.status, 3, r.out);
+  assert.deepEqual(fs.readdirSync(path.join(proj, 'docs')), []);
+  assert.deepEqual(fs.readdirSync(first), []);
+});
+
+test('remove of a hard-linked file says to delete the marked lines, with no pointer to print', () => {
+  const d = tmp();
+  const file = path.join(d, 'AGENTS.md');
+  fs.writeFileSync(file, 'mine\n');
+  assert.equal(cli(['apply', 'workflow', file]).status, 0);
+  fs.linkSync(file, path.join(d, 'twin.md'));
+  const r = cli(['remove', 'workflow', file]);
+  assert.equal(r.status, 2, r.out);
+  assert.match(r.out, /deleting the lines/);
+  assert.doesNotMatch(r.out, /print workflow|past/);
+});

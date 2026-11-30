@@ -65,15 +65,10 @@ if (command === 'print') {
 
 const target = path.resolve(file);
 // Asked only when a write is due, so a current file behind a link exits 0 without the flag. An
-// approval names the file it was given for: a link retargeted since then is asked about again.
-let retargeted = false;
-const confirmSymlink = async (link, real) => {
-  if (approved !== null) {
-    retargeted = approved !== real;
-    return !retargeted;
-  }
-  return flags.has('--through-symlink');
-};
+// approval names the file it was given for: the library refuses any write that would land
+// elsewhere, link or not, so a link moved, removed or replaced since then is asked about again.
+const confirmSymlink = async () => approved !== null || flags.has('--through-symlink');
+const approvedPath = approved ?? undefined;
 // A linked directory counts only below the project (the working directory) or HOME, so an alias
 // above them, such as macOS /var → /private/var, is not asked about.
 const roots = [process.env.HOME, process.env.PWD, process.cwd()].filter(Boolean);
@@ -86,8 +81,8 @@ if (flags.has('--local')) {
 }
 
 let result;
-if (command === 'apply') result = await applySectionToFile(target, { id, body, url, confirmSymlink, prefix, roots });
-else if (command === 'remove') result = await removeSectionFromFile(target, { id, confirmSymlink, roots });
+if (command === 'apply') result = await applySectionToFile(target, { id, body, url, confirmSymlink, prefix, roots, approvedPath });
+else if (command === 'remove') result = await removeSectionFromFile(target, { id, confirmSymlink, roots, approvedPath });
 else die(`unknown command "${command}"\n${USAGE}`);
 
 switch (result.status) {
@@ -100,9 +95,14 @@ switch (result.status) {
     process.exit(0);
   case 'skipped-symlink':
     if (!result.resolved) die(result.message);
-    if (retargeted) {
-      console.error(`devkit-section: ${target} now resolves to ${result.resolved}, not ${approved}, which the user approved. Nothing was written.`);
-      console.error('The link changed since then: ask the user again about the new file.');
+    if (result.retargeted) {
+      const now = result.resolved === target ? `is no longer a link to ${approved ?? 'the file the user approved'}` : `now resolves to ${result.resolved}, not ${approved ?? 'the file the user approved'}`;
+      console.error(`devkit-section: ${target} ${now}. Nothing was written.`);
+      console.error('It changed since the user approved it: ask the user again about the file it writes to now.');
+      if (result.resolved === target) {
+        console.error('On yes, re-run without --through-symlink.');
+        process.exit(3);
+      }
     } else {
       console.error(`devkit-section: ${target} resolves through a symlink to ${result.resolved}, which may sit inside a git repo.`);
       console.error('Ask the user; on yes, re-run with this flag to change that file, and only that file:');
@@ -112,7 +112,7 @@ switch (result.status) {
   case 'legacy-link':
     die(`${target} is a symlink to devkit's claude/CLAUDE.md from an older install; see devkit's README to migrate`, 4);
   default:
-    die(result.manual ? `${result.message} (devkit-section print ${id} shows the block)` : result.message);
+    die(result.manual && command === 'apply' ? `${result.message} (devkit-section print ${id} shows the block)` : result.message);
 }
 
 function isLink(p) {

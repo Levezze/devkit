@@ -870,3 +870,152 @@ test('five spaces after a list marker make indented code, not a fence', () => {
   const doc = '-     ```\n<!-- devkit:begin workflow -->\nold\n<!-- devkit:end workflow -->\n';
   assert.deepEqual(removeSection(doc, 'workflow'), { text: '-     ```', removed: true });
 });
+
+// ── PR review round 1 ────────────────────────────────────────────────────────
+
+for (const divider of ['-    '.repeat(40), '*   '.repeat(40), '- 1. '.repeat(40), '-     - ```']) {
+  test(`a spaced divider scans in linear time (${JSON.stringify(divider.slice(0, 12))}…)`, () => {
+    const doc = `x\n${divider}\n<!-- devkit:begin workflow -->\nold\n<!-- devkit:end workflow -->\n`;
+    const t0 = process.hrtime.bigint();
+    const r = removeSection(doc, 'workflow');
+    const ms = Number(process.hrtime.bigint() - t0) / 1e6;
+    assert.ok(ms < 100, `took ${ms} ms`);
+    assert.equal(r.removed, true);
+  });
+}
+
+test('an ordered marker other than 1 does not interrupt a paragraph, so it opens no fence', () => {
+  const example = '   ```\n<!-- devkit:begin workflow -->\nexample\n<!-- devkit:end workflow -->\n   ```\n';
+  for (const lead of ['Some prose\n', ' Some prose\n', 'Prose\n2. more prose\n', '- a bullet\n']) {
+    const doc = `${lead}${lead.includes('2.') ? '3' : '2'}. ~~~\n${example}`;
+    assert.deepEqual(removeSection(doc, 'workflow'), { text: doc, removed: false }, JSON.stringify(lead));
+    const once = upsertSection(doc, 'workflow', BODY, URL);
+    assert.ok(once.startsWith(doc));
+    assert.equal(removeSection(once, 'workflow').text, doc);
+  }
+});
+
+test('a later item in a list, or a 1. item after prose, still opens a fence', () => {
+  for (const lead of ['1. first\n2. ```sh\n', '1. first\n   more\n2. ```sh\n', '1. first\n\n2. ```sh\n', 'Prose\n1. ```sh\n', 'Prose\n- ```sh\n', 'Prose\n\n2. ```sh\n']) {
+    const doc = `${lead}   ~~~ not a fence here\n   \`\`\`\n`;
+    const once = upsertSection(doc, 'workflow', BODY, URL);
+    assert.equal(removeSection(once, 'workflow').text, doc, JSON.stringify(lead));
+  }
+});
+
+test('a tab-indented closing fence closes a list item\'s fence', () => {
+  const doc = '- ```sh\n\techo hi\n\t```\n  ```\n  ~~~ not a fence here\n  ```\n';
+  const once = upsertSection(doc, 'workflow', BODY, URL);
+  assert.equal(removeSection(once, 'workflow').text, doc);
+});
+
+test('a tab-indented fence line does not close a top-level fence', () => {
+  const doc = '```\n\t```\n<!-- devkit:begin workflow -->\n```\n';
+  assert.deepEqual(removeSection(doc, 'workflow'), { text: doc, removed: false });
+});
+
+for (const [name, before] of [
+  ['an end marker', `x\n<!-- devkit:begin other -->\nb\n<!-- devkit:end other -->\r`],
+  ['a closing fence', '```\ncode\n```\r'],
+  ['an LF file', 'a\nhello\r'],
+]) {
+  test(`after ${name} and a lone CR, the file still parses once the section is appended`, () => {
+    const once = upsertSection(before, 'workflow', BODY, URL);
+    assert.ok(once.startsWith(before));
+    assert.equal(upsertSection(once, 'workflow', BODY, URL), once);
+    assert.equal(removeSection(once, 'workflow').text, before);
+  });
+}
+
+test('updating a section whose end marker carries the user\'s lone CR keeps that CR', () => {
+  const before = `x\n<!-- devkit:begin other -->\nb\n<!-- devkit:end other -->\r`;
+  const once = upsertSection(before, 'workflow', BODY, URL);
+  const otherUpdated = upsertSection(once, 'other', 'c\n', null);
+  assert.match(otherUpdated, /<!-- devkit:end other -->\r\r\n<!-- devkit:begin workflow /);
+});
+
+test('a lone CR before the section survives install and uninstall on disk', async () => {
+  const d = tmp();
+  const file = path.join(d, 'AGENTS.md');
+  fs.writeFileSync(file, 'a\nhello\r');
+  assert.equal((await applySectionToFile(file, opts())).status, 'updated');
+  assert.equal((await removeSectionFromFile(file, opts())).status, 'removed');
+  assert.equal(fs.readFileSync(file, 'utf8'), 'a\nhello\r');
+});
+
+test('a hard-linked file refused on remove says to delete the marked lines, not to paste the block', async () => {
+  const d = tmp();
+  const file = path.join(d, 'AGENTS.md');
+  fs.writeFileSync(file, upsertSection('x\n', 'workflow', BODY, URL));
+  fs.linkSync(file, path.join(d, 'twin.md'));
+  const removed = await removeSectionFromFile(file, opts());
+  assert.equal(removed.manual, true);
+  assert.match(removed.message, /delet.*devkit:begin workflow.*devkit:end workflow/);
+  assert.doesNotMatch(removed.message, /past/);
+  const applied = await applySectionToFile(file, opts({ body: 'new\n' }));
+  assert.match(applied.message, /pasting in the devkit block/);
+});
+
+test('an approved path refuses a write once the link is gone or points elsewhere', async () => {
+  const d = tmp();
+  const real = path.join(d, 'dotfiles', 'AGENTS.md');
+  fs.mkdirSync(path.dirname(real));
+  fs.writeFileSync(real, 'shared\n');
+  const link = path.join(d, 'AGENTS.md');
+  fs.writeFileSync(link, 'a regular file now\n');
+  const yes = async () => true;
+  const replaced = await applySectionToFile(link, opts({ confirmSymlink: yes, approvedPath: real }));
+  assert.equal(replaced.status, 'skipped-symlink');
+  assert.equal(replaced.retargeted, true);
+  assert.equal(replaced.resolved, link);
+  assert.equal(fs.readFileSync(link, 'utf8'), 'a regular file now\n');
+  fs.rmSync(link);
+  const gone = await applySectionToFile(link, opts({ confirmSymlink: yes, approvedPath: real }));
+  assert.equal(gone.status, 'skipped-symlink');
+  assert.equal(gone.retargeted, true);
+  assert.equal(fs.existsSync(link), false);
+  fs.symlinkSync(real, link);
+  assert.equal((await applySectionToFile(link, opts({ confirmSymlink: yes, approvedPath: real }))).status, 'updated');
+  fs.writeFileSync(path.join(d, 'regular.md'), upsertSection('y\n', 'workflow', BODY, URL));
+  const removeRegular = await removeSectionFromFile(path.join(d, 'regular.md'), opts({ confirmSymlink: yes, approvedPath: real }));
+  assert.equal(removeRegular.status, 'skipped-symlink');
+  assert.equal(removeRegular.retargeted, true);
+});
+
+test('a missing file under a linked directory is created at the approved path; a link moved meanwhile is refused', async () => {
+  const d = tmp();
+  const { real, dir } = linkedDir(d);
+  const elsewhere = path.join(d, 'elsewhere');
+  fs.mkdirSync(elsewhere);
+  const file = path.join(dir, 'sub', 'AGENTS.md');
+  const moveLink = async () => { fs.rmSync(dir); fs.symlinkSync(elsewhere, dir); return true; };
+  const r = await applySectionToFile(file, opts({ confirmSymlink: moveLink }));
+  assert.equal(r.status, 'skipped-symlink');
+  assert.equal(r.retargeted, true);
+  assert.equal(fs.existsSync(path.join(real, 'sub')), false);
+  assert.equal(fs.existsSync(path.join(elsewhere, 'sub')), false);
+  const ok = await applySectionToFile(file, opts({ confirmSymlink: async () => true, approvedPath: path.join(elsewhere, 'sub', 'AGENTS.md') }));
+  assert.equal(ok.status, 'created');
+  assert.match(fs.readFileSync(path.join(elsewhere, 'sub', 'AGENTS.md'), 'utf8'), /devkit:begin workflow/);
+});
+
+test('an existing file behind a link moved during the prompt is refused, on apply and on remove', async () => {
+  const d = tmp();
+  const a = path.join(d, 'a.md');
+  const b = path.join(d, 'b.md');
+  const withSection = upsertSection('x\n', 'workflow', 'old\n', URL);
+  fs.writeFileSync(a, withSection);
+  fs.writeFileSync(b, withSection);
+  const link = path.join(d, 'AGENTS.md');
+  fs.symlinkSync(a, link);
+  const move = async () => { fs.rmSync(link); fs.symlinkSync(b, link); return true; };
+  const applied = await applySectionToFile(link, opts({ confirmSymlink: move }));
+  assert.equal(applied.status, 'skipped-symlink');
+  assert.equal(applied.retargeted, true);
+  fs.rmSync(link); fs.symlinkSync(a, link);
+  const removed = await removeSectionFromFile(link, opts({ confirmSymlink: move }));
+  assert.equal(removed.status, 'skipped-symlink');
+  assert.equal(removed.retargeted, true);
+  assert.equal(fs.readFileSync(a, 'utf8'), withSection);
+  assert.equal(fs.readFileSync(b, 'utf8'), withSection);
+});

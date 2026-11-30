@@ -36,12 +36,46 @@ function markerOf(line) {
 // A fenced code block opens with three or more backticks or tildes, indented at most three
 // spaces, and closes on a line of the same character at least as long. Markers inside are text.
 // The fence may open on a list item's own line (`- ```sh`, `10. ```sh`, `- 1) ~~~`); its closing
-// line then sits at the item's content column, so it may be indented up to that column plus three.
-// A non-blank line indented less than that column ends the item, and the fence with it, so a
-// column-0 marker is never inside a list item's fence, and an appended section ends one left open.
-const FENCE_OPEN = /^(?: {0,3}|((?: {0,3}(?:[-+*]|\d{1,9}[.)]) {1,4})+))(`{3,}|~{3,})(.*)$/;
-const FENCE_CLOSE = /^( *)(`{3,}|~{3,})[ \t]*$/;
+// line then sits at the item's content column, so it may be indented (tabs included) up to that
+// column plus three. A non-blank line indented less than that column ends the item, and the fence
+// with it, so a column-0 marker is never inside a list item's fence, and an appended section ends
+// one left open. Trailing CRs are not part of a line: a lone CR kept before an appended CRLF
+// leaves `\r\r\n`, and the line before it must still read as a marker or a closing fence.
+const TOP_FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+const LIST_MARKER = /(?:[-+*]|(\d{1,9})[.)])/y;
+const FENCE_RUN = /(`{3,}|~{3,})(.*)$/y;
+const FENCE_CLOSE = /^([ \t]*)(`{3,}|~{3,})[ \t]*$/;
+const ORDERED_LINE = /^ {0,3}(\d{1,9})[.)](?:[ \t]|$)/;
+const HEADING = /^ {0,3}#{1,6}(?:[ \t]|$)/;
 const BOM = '\uFEFF';
+
+// A backtick fence's info string has no backticks; with one, the line is inline code.
+const fenceOf = (chars, info, indent) => (chars[0] === '`' && info.includes('`') ? null : { chars, indent });
+
+// The fence a line opens, or null. Read left to right, one list marker at a time, so the time is
+// linear in the line. Each marker is followed by one to four spaces (five or more start indented
+// code). An ordered marker other than 1 cannot interrupt a paragraph, so it opens a fence only
+// where `ordered` allows: no paragraph just before, or an ordered list already open.
+function fenceOpen(line, ordered) {
+  const top = TOP_FENCE.exec(line);
+  if (top) return fenceOf(top[1], top[2], 0);
+  let pos = 0;
+  while (pos < 3 && line[pos] === ' ') pos++;
+  for (let first = true; ; first = false) {
+    LIST_MARKER.lastIndex = pos;
+    const marker = LIST_MARKER.exec(line);
+    if (!marker) return null;
+    if (first && !ordered && marker[1] !== undefined && Number(marker[1]) !== 1) return null;
+    pos = LIST_MARKER.lastIndex;
+    let gap = 0;
+    while (line[pos + gap] === ' ') gap++;
+    if (gap < 1 || gap > 4) return null;
+    pos += gap;
+    FENCE_RUN.lastIndex = pos;
+    const run = FENCE_RUN.exec(line);
+    if (run) return fenceOf(run[1], run[2], pos);
+  }
+}
 
 // Every line with its start offset and the offset just past its newline.
 function lines(text) {
@@ -73,24 +107,38 @@ function indentOf(line) {
 function scan(text) {
   const found = [];
   let fence = null;
+  let paragraph = false;
+  let orderedList = false;
+  // An ordered item opens or continues a list when it is 1, follows no paragraph, or a list is
+  // already open; any other line indented less than three closes the list.
+  const trackList = (line, ordered) => {
+    const item = ORDERED_LINE.exec(line);
+    if (item && (Number(item[1]) === 1 || ordered)) orderedList = true;
+    else if (indentOf(line) < 3) orderedList = false;
+  };
   for (const l of lines(text)) {
     const skip = l.start === 0 && l.line.startsWith(BOM) ? BOM.length : 0;
     const raw = l.line.slice(skip);
-    const line = raw.replace(/\r$/, '');
+    const line = raw.replace(/\r+$/, '');
     if (fence && fence.indent > 0 && line.trim() !== '' && indentOf(line) < fence.indent) fence = null;
     if (fence) {
       const close = FENCE_CLOSE.exec(line);
-      if (close && close[1].length <= fence.indent + 3 && close[2][0] === fence.chars[0] && close[2].length >= fence.chars.length) fence = null;
+      if (close && indentOf(close[1]) <= fence.indent + 3 && close[2][0] === fence.chars[0] && close[2].length >= fence.chars.length) fence = null;
+      paragraph = false;
       continue;
     }
-    const open = FENCE_OPEN.exec(line);
-    // A backtick fence's info string has no backticks; with one, the line is inline code.
-    if (open && !(open[2][0] === '`' && open[3].includes('`'))) {
-      fence = { chars: open[2], indent: open[1]?.length ?? 0 };
+    const ordered = !paragraph || orderedList;
+    if (line.trim() !== '') trackList(line, ordered);
+    const open = fenceOpen(line, ordered);
+    if (open) {
+      fence = open;
+      paragraph = false;
       continue;
     }
-    const m = markerOf(raw);
+    const m = markerOf(line);
     if (m) found.push({ start: l.start + skip, end: l.end, kind: m[1], id: m[2] });
+    // Any text line, indented or a list item's, can carry a paragraph; a heading or a marker cannot.
+    paragraph = line.trim() !== '' && !m && !HEADING.test(line);
   }
   return { markers: found, openFence: fence && fence.indent === 0 ? fence.chars : null };
 }
@@ -178,7 +226,8 @@ export function upsertSection(text, id, body, url) {
     }
     out = `${text}${separatorFor(text, eol)}${fresh}${eol}`;
   } else {
-    const endText = text.slice(span.end.start, span.end.end).replace(/\r?\n$/, '');
+    // The end line's own break, and any lone CR kept before it, stay outside the section.
+    const endText = text.slice(span.end.start, span.end.end).replace(/\r*\n?$/, '');
     out = text.slice(0, span.begin.start) + fresh + text.slice(span.end.start + endText.length);
   }
   // Written only if the next run finds it again; otherwise every run would add another copy.
@@ -415,15 +464,17 @@ function hasAcl(file) {
 // write bit stays unwritten, as an in-place write would have left it, even for root, for whom
 // access() always says yes. A file with an ACL or a second hard link, or whose group cannot be
 // kept, is refused: the rename would drop the ACL, or leave the other name on the old text.
-function replaceFile(file, text) {
+// `byHand` says what the user does instead, for a file left to them: paste the block in, or
+// delete the marked lines.
+function replaceFile(file, text, byHand) {
   const st = fs.statSync(file);
   if ((st.mode & 0o200) === 0) throw new Error('read-only (its owner has no write permission), so it is left as it is');
   fs.accessSync(file, fs.constants.W_OK);
   if (st.nlink > 1) {
-    throw new ManualEditError(`has ${st.nlink} hard links, and replacing the file would leave the others on the old text; edit it by hand, pasting in the devkit block`);
+    throw new ManualEditError(`has ${st.nlink} hard links, and replacing the file would leave the others on the old text; ${byHand}`);
   }
   if (hasAcl(file)) {
-    throw new ManualEditError('has an ACL, which replacing the file would drop; edit it by hand, pasting in the devkit block');
+    throw new ManualEditError(`has an ACL, which replacing the file would drop; ${byHand}`);
   }
   staged(file, text, st.mode & 0o7777, tmp => fs.renameSync(tmp, file), { uid: st.uid, gid: st.gid });
 }
@@ -466,12 +517,30 @@ const failed = (file, t, error) => ({
   ...(error instanceof ManualEditError ? { manual: true } : {}),
 });
 
+const PASTE = 'edit it by hand, pasting in the devkit block';
+const deleteByHand = id => `edit it by hand, deleting the lines from devkit:begin ${id} through devkit:end ${id}`;
+
+// A write that would land somewhere other than the file the user approved: a link moved or
+// removed after the answer, or `approvedPath` (a path the user approved in an earlier run) no
+// longer where the file resolves. Reported as a skipped symlink naming the file it resolves to now.
+const retargeted = (file, now, existing) => ({ status: 'skipped-symlink', path: file, resolved: now, existing, retargeted: true });
+
+// Where `file` resolves now, when that is no longer `t.path`; null while it still is. Looked up
+// again just before a write, so a link changed while the user was asked is not followed.
+function movedTo(file, t, roots) {
+  const now = resolveTarget(file, roots);
+  if (now.stop) return file;
+  return now.path === t.path ? null : now.path;
+}
+
 // statuses: created | updated | unchanged | skipped-symlink | legacy-link | failed
-// `prefix` is the text a new file starts with, ahead of the section.
+// `prefix` is the text a new file starts with, ahead of the section. With `approvedPath`, every
+// write must land on exactly that path, link or not.
 // A rejected confirmSymlink (Ctrl-C at the prompt) propagates to the caller.
-export async function applySectionToFile(file, { id, body, url, confirmSymlink, prefix = '', roots }) {
+export async function applySectionToFile(file, { id, body, url, confirmSymlink, prefix = '', roots, approvedPath }) {
   const t = resolveTarget(file, roots);
   if (t.stop) return t.stop;
+  if (approvedPath !== undefined && t.path !== approvedPath) return retargeted(file, t.path, undefined);
   if (t.missing && t.link && !(await confirmSymlink(t.link, t.path))) {
     return { status: 'skipped-symlink', path: t.link, resolved: t.path, existing: false };
   }
@@ -481,9 +550,18 @@ export async function applySectionToFile(file, { id, body, url, confirmSymlink, 
   try {
     if (t.missing) {
       const text = upsertSection(prefix, id, body, url);
-      fs.mkdirSync(path.dirname(file), { recursive: true });
-      createFile(file, text);
-      return { status: 'created', path: file };
+      // Created at the path the user approved, not by following the link again.
+      if (t.link) {
+        const moved = movedTo(file, t, roots);
+        if (moved !== null) return retargeted(file, moved, false);
+      }
+      fs.mkdirSync(path.dirname(t.path), { recursive: true });
+      if (t.link) {
+        const moved = movedTo(file, t, roots);
+        if (moved !== null) return retargeted(file, moved, false);
+      }
+      createFile(t.path, text);
+      return { status: 'created', path: t.path };
     }
     before = readText(t.path);
     existing = findSection(before, id) !== null;
@@ -497,8 +575,10 @@ export async function applySectionToFile(file, { id, body, url, confirmSymlink, 
       return { status: 'skipped-symlink', path: t.link, resolved: t.path, existing };
     }
     // The answer can take a while: an edit made meanwhile is kept, and the change is worked out
-    // again from the file as it now stands.
+    // again from the file as it now stands. A link moved meanwhile is not followed.
     try {
+      const moved = movedTo(file, t, roots);
+      if (moved !== null) return retargeted(file, moved, existing);
       const now = readText(t.path);
       if (now !== before) {
         after = recompute(t.path, now, current => upsertSection(current, id, body, url));
@@ -509,7 +589,7 @@ export async function applySectionToFile(file, { id, body, url, confirmSymlink, 
     }
   }
   try {
-    replaceFile(t.path, after);
+    replaceFile(t.path, after, PASTE);
   } catch (error) {
     return failed(file, t, error);
   }
@@ -527,9 +607,10 @@ function recompute(file, text, change) {
 }
 
 // statuses: removed | absent | skipped-symlink | legacy-link | failed
-export async function removeSectionFromFile(file, { id, confirmSymlink, roots }) {
+export async function removeSectionFromFile(file, { id, confirmSymlink, roots, approvedPath }) {
   const t = resolveTarget(file, roots);
   if (t.stop) return t.stop;
+  if (approvedPath !== undefined && t.path !== approvedPath) return retargeted(file, t.path, undefined);
   if (t.missing) return { status: 'absent', path: file };
   let text;
   let before;
@@ -546,6 +627,8 @@ export async function removeSectionFromFile(file, { id, confirmSymlink, roots })
       return { status: 'skipped-symlink', path: t.link, resolved: t.path, existing: true };
     }
     try {
+      const moved = movedTo(file, t, roots);
+      if (moved !== null) return retargeted(file, moved, true);
       const now = readText(t.path);
       if (now !== before) {
         const result = recompute(t.path, now, current => removeSection(current, id));
@@ -557,7 +640,7 @@ export async function removeSectionFromFile(file, { id, confirmSymlink, roots })
     }
   }
   try {
-    replaceFile(t.path, text);
+    replaceFile(t.path, text, deleteByHand(id));
   } catch (error) {
     return failed(file, t, error);
   }
