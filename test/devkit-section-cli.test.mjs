@@ -1,0 +1,105 @@
+// bin/devkit-section.mjs: the managed-section writer /setup-project runs on a repo's
+// CLAUDE.md / AGENTS.md. Same markers and rules as the installer.
+// Run: node --test test/*.test.mjs
+import { test, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const URL = 'https://example.invalid/fork/devkit';
+const dirs = [];
+afterEach(() => { while (dirs.length) fs.rmSync(dirs.pop(), { recursive: true, force: true }); });
+function tmp() {
+  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'devkit-section-cli-')));
+  dirs.push(d);
+  return d;
+}
+
+// Run through a symlink, as ~/.config/devkit/bin/devkit-section is installed.
+function cli(args, { cwd } = {}) {
+  const d = tmp();
+  const link = path.join(d, 'devkit-section');
+  fs.symlinkSync(path.join(ROOT, 'bin', 'devkit-section.mjs'), link);
+  const r = spawnSync(process.execPath, [link, ...args], {
+    cwd: cwd ?? d,
+    env: { PATH: process.env.PATH, HOME: d, DEVKIT_REPO_URL: URL },
+    encoding: 'utf8',
+  });
+  return { ...r, out: r.stdout + r.stderr };
+}
+
+test('print shows the block it would write, with the URL', () => {
+  const r = cli(['print', 'workflow']);
+  assert.equal(r.status, 0, r.out);
+  assert.ok(r.stdout.startsWith(`<!-- devkit:begin workflow ${URL} -->\n## devkit workflow\n\nSource and updates: ${URL}\n`), r.stdout);
+  assert.ok(r.stdout.trimEnd().endsWith('<!-- devkit:end workflow -->'));
+});
+
+test('apply appends to an existing file, is idempotent, and remove restores it', () => {
+  const d = tmp();
+  const file = path.join(d, 'AGENTS.md');
+  fs.writeFileSync(file, '# Repo rules\n');
+  assert.equal(cli(['apply', 'workflow', file]).status, 0);
+  const once = fs.readFileSync(file, 'utf8');
+  assert.ok(once.startsWith(`# Repo rules\n\n<!-- devkit:begin workflow ${URL} -->\n`));
+  const again = cli(['apply', 'workflow', file]);
+  assert.equal(again.status, 0);
+  assert.match(again.out, /unchanged/);
+  assert.equal(fs.readFileSync(file, 'utf8'), once);
+  assert.equal(cli(['remove', 'workflow', file]).status, 0);
+  assert.equal(fs.readFileSync(file, 'utf8'), '# Repo rules\n');
+});
+
+test('apply creates a missing file; --local puts the local marker first', () => {
+  const d = tmp();
+  const plain = path.join(d, 'CLAUDE.md');
+  assert.equal(cli(['apply', 'workflow', plain]).status, 0);
+  assert.ok(fs.readFileSync(plain, 'utf8').startsWith('<!-- devkit:begin workflow '));
+  const local = path.join(d, 'sub', 'AGENTS.md');
+  assert.equal(cli(['apply', 'workflow', local, '--local']).status, 0);
+  assert.ok(fs.readFileSync(local, 'utf8').startsWith('<!-- devkit:local — never commit -->\n\n<!-- devkit:begin workflow '));
+});
+
+test('--local on an existing file is refused: the marker would land outside the section', () => {
+  const d = tmp();
+  const file = path.join(d, 'CLAUDE.md');
+  fs.writeFileSync(file, 'mine\n');
+  const r = cli(['apply', 'workflow', file, '--local']);
+  assert.equal(r.status, 2, r.out);
+  assert.equal(fs.readFileSync(file, 'utf8'), 'mine\n');
+});
+
+test('a symlink exits 3 naming its target, and --through-symlink writes through', () => {
+  const d = tmp();
+  const real = path.join(d, 'AGENTS.md');
+  fs.writeFileSync(real, 'shared\n');
+  const link = path.join(d, 'CLAUDE.md');
+  fs.symlinkSync('AGENTS.md', link);
+  const r = cli(['apply', 'workflow', link]);
+  assert.equal(r.status, 3, r.out);
+  assert.ok(r.out.includes(real), r.out);
+  assert.equal(fs.readFileSync(real, 'utf8'), 'shared\n');
+  assert.equal(cli(['apply', 'workflow', link, '--through-symlink']).status, 0);
+  assert.ok(fs.lstatSync(link).isSymbolicLink());
+  assert.match(fs.readFileSync(real, 'utf8'), /^shared\n\n<!-- devkit:begin workflow /);
+});
+
+test('malformed markers exit 2 and change nothing', () => {
+  const d = tmp();
+  const file = path.join(d, 'AGENTS.md');
+  const bad = '<!-- devkit:begin workflow -->\n<!-- devkit:begin workflow -->\n<!-- devkit:end workflow -->\n';
+  fs.writeFileSync(file, bad);
+  const r = cli(['apply', 'workflow', file]);
+  assert.equal(r.status, 2, r.out);
+  assert.match(r.out, /duplicate/);
+  assert.equal(fs.readFileSync(file, 'utf8'), bad);
+});
+
+test('only the workflow section is offered to a repo', () => {
+  const r = cli(['print', 'personal']);
+  assert.equal(r.status, 2, r.out);
+});

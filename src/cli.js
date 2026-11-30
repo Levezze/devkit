@@ -1,7 +1,7 @@
 import inquirer from 'inquirer';
 import chalk from 'chalk';
 import { aiEnvironments, packages, modes, getFilesForPackages, getAllItems, withSetupPrerequisites } from './packages.js';
-import { installFiles, applyOpus200kPreference, currentOpus200kPreference, isLinkedFromDevkit } from './installer.js';
+import { installFiles, applyOpus200kPreference, currentOpus200kPreference, isLinkedFromDevkit, sectionsPresent, uninstallSections } from './installer.js';
 import { setupHints } from './setup-offer.js';
 import { ask } from './prompt.js';
 
@@ -170,12 +170,53 @@ function printDryRun(files) {
   console.log(chalk.yellow('Nothing was written. Re-run with --yes (or DEVKIT_YES=1) to install.'));
 }
 
+// The personal package is opt-in: no mode includes it. DEVKIT_PERSONAL=1 adds it to any run.
+function withPersonalOptIn(files, selectedEnvironments) {
+  if (process.env.DEVKIT_PERSONAL !== '1') return files;
+  const extra = getFilesForPackages(['personal'], selectedEnvironments)
+    .filter(file => !files.some(f => f.dest === file.dest && f.section === file.section));
+  return [...files, ...extra];
+}
+
+// --uninstall-sections: remove devkit's managed sections from the instruction files, and nothing
+// else. Without a terminal it only lists them unless the run opts in, like an install.
+async function runUninstallSections(assumeYes) {
+  const selectedEnvironments = await selectEnvironments();
+  const present = sectionsPresent(getFilesForPackages(['settings', 'personal'], selectedEnvironments));
+  if (present.length === 0) {
+    console.log(chalk.gray('No devkit sections to remove.'));
+    return;
+  }
+  if (process.stdin.isTTY !== true && !assumeYes) {
+    console.log(chalk.yellow(`No terminal: would remove ${present.length} devkit section(s):`));
+    for (const file of present) console.log(`  ${file.section}  ${file.dest}`);
+    console.log(chalk.yellow('Nothing was written. Re-run with --yes (or DEVKIT_YES=1) to remove them.'));
+    return;
+  }
+  const confirmed = assumeYes || await ask({
+    type: 'confirm',
+    message: `Remove ${present.length} devkit section(s)? Everything outside the markers stays as it is.`,
+    default: true,
+  }, true, 'yes');
+  if (!confirmed) {
+    console.log(chalk.yellow('\nCancelled.'));
+    return;
+  }
+  const results = await uninstallSections(present);
+  if (results.failed > 0) process.exitCode = 1;
+}
+
 // Main CLI function
 export async function runCLI(argv = process.argv.slice(2)) {
   printHeader();
   const assumeYes = argv.includes('--yes') || argv.includes('-y') || process.env.DEVKIT_YES === '1';
 
   try {
+    if (argv.includes('--uninstall-sections')) {
+      await runUninstallSections(assumeYes);
+      return;
+    }
+
     const aiOnly = await selectScope();
     const selectedEnvironments = await selectEnvironments();
     const mode = await selectMode();
@@ -216,6 +257,8 @@ export async function runCLI(argv = process.argv.slice(2)) {
         break;
       }
     }
+
+    filesToInstall = withPersonalOptIn(filesToInstall, selectedEnvironments);
 
     // Opus auto-compact-at-200k preference — only relevant when Claude settings.json is installed
     const claudeSettingsInstalled = filesToInstall.some(file => file.dest === '~/.claude/settings.json');
