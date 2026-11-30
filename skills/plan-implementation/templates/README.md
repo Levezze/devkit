@@ -27,7 +27,7 @@ flowchart TD
 |---|---|---|---|---|---|---|
 | S1 <name> | Now | US-1, US-2 | — | planned | | |
 
-Status is one of: `planned` · `designed` · `needs redesign (D-n)` · `in progress` · `done` · `dropped (D-n)`. `done` and `dropped` are final. *Tracker* holds the tracking item's link and *Published* the published issue or page; empty means not created yet, `—` means not configured. Who writes each cell: `plan-feature/roadmap.md` *Table*.
+Status is one of: `planned` · `designed` · `needs redesign (D-n)` · `in progress` · `done` · `dropped (D-n)`. `done` and `dropped` are final. *Tracker* holds the tracking item's link and *Published* the published issue or page; empty means not created yet or not configured. Who writes each cell: `plan-feature/roadmap.md` *Table*.
 
 ## §0.4 Frozen scope
 

@@ -18,8 +18,8 @@ Run `~/.config/devkit/bin/devkit-config tracking` at each point below:
 | When | What |
 |---|---|
 | start card approved | create the plan's view (one item, or one per slice, as the config says), linking to README.md |
-| a slice is drafted | add its item, linking to its `slice.md` |
-| each checkpoint and close | update status from the roadmap's *Status* column; put the item's link in that row's *Tracker* cell |
+| a slice is drafted | config tracks per slice: add its item, linking to its `slice.md`; per plan: nothing |
+| each checkpoint and close | update status from the roadmap's *Status* column; put the item's link in that row's *Tracker* cell (per plan: in README §0.1 *Views*) |
 
 A tracker item links into the plan folder, so the link must resolve for its readers, as [`publishing.md`](../../write-a-prd/publishing.md) step 2 checks. Until it does, record `tracking pending — plan not pushed` in README §0.1.
 

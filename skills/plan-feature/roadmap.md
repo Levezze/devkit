@@ -38,7 +38,7 @@ Below the diagram, the roadmap table from the README template. This file owns th
 | *Tracker* | the tracking step, with the item's link ([`../plan-implementation/shared/views.md`](../plan-implementation/shared/views.md)) |
 | *Published* | the publish step, with the issue or page link ([`../write-a-prd/publishing.md`](../write-a-prd/publishing.md)) |
 
-An empty *Tracker* or *Published* cell means that view does not exist yet; `—` means it is not configured.
+An empty *Tracker* or *Published* cell means that view does not exist yet, or is not configured.
 
 ## Frozen scope
 

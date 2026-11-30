@@ -28,7 +28,7 @@ An L plan, so the buffer is 40%; S2 is Next, so neither the buffer nor the total
 
 ## Buffer
 
-`buffer = size% × Σ over Now slices of (estimate, or baseline while the slice has no units yet)`, with size% S 20, M 30, L 40, XL 40 from the card. Next and Later slices are not counted until they are promoted. *Total (Now)* is that same sum plus the buffer. During planning both are recomputed whenever estimates change. Once the build starts it is **fixed**, and overruns draw it down: `buffer left = buffer − Σ(actual − estimate)` over finished units.
+`buffer = size% × Σ over the active Now slices of (estimate, or baseline while the slice has no units yet)`. Active means promoted with the current *Due*: earlier `done` batches and `dropped` slices are history, and a promotion starts a new buffer. size% is S 20, M 30, L 40, XL 40, by the card's size. Next and Later slices are not counted until they are promoted. *Total (Now)* is that same sum plus the buffer. During planning both are recomputed whenever estimates change. Once the build starts it is **fixed**, and overruns draw it down: `buffer left = buffer − Σ(actual − estimate)` over finished units.
 
 ## Alignment check
 

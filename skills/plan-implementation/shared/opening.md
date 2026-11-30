@@ -74,7 +74,7 @@ Ends when  <the planner's end condition, from its SKILL.md>
 When the user approves the card:
 
 - The card's values become **D-1 onward**. Later edits to the card are new Ds.
-- Create the plan folder with `README.md` and `transcript.md` from [`../templates/`](../templates/). Copy the card into README §0.2. Append the scale round to the transcript ([`rounds.md`](rounds.md)).
+- With `docs: none`, create nothing: [`plan-folder.md`](plan-folder.md) says what happens instead. Otherwise create the plan folder with `README.md` and `transcript.md` from [`../templates/`](../templates/). Copy the card into README §0.2. Append the scale round to the transcript ([`rounds.md`](rounds.md)).
 - A docs folder outside the current repo counts as confirmed. Committing or pushing in any repo is not implied: it follows that repo's workflow, and the user says when.
 - Tracking is configured → create the tracker view now ([`views.md`](views.md)).
 
@@ -108,7 +108,7 @@ A **context map** shows the reader the code this plan touches, macro to micro, s
 - **Name:** `<plan>/<slug>.map.md` for the whole plan (macro), `<plan>/slices/S<n>-<name>/S<n>.map.md` for one slice (micro). `plan-implementation` entered directly writes only the micro map.
 - **Always local.** A map never goes to a hosted docs service: its code excerpts would be published there. When the plan folder is hosted, write maps to the same layout under `docs/plans/<type>/<slug>/` in the repo that owns the work, and record that path in README §0.8 so the pause and resume find them.
 - **Committed code only.** A map describes each repo at its `HEAD` commit. Uncommitted changes are not in it; if `git -C <repo> status --porcelain -- <areas>` shows any, list them under the map's *Gaps* and on the MAP card, so the reader knows what the map does not show.
-- **Ignore it first.** Every write of a map, the first and every regeneration on resume, comes through here. In the repo that holds the plan folder, with the map's path relative to that repo's root:
+- **Ignore it first.** Every write of a map, the first and every regeneration on resume, comes through here. In the repo that holds the **map** (`git -C <map's folder> rev-parse --show-toplevel`; for a hosted plan, the repo that owns the work), with the map's path relative to that repo's root:
 
   ```bash
   if ! git -C "<repo>" check-ignore -q -- "<map>"; then
@@ -120,7 +120,7 @@ A **context map** shows the reader the code this plan touches, macro to micro, s
   git -C "<repo>" check-ignore -q -- "<map>"   # must succeed before writing
   ```
 
-  The last line must succeed before the map is written; if it fails (a negated rule elsewhere wins, say), stop and show the user. If you added the line, tell the user which exclude file you changed. A plan folder outside any git repo needs nothing.
+  The last line must succeed before the map is written; if it fails (a negated rule elsewhere wins, say), stop and show the user. If you added the line, tell the user which exclude file you changed. A map outside any git repo needs nothing.
 - **Content:** follow [`../templates/context-map.md`](../templates/context-map.md). Line 1 is the local marker alone, so `devkit-config --doctor` flags a map that ever stops being ignored; line 2 stamps every repo's commit (`<repo>@<short sha>`).
 - In Claude Code, research subagents can gather per-repo facts in parallel; you write the map.
 

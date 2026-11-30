@@ -4,7 +4,7 @@ The plan folder is the **source of truth**. Tracker items and published PRDs or 
 
 ## Where it lives
 
-Look up `docs` first (hook in [`opening.md`](opening.md) §2). Configured instructions name the place; follow them. A body of `none` switches the plan folder off: write no plan files, show each document in full in the conversation instead, and say on the card that the plan cannot be resumed. With the default, detect a place in this order and put it on the start card. The user always has the last word.
+Look up `docs` first (hook in [`opening.md`](opening.md) §2). Configured instructions name the place; follow them. A body of `none` switches the plan folder off: write no plan files, show each document (maps included) in full in the conversation instead, and say on the card that the plan cannot be resumed. A configured tracking or publishing view that needs a durable link first asks the user where to save its source, and saves only that. With the default, detect a place in this order and put it on the start card. The user always has the last word.
 
 The plan is one folder, `<docs root>/<type>/<slug>/`, where `<type>` is the plural from the scale questions. Multi-repo work still lives in **one** place.
 

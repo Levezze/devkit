@@ -2,7 +2,7 @@
 
 Both planners resume the same way, given a slug or a plan folder path.
 
-1. **Read** README §0.1–§0.7: where we are, the card, the roadmap, frozen scope, decisions (for the next free IDs), open questions and parked topics. In XL, also `destination.md` §2.1–§2.3. Read the transcript's last round. Open other files only when a step needs them.
+1. **Read** README §0.1–§0.8: where we are, the card, the roadmap, frozen scope, decisions (for the next free IDs), open questions, parked topics and where the documents and maps are. In XL, also `destination.md` §2.1–§2.3. Read the transcript's last round. Open other files only when a step needs them.
 2. **Re-check the maps.** For each `*.map.md` the next step relies on, compare the stamp on its second line with each repo's `HEAD`.
    - Committed changes under the map's areas (`git -C <repo> diff --stat <stamp>..HEAD -- <paths>`), or a stamp git can't resolve (rebased away, shallow clone) → regenerate the map through [`opening.md`](opening.md) §4, ignore check first, and tell the user what moved. A missing map (it is never committed, so a fresh clone has none) is regenerated the same way.
    - Uncommitted changes under those areas (`git -C <repo> status --porcelain -- <paths>`) → a map describes committed code only, so it does not show them. Name them on the card's *Maps* line.
@@ -26,10 +26,10 @@ With estimates on, add the *Timeline* line above *Next*.
 6. **Continue.** README §0.1's *Next action* comes first: if it is still possible, do it. Only when it is done, stale or missing, take the first of these that applies (a `dropped` row is final and is never picked as work):
    - **An approved document is unwritten** (the user stopped at a checkpoint) → that step.
    - **A view is pending**, checked per view ([`views.md`](views.md)):
-     - tracking configured and a slice's *Tracker* cell is empty → tracking;
+     - tracking configured per slice and a slice's *Tracker* cell is empty, or per plan and §0.1 has no tracker link → tracking;
      - publish configured and `prd.md` has no `Published:` line, or a Now slice's *Published* cell is empty → publishing;
      - README §0.1 lists a pending view → that one.
    - **A Now slice has no design doc, or is `needs redesign`** → `plan-implementation` for that slice.
-   - **Every Now slice is `done` or `dropped`, and Next has slices** → promote. Ask which Next slices move to Now and the new due date, in a round. Record a D, update the roadmap's buckets and mermaid and the card's *Due*, then publish the promoted slices (`prd-to-issues` from-plan) and update tracking. Their `plan-implementation` runs come next.
+   - **Every Now slice is `done` or `dropped`, and Next or Later has slices** → promote. Ask which Next slices (Later ones when Next is empty, or defer them) move to Now and the new due date, in a round. Record a D, update the roadmap's buckets and mermaid and the card's *Due*, then publish the promoted slices (`prd-to-issues` from-plan) and update tracking. Their `plan-implementation` runs come next.
    - **Build in progress** → nothing more; §0.1 names the next unit.
 7. **Close** as the planner's SKILL.md says, and list the Ds made this session: the resume card has no *Decided* line.
