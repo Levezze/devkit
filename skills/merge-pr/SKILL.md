@@ -68,7 +68,7 @@ Before doing anything, sniff the repo to know which commands map to which gates.
    BASE=$(gh pr view "$N" --json baseRefName -q .baseRefName)
    BASE_OID=$(gh pr view "$N" --json baseRefOid -q .baseRefOid)
    REPO=$(printf '%s\n' "$URL" | sed 's#/pull/[0-9]*$##')
-   norm() { printf '%s\n' "$1" | sed -E 's#^[a-z+]+://##; s#^[^@/]*@##; s#^([^/:]+):#\1/#; s#\.git/*$##; s#/+$##' | tr 'A-Z' 'a-z'; }
+   norm() { printf '%s\n' "$1" | tr 'A-Z' 'a-z' | sed -E 's#^[a-z+]+://##; s#^[^@/]*@##; s#^([^/:]+):#\1/#; s#\.git/*$##; s#/+$##'; }
    SRC="$REPO.git"; git -C "$G" remote > "$T/remotes" || stop "cannot list remotes"
    while IFS= read -r rem; do
      [ "$(norm "$(git -C "$G" config --get "remote.$rem.url")")" = "$(norm "$REPO")" ] && { SRC=$rem; break; }
@@ -164,7 +164,7 @@ Before doing anything, sniff the repo to know which commands map to which gates.
     N=<N>; P=$(cat "<pathfile>"); TAB=$(printf '\t')
     SHA=$(gh pr view "$N" --json mergeCommit -q .mergeCommit.oid 2>/dev/null)
     REPO=$(gh pr view "$N" --json url -q .url 2>/dev/null | sed 's#/pull/[0-9]*$##')
-    norm() { printf '%s\n' "$1" | sed -E 's#^[a-z+]+://##; s#^[^@/]*@##; s#^([^/:]+):#\1/#; s#\.git/*$##; s#/+$##' | tr 'A-Z' 'a-z'; }
+    norm() { printf '%s\n' "$1" | tr 'A-Z' 'a-z' | sed -E 's#^[a-z+]+://##; s#^[^@/]*@##; s#^([^/:]+):#\1/#; s#\.git/*$##; s#/+$##'; }
     SRC=$(git remote | while IFS= read -r rem; do
       [ "$(norm "$(git config --get "remote.$rem.url")")" = "$(norm "$REPO")" ] && { printf '%s\n' "$rem"; break; }
     done); SRC=${SRC:-$REPO.git}

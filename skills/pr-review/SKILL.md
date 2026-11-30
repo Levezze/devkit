@@ -104,7 +104,7 @@ With the override, a blocker question doesn't fail the verdict. Pick the option 
      W=$(awk -v h="HEAD $HEAD_OID" '/^worktree /{w=substr($0, 10)} $0 == h {print w; exit}' "$RUN/pr/worktrees")
      [ -n "$W" ] && WT=$W
    fi
-   norm() { printf '%s\n' "$1" | sed -E 's#^[a-z+]+://##; s#^[^@/]*@##; s#^([^/:]+):#\1/#; s#\.git/*$##; s#/+$##' | tr 'A-Z' 'a-z'; }
+   norm() { printf '%s\n' "$1" | tr 'A-Z' 'a-z' | sed -E 's#^[a-z+]+://##; s#^[^@/]*@##; s#^([^/:]+):#\1/#; s#\.git/*$##; s#/+$##'; }
    SRC="$REPO.git"; git -C "$WT" remote > "$RUN/pr/remotes" || echo "STOP: cannot list remotes"
    while IFS= read -r rem; do
      [ "$(norm "$(git -C "$WT" config --get "remote.$rem.url")")" = "$(norm "$REPO")" ] && { SRC=$rem; break; }

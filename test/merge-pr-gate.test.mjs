@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isolatedGitEnv } from './helpers/git-env.mjs';
-import { prFixture, setGh, pushCommit, runScript, pwned, shells, stepBlock, HOSTILE } from './helpers/pr-fixture.mjs';
+import { prFixture, setGh, pushCommit, runScript, pwned, shells, stepBlock, upperSchemeRemote, HOSTILE } from './helpers/pr-fixture.mjs';
 
 const skill = fs.readFileSync(process.env.MERGE_PR_SKILL || new URL('../skills/merge-pr/SKILL.md', import.meta.url), 'utf8');
 
@@ -47,6 +47,14 @@ for (const sh of shells) {
     const f = fixture();
     accepted(gate(f, sh), f);
     assert.ok(!pwned(f), 'the branch name ran as shell');
+  });
+
+  // URL schemes are case-insensitive; the remote that names the PR's repository may spell its
+  // scheme in capitals, and only that remote can fetch here.
+  test(`${sh}: a remote whose URL scheme is in capitals still names the PR's repository`, () => {
+    const f = fixture();
+    upperSchemeRemote(f);
+    accepted(gate(f, sh), f);
   });
 
   test(`${sh}: non-blocking questions don't hold the merge`, () => {
@@ -94,6 +102,14 @@ for (const sh of shells) {
   });
 
 }
+
+test('every norm() copy in merge-pr and pr-review is the same function, lowercasing before it strips', () => {
+  const review = fs.readFileSync(new URL('../skills/pr-review/SKILL.md', import.meta.url), 'utf8');
+  const copies = [...`${skill}\n${review}`.matchAll(/^\s*(norm\(\) \{.*\})$/gm)].map((m) => m[1]);
+  assert.equal(copies.length, 3, copies.join('\n'));
+  assert.equal(new Set(copies).size, 1, copies.join('\n'));
+  assert.match(copies[0], /tr 'A-Z' 'a-z' \| sed/);
+});
 
 // A SHA can be on several branches and in several workflows, so the latest run for it proves
 // nothing about this PR; its own check rollup for the reviewed head does.

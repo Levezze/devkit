@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isolatedGitEnv } from './helpers/git-env.mjs';
-import { prFixture, runScript, pwned, shells, stepBlock, setGh, HOSTILE_FILE } from './helpers/pr-fixture.mjs';
+import { prFixture, runScript, pwned, shells, stepBlock, setGh, upperSchemeRemote, HOSTILE_FILE } from './helpers/pr-fixture.mjs';
 
 const review = fs.readFileSync(process.env.PR_REVIEW_SKILL || new URL('../skills/pr-review/SKILL.md', import.meta.url), 'utf8');
 
@@ -43,6 +43,13 @@ for (const sh of shells) {
     assert.doesNotMatch(out, /STOP/, out);
     assert.equal(saved(f, 'WT'), `${f.wt}\n`);
     assert.ok(!pwned(f));
+  });
+
+  test(`${sh}: step 0 fetches the base through a remote whose URL scheme is in capitals`, () => {
+    const f = fixture();
+    upperSchemeRemote(f);
+    const out = setup(f, sh, f.wt);
+    assert.doesNotMatch(out, /STOP/, out);
   });
 
   test(`${sh}: step 0 stops on a tracked local edit`, () => {

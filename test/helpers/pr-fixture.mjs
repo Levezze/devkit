@@ -67,6 +67,12 @@ export function prFixture(env) {
   return f;
 }
 
+// Point the checkout's remote at the PR's repository through a URL whose scheme is in capitals.
+export function upperSchemeRemote(f) {
+  f.git(f.g, 'remote', 'set-url', 'origin', 'SSH://git@example.invalid/acme/web.git');
+  f.git(f.g, 'config', `url.file://${f.d}/acme/.insteadOf`, 'SSH://git@example.invalid/acme/');
+}
+
 export function setGh(f, values) {
   for (const [k, v] of Object.entries(values)) fs.writeFileSync(path.join(f.d, `gh.${k}`), `${v}\n`);
 }
