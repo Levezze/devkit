@@ -27,8 +27,8 @@ With estimates on, add the *Timeline* line above *Next*.
    - **An approved document is unwritten** (the user stopped at a checkpoint) → that step.
    - **A Now slice has no design doc, or is `needs redesign`** → `plan-implementation` for that slice; its step 5 publishes it.
    - **A view is pending**, checked per view ([`views.md`](views.md)), reading links through [`plan-folder.md`](plan-folder.md) *Link library*:
-     - tracking configured per slice and a slice's *Tracker* cell is empty, or per plan and §0.1 has no tracker key → tracking;
-     - publish configured and `prd.md` has no `Published:` line, or a Now slice's *Published* cell is empty → publishing;
+     - tracking configured per slice and a slice that is not `dropped` has an empty *Tracker* cell, or per plan and §0.1 has no tracker key → tracking;
+     - publish configured and `prd.md` has no `Published:` line, or a Now slice that is not `dropped` has an empty *Published* cell → publishing;
      - README §0.1 lists a pending view → that one.
    - **Every Now slice is `done` or `dropped`, and Next or Later has slices** → promote. Ask which Next slices (Later ones when Next is empty, or defer them) move to Now and the new due date, in a round; a promoted slice's unfinished blockers move with it, or it stays. Record a D, update the roadmap's buckets and mermaid and the card's *Due*, then publish the promoted slices (`prd-to-issues` from-plan) and update tracking. Their `plan-implementation` runs come next.
    - **Build in progress** → nothing more; §0.1 names the next unit.

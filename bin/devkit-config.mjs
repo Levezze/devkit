@@ -28,7 +28,19 @@ const MARKER_LINE = /^\s*<!--\s*devkit:local\b.*-->\s*$/;
 const LOCAL_FILE = 'workflow.local.md';
 const PROJECT_FILE = 'workflow.md';
 const MACHINE_ONLY = new Set(['links']);
-const skipped = (layer, name) => MACHINE_ONLY.has(name) && layer.label === 'project';
+// Why a layer may not decide a machine-only section: the committed project file, or a local
+// file that is tracked or staged (it ships with the repo too). Fails closed: if git can't say,
+// the local file is skipped.
+function untrusted(layer) {
+  if (layer.label === 'project') return 'machine-only section';
+  if (!layer.label.startsWith('local') || !layer.git) return null;
+  if (layer.tracked === undefined) {
+    const r = spawnSync('git', ['ls-files', '--error-unmatch', '--', layer.file], { cwd: path.dirname(path.dirname(layer.file)), stdio: 'ignore' });
+    layer.tracked = r.error || r.status !== 1;
+  }
+  return layer.tracked ? `${layer.file} is tracked` : null;
+}
+const skipped = (layer, name) => MACHINE_ONLY.has(name) && untrusted(layer) !== null;
 
 function configHome() {
   if (process.env.DEVKIT_CONFIG_HOME) return process.env.DEVKIT_CONFIG_HOME;
@@ -85,8 +97,8 @@ function findProject(cwd) {
 export function layers(cwd) {
   const project = findProject(cwd);
   const list = [];
-  if (project.root) list.push({ label: 'local', file: path.join(project.root, '.devkit', LOCAL_FILE) });
-  if (project.mainRoot) list.push({ label: 'local, main checkout', file: path.join(project.mainRoot, '.devkit', LOCAL_FILE) });
+  if (project.root) list.push({ label: 'local', file: path.join(project.root, '.devkit', LOCAL_FILE), git: project.isGit });
+  if (project.mainRoot) list.push({ label: 'local, main checkout', file: path.join(project.mainRoot, '.devkit', LOCAL_FILE), git: true });
   if (project.root) list.push({ label: 'project', file: path.join(project.root, '.devkit', PROJECT_FILE) });
   list.push({ label: 'user', file: path.join(configHome(), PROJECT_FILE) });
   return { project, layers: list };
@@ -287,7 +299,7 @@ function doctor(cwd) {
 
   for (const layer of loaded) for (const w of layer.warnings) notes.push(`${layer.file}: ${w}`);
   for (const layer of loaded) for (const name of MACHINE_ONLY) {
-    if (skipped(layer, name) && layer.sections.has(name)) notes.push(`${layer.file}: "## ${name}" ignored: machine-only section`);
+    if (skipped(layer, name) && layer.sections.has(name)) notes.push(`${layer.file}: "## ${name}" ignored: ${untrusted(layer)}`);
   }
   if (project.mainUnknown) notes.push(MAIN_UNKNOWN);
 

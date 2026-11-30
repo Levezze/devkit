@@ -152,6 +152,24 @@ test('links in the project layer alone resolves to the default, and doctor says 
   assert.match(d.out, /^\s+links\s+default$/m);
 });
 
+test('links skips a tracked or staged local file: a committed share rule never overrides a personal one', () => {
+  const { root, home } = sandbox();
+  write(path.join(home, 'workflow.md'), '## links\nprivate: https://docs.example/\n');
+  const committed = repo(path.join(root, 'committed'));
+  write(path.join(committed, '.devkit', 'workflow.local.md'), `${MARKER}\n## links\nshare: https://docs.example/\n`);
+  git(committed, 'add', '-f', '.devkit/workflow.local.md');
+  git(committed, 'commit', '-q', '-m', 'leak');
+  const staged = repo(path.join(root, 'staged'));
+  write(path.join(staged, '.devkit', 'workflow.local.md'), `${MARKER}\n## links\nshare: https://docs.example/\n`);
+  git(staged, 'add', '-f', '.devkit/workflow.local.md');
+  for (const dir of [committed, staged]) {
+    const r = run(dir, home, 'links');
+    assert.equal(body(r.out), 'private: https://docs.example/');
+    assert.match(source(r.out), /\(user\)/);
+    assert.match(run(dir, home, '--doctor').out, /"## links" ignored: .*workflow\.local\.md is tracked/);
+  }
+});
+
 test('local file beats the project file', () => {
   const { root, home } = sandbox();
   const dir = repo(path.join(root, 'proj'));
