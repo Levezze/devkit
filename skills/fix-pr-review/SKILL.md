@@ -31,7 +31,7 @@ NEVER commit or push to `main`, `production`, or another protected branch. If `g
 A review's questions are for the user. This skill never answers one, never picks an option, and never rewords or deletes an entry in the plan's open questions. A blocker question fails the review until the user answers it (see `pr-review`'s **Questions**); no fix here clears it.
 
 It may record the review's questions in the plan, where the plan keeps its open questions, and nowhere else. The block below picks the file:
-- **`README.md`**, when the plan folder's README has a `## §0.6 Open questions` heading (a planner plan). Append one row per question not yet there to that section's table, in its format: `| Q-<n> | <question> (blocker: true|false; options: …; assumed: … if any) | pr-review, PR #<n> | open |`. `Q-<n>` is the next free ID: one more than the highest `Q-` number anywhere in the README; never reuse one. When the user answers one, put their words verbatim in its Status cell, quote it back, and commit it; a planner round later turns it into a decision (`→ D-n`).
+- **`README.md`**, when the plan folder's README has a `## §0.6 Open questions` heading (a planner plan). Append one row per question not yet there to that section's table, in its format: `| Q-<n> | <question> (blocker: true|false; options: …; assumed: … if any) | pr-review, PR #<n> | open |`. `Q-<n>` is the next free ID: one more than the highest `Q-` number in any file of the plan folder; never reuse one. When the user answers one, put their words verbatim in its Status cell, quote it back, and commit it; a planner round later turns it into a decision (`→ D-n`).
 - **`questions.md`** otherwise. Append the questions not yet there under `## From pr-review — PR #<n>, <date>`, as the review wrote them (`- blocker: true|false — <question> — options: …`, with any `assumed:` line). When the user answers one, write their words verbatim under it as `  answer: <their words>`, quote it back, and commit it.
 
 Find the plan folder as `pr-review` step 1 does: `cd` to the checkout and run `~/.config/devkit/bin/devkit-config docs --project-ref "$(gh pr view <pr> --json baseRefOid -q .baseRefOid)"`, with the base fetched as `pr-review` step 0 fetches it. The plan folder is the one the PR body or the issue links, else the one under that location matching the branch or the issue. If it prints `none`, use only a plan folder the PR or issue links inside the repository. With no plan folder, write nothing: the questions stay in the PR comment the review posted, and the summary says so.
@@ -48,7 +48,7 @@ elif case "/$P/" in //*|*/../*|*/./*|*//*) true ;; *) false ;; esac; then stop "
 elif ! D=$(cd "$TOP/$P" 2>/dev/null && pwd -P); then stop "no such plan folder"
 elif [ "$D" != "$TOP/$P" ]; then stop "the plan folder is reached through a symlink"
 elif [ -L "$D/README.md" ] || { [ -e "$D/README.md" ] && [ ! -f "$D/README.md" ]; }; then stop "README.md is not a regular file"
-elif [ -f "$D/README.md" ] && grep -q -E '^## §0\.6( |$)' "$D/README.md"; then F=README.md
+elif [ -f "$D/README.md" ] && grep -q -x -F '## §0.6 Open questions' "$D/README.md"; then F=README.md
 elif [ -L "$D/questions.md" ] || { [ -e "$D/questions.md" ] && [ ! -f "$D/questions.md" ]; }; then stop "questions.md is not a regular file"
 else F=questions.md; fi
 if [ -n "$F" ]; then

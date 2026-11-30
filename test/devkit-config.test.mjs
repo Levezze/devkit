@@ -933,6 +933,23 @@ test('outside git a local file supplies docs, tracking and publish, but not the 
   assert.match(doc.out, /^\s*docs\s+local/m);
 });
 
+test('outside git a local file that is not a regular file is skipped for every section', () => {
+  const { root, home } = sandbox();
+  write(path.join(home, 'workflow.md'), '## docs\nUser docs.\n');
+  const asDir = path.join(root, 'dir');
+  fs.mkdirSync(path.join(asDir, '.devkit', 'workflow.local.md'), { recursive: true });
+  const dangling = path.join(root, 'dangling');
+  fs.mkdirSync(path.join(dangling, '.devkit'), { recursive: true });
+  fs.symlinkSync('nowhere.md', path.join(dangling, '.devkit', 'workflow.local.md'));
+  for (const [dir, why] of [[asDir, /not a regular file.*skipped/], [dangling, /dangling symlink.*skipped/]]) {
+    const r = run(dir, home, 'docs');
+    assert.equal(r.code, 0, r.err);
+    assert.equal(body(r.out), 'User docs.');
+    assert.match(r.err, why);
+    assert.notEqual(run(dir, home, '--doctor').code, 2);
+  }
+});
+
 test('inside git a tracked local file is skipped for docs, tracking and publish too', () => {
   const { root, home } = sandbox();
   const dir = repo(path.join(root, 'proj'));

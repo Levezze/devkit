@@ -22,7 +22,7 @@
 //     symlink, and its real path is its literal path. Anything else is skipped with a warning,
 //     never an error, for every section;
 //   - outside git no branch exists to steer anything, so a local file there is skipped only for
-//     the machine-only sections.
+//     the machine-only sections, unless it is a dangling symlink or not a regular file.
 // `--project-ref <rev>` reads the project layer from that commit instead of the working tree,
 // so a review can take its rules from the PR's base branch rather than from the PR itself.
 // Exit codes: 0 resolved (including default), 1 doctor found problems, 2 usage or read error.
@@ -190,6 +190,12 @@ function localSkip(layer) {
     return `cannot inspect ${file} (${error.message})`;
   }
   if (!layer.repoRoot) {
+    // No branch can steer a file outside git, but one that can't be read is still skipped whole.
+    let stat;
+    try { stat = fs.statSync(file); } catch (error) {
+      return error.code === 'ENOENT' ? `${file} is a dangling symlink` : `cannot inspect ${file} (${error.message})`;
+    }
+    if (!stat.isFile()) return `${file} is not a regular file`;
     layer.skipMachineOnly = true;
     return `${file} is not in a git repository (git: "not a git repository"), so git cannot vouch that it is untracked`;
   }

@@ -64,6 +64,10 @@ for (const sh of shells) {
     ok(check(sh, 'docs/plans/x', (f) => readme(f, 'docs/plans/x', '# Plan\n\n## §0.5 Decisions\n')).out);
   });
 
+  test(`${sh}: a README whose §0.6 was removed leaves questions.md the questions file`, () => {
+    ok(check(sh, 'docs/plans/r', (f) => readme(f, 'docs/plans/r', '# Plan\n\n## §0.6 (removed — D-4)\n')).out);
+  });
+
   test(`${sh}: a symlinked plan README is refused`, () => {
     refused(check(sh, 'docs/plans/s', (f) => {
       fs.writeFileSync(path.join(f.d, 'outside.md'), plannerReadme);
