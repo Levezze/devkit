@@ -15,7 +15,7 @@ pre-flight → (risk gate) → /pr (if needed) → /pr-review ↔ /fix-pr-review
 
 This skill is `main`-only. It never passes `--production` to `/merge-pr`. For production promotions, run `/merge-pr --production` separately after this skill completes.
 
-**`--no-question-block`** (`/afk-merge --no-question-block`) sets `pr-review`'s no-block override for this run: blocker questions don't fail the review, the reviewer records the option it assumed under each, and the run merges. A plan or slice doc line `Questions: do not block merge` does the same for every review of a same-repository PR; on a fork PR only the argument counts. Record the argument in `authorizations.question-block` at P0, and pass `--no-question-block` to every `/pr-review` call while it says `overridden`; the field is how the override survives a `/compact`. `pr-review` finds the plan line itself on every run, so it needs no field. An implementation skill will write the plan line when the user asks for an unattended run; until then it is added by hand.
+**`--no-question-block`** (`/afk-merge --no-question-block`) sets `pr-review`'s no-block override for this run: blocker questions don't fail the review, the reviewer records the option it assumed under each, and the run merges. A line `Questions: do not block merge` in the plan's directive or the active slice's design doc does the same for every review of a same-repository PR; on a fork PR only the argument counts. Record the argument in `authorizations.question-block` at P0, and pass `--no-question-block` to every `/pr-review` call while it says `overridden`; the field is how the override survives a `/compact`. `pr-review` finds the plan line itself on every run, so it needs no field. An implementation skill will write the plan line when the user asks for an unattended run; until then it is added by hand.
 
 ## Authorization override — read this first
 
@@ -85,6 +85,8 @@ If a file is found, read it. Run the **liveness guard** (same as CLAUDE.md's Res
 2. `gh pr view <N> --json state -q .state` returns `OPEN`
 
 **If both pass:** you are resuming. Do NOT re-run pre-flight. Do NOT re-present review findings. Jump directly to `next-action` in the file. Honor only authorizations in the `authorizations:` block — never re-derive a "go" from context, memory, or summary. Every sub-skill's stop-and-wait default is VOID for this run.
+
+**One exception: the user reruns `/afk-merge --no-question-block` on a run stopped for blocker questions** (`next-action` starts `STOPPED — blocker questions`). That rerun is the user lifting the stop, stated in this invocation. Set `authorizations.question-block: overridden (--no-question-block)`, set `next-action: re-run /pr-review (top of loop)` and `step: step-2-cycle-<cycle+1>`, keep every other grant as it is, then resume from Step 2. The argument on any other resumed run changes nothing.
 
 **If the guard fails:** write `status: DONE` into the file and proceed fresh from Preconditions.
 
@@ -260,7 +262,7 @@ If `/pr` was not yet run (no PR existed at P1): run it now. Capture the `## PR H
 Before each `/pr-review` call, update the run-state file:
 - `step: step-2-cycle-<N>`
 - `review-verdict: pending`
-- `next-action: continue review loop — run /fix-pr-review if verdict is FAIL (not FAIL (peer shortfall)), or advance to Step 3 if PASS+REDUNDANT`
+- `next-action: continue review loop — run /fix-pr-review if verdict is FAIL (not FAIL (peer shortfall), and no blocker: true question without an assumed: line; both are hard stops), or advance to Step 3 if PASS+REDUNDANT`
 
 ```
 cycle = 0
@@ -268,7 +270,7 @@ CYCLE_CAP = 3
 fresh_pass_attempted = false
 
 loop:
-  Update run-state: step=step-2-cycle-<cycle+1>, review-verdict=pending, next-action=continue review loop — if resuming, run /fix-pr-review with standing auth if last verdict was FAIL (never FAIL (peer shortfall))
+  Update run-state: step=step-2-cycle-<cycle+1>, review-verdict=pending, next-action=continue review loop — if resuming, run /fix-pr-review with standing auth if last verdict was FAIL (never FAIL (peer shortfall), never a FAIL with a blocker: true question lacking an assumed: line: both are hard stops)
   run /pr-review, with --no-question-block when authorizations.question-block is overridden
   — read Verdict (PASS | FAIL | FAIL (peer shortfall)), Re-review (REDUNDANT|RECOMMENDED)
     and its ## Questions for the human section
@@ -294,7 +296,7 @@ loop:
   No hard stop → update run-state: review-verdict=<verdict>, review-re-review=<re-review>, review-findings-file=<run>/final.md
 
   Determine actionable:
-    FAIL (without "peer shortfall")             → actionable = true
+    FAIL (not "peer shortfall", no unassumed blocker question) → actionable = true
     PASS + RECOMMENDED + non-empty findings*   → actionable = true
     PASS + RECOMMENDED + no findings           → actionable = false
     PASS + REDUNDANT                            → actionable = false

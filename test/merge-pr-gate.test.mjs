@@ -18,9 +18,9 @@ function fixture() {
 }
 
 // The review file merge-pr reads. Each part can be overridden to model a stale or malformed review.
-function writeFinal(f, { verdict = 'Verdict: PASS', url = 'https://example.invalid/acme/web/pull/7', head = f.head, base = `Base: main @ ${f.mb}`, questions = '## Questions for the human\n- none\n', before = '' } = {}) {
+function writeFinal(f, { verdict = 'Verdict: PASS', url = 'https://example.invalid/acme/web/pull/7', head = f.head, base = `Base: main @ ${f.mb}`, questions = '## Questions for the human\n- none\n' } = {}) {
   const finalMd = path.join(f.d, 'final.md');
-  fs.writeFileSync(finalMd, `PR #7 — Review\n\n${verdict}\n\nPR: ${url}\n\nReviewed head: ${head}\n\n${base}\n\nRe-review: REDUNDANT — x\n\nCritical (must fix before merge):\n${before}\n${questions}\nNotes:\n- codex: 0 findings folded\n`);
+  fs.writeFileSync(finalMd, `PR #7 — Review\n\n${verdict}\n\nPR: ${url}\n\nReviewed head: ${head}\n\n${base}\n\nRe-review: REDUNDANT — x\n\nCritical (must fix before merge):\n\n${questions}\nNotes:\n- codex: 0 findings folded\n`);
   return finalMd;
 }
 
@@ -94,3 +94,14 @@ for (const sh of shells) {
   });
 
 }
+
+// A SHA can be on several branches and in several workflows, so the latest run for it proves
+// nothing about this PR; its own check rollup for the reviewed head does.
+test('the CI step gates on the PR\'s own checks for the reviewed head', () => {
+  const step = skill.slice(skill.indexOf('3. **Verify'), skill.indexOf('**Review passed on this head.**'));
+  assert.match(step, /statusCheckRollup,headRefOid/);
+  assert.match(step, /Reviewed head:/);
+  assert.match(step, /every applicable check/i);
+  assert.doesNotMatch(step, /gh run list[^`]*--commit/);
+  assert.doesNotMatch(step, /latest run is SUCCESS/);
+});

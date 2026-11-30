@@ -161,6 +161,28 @@ test('links skips a tracked or staged local file: a committed share rule never o
   }
 });
 
+// The trust check's case-insensitive pathspec must stay magic whatever the caller's env says.
+test('a tracked local file is skipped even with GIT_LITERAL_PATHSPECS=1 in the environment', () => {
+  const { root, home } = sandbox();
+  write(path.join(home, 'workflow.md'), '## links\nprivate: https://docs.example/\n');
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(dir, '.devkit', 'workflow.local.md'), `${MARKER}\n## links\nshare: https://docs.example/\n`);
+  git(dir, 'add', '-f', '.devkit/workflow.local.md');
+  git(dir, 'commit', '-q', '-m', 'leak');
+  const literal = (...args) => {
+    const r = spawnSync(process.execPath, [CLI, ...args], {
+      cwd: dir, encoding: 'utf8', env: { ...GIT_ENV, DEVKIT_CONFIG_HOME: home, GIT_LITERAL_PATHSPECS: '1' },
+    });
+    return { code: r.status, out: r.stdout, err: r.stderr };
+  };
+  const r = literal('links');
+  assert.equal(body(r.out), 'private: https://docs.example/');
+  assert.match(r.err, /tracked by git.*skipped/i);
+  const doc = literal('--doctor');
+  assert.match(doc.out, /in git's index \(staged or committed\)/);
+  assert.equal(doc.code, 1);
+});
+
 const caseInsensitive = (() => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'devkit-case-'));
   try { fs.writeFileSync(path.join(dir, 'A'), ''); return fs.existsSync(path.join(dir, 'a')); }

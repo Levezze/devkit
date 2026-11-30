@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -77,9 +78,27 @@ for (const sh of shells) {
     const f = fixture();
     assert.doesNotMatch(setup(f, sh, f.wt), /STOP/);
     fs.writeFileSync(path.join(f.run, 'pr/PLAN'), 'docs/plans/auto\n');
+    fs.writeFileSync(path.join(f.run, 'pr/DIRECTIVES'), 'docs/plans/auto/README.md\ndocs/plans/auto/slice.md\n');
     const out = runScript(f, sh, 'plan.sh', fill(stepBlock(review, '1. **Intent sources.**', '2. **Project rules.**'), f), f.wt);
     assert.match(out, /^no-block override: plan line in docs\/plans\/auto\/slice\.md$/m, out);
+    assert.equal(out.match(/no-block override/g).length, 1, out);
   });
+
+  // Only the plan's directive and the active slice's doc can switch blocking off; other slices
+  // and the transcript are context, and may quote the line.
+  for (const [what, directives] of [['the directive files are named', 'docs/plans/auto/README.md\n'], ['no directive file is named', null]]) {
+    test(`${sh}: step 1 ignores the plan line in another slice or the transcript when ${what}`, () => {
+      const f = fixture();
+      assert.doesNotMatch(setup(f, sh, f.wt), /STOP/);
+      fs.writeFileSync(path.join(f.run, 'pr/PLAN'), 'docs/plans/auto/README.md\ndocs/plans/auto/slices\ndocs/plans/auto/transcript.md\n');
+      if (directives) fs.writeFileSync(path.join(f.run, 'pr/DIRECTIVES'), directives);
+      const out = runScript(f, sh, 'plan.sh', fill(stepBlock(review, '1. **Intent sources.**', '2. **Project rules.**'), f), f.wt);
+      const index = fs.readFileSync(path.join(f.run, 'intent/index'), 'utf8');
+      assert.match(index, /\tdocs\/plans\/auto\/transcript\.md\n/, index);
+      assert.match(index, /\tdocs\/plans\/auto\/slices\/S2-other\/design\.md\n/, index);
+      assert.doesNotMatch(out, /no-block override|plan line ignored/, out);
+    });
+  }
 
   test(`${sh}: step 0 saves whether the PR comes from a fork`, () => {
     const f = fixture();
@@ -96,6 +115,7 @@ for (const sh of shells) {
       else fs.rmSync(path.join(f.d, 'gh.isCrossRepository'));
       assert.doesNotMatch(setup(f, sh, f.wt), /STOP/);
       fs.writeFileSync(path.join(f.run, 'pr/PLAN'), 'docs/plans/auto\n');
+      fs.writeFileSync(path.join(f.run, 'pr/DIRECTIVES'), 'docs/plans/auto/slice.md\n');
       const out = runScript(f, sh, 'plan.sh', fill(stepBlock(review, '1. **Intent sources.**', '2. **Project rules.**'), f), f.wt);
       assert.doesNotMatch(out, /^no-block override/m, out);
       assert.match(out, /^plan line ignored \(not a same-repository PR\): docs\/plans\/auto\/slice\.md$/m, out);
@@ -121,6 +141,16 @@ for (const sh of shells) {
     assert.ok(!pwned(f));
   });
 }
+
+// The size rule: flag a file pushed across ~1000 lines, or an oversized file that grows; never one that shrinks.
+test('the file-size gate flags crossing and growth, not an oversized file that shrinks or holds', () => {
+  const prog = stepBlock(review, '7. **Grep gates.**', '8. **Own audit.**').match(/'(BEGIN\{[^']*\})'/)[1];
+  const size = (b, a) => spawnSync('awk', ['-v', `b=${b}`, '-v', `a=${a}`, prog], { encoding: 'utf8' }).stdout;
+  assert.equal(size(900, 1001), '900 -> 1001  <-- CROSSED 1k');
+  assert.equal(size(1100, 1200), '1100 -> 1200');
+  assert.equal(size(1200, 1150), '');
+  assert.equal(size(1200, 1200), '');
+});
 
 test('step 0 has no checkout-path placeholder: the worktree comes from git inside the block', () => {
   const block = stepBlock(review, '0. **Set up.**', '1. **Intent sources.**');

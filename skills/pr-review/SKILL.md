@@ -17,7 +17,7 @@ This skill **presents findings to the user**. It does not fix things.
 
 It writes in two places only:
 - its run directory under `/tmp` (below);
-- one PR comment per run holding the questions for the human not yet in the plan (step 10).
+- one PR comment per run listing, by id and a neutral one-line summary, the questions for the human not yet in the plan (step 10).
 
 `fix-pr-review` may record those questions in the plan. A blocker question fails the review, which is what keeps `merge-pr` from merging (see **Questions**).
 
@@ -77,10 +77,10 @@ A dead peer is replaced by the next available peer not yet launched, in the conf
 
 Every question a review raises is marked `blocker: true` or `blocker: false`, as the rubric's **Blocker questions** defines: a blocker is one where, without the answer, you can't tell whether the change meets the user's intent, a user story or an acceptance criterion.
 - A blocker question fails the review. Only the user's answer clears it; a fix round can't.
-- A non-blocker doesn't affect the verdict. It is listed in the review and the PR comment, and `merge-pr` puts it to the user after the merge.
+- A non-blocker doesn't affect the verdict. It is listed in the review, by id in the PR comment, and `merge-pr` puts it to the user after the merge.
 
 **The no-block override** lets blocker questions through. Either of these sets it:
-- a line `Questions: do not block merge`, on a line of its own, in a plan or slice doc read at step 1. On a cross-repository (fork) PR, or when `gh` can't say which it is, the line is ignored: the fork's author wrote it, so there only the argument counts;
+- a line `Questions: do not block merge`, on a line of its own, in the plan's directive (its README, or its PRD when it has no README) or the active slice's design doc, read at step 1. The same line in another slice, `transcript.md` or any other context file doesn't count. On a cross-repository (fork) PR, or when `gh` can't say which it is, the line is ignored: the fork's author wrote it, so there only the argument counts;
 - the argument `--no-question-block` (`/pr-review --no-question-block`; `/afk-merge` passes it on when it has it).
 
 With the override, a blocker question doesn't fail the verdict. Pick the option you judge best, record it under the question as `  assumed: <the option> — <why>`, and carry on. Notes say the override was on and what set it. An implementation skill will write the plan line when the user asks for an unattended run; until one does, add it by hand.
@@ -163,7 +163,7 @@ With the override, a blocker question doesn't fail the verdict. Pick the option 
 
    The plan folder is the one the PR body or the issue links (a PR body's Assumptions & Deviations block names its questions file), else the one there matching the branch or the issue. From it, take the slice design doc, the PRD with its user stories (`US-n`), the decisions (`D-n`) and the plan's open questions: README §0.6 or `questions.md` (read both when both exist).
 
-   A plan inside the repository is read from the PR head's tree, never from the checkout: a tracked symlink there could point anywhere on this machine. Write its paths, relative to the repository root and one per line (a folder or a file), to `<run>/pr/PLAN` with your file-writing tool, then run this as one call. It copies each regular file (mode `100644` or `100755`) at `$HEAD_OID` into `<run>/intent/` under a name it picks, records the original path in `<run>/intent/index`, and skips a symlink, a submodule or anything else:
+   A plan inside the repository is read from the PR head's tree, never from the checkout: a tracked symlink there could point anywhere on this machine. Write its paths, relative to the repository root and one per line (a folder or a file), to `<run>/pr/PLAN` with your file-writing tool, then run this as one call. It copies each regular file (mode `100644` or `100755`) at `$HEAD_OID` into `<run>/intent/` under a name it picks, records the original path in `<run>/intent/index`, and skips a symlink, a submodule or anything else. Also write `<run>/pr/DIRECTIVES`: the paths, one per line, of the plan's directive (its README, or its PRD when it has no README) and the active slice's design doc, and nothing else. Only those can carry the plan line:
 
    ```bash
    L() { cat "<run>/pr/$1"; }; WT=$(L WT); HEAD_OID=$(L HEAD_OID); OUT="<run>/intent"; i=0; TAB=$(printf '\t')
@@ -181,6 +181,7 @@ With the override, a blocker question doesn't fail the verdict. Pick the option 
      done < "<run>/pr/tree"
    done < "<run>/pr/PLAN"
    while IFS="$TAB" read -r c rel; do
+     grep -q -x -F -e "$rel" "<run>/pr/DIRECTIVES" 2>/dev/null || continue
      grep -q -x -F 'Questions: do not block merge' "$c" || continue
      if [ "$(L CROSS)" = false ]; then printf 'no-block override: plan line in %s\n' "$rel"
      else printf 'plan line ignored (not a same-repository PR): %s\n' "$rel"; fi
@@ -249,7 +250,7 @@ With the override, a blocker question doesn't fail the verdict. Pick the option 
        git -C "$WT" cat-file -e "$H:$f" 2>/dev/null || continue   # skip deletions
        before=$(git -C "$WT" cat-file blob "$MB:$f" 2>/dev/null | wc -l | tr -d ' ')
        after=$(git -C "$WT" cat-file blob "$H:$f" 2>/dev/null | wc -l | tr -d ' ')
-       msg=$(awk -v b="${before:-0}" -v a="${after:-0}" 'BEGIN{ if (a>1000) printf "%d -> %d%s", b, a, (b<=1000?"  <-- CROSSED 1k":"") }')
+       msg=$(awk -v b="${before:-0}" -v a="${after:-0}" 'BEGIN{ if (a>1000 && a>b) printf "%d -> %d%s", b, a, (b<=1000?"  <-- CROSSED 1k":"") }')
        [ -z "$msg" ] || printf '%s: %s\n' "$f" "$msg"
      done < "<run>/pr/changed"
      ```
@@ -264,12 +265,12 @@ With the override, a blocker question doesn't fail the verdict. Pick the option 
 
 10. **Questions.** Gather the questions from your audit, the `## Questions` section of `<run>/subagent.md` and every live peer, deduped. Drop one the user has answered, in the plan's open questions (README §0.6 or `questions.md`, their step 1 copies, never the checkout), as a decision, or in this conversation. Mark each `blocker: true|false` as **Questions** defines; when sources disagree, it is a blocker.
 
-    Write `<run>/questions.md`: a line `pr-review on <headRefOid>`, then `## Questions for the human` with one line per question, and nothing else in the section:
+    Write `<run>/questions.md`: a line `pr-review on <headRefOid>`, then `## Questions for the human` with one line per question, and nothing else in the section. A question's id, `Q<k>`, is its position in that list, counting from 1:
     - `- blocker: true|false — <question> — options: <a> / <b> (raised by <source>)`;
     - with the no-block override, under each blocker, `  assumed: <the option> — <why>`;
     - with none, the single line `- none`.
 
-    Copy that section into the Output block unchanged. Write `<run>/comment.md`: the line `pr-review on <headRefOid>`, then the questions not already in the plan's open questions (README §0.6 or `questions.md`, their step 1 copies). When it has any, post it as one PR comment:
+    Copy that section into the Output block unchanged. A question can quote a machine-local rule, a private link or an unreleased plan, and a PR comment can be public, so the comment carries ids, never the question text. Write `<run>/comment.md`: the line `pr-review on <headRefOid>: open questions, full text in the review output`, then one line per question not already in the plan's open questions (README §0.6 or `questions.md`, their step 1 copies): `- Q<k> (blocker | not blocking): <a neutral one-line summary>`. The summary names no person, workspace or source and has no URLs. If it can't be written without private context, post the id alone: `- Q<k> (blocker)`. When it has any, post it as one PR comment:
 
     ```bash
     gh pr comment "$(cat "<run>/pr/N")" --body-file "<run>/comment.md"

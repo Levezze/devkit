@@ -260,11 +260,11 @@ A link no rule matches stays in `links.local.md`, and the planner asks: commit i
 
 ### Review questions
 
-Every question a review raises is marked a blocker or not. A blocker is a question without whose answer the reviewer can't tell whether the change meets your intent, a user story or an acceptance criterion; it fails the review until you answer it. Everything else (polish, follow-ups, small calls) is listed in the review and the PR comment, doesn't hold the merge, and `merge-pr` asks you about it after the merge. `fix-pr-review` records the questions where the plan keeps its open questions: README §0.6 in a planner plan, else `questions.md`.
+Every question a review raises is marked a blocker or not. A blocker is a question without whose answer the reviewer can't tell whether the change meets your intent, a user story or an acceptance criterion; it fails the review until you answer it. Everything else (polish, follow-ups, small calls) is listed in the review (the PR comment names it only by id and a neutral summary), doesn't hold the merge, and `merge-pr` asks you about it after the merge. `fix-pr-review` records the questions where the plan keeps its open questions: README §0.6 in a planner plan, else `questions.md`.
 
 To let blockers through for an unattended run, use either:
 
-- the line `Questions: do not block merge`, on a line of its own, in the plan or slice doc (ignored on a fork PR, whose author wrote it);
+- the line `Questions: do not block merge`, on a line of its own, in the plan's README (or its PRD) or the active slice's design doc, not in other slices or the transcript (ignored on a fork PR, whose author wrote it);
 - the argument `/pr-review --no-question-block` or `/afk-merge --no-question-block`.
 
 The reviewer then picks the option it judges best, records it under the question as `assumed:`, and the merge proceeds; `afk-merge` lists those questions first in its report, as decisions it made without you. The plan line is read from the PR's own head, so a same-repository PR can switch its own question blocking off; a fork can't. The implementation skill will write that line when you ask it for an unattended run; until then, add it by hand.

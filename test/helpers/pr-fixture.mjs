@@ -39,6 +39,12 @@ export function prFixture(env) {
   fs.symlinkSync('../../../secret', path.join(src, 'docs/plans/x/design.md'));
   fs.mkdirSync(path.join(src, 'docs/plans/auto'));
   fs.writeFileSync(path.join(src, 'docs/plans/auto/slice.md'), '# Slice\n\nTier: deep\nQuestions: do not block merge\n');
+  // Context that quotes the plan line but doesn't direct this PR: a plan README without it, an
+  // unrelated slice and the grill transcript.
+  fs.writeFileSync(path.join(src, 'docs/plans/auto/README.md'), '# Plan\n');
+  fs.mkdirSync(path.join(src, 'docs/plans/auto/slices/S2-other'), { recursive: true });
+  fs.writeFileSync(path.join(src, 'docs/plans/auto/slices/S2-other/design.md'), '# S2\n\nQuestions: do not block merge\n');
+  fs.writeFileSync(path.join(src, 'docs/plans/auto/transcript.md'), '## R-1\n\nQuestions: do not block merge\n');
   git(src, 'add', '-A'); git(src, 'commit', '-qm', 'B');
   const head = git(src, 'rev-parse', 'HEAD');
   git(src, 'checkout', '-q', 'main');

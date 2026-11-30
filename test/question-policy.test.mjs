@@ -46,3 +46,30 @@ test('the carry-forward machinery is gone', () => {
     assert.doesNotMatch(doc, /- answered:|answer:` line|carry(ing)? forward/i);
   }
 });
+
+// A question can quote a machine-local rule or a private plan; a PR comment can be public.
+test('the PR comment carries question ids and neutral summaries, never the question text', () => {
+  const step = review.slice(review.indexOf('10. **Questions.**'), review.indexOf('11. **Synthesize.**'));
+  assert.match(step, /`Q<k>`/);
+  assert.match(step, /no URLs/);
+  assert.match(step, /the id alone/);
+  assert.match(step, /never the question text/);
+  const fix = read('skills/fix-pr-review/SKILL.md');
+  assert.doesNotMatch(fix, /questions stay in the PR comment/);
+});
+
+// A resume follows next-action alone, so every line that can send it to a fix round must rule
+// out both hard stops; and an explicit --no-question-block is how the user lifts the second one.
+test('afk-merge resume never fixes past a hard stop, and takes a rerun with --no-question-block', () => {
+  const loop = afk.slice(afk.indexOf('### Step 2'), afk.indexOf('elif not actionable'));
+  const toFix = loop.split('\n').filter((l) => /\/fix-pr-review|actionable = true/.test(l) && /FAIL/.test(l) && !/STOPPED/.test(l));
+  assert.ok(toFix.length >= 3, toFix.join('\n'));
+  for (const l of toFix) {
+    assert.match(l, /peer shortfall/, l);
+    assert.match(l, /blocker/, l);
+  }
+  const resume = afk.slice(afk.indexOf('**If both pass:**'), afk.indexOf('## Preconditions'));
+  assert.match(resume, /--no-question-block/);
+  assert.match(resume, /question-block: overridden/);
+  assert.match(resume, /every other (grant|authorization)/);
+});

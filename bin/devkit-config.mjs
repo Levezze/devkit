@@ -170,7 +170,8 @@ export function parseSections(text) {
 // symlink): in the index, or with `head` also in HEAD (removed from the index, removal not
 // yet committed). False when there is none, null when git can't say.
 function trackedLocal(root, { head = false } = {}) {
-  const args = ['ls-files', '-z'];
+  // --no-literal-pathspecs: an inherited GIT_LITERAL_PATHSPECS=1 would make `:(icase)` a literal name.
+  const args = ['--no-literal-pathspecs', 'ls-files', '-z'];
   if (head) {
     const h = spawnSync('git', ['rev-parse', '--verify', '-q', 'HEAD'], { cwd: root, encoding: 'utf8' });
     if (h.error) return null;
