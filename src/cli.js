@@ -1,7 +1,9 @@
 import inquirer from 'inquirer';
 import chalk from 'chalk';
-import { aiEnvironments, packages, modes, getFilesForPackages, getAllItems } from './packages.js';
-import { installFiles, applyOpus200kPreference, currentOpus200kPreference } from './installer.js';
+import { aiEnvironments, packages, modes, getFilesForPackages, getAllItems, withSetupPrerequisites } from './packages.js';
+import { installFiles, applyOpus200kPreference, currentOpus200kPreference, isLinkedFromDevkit } from './installer.js';
+import { setupHints } from './setup-offer.js';
+import { ask } from './prompt.js';
 
 // Print header
 function printHeader() {
@@ -26,35 +28,28 @@ async function selectScope() {
   if (process.env.DEVKIT_AI_ONLY === '1') return true;
   if (process.env.DEVKIT_AI_ONLY === '0') return false;
 
-  const { aiOnly } = await inquirer.prompt([
-    {
-      type: 'confirm',
-      name: 'aiOnly',
-      message: 'Only install AI coding related config? (skips shell config)',
-      default: true
-    }
-  ]);
-  return aiOnly;
+  return ask({
+    type: 'confirm',
+    message: 'Only install AI coding related config? (skips shell config)',
+    default: true
+  }, true, 'yes');
 }
 
 async function selectEnvironments() {
   const envFromShell = parseEnvironmentList(process.env.DEVKIT_AI_ENVS);
   if (envFromShell) return envFromShell;
 
-  const { selectedEnvironments } = await inquirer.prompt([
-    {
-      type: 'checkbox',
-      name: 'selectedEnvironments',
-      message: 'Select AI coding environments to configure:',
-      choices: Object.entries(aiEnvironments).map(([key, env]) => ({
-        name: `${env.name} ${chalk.gray(`(${env.description})`)}`,
-        value: key,
-        checked: true
-      })),
-      validate: selected => selected.length > 0 || 'Select at least one environment'
-    }
-  ]);
-  return selectedEnvironments;
+  const all = Object.keys(aiEnvironments);
+  return ask({
+    type: 'checkbox',
+    message: 'Select AI coding environments to configure:',
+    choices: Object.entries(aiEnvironments).map(([key, env]) => ({
+      name: `${env.name} ${chalk.gray(`(${env.description})`)}`,
+      value: key,
+      checked: true
+    })),
+    validate: selected => selected.length > 0 || 'Select at least one environment'
+  }, all, `all (${all.join(', ')})`);
 }
 
 function filterPackagesForScope(packageNames, aiOnly) {
@@ -73,12 +68,10 @@ function packagesForChoices(selectedEnvironments, aiOnly) {
 
 // Select installation mode
 async function selectMode() {
-  const { mode } = await inquirer.prompt([
-    {
-      type: 'list',
-      name: 'mode',
-      message: 'Select installation mode:',
-      choices: [
+  return ask({
+    type: 'list',
+    message: 'Select installation mode:',
+    choices: [
         {
           name: `${chalk.bold('Minimal')} ${chalk.gray('(core instructions + settings only)')}`,
           value: 'minimal'
@@ -96,26 +89,20 @@ async function selectMode() {
           value: 'manual'
         }
       ]
-    }
-  ]);
-  return mode;
+  }, 'minimal', 'minimal');
 }
 
 // Select packages (categories mode)
 async function selectPackages(selectedEnvironments, aiOnly) {
-  const { selectedPackages } = await inquirer.prompt([
-    {
-      type: 'checkbox',
-      name: 'selectedPackages',
-      message: 'Select packages to install:',
-      choices: packagesForChoices(selectedEnvironments, aiOnly).map(([key, pkg, fileCount]) => ({
-        name: `${pkg.name} ${chalk.gray(`(${fileCount} items)`)}`,
-        value: key,
-        checked: key === 'settings' // Settings checked by default
-      }))
-    }
-  ]);
-  return selectedPackages;
+  return ask({
+    type: 'checkbox',
+    message: 'Select packages to install:',
+    choices: packagesForChoices(selectedEnvironments, aiOnly).map(([key, pkg, fileCount]) => ({
+      name: `${pkg.name} ${chalk.gray(`(${fileCount} items)`)}`,
+      value: key,
+      checked: key === 'settings' // Settings checked by default
+    }))
+  }, ['settings'], 'settings');
 }
 
 // Select individual items (manual mode)
@@ -142,17 +129,12 @@ async function selectItems(selectedEnvironments, aiOnly) {
     });
   }
 
-  const { selectedItems } = await inquirer.prompt([
-    {
-      type: 'checkbox',
-      name: 'selectedItems',
-      message: 'Select items to install:',
-      choices,
-      pageSize: 20
-    }
-  ]);
-
-  return selectedItems;
+  return ask({
+    type: 'checkbox',
+    message: 'Select items to install:',
+    choices,
+    pageSize: 20
+  }, allItems.filter(item => item.package === 'settings'), 'settings items');
 }
 
 // Opt-in (off by default): make Opus auto-compact at ~200k by setting
@@ -161,36 +143,37 @@ async function selectItems(selectedEnvironments, aiOnly) {
 async function selectOpus200k() {
   if (process.env.DEVKIT_OPUS_200K === '1') return true;
   if (process.env.DEVKIT_OPUS_200K === '0') return false;
-  // Non-interactive (CI/headless/piped): never block on stdin — keep current state.
-  if (!process.stdin.isTTY) return currentOpus200kPreference();
-
-  const { autoCompact200k } = await inquirer.prompt([
-    {
-      type: 'confirm',
-      name: 'autoCompact200k',
-      message: 'Auto-compact Opus at ~200k tokens (sets autoCompactWindow=233000)?',
-      default: currentOpus200kPreference()
-    }
-  ]);
-  return autoCompact200k;
+  // Non-interactive (CI/headless/piped): null means "leave settings.json untouched",
+  // which is not the same as re-applying the current state (that migrates old keys).
+  return ask({
+    type: 'confirm',
+    message: 'Auto-compact Opus at ~200k tokens (sets autoCompactWindow=233000)?',
+    default: currentOpus200kPreference()
+  }, null, 'leave ~/.claude/settings.json untouched');
 }
 
 // Confirm installation
 async function confirmInstall(fileCount) {
-  const { confirm } = await inquirer.prompt([
-    {
-      type: 'confirm',
-      name: 'confirm',
-      message: `Install ${fileCount} file(s)?`,
-      default: true
-    }
-  ]);
-  return confirm;
+  return ask({
+    type: 'confirm',
+    message: `Install ${fileCount} file(s)?`,
+    default: true
+  }, true, 'yes');
+}
+
+// Without a terminal nothing is written unless the run opts in, so a stray piped run can't
+// install anything by accident.
+function printDryRun(files) {
+  console.log('');
+  console.log(chalk.yellow(`No terminal: would install ${files.length} file(s):`));
+  for (const file of files) console.log(`  ${file.dest}  (${file.mode})`);
+  console.log(chalk.yellow('Nothing was written. Re-run with --yes (or DEVKIT_YES=1) to install.'));
 }
 
 // Main CLI function
-export async function runCLI() {
+export async function runCLI(argv = process.argv.slice(2)) {
   printHeader();
+  const assumeYes = argv.includes('--yes') || argv.includes('-y') || process.env.DEVKIT_YES === '1';
 
   try {
     const aiOnly = await selectScope();
@@ -229,32 +212,39 @@ export async function runCLI() {
           console.log(chalk.yellow('\nNo items selected. Exiting.'));
           return;
         }
-        filesToInstall = selectedItems;
+        filesToInstall = withSetupPrerequisites(selectedItems);
         break;
       }
     }
 
     // Opus auto-compact-at-200k preference — only relevant when Claude settings.json is installed
     const claudeSettingsInstalled = filesToInstall.some(file => file.dest === '~/.claude/settings.json');
-    const opus200k = claudeSettingsInstalled ? await selectOpus200k() : false;
+    const opus200k = claudeSettingsInstalled ? await selectOpus200k() : null;
 
     // Show summary
     console.log('');
     console.log(chalk.cyan(`Environments: ${selectedEnvironments.map(env => aiEnvironments[env].name).join(', ')}`));
     console.log(chalk.cyan(`Files to install: ${filesToInstall.length}`));
 
+    if (process.stdin.isTTY !== true && !assumeYes) {
+      printDryRun(filesToInstall);
+      return;
+    }
+
     // Confirm
-    const confirmed = await confirmInstall(filesToInstall.length);
+    const confirmed = assumeYes || await confirmInstall(filesToInstall.length);
     if (!confirmed) {
       console.log(chalk.yellow('\nInstallation cancelled.'));
       return;
     }
 
     // Install
-    await installFiles(filesToInstall);
+    const results = await installFiles(filesToInstall);
+    if (results.failed > 0) process.exitCode = 1;
 
-    // Apply Opus auto-compact-at-200k preference after settings.json is in place (idempotent)
-    if (claudeSettingsInstalled) {
+    // Apply Opus auto-compact-at-200k preference after settings.json is in place (idempotent).
+    // null: nobody answered, so settings.json is left exactly as it is.
+    if (opus200k !== null) {
       const result = applyOpus200kPreference(opus200k);
       if (result.changed) {
         console.log(chalk.green(opus200k
@@ -263,6 +253,13 @@ export async function runCLI() {
       } else if (opus200k && result.reason !== 'already') {
         console.log(chalk.yellow(`  ! Could not set auto-compact preference (${result.reason}); add "autoCompactWindow": 233000 to ~/.claude/settings.json by hand`));
       }
+    }
+
+    // The setup skills run inside an agent, so the installer only says what to type.
+    const hints = setupHints({ installedFiles: filesToInstall, isAvailable: isLinkedFromDevkit });
+    if (hints.length) {
+      console.log('');
+      for (const line of hints) console.log(chalk.cyan(`  ${line}`));
     }
 
   } catch (error) {

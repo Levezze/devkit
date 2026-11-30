@@ -81,6 +81,10 @@ npm install
 node install.js
 ```
 
+Without a terminal on stdin (CI, a piped run, an agent shell), `node install.js` writes nothing: it prints what it would install and exits 0. To install unattended, pass `--yes` (or `-y`), or set `DEVKIT_YES=1`. Every prompt then takes its default and prints one line saying so: minimal mode, all environments, existing files kept (copied or linked), API keys skipped, and `~/.claude/settings.json` left alone by the auto-compact preference. `DEVKIT_AI_ENVS` picks the environments and `DEVKIT_OPUS_200K` applies the preference. An unattended install exits 1 when any file fails to install.
+
+A skipped API key leaves its `__NAME__` placeholder in the installed file (for example `~/.mcp.json`). Edit that file, or put the key in devkit's `.env` and re-run in a terminal, choosing to overwrite it.
+
 ## What Gets Installed
 
 ### Machine Tools
@@ -106,7 +110,7 @@ Each component checks whether it is already installed and prompts before reinsta
 | Claude settings | `~/.claude/settings.json`, `~/.mcp.json` (`settings.local.json` is yours; devkit never writes it) |
 | Skills | `~/.claude/skills/<name>`, `~/.codex/skills/<name>`, `~/.cursor/skills/<name>`, `~/.gemini/config/skills/<name>` |
 | Subagents | `~/.claude/agents/<name>.md`, `~/.cursor/agents/<name>.md` |
-| Workflow config resolver | `~/.config/devkit/bin/devkit-config` (see [Workflow Config](#workflow-config)) |
+| Workflow config resolver | `~/.config/devkit/bin/devkit-config`, plus `~/.config/devkit/share/workflow-setup.md` for the setup skills (see [Workflow Config](#workflow-config)) |
 | Optional shell config | `~/.zshrc` |
 
 Settings files that need placeholder substitution are copied. Instructions, skills, and subagents are symlinked back to this repo. T3 Code discovers skills per provider from these same directories (`~/.claude/skills`, `~/.codex/skills`, and `~/.gemini/config/skills`) and automatically links `~/.gemini/config/skills` and `~/.gemini/AGENTS.md` into its isolated Antigravity profile.
@@ -176,7 +180,8 @@ The patch is idempotent and preserves your other settings (and strips a stale
 `CLAUDE_CODE_DISABLE_1M_CONTEXT` env flag if present). Re-running the installer and
 answering no removes the key again — but only when it still equals `233000`, so a
 custom value you set yourself is never clobbered. For non-interactive installs, set
-`DEVKIT_OPUS_200K=1` (or `0`) to skip the prompt. You can also set
+`DEVKIT_OPUS_200K=1` (or `0`) to skip the prompt; left unset, a non-interactive
+install does not touch `settings.json` at all. You can also set
 `"autoCompactWindow"` by hand at any time. Restart Claude Code to apply — settings
 are read at launch.
 
@@ -219,9 +224,14 @@ and follows what it prints, or its built-in default when it prints `# source: de
 
 Sections are `docs`, `tracking`, `publish`, `review-peers` and `review-rules`. A section is replaced whole, never merged, so an agent never reads two competing versions. `none` switches a section off. Local-only files start with `<!-- devkit:local — never commit -->`, and `~/.config/devkit/bin/devkit-config --doctor` fails if any marked file is not ignored by git.
 
-Start from [`workflow.example.md`](workflow.example.md). Nothing in this repo holds anyone's actual workflow.
+Two skills write these files for you, by interview. Each shows the whole file and asks before writing, and re-running one edits the existing file section by section:
 
-This release installs the resolver only. No skill reads it yet: `write-a-prd` and `prd-to-issues`, for example, still create GitHub issues whatever `publish` says. Skills start honouring each section as they are migrated; the plan is in [`docs/plans/skill-workflow/`](docs/plans/skill-workflow/README.md).
+- `/setup-devkit` writes your user-level file, above all `review-peers`: which reviewer CLIs review your PRs, in what fallback order, and how many review at each tier. Peers that `pr-review`'s `PEERS.md` covers are pointed at it; any other gets its own model, launch line and liveness check.
+- `/setup-project`, run inside a repo, writes either the committed `.devkit/workflow.md` or your personal `.devkit/workflow.local.md`. For the personal file it adds the marker line and lists the file in `.git/info/exclude`. It also offers to ignore the plan folder's `*.map.md` context maps.
+
+Both finish by running `~/.config/devkit/bin/devkit-config --doctor`. The installer only reminds you of them at the end; it never runs them. To write a file by hand, start from [`workflow.example.md`](workflow.example.md). Nothing in this repo holds anyone's actual workflow.
+
+Other skills do not read the config yet: `write-a-prd` and `prd-to-issues`, for example, still create GitHub issues whatever `publish` says. Skills start honouring each section as they are migrated; the plan is in [`docs/plans/skill-workflow/`](docs/plans/skill-workflow/README.md).
 
 ## Included Agents
 
@@ -255,6 +265,8 @@ This release installs the resolver only. No skill reads it yet: `write-a-prd` an
 | `/pr-review` | Run a diligent end-of-cycle PR review |
 | `/prd-to-issues` | Break a PRD into vertical-slice GitHub issues |
 | `/review-code` | Review code quality and testing risk |
+| `/setup-devkit` | Interview you and write your machine-wide workflow config |
+| `/setup-project` | Interview you and write this repo's workflow config, shared or personal |
 | `/sync-skills` | Audit and repair Claude Code, Codex, Cursor, and Antigravity skill synchronization |
 | `/tdd` | Build with a red-green-refactor loop |
 | `/ubiquitous-language` | Extract a DDD-style domain glossary |
@@ -271,6 +283,8 @@ node install.js     # AI coding config only
 ```
 
 Choose "Overwrite all remaining" if you want the installer to refresh every managed file.
+
+`git pull` alone updates skills, since they are symlinks, but a file the installer newly places (such as `~/.config/devkit/share/workflow-setup.md`, which `/setup-devkit` and `/setup-project` read) appears only after `node install.js` with its skills: choose Full, or Categories with Skills selected. In Manual mode, picking either setup skill brings the resolver and that file along.
 
 ## Testing The Installer
 
