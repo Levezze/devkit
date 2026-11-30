@@ -18,6 +18,7 @@ Rules:
 
 - Only the six `##` headings below are read. Anything else, including this preamble, is ignored, and a misspelled heading is warned about.
 - A section is replaced whole, never merged. If the project defines `review-rules`, your user-level `review-rules` is not read at all.
+- `review-peers` and `links` are machine-only: a project file's copy is never read, so set them in your user or local file.
 - Leave a section out to fall through to the next layer. Write `none` as its whole body to switch it off and stop the fall-through.
 - Write each section as instructions to an agent. Name the tool, the place, and what to create there.
 - Local-only files start with this exact first line, so people and agents see at a glance that they must never be committed:

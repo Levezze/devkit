@@ -118,3 +118,38 @@ test('the setup skills are user-invoked only', () => {
     assert.match(frontmatter, /^disable-model-invocation: true$/m, `${skill} must not be model-invoked`);
   }
 });
+
+// The review skills look config up through the resolver, and pr-review copies the
+// adversarial-reviewer rubric from its sibling folder, so a manual pick brings both along.
+test('picking a review skill alone also installs the resolver, and pr-review its rubric', () => {
+  for (const skill of ['pr-review', 'fix-pr-review', 'adversarial-reviewer']) {
+    const picked = getAllItems(['claude']).filter(item => item.src === `skills/${skill}`);
+    assert.equal(picked.length, 1);
+    const files = withSetupPrerequisites(picked);
+    assert.equal(files.filter(f => f.src === 'bin/devkit-config.mjs').length, 1, `${skill} alone does not bring the resolver`);
+    assert.ok(!files.some(f => f.src === 'share/workflow-setup.md'), `${skill} does not need the setup reference`);
+  }
+  const pr = withSetupPrerequisites(getAllItems(['codex']).filter(item => item.src === 'skills/pr-review'));
+  const rubric = pr.filter(f => f.src === 'skills/adversarial-reviewer');
+  assert.equal(rubric.length, 1, 'pr-review alone does not bring its rubric for the same environment');
+  assert.match(rubric[0].dest, /\.codex\/skills/);
+});
+
+test('picking merge-pr alone brings pr-review and, through it, the resolver and rubric', () => {
+  const files = withSetupPrerequisites(getAllItems(['claude']).filter(item => item.src === 'skills/merge-pr'));
+  for (const src of ['skills/pr-review', 'bin/devkit-config.mjs', 'skills/adversarial-reviewer']) {
+    assert.equal(files.filter(f => f.src === src).length, 1, `merge-pr alone does not bring ${src}`);
+  }
+});
+
+test('picking afk-merge alone brings the skills it runs and, through them, the resolver and rubric', () => {
+  const files = withSetupPrerequisites(getAllItems(['claude']).filter(item => item.src === 'skills/afk-merge'));
+  for (const src of ['skills/pr', 'skills/merge-pr', 'skills/fix-pr-review', 'skills/git-commit', 'skills/pr-review', 'bin/devkit-config.mjs', 'skills/adversarial-reviewer']) {
+    assert.equal(files.filter(f => f.src === src).length, 1, `afk-merge alone does not bring ${src}`);
+  }
+});
+
+test('picking fix-pr-review alone brings git-commit, which its commit step runs', () => {
+  const files = withSetupPrerequisites(getAllItems(['claude']).filter(item => item.src === 'skills/fix-pr-review'));
+  assert.equal(files.filter(f => f.src === 'skills/git-commit').length, 1);
+});

@@ -31,7 +31,7 @@ If the chosen file exists, read it whole: this run is an edit pass, per the refe
 
 ## 3. Interview
 
-Go section by section: `docs`, `tracking`, `publish`, `review-rules`, `links` for the personal file only (never offer it for the committed file, which the resolver ignores for it), then `review-peers` only when this project needs different peers from the machine's. For each:
+Go section by section: `docs`, `tracking`, `publish`, `review-rules`, `links` for the personal file only (never offer it for the committed file, which the resolver ignores for it), then `review-peers` only when this project needs different peers from the machine's, and only in the personal file: the resolver never reads `review-peers` from the committed one. For each:
 
 1. Run `~/.config/devkit/bin/devkit-config <section>` and tell the user what it resolves to today and from which file.
 2. Offer the shapes from the reference, then take the user's own words.

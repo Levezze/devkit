@@ -42,11 +42,44 @@ Before doing anything, sniff the repo to know which commands map to which gates.
 
 2. **Verify PR base is `main`** (or the repo's primary branch — check `gh repo view --json defaultBranchRef`). If base is `production`, `prod`, a release branch, or anything else not the default, STOP. Explain to the user that PRs to non-default branches are forbidden by the standard workflow (forward-merge or release branch). Do not proceed without explicit override.
 
-3. **Verify CI is green on the PR's head SHA.** `gh run list --repo <owner>/<repo> --branch <head-branch> --limit 5`. Confirm the latest run for the PR's head SHA is SUCCESS. If red:
+3. **Verify the PR's own checks are green on the reviewed head.** Read `gh pr view <N> --json statusCheckRollup,headRefOid`. `headRefOid` must equal the review's `Reviewed head:` (the gate below); if it differs, STOP: the PR moved after the review. Then every applicable check in `statusCheckRollup` must have passed: a check run with conclusion `SUCCESS`, `NEUTRAL` or `SKIPPED`, a status context with state `SUCCESS`. Any check pending, failed, cancelled or timed out is not green. Don't go by the latest workflow run for the SHA: a SHA can sit on several branches and in several workflows, so the latest run for it says nothing about this PR's other checks. If red:
    - Stop, surface the failed checks, and require the user to type an explicit authorization out loud (e.g. "merge red, I authorize"). Quote their authorization back to confirm. No implicit approval, no default-mode auto-confirm.
    - Local verification is NOT a substitute for the GH Actions result. Green local + red CI = stop.
    - **A "green local" can itself be a false positive.** Piping a pass/fail gate through `tail`/`head`/`grep` (e.g. `biome check . | tail -2`, `pnpm lint | tail`) discards the gate's exit code — the pipeline reports the trimmed *output* while the gate actually exited non-zero. If CI is red on a check you "ran locally and it passed," suspect a masked exit code before suspecting flake: re-run the exact failing gate unpiped (or with `; echo "exit=${PIPESTATUS[0]}"`) and read its real status. Trust CI's conclusion over your masked local run.
-   - **If the repo has no CI configured at all** (`statusCheckRollup: []`, empty `gh run list`, no `.github/workflows/` or other CI config), say so explicitly to the user and require explicit authorization to proceed on local verification alone. Don't silently treat "no CI" as "CI passed."
+   - **If the repo has no CI configured at all** (`statusCheckRollup: []`, no `.github/workflows/` or other CI config), say so explicitly to the user and require explicit authorization to proceed on local verification alone. Don't silently treat "no CI" as "CI passed."
+
+   **Review passed on this head.** Merge only on a passing review of this PR at the exact commit being merged. Find the latest review of this PR: the `Full review: <run>/final.md` line, or `review-findings-file` in an `/afk-merge` run-state file. With none at hand, STOP and run `/pr-review` first. Questions don't hold this gate: a blocker question already made the verdict FAIL, unless the no-block override was set (see `pr-review`), and non-blocking questions wait for after the merge (step 11).
+
+   Then run the block below as **one** shell call, from any checkout of the repo, with `<N>` the PR number and `<final.md>` that review's path (both yours: a number, and a file under the review's own `/tmp` run directory); its variables don't survive into a later call. Values come from `gh` and the review file into variables and are only ever expanded in double quotes, never pasted into the block. It passes only when:
+   - the review's first `Verdict:` line is exactly `Verdict: PASS`;
+   - its `PR:` line is this PR's URL;
+   - its `Reviewed head:` is the PR head, fetched from the PR's own repository through the remote whose URL names it (any transport), else the URL `gh` reports;
+   - the PR targets the same branch from the same merge base as its `Base:` line (the base branch gaining commits doesn't count).
+   ```bash
+   N=<N>; F="<final.md>"; T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; G=$(git rev-parse --show-toplevel); STOPPED=
+   stop() { echo "STOP: $*"; STOPPED=1; }
+   field() { grep -m1 "^$1: " "$F" | sed "s/^$1: //"; }
+   [ "$(grep -m1 '^Verdict: ' "$F")" = "Verdict: PASS" ] || stop "the review's verdict is not PASS"
+   R=$(field 'Reviewed head'); BASE_LINE=$(field 'Base')
+   [ -n "$R" ] && [ -n "$BASE_LINE" ] || stop "the review has no Reviewed head or Base line"
+   URL=$(gh pr view "$N" --json url -q .url)
+   [ -n "$URL" ] && [ "$(field 'PR')" = "$URL" ] || stop "the review is of another PR"
+   HEAD_OID=$(gh pr view "$N" --json headRefOid -q .headRefOid)
+   BASE=$(gh pr view "$N" --json baseRefName -q .baseRefName)
+   BASE_OID=$(gh pr view "$N" --json baseRefOid -q .baseRefOid)
+   REPO=$(printf '%s\n' "$URL" | sed 's#/pull/[0-9]*$##')
+   norm() { printf '%s\n' "$1" | sed -E 's#^[a-z+]+://##; s#^[^@/]*@##; s#^([^/:]+):#\1/#; s#\.git/*$##; s#/+$##' | tr 'A-Z' 'a-z'; }
+   SRC="$REPO.git"; git -C "$G" remote > "$T/remotes" || stop "cannot list remotes"
+   while IFS= read -r rem; do
+     [ "$(norm "$(git -C "$G" config --get "remote.$rem.url")")" = "$(norm "$REPO")" ] && { SRC=$rem; break; }
+   done < "$T/remotes"
+   { git -C "$G" fetch -q "$SRC" "pull/$N/head" && [ "$(git -C "$G" rev-parse FETCH_HEAD)" = "$HEAD_OID" ]; } || stop "could not fetch the PR head, or it moved"
+   git -C "$G" fetch -q "$SRC" "$BASE_OID" || stop "could not fetch the base"
+   [ "$R" = "$HEAD_OID" ] || stop "the code changed after the review"
+   MB=$(git -C "$G" merge-base "$BASE_OID" "$HEAD_OID") && [ "$BASE @ $MB" = "$BASE_LINE" ] || stop "the base changed after the review"
+   [ -z "$STOPPED" ] && echo "accepted head: $HEAD_OID"
+   ```
+   Any `STOP` line → STOP. Only a clean run prints `accepted head: <sha>`, the one commit step 6 may merge. Every stop means the review doesn't cover what would merge: run a fresh `/pr-review`. A FAIL caused by blocker questions needs the user's answers first (or the no-block override); a fix round can't answer them.
 
 4. **Local production-build gate (when applicable).** Some repos exercise their production-build path ONLY at deploy time. Tests + typecheck + lint do NOT cover this path — Server Component constraints, route static analysis, image optimization, env-var binding, bundler config can all fail at build time without tripping any other gate.
    - Detect: build script in `package.json` and a framework that has a distinct prod build path (`next`, `vite`, `astro`, `remix`, `nuxt`, `sveltekit`); or a `Dockerfile` whose RUN steps include a build; or `cargo build --release`. Repo's `CLAUDE.md` may pin a specific command.
@@ -56,11 +89,11 @@ Before doing anything, sniff the repo to know which commands map to which gates.
 
 5. **Confirm with the user**: "Merge PR #N to main?" Wait for explicit yes. Don't proceed on assumption. If the invocation message itself contains broad authorization ("yes to all", "go", "merge it"), honor it for steps that don't involve destructive prod actions; still STOP at any step that requires `--production` or destructive-migration prompts (see Mode B).
 
-6. **Merge.** Default to `gh pr merge <N> --squash`. Only deviate if the repo's `CLAUDE.md` explicitly mandates a different strategy (e.g. `--merge` for preserving multi-commit history on long branches, or `--rebase` for linear-history repos). NEVER pass `--no-verify` or hook-skip flags. If the user has overridden the strategy in the current conversation, honor that; otherwise squash.
+6. **Merge.** Default to `gh pr merge <N> --squash --match-head-commit <accepted head>`, the full SHA step 3 printed (no value → STOP and rerun step 3), so a push after the check makes GitHub refuse the merge instead of merging unreviewed code. Keep `--match-head-commit` with any strategy. Only deviate if the repo's `CLAUDE.md` explicitly mandates a different strategy (e.g. `--merge` for preserving multi-commit history on long branches, or `--rebase` for linear-history repos). NEVER pass `--no-verify` or hook-skip flags. If the user has overridden the strategy in the current conversation, honor that; otherwise squash.
 
-7. **Checkout main (or default branch) and pull.** `git checkout <default> && git pull`.
+7. **Checkout main (or default branch) and pull.** `D=$(gh repo view --json defaultBranchRef -q .defaultBranchRef.name) && git checkout "$D" && git pull`.
 
-   **Then refresh the ROOT repo's default branch — non-skippable.** `git checkout <default> && git pull` acts on the CURRENT working tree. When you are in a git worktree that is the worktree, NOT the root repo — `git rev-parse --show-toplevel` returns the worktree path, which is exactly why this step is missed. The root is where subagents, shell tools, and greps default to, so a stale root main silently poisons every later branch (wrong base) and every absence claim ("nothing calls this", "that file doesn't exist") made from it. A root `main` that is a hundred commits behind origin makes a file merged and live on production read as simply missing.
+   **Then refresh the ROOT repo's default branch — non-skippable.** That checkout and pull act on the CURRENT working tree. When you are in a git worktree that is the worktree, NOT the root repo — `git rev-parse --show-toplevel` returns the worktree path, which is exactly why this step is missed. The root is where subagents, shell tools, and greps default to, so a stale root main silently poisons every later branch (wrong base) and every absence claim ("nothing calls this", "that file doesn't exist") made from it. A root `main` that is a hundred commits behind origin makes a file merged and live on production read as simply missing.
 
    Run this from anywhere in the repo — it is fetch + fast-forward only, mutates nothing else, and exits 0 in every skip case so it can never fail the pipeline:
 
@@ -118,6 +151,8 @@ Before doing anything, sniff the repo to know which commands map to which gates.
     - If no e2e harness exists, smoke is the gate. Say so explicitly: "no e2e harness configured, smoke = `curl /health` = OK".
 
 11. **Final state.** Kill any background dev server. **Confirm working dir is on the default branch** (`git rev-parse --abbrev-ref HEAD`). Report the merge SHA, the deploy ID (Cloud Build / Actions run / Vercel deployment), the smoke/e2e result, and the **step-7 root-refresh line** (`already current` / `fast-forwarded N` / `BLOCKED — …`). A BLOCKED root-refresh is a reportable finding, not a footnote — it means every future branch off this repo starts from a stale base until someone clears it.
+
+    Then list the review's `## Questions for the human` for the user, under two headings: **Decisions made without you** (blocker questions the no-block override let through, each with its `assumed:` line) first, then **Non-blocking questions** (`blocker: false`). These are asked in hindsight: the code is merged, so an answer that changes it becomes a follow-up PR. Skip a heading with nothing under it.
 
 ## Mode B — `--production` adds a forward-merge
 

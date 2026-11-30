@@ -1,0 +1,107 @@
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { isolatedGitEnv } from './helpers/git-env.mjs';
+import { prFixture, setGh, pushCommit, runScript, pwned, shells, stepBlock, HOSTILE } from './helpers/pr-fixture.mjs';
+
+const skill = fs.readFileSync(process.env.MERGE_PR_SKILL || new URL('../skills/merge-pr/SKILL.md', import.meta.url), 'utf8');
+
+const isolated = isolatedGitEnv('merge-gate-home-');
+const fixtures = [];
+after(() => { isolated.cleanup(); for (const f of fixtures) fs.rmSync(f.d, { recursive: true, force: true }); });
+
+function fixture() {
+  const f = prFixture(isolated.env);
+  fixtures.push(f);
+  return f;
+}
+
+// The review file merge-pr reads. Each part can be overridden to model a stale or malformed review.
+function writeFinal(f, { verdict = 'Verdict: PASS', url = 'https://example.invalid/acme/web/pull/7', head = f.head, base = `Base: main @ ${f.mb}`, questions = '## Questions for the human\n- none\n' } = {}) {
+  const finalMd = path.join(f.d, 'final.md');
+  fs.writeFileSync(finalMd, `PR #7 — Review\n\n${verdict}\n\nPR: ${url}\n\nReviewed head: ${head}\n\n${base}\n\nRe-review: REDUNDANT — x\n\nCritical (must fix before merge):\n\n${questions}\nNotes:\n- codex: 0 findings folded\n`);
+  return finalMd;
+}
+
+// The documented gate, run as an agent runs it: one shell call with <N> and <final.md> filled in.
+function gate(f, sh, opts) {
+  const finalMd = writeFinal(f, opts);
+  const block = stepBlock(skill, '**Review passed on this head.**', '4. **Local production-build gate');
+  assert.equal([...skill.slice(skill.indexOf('**Review passed on this head.**'), skill.indexOf('4. **Local production-build gate')).matchAll(/```bash/g)].length, 1, 'the gate is one block');
+  return runScript(f, sh, 'gate.sh', block.replaceAll('<N>', '7').replaceAll('<final.md>', finalMd), f.g);
+}
+
+function accepted(out, f) {
+  assert.match(out, new RegExp(`accepted head: ${f.head}`), out);
+  assert.doesNotMatch(out, /STOP/, out);
+}
+
+function refused(out, why) {
+  assert.match(out, why, out);
+  assert.doesNotMatch(out, /accepted head/, out);
+}
+
+for (const sh of shells) {
+  test(`${sh}: a hostile branch name is data, and the PR repo is fetched through its matching remote`, () => {
+    const f = fixture();
+    accepted(gate(f, sh), f);
+    assert.ok(!pwned(f), 'the branch name ran as shell');
+  });
+
+  test(`${sh}: non-blocking questions don't hold the merge`, () => {
+    const f = fixture();
+    accepted(gate(f, sh, { questions: '## Questions for the human\n- blocker: false — Rename the flag? — options: keep / rename (raised by agy)\n' }), f);
+  });
+
+  test(`${sh}: with the no-block override, blocker questions and their assumptions pass`, () => {
+    const f = fixture();
+    accepted(gate(f, sh, { questions: '## Questions for the human\n- blocker: true — Cap retries at 3 or 5? — options: 3 / 5 (raised by codex)\n  assumed: 3, the PRD default\n' }), f);
+  });
+
+  test(`${sh}: a review of another PR is a hard stop`, () => {
+    const f = fixture();
+    refused(gate(f, sh, { url: 'https://example.invalid/acme/api/pull/7' }), /STOP: the review is of another PR/);
+  });
+
+  test(`${sh}: an unrelated commit on the base branch does not stale the review`, () => {
+    const f = fixture();
+    setGh(f, { baseRefOid: pushCommit(f, 'main', 'refs/heads/main', 'unrelated') });
+    accepted(gate(f, sh), f);
+  });
+
+  test(`${sh}: a head that moved after the review is a hard stop`, () => {
+    const f = fixture();
+    setGh(f, { headRefOid: pushCommit(f, HOSTILE, 'refs/pull/7/head', 'late') });
+    refused(gate(f, sh), /STOP: the code changed after the review/);
+  });
+
+  test(`${sh}: a base that changed after the review is a hard stop`, () => {
+    const f = fixture();
+    refused(gate(f, sh, { base: `Base: main @ ${f.base.replace(/^./, (c) => (c === '0' ? '1' : '0'))}` }), /STOP: the base changed after the review/);
+  });
+
+  test(`${sh}: a PR retargeted to another base branch is a hard stop`, () => {
+    const f = fixture();
+    f.git(f.bare, 'branch', 'release', f.base);
+    setGh(f, { baseRefName: 'release' });
+    refused(gate(f, sh), /STOP: the base changed after the review/);
+  });
+
+  test(`${sh}: a FAIL verdict is a hard stop`, () => {
+    const f = fixture();
+    refused(gate(f, sh, { verdict: 'Verdict: FAIL' }), /STOP: the review's verdict is not PASS/);
+  });
+
+}
+
+// A SHA can be on several branches and in several workflows, so the latest run for it proves
+// nothing about this PR; its own check rollup for the reviewed head does.
+test('the CI step gates on the PR\'s own checks for the reviewed head', () => {
+  const step = skill.slice(skill.indexOf('3. **Verify'), skill.indexOf('**Review passed on this head.**'));
+  assert.match(step, /statusCheckRollup,headRefOid/);
+  assert.match(step, /Reviewed head:/);
+  assert.match(step, /every applicable check/i);
+  assert.doesNotMatch(step, /gh run list[^`]*--commit/);
+  assert.doesNotMatch(step, /latest run is SUCCESS/);
+});

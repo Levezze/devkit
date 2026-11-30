@@ -111,11 +111,11 @@ import('$REPO_ROOT/src/packages.js').then(m => {
 " || fail "dynamic skill package discovery failed"
 node -e "
 import('$REPO_ROOT/src/skill-sync.js').then(m => {
-  // pr-review and fix-pr-review must NOT pin a non-Opus model. Pinning Sonnet broke
+  // The review skills (pr-review, fix-pr-review, adversarial-reviewer) must NOT pin a non-Opus model. Pinning Sonnet broke
   // every 1M-context session: Claude Code keeps the session's [1m] variant when it
   // switches model, and Sonnet+1M requires usage credits while Opus+1M is plan-covered.
   // These skills inherit the session model instead. See docs/adr/0001-no-model-pin-in-skill-frontmatter.md.
-  for (const skill of ['pr-review', 'fix-pr-review']) {
+  for (const skill of ['pr-review', 'fix-pr-review', 'adversarial-reviewer']) {
     const metadata = m.readSkillMetadata('$REPO_ROOT', skill);
     if (metadata.modelTier) {
       throw new Error(skill + ' should NOT set x-devkit-model-tier (see ADR 0001)');

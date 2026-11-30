@@ -6,7 +6,7 @@ Shared reference for `/setup-devkit` and `/setup-project`. Both write a workflow
 
 The resolver's parser is strict, and a file that breaks these rules is read wrong without failing:
 
-- A section is a `## <name>` heading. Only six names exist: `docs`, `tracking`, `publish`, `links`, `review-peers`, `review-rules`. `links` is machine-only: the resolver ignores it in the committed project file, so write it only to the user or personal file. Any other `##` heading is ignored with a warning.
+- A section is a `## <name>` heading. Only six names exist: `docs`, `tracking`, `publish`, `links`, `review-peers`, `review-rules`. `links` and `review-peers` are machine-only: the resolver ignores them in the committed project file, so write them only to the user or personal file. Any other `##` heading is ignored with a warning.
 - Inside a section, structure with `###` subheads, lists and fenced code. A `##` line outside a code fence ends the section.
 - A section is replaced whole, never merged with a lower layer. Write each one complete.
 - To switch a section off, write `none` as its whole body. That stops the fall-through to lower layers, and the skills reading it skip that step. An empty body is ignored, so it falls through instead.
@@ -69,27 +69,28 @@ The pointer sentence names only the covered peers the user kept. When the sectio
 
 The user may raise standard to 2. To switch peers off, write `none` as the whole body.
 
-A peer `PEERS.md` does not cover, or a covered peer the user wants with a different model or flags, gets its own `### <cli>` block in the section, after the lines above, with a model, a launch line and a liveness check. The placeholders are `PEERS.md`'s, which `pr-review` fills in before running a line; use these and no others:
+A peer `PEERS.md` does not cover, or a covered peer the user wants with a different model or flags, gets its own `### <cli>` block in the section, after the lines above, with a model, a launch line and a liveness check. The placeholders are `PEERS.md`'s, which `pr-review` fills in before running a line, as `PEERS.md`'s **Placeholders** section says: the line runs after a preamble that loads the checkout and the commits from the review's run directory, so the first three become shell variables, never pasted text. Use these and no others:
 
 | placeholder | `pr-review` fills in |
 |---|---|
-| `<worktree>` | absolute path of the checkout under review |
-| `<base>` | `origin/<baseRefName>` of the PR, fetched |
+| `<worktree>` | `$WT`, the absolute path of the checkout under review |
+| `<base>` | `$BASE_OID`, the PR's base commit (`baseRefOid`), fetched from the base repository |
+| `<head>` | `$HEAD_OID`, the `headRefOid` of the PR, the commit under review |
 | `<output-file>` | `<run>/<peer>.md`, in the review's private run directory under `/tmp` |
 | `<rubric>` | the run directory's copy of the adversarial-reviewer rubric |
-| `<intent>` | the intent-source paths, comma-separated |
+| `<intent>` | the intent-source paths plus `<run>/rules.md`, comma-separated |
 
 Rules for a launch line:
 
-- Write every path placeholder in double quotes, `"<worktree>"`, `"<base>"`, `"<output-file>"`, so a checkout path with spaces stays one argument. `<rubric>` and `<intent>` go inside the peer's quoted prompt.
-- `cd "<worktree>"` first, then the CLI's read-only review of `<base>...HEAD`, redirected with `> "<output-file>" 2>&1`.
+- Write every placeholder inside double quotes, `"<worktree>"`, `"<base>"`, `"<output-file>"`, or inside the peer's double-quoted prompt (`<rubric>`, `<intent>`), so each expands once, as data. `pr-review` refuses a line with a placeholder anywhere else.
+- `cd "<worktree>"` first, then the CLI's read-only review of `<base>...HEAD`, redirected with `> "<output-file>" 2>&1`, then `; printf '\ndevkit-exit: %s\n' "$?" >> "<output-file>"`, so the sentinel lands on its own line.
 - Hand the peer `<rubric>` and `<intent>` the way that CLI accepts them, usually in its prompt.
-- Ask for evidence the liveness check can read: a first line `Files reviewed: ` listing the diff files it read, and a last line `Verdict: PASS` or `Verdict: FAIL`.
+- Ask for evidence the liveness check can read: a first line `Reviewed HEAD: ` followed by the output of `git rev-parse HEAD`, and a last line `Verdict: PASS` or `Verdict: FAIL`, optionally with a ` — <basis>` tail.
 
 Rules for a liveness check:
 
-- It proves the review ran from positive evidence in the output, the way `PEERS.md`'s checks do: a `Verdict:` line, and a `Files reviewed:` line naming at least one file in `git -C "<worktree>" diff --name-only "<base>...HEAD"`. It prints nothing for a live run.
-- It never decides liveness by grepping for an error string: a live review can quote any error message from the diff it read. A dead run often exits 0, so it never trusts the exit code either.
+- It proves the review ran from positive evidence in the output, the way `PEERS.md`'s checks do: a last line `devkit-exit: 0`, a `Reviewed HEAD:` line naming `<head>`, and a `Verdict:` line. It prints nothing for a live run.
+- It never decides liveness by grepping for an error string: a live review can quote any error message from the diff it read. A dead run often exits 0, so exit 0 alone never counts it.
 
 Example block for a peer `PEERS.md` does not cover (the `acme-review` CLI is illustrative):
 
@@ -99,10 +100,10 @@ Example block for a peer `PEERS.md` does not cover (the `acme-review` CLI is ill
 - Launch:
   ```bash
   cd "<worktree>" && acme-review --model acme-large --read-only \
-    --prompt "Review this branch against <base> (git diff <base>...HEAD). Apply the rubric in <rubric>; intent sources: <intent>. Begin with a line 'Files reviewed: ' listing the diff files you read, comma-separated. End with a line 'Verdict: PASS' or 'Verdict: FAIL'." \
-    > "<output-file>" 2>&1
+    --prompt "Review this branch against <base> (git diff <base>...HEAD). Apply the rubric in <rubric>; intent sources: <intent>. Begin with a line 'Reviewed HEAD: ' then the output of git rev-parse HEAD. End with a line 'Verdict: PASS' or 'Verdict: FAIL'." \
+    > "<output-file>" 2>&1; printf '\ndevkit-exit: %s\n' "$?" >> "<output-file>"
   ```
-- Live when: `PEERS.md`'s `## agy` check prints nothing for `"<output-file>"`. It checks the same two lines.
+- Live when: `PEERS.md`'s `## agy` check prints nothing for `"<output-file>"`. It checks the same three lines.
 ````
 
 ### review-rules: project review rules

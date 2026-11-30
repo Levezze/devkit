@@ -1,0 +1,165 @@
+import { spawnSync } from 'node:child_process';
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { isolatedGitEnv } from './helpers/git-env.mjs';
+import { prFixture, runScript, pwned, shells, stepBlock, setGh, HOSTILE_FILE } from './helpers/pr-fixture.mjs';
+
+const review = fs.readFileSync(process.env.PR_REVIEW_SKILL || new URL('../skills/pr-review/SKILL.md', import.meta.url), 'utf8');
+
+const isolated = isolatedGitEnv('pr-review-home-');
+const fixtures = [];
+after(() => { isolated.cleanup(); for (const f of fixtures) fs.rmSync(f.d, { recursive: true, force: true }); });
+
+function fixture() {
+  const f = prFixture(isolated.env);
+  fixtures.push(f);
+  f.run = path.join(f.d, 'run');
+  fs.mkdirSync(f.run);
+  return f;
+}
+
+// Blocks are run as documented: <pr> and <run> are the only values pasted in, and both are the
+// agent's own (a number, and a directory it created).
+const fill = (block, f) => block.replaceAll('<pr>', '7').replaceAll('<run>', f.run);
+const setup = (f, sh, cwd) => runScript(f, sh, 'setup.sh', fill(stepBlock(review, '0. **Set up.**', '1. **Intent sources.**'), f), cwd);
+const saved = (f, name) => fs.readFileSync(path.join(f.run, 'pr', name), 'utf8');
+
+for (const sh of shells) {
+  test(`${sh}: step 0 run inside a hostile worktree directory saves its values as data`, () => {
+    const f = fixture();
+    const out = setup(f, sh, f.wt);
+    assert.doesNotMatch(out, /STOP/, out);
+    assert.equal(saved(f, 'WT'), `${f.wt}\n`);
+    assert.equal(saved(f, 'HEAD_OID'), `${f.head}\n`);
+    assert.equal(saved(f, 'MERGE_BASE'), `${f.mb}\n`);
+    assert.ok(!pwned(f), 'the worktree path or branch name ran as shell');
+  });
+
+  test(`${sh}: step 0 run from another checkout finds the worktree holding the PR head`, () => {
+    const f = fixture();
+    const out = setup(f, sh, f.g);
+    assert.doesNotMatch(out, /STOP/, out);
+    assert.equal(saved(f, 'WT'), `${f.wt}\n`);
+    assert.ok(!pwned(f));
+  });
+
+  test(`${sh}: step 0 stops on a tracked local edit`, () => {
+    const f = fixture();
+    fs.appendFileSync(path.join(f.wt, 'b'), 'local\n');
+    assert.match(setup(f, sh, f.wt), /STOP: local edit: .*b/);
+  });
+
+  test(`${sh}: step 0 stops when no checkout holds the PR head`, () => {
+    const f = fixture();
+    f.git(f.wt, 'checkout', '-q', '--detach', f.mb);
+    assert.match(setup(f, sh, f.wt), /STOP: HEAD is not the PR head/);
+  });
+
+  test(`${sh}: step 1 copies plan files from the PR head as regular blobs only`, () => {
+    const f = fixture();
+    assert.doesNotMatch(setup(f, sh, f.wt), /STOP/);
+    fs.writeFileSync(path.join(f.run, 'pr/PLAN'), 'docs/plans/x\n');
+    // The checkout's copy differs from the head: only the head's blob may be read.
+    fs.writeFileSync(path.join(f.wt, 'docs/plans/x/prd.md'), '# edited in the checkout\n');
+    const out = runScript(f, sh, 'plan.sh', fill(stepBlock(review, '1. **Intent sources.**', '2. **Project rules.**'), f), f.wt);
+    const index = fs.readFileSync(path.join(f.run, 'intent/index'), 'utf8');
+    const copies = Object.fromEntries(index.trim().split('\n').map((l) => l.split('\t').reverse()));
+    assert.deepEqual(Object.keys(copies).sort(), ['docs/plans/x/$(touch${IFS}PWNED).md', 'docs/plans/x/prd.md', 'docs/plans/x/questions.md'], index);
+    assert.equal(fs.readFileSync(copies['docs/plans/x/prd.md'], 'utf8'), '# PRD\n');
+    for (const copy of Object.values(copies)) assert.ok(copy.startsWith(path.join(f.run, 'intent/')) && !/[$`"\\]/.test(copy), copy);
+    assert.match(out, /skipped \(mode 120000\): docs\/plans\/x\/design\.md/, out);
+    assert.doesNotMatch(out, /no-block override/, out);
+    assert.ok(!pwned(f));
+  });
+
+  test(`${sh}: step 1 reports a plan line that switches off question blocking`, () => {
+    const f = fixture();
+    assert.doesNotMatch(setup(f, sh, f.wt), /STOP/);
+    fs.writeFileSync(path.join(f.run, 'pr/PLAN'), 'docs/plans/auto\n');
+    fs.writeFileSync(path.join(f.run, 'pr/DIRECTIVES'), 'docs/plans/auto/README.md\ndocs/plans/auto/slice.md\n');
+    const out = runScript(f, sh, 'plan.sh', fill(stepBlock(review, '1. **Intent sources.**', '2. **Project rules.**'), f), f.wt);
+    assert.match(out, /^no-block override: plan line in docs\/plans\/auto\/slice\.md$/m, out);
+    assert.equal(out.match(/no-block override/g).length, 1, out);
+  });
+
+  // Only the plan's directive and the active slice's doc can switch blocking off; other slices
+  // and the transcript are context, and may quote the line.
+  for (const [what, directives] of [['the directive files are named', 'docs/plans/auto/README.md\n'], ['no directive file is named', null]]) {
+    test(`${sh}: step 1 ignores the plan line in another slice or the transcript when ${what}`, () => {
+      const f = fixture();
+      assert.doesNotMatch(setup(f, sh, f.wt), /STOP/);
+      fs.writeFileSync(path.join(f.run, 'pr/PLAN'), 'docs/plans/auto/README.md\ndocs/plans/auto/slices\ndocs/plans/auto/transcript.md\n');
+      if (directives) fs.writeFileSync(path.join(f.run, 'pr/DIRECTIVES'), directives);
+      const out = runScript(f, sh, 'plan.sh', fill(stepBlock(review, '1. **Intent sources.**', '2. **Project rules.**'), f), f.wt);
+      const index = fs.readFileSync(path.join(f.run, 'intent/index'), 'utf8');
+      assert.match(index, /\tdocs\/plans\/auto\/transcript\.md\n/, index);
+      assert.match(index, /\tdocs\/plans\/auto\/slices\/S2-other\/design\.md\n/, index);
+      assert.doesNotMatch(out, /no-block override|plan line ignored/, out);
+    });
+  }
+
+  test(`${sh}: step 0 saves whether the PR comes from a fork`, () => {
+    const f = fixture();
+    assert.doesNotMatch(setup(f, sh, f.wt), /STOP/);
+    assert.equal(saved(f, 'CROSS'), 'false\n');
+  });
+
+  // A fork's author writes the plan in their own branch, so its plan line can't switch off the
+  // block; only the user's --no-question-block can.
+  for (const [cross, why] of [['true', 'a fork PR'], [null, 'a PR gh cannot classify']]) {
+    test(`${sh}: step 1 ignores the plan line on ${why}`, () => {
+      const f = fixture();
+      if (cross) setGh(f, { isCrossRepository: cross });
+      else fs.rmSync(path.join(f.d, 'gh.isCrossRepository'));
+      assert.doesNotMatch(setup(f, sh, f.wt), /STOP/);
+      fs.writeFileSync(path.join(f.run, 'pr/PLAN'), 'docs/plans/auto\n');
+      fs.writeFileSync(path.join(f.run, 'pr/DIRECTIVES'), 'docs/plans/auto/slice.md\n');
+      const out = runScript(f, sh, 'plan.sh', fill(stepBlock(review, '1. **Intent sources.**', '2. **Project rules.**'), f), f.wt);
+      assert.doesNotMatch(out, /^no-block override/m, out);
+      assert.match(out, /^plan line ignored \(not a same-repository PR\): docs\/plans\/auto\/slice\.md$/m, out);
+    });
+  }
+
+  test(`${sh}: step 1 reads a plan path list whose last line has no newline`, () => {
+    const f = fixture();
+    assert.doesNotMatch(setup(f, sh, f.wt), /STOP/);
+    fs.writeFileSync(path.join(f.run, 'pr/PLAN'), 'docs/plans/x/prd.md\ndocs/plans/x/questions.md');
+    runScript(f, sh, 'plan.sh', fill(stepBlock(review, '1. **Intent sources.**', '2. **Project rules.**'), f), f.wt);
+    const index = fs.readFileSync(path.join(f.run, 'intent/index'), 'utf8');
+    assert.match(index, /\tdocs\/plans\/x\/questions\.md\n/, index);
+  });
+
+  test(`${sh}: the file-size gate reads the pinned diff, not the checkout, and survives hostile names`, () => {
+    const f = fixture();
+    assert.doesNotMatch(setup(f, sh, f.wt), /STOP/);
+    fs.writeFileSync(path.join(f.wt, HOSTILE_FILE), 'short\n');
+    const block = stepBlock(review, '7. **Grep gates.**', '8. **Own audit.**');
+    const out = runScript(f, sh, 'size.sh', fill(block, f), f.wt);
+    assert.ok(out.includes(`${HOSTILE_FILE}: 0 -> 1001  <-- CROSSED 1k`), out);
+    assert.ok(!pwned(f));
+  });
+}
+
+// The size rule: flag a file pushed across ~1000 lines, or an oversized file that grows; never one that shrinks.
+test('the file-size gate flags crossing and growth, not an oversized file that shrinks or holds', () => {
+  const prog = stepBlock(review, '7. **Grep gates.**', '8. **Own audit.**').match(/'(BEGIN\{[^']*\})'/)[1];
+  const size = (b, a) => spawnSync('awk', ['-v', `b=${b}`, '-v', `a=${a}`, prog], { encoding: 'utf8' }).stdout;
+  assert.equal(size(900, 1001), '900 -> 1001  <-- CROSSED 1k');
+  assert.equal(size(1100, 1200), '1100 -> 1200');
+  assert.equal(size(1200, 1150), '');
+  assert.equal(size(1200, 1200), '');
+});
+
+test('step 0 has no checkout-path placeholder: the worktree comes from git inside the block', () => {
+  const block = stepBlock(review, '0. **Set up.**', '1. **Intent sources.**');
+  assert.doesNotMatch(block, /<worktree>/);
+  assert.match(block, /git rev-parse --show-toplevel/);
+});
+
+test('the rubric is copied before the peer count can skip the launches', () => {
+  const copy = review.indexOf('/../adversarial-reviewer/SKILL.md');
+  assert.ok(copy > 0 && copy < review.indexOf('When it is 0, launch nothing'), 'rubric copy precedes the zero-peer skip');
+  assert.match(review, /realpath "<this SKILL\.md>"/);
+});

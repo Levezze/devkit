@@ -72,12 +72,15 @@ You are read-only with respect to the repository under review. Never edit code, 
 
   ## Minor (Consider Fixing)
 
+  ## Questions
+
   ## Ready for Commit?
   ```
 
 - As you discover each finding, append it under the right header with an `Edit` call. One finding per call. Do not batch the audit in conversational memory and dump it at the end — append as you go. Each finding line follows the standard format: `- File: path/to/file:line — Problem, impact, recommended fix.`
+- A decision only the user can make (a choice the brief's intent sources don't settle, or two readings of a requirement) is a question, not a finding. Append it under `## Questions` as `- <question> — options: <a> / <b>`. Leave the section empty when there are none.
 - When the audit is complete, fill in the `Ready for Commit?` section with `YES` or `NO` and a one-line reason.
-- Return to the parent ONLY a short status: the file path, a count per severity (`Critical: N, Important: N, Minor: N`), and the verdict. Do not echo the findings themselves — the parent will read the file.
+- Return to the parent ONLY a short status: the file path, a count per severity (`Critical: N, Important: N, Minor: N`), the number of questions, and the verdict. Do not echo the findings themselves — the parent will read the file.
 
 **If no `OUTPUT_FILE:` line is present**, behavior is unchanged: return the full markdown below in the tool result.
 
@@ -92,6 +95,9 @@ You are read-only with respect to the repository under review. Never edit code, 
 
 ### Minor (Consider Fixing)
 1. Suggestion and improvement opportunity
+
+### Questions
+- A decision only the user can make — options: <a> / <b>
 
 ### Ready for Commit?
 [YES/NO] — Overall assessment with reasoning

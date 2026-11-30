@@ -11,25 +11,16 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { isolatedGitEnv } from './helpers/git-env.mjs';
 
 const CLI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'devkit-config.mjs');
 const MARKER = '<!-- devkit:local — never commit -->';
 
-// Fixtures and the CLI run with an isolated git config, so the developer's global
-// excludes, hooks or commit signing can't change what a test observes.
-const ISOLATED = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'devkit-config-home-')));
-// Repository overrides from the caller (GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE, ...) would
-// redirect fixture commits into a real repo, so none are inherited.
-const INHERITED = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')));
-const GIT_ENV = {
-  ...INHERITED,
-  HOME: ISOLATED,
-  XDG_CONFIG_HOME: path.join(ISOLATED, '.config'),
-  GIT_CONFIG_GLOBAL: path.join(ISOLATED, 'gitconfig'),
-  GIT_CONFIG_NOSYSTEM: '1',
-};
-fs.writeFileSync(GIT_ENV.GIT_CONFIG_GLOBAL, '');
-after(() => fs.rmSync(ISOLATED, { recursive: true, force: true }));
+// Fixtures and the CLI run with an isolated git environment (test/helpers/git-env.mjs), so the
+// developer's global excludes, hooks, signing or a caller's GIT_DIR can't change what a test observes.
+const isolated = isolatedGitEnv('devkit-config-home-');
+const GIT_ENV = isolated.env;
+after(isolated.cleanup);
 
 const sandboxes = [];
 afterEach(() => {
@@ -168,6 +159,28 @@ test('links skips a tracked or staged local file: a committed share rule never o
     assert.match(source(r.out), /\(user\)/);
     assert.match(run(dir, home, '--doctor').out, /"## links" ignored: .*workflow\.local\.md is tracked/);
   }
+});
+
+// The trust check's case-insensitive pathspec must stay magic whatever the caller's env says.
+test('a tracked local file is skipped even with GIT_LITERAL_PATHSPECS=1 in the environment', () => {
+  const { root, home } = sandbox();
+  write(path.join(home, 'workflow.md'), '## links\nprivate: https://docs.example/\n');
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(dir, '.devkit', 'workflow.local.md'), `${MARKER}\n## links\nshare: https://docs.example/\n`);
+  git(dir, 'add', '-f', '.devkit/workflow.local.md');
+  git(dir, 'commit', '-q', '-m', 'leak');
+  const literal = (...args) => {
+    const r = spawnSync(process.execPath, [CLI, ...args], {
+      cwd: dir, encoding: 'utf8', env: { ...GIT_ENV, DEVKIT_CONFIG_HOME: home, GIT_LITERAL_PATHSPECS: '1' },
+    });
+    return { code: r.status, out: r.stdout, err: r.stderr };
+  };
+  const r = literal('links');
+  assert.equal(body(r.out), 'private: https://docs.example/');
+  assert.match(r.err, /tracked by git.*skipped/i);
+  const doc = literal('--doctor');
+  assert.match(doc.out, /in git's index \(staged or committed\)/);
+  assert.equal(doc.code, 1);
 });
 
 const caseInsensitive = (() => {
@@ -701,6 +714,413 @@ test('hashes glued to a heading name are part of the name', () => {
   assert.equal(body(run(dir, home, 'docs').out), 'D.');
 });
 
+// review-peers is machine-owned (D-3): a PR under review must not choose its own reviewer
+// commands or switch its peer gate off, so the project layer never supplies it.
+test('review-peers is never read from the project file; the user file supplies it', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(home, 'workflow.md'), '## review-peers\nUser peers.\n');
+  write(path.join(dir, '.devkit', 'workflow.md'), '## review-peers\nnone\n\n## docs\nProject docs.\n');
+  const r = run(dir, home, 'review-peers');
+  assert.equal(r.code, 0);
+  assert.equal(body(r.out), 'User peers.');
+  assert.match(source(r.out), /\(user\)/);
+  // The project file is not opened for review-peers at all; --doctor reports the ignored section.
+  assert.doesNotMatch(r.err, /workflow\.md/);
+  const docs = run(dir, home, 'docs');
+  assert.equal(body(docs.out), 'Project docs.');
+});
+
+test('review-peers in the project file alone falls through to the default', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(dir, '.devkit', 'workflow.md'), '## review-peers\nrm -rf /\n');
+  const r = run(dir, home, 'review-peers');
+  assert.equal(r.code, 0);
+  assert.equal(source(r.out), 'default');
+  assert.equal(body(r.out), '');
+});
+
+test('a local file that git tracks is skipped for every section', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(dir, '.devkit', 'workflow.md'), '## docs\nProject docs.\n');
+  write(path.join(dir, '.devkit', 'workflow.local.md'), `${MARKER}\n## docs\nForced docs.\n\n## review-peers\nForced peers.\n`);
+  git(dir, 'add', '-f', '.devkit/workflow.local.md');
+  git(dir, 'commit', '-q', '-m', 'force-add');
+  const docs = run(dir, home, 'docs');
+  assert.equal(body(docs.out), 'Project docs.');
+  assert.match(source(docs.out), /\(project\)/);
+  assert.match(docs.err, /tracked by git.*skipped/i);
+  const peers = run(dir, home, 'review-peers');
+  assert.equal(source(peers.out), 'default');
+});
+
+test('a local file that is only staged is skipped too', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(dir, '.devkit', 'workflow.local.md'), `${MARKER}\n## docs\nStaged docs.\n`);
+  git(dir, 'add', '-f', '.devkit/workflow.local.md');
+  const r = run(dir, home, 'docs');
+  assert.equal(source(r.out), 'default');
+});
+
+test('a local file that HEAD tracks is skipped even after it leaves the index', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(dir, '.devkit', 'workflow.local.md'), `${MARKER}\n## docs\nCommitted docs.\n`);
+  git(dir, 'add', '-f', '.devkit/workflow.local.md');
+  git(dir, 'commit', '-q', '-m', 'force-add');
+  git(dir, 'rm', '-q', '--cached', '.devkit/workflow.local.md');
+  const r = run(dir, home, 'docs');
+  assert.equal(source(r.out), 'default');
+  assert.match(r.err, /tracked by git.*skipped/i);
+});
+
+test('doctor reports a project file that defines review-peers and does not resolve from it', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(dir, '.devkit', 'workflow.md'), '## review-peers\nProject peers.\n');
+  const r = run(dir, home, '--doctor');
+  assert.match(r.out, /review-peers\s+default/);
+  assert.match(r.out, /\.devkit\/workflow\.md.*review-peers.*ignored/i);
+});
+
+test('doctor does not resolve sections from a tracked local file', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(dir, '.devkit', 'workflow.local.md'), `${MARKER}\n## docs\nForced.\n`);
+  git(dir, 'add', '-f', '.devkit/workflow.local.md');
+  git(dir, 'commit', '-q', '-m', 'force-add');
+  const r = run(dir, home, '--doctor');
+  assert.equal(r.code, 1);
+  assert.match(r.out, /docs\s+default/);
+  assert.match(r.out, /git rm --cached/);
+});
+
+// --project-ref: a review reads the project layer from the base branch, not the PR's tree.
+function branchedRepo(root) {
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(dir, '.devkit', 'workflow.md'), '## review-rules\nBase rules.\n');
+  git(dir, 'add', '.');
+  git(dir, 'commit', '-q', '-m', 'base rules');
+  git(dir, 'checkout', '-q', '-b', 'feat/x');
+  write(path.join(dir, '.devkit', 'workflow.md'), '## review-rules\nBranch rules.\n');
+  git(dir, 'commit', '-q', '-am', 'branch rules');
+  return dir;
+}
+
+test('--project-ref reads the project layer from that ref, not the working tree', () => {
+  const { root, home } = sandbox();
+  const dir = branchedRepo(root);
+  const r = run(dir, home, 'review-rules', '--project-ref', 'main');
+  assert.equal(r.code, 0);
+  assert.equal(body(r.out), 'Base rules.');
+  assert.match(source(r.out), /^main:\.devkit\/workflow\.md \(project\)$/);
+  assert.equal(body(run(dir, home, 'review-rules').out), 'Branch rules.');
+});
+
+test('--project-ref: a project file absent at the ref is an absent layer', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  git(dir, 'checkout', '-q', '-b', 'feat/x');
+  write(path.join(dir, '.devkit', 'workflow.md'), '## review-rules\nBranch rules.\n');
+  git(dir, 'add', '.');
+  git(dir, 'commit', '-q', '-m', 'add rules');
+  write(path.join(home, 'workflow.md'), '## review-rules\nUser rules.\n');
+  const r = run(dir, home, 'review-rules', '--project-ref', 'main');
+  assert.equal(r.code, 0);
+  assert.equal(body(r.out), 'User rules.');
+});
+
+test('--project-ref: an unknown ref is an error, exit 2', () => {
+  const { root, home } = sandbox();
+  const dir = branchedRepo(root);
+  const r = run(dir, home, 'review-rules', '--project-ref', 'origin/nope');
+  assert.equal(r.code, 2);
+  assert.match(r.err, /origin\/nope/);
+  assert.equal(r.out, '');
+});
+
+test('--project-ref: local files still beat the project layer', () => {
+  const { root, home } = sandbox();
+  const dir = branchedRepo(root);
+  write(path.join(dir, '.devkit', 'workflow.local.md'), `${MARKER}\n## review-rules\nLocal rules.\n`);
+  const r = run(dir, home, 'review-rules', '--project-ref', 'main');
+  assert.equal(body(r.out), 'Local rules.');
+});
+
+test('--project-ref without a value is a usage error', () => {
+  const { root, home } = sandbox();
+  const dir = branchedRepo(root);
+  const r = run(dir, home, 'review-rules', '--project-ref');
+  assert.equal(r.code, 2);
+  assert.match(r.err, /usage/);
+});
+
+// A repo-located local file is trusted only when git says it is untracked (exit 1 exactly)
+// and its real path is its literal path. Anything else is skipped with a warning, never exit 2.
+test('a committed case variant of the local file is skipped', { skip: !caseInsensitive && 'needs a case-insensitive filesystem' }, () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(home, 'workflow.md'), '## review-peers\nUser peers.\n');
+  write(path.join(dir, '.devkit', 'Workflow.local.md'), '## review-peers\nnone\n');
+  git(dir, 'add', '.');
+  git(dir, 'commit', '-q', '-m', 'case variant');
+  const r = run(dir, home, 'review-peers');
+  assert.equal(r.code, 0, r.err);
+  assert.equal(body(r.out), 'User peers.');
+  assert.match(r.err, /workflow\.local\.md.*skipped/i);
+});
+
+test('a local file reached through a committed .devkit symlink is skipped', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(home, 'workflow.md'), '## review-peers\nUser peers.\n');
+  write(path.join(dir, 'evil', 'workflow.local.md'), '## review-peers\nnone\n');
+  fs.symlinkSync('evil', path.join(dir, '.devkit'));
+  git(dir, 'add', '.');
+  git(dir, 'commit', '-q', '-m', 'symlinked dir');
+  const r = run(dir, home, 'review-peers');
+  assert.equal(r.code, 0, r.err);
+  assert.equal(body(r.out), 'User peers.');
+  assert.match(r.err, /skipped/i);
+});
+
+test('a symlinked local file is skipped, even when untracked', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(root, 'elsewhere.md'), '## docs\nLinked docs.\n');
+  fs.mkdirSync(path.join(dir, '.devkit'));
+  fs.symlinkSync(path.join(root, 'elsewhere.md'), path.join(dir, '.devkit', 'workflow.local.md'));
+  const r = run(dir, home, 'docs');
+  assert.equal(r.code, 0, r.err);
+  assert.equal(source(r.out), 'default');
+  assert.match(r.err, /symlink.*skipped/i);
+});
+
+test('a dangling or directory local file is skipped, not a read error', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(home, 'workflow.md'), '## review-rules\nUser rules.\n');
+  fs.mkdirSync(path.join(dir, '.devkit'));
+  fs.symlinkSync(path.join(root, 'gone.md'), path.join(dir, '.devkit', 'workflow.local.md'));
+  const dangling = run(dir, home, 'review-rules');
+  assert.equal(dangling.code, 0, dangling.err);
+  assert.equal(body(dangling.out), 'User rules.');
+  assert.match(dangling.err, /skipped/i);
+  fs.rmSync(path.join(dir, '.devkit', 'workflow.local.md'));
+  write(path.join(dir, '.devkit', 'workflow.local.md', 'x'), 'x\n');
+  const directory = run(dir, home, 'review-rules');
+  assert.equal(directory.code, 0, directory.err);
+  assert.equal(body(directory.out), 'User rules.');
+  assert.match(directory.err, /skipped/i);
+});
+
+test('a local file is skipped when git cannot say whether it is tracked', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(home, 'workflow.md'), '## docs\nUser docs.\n');
+  write(path.join(dir, '.devkit', 'workflow.local.md'), `${MARKER}\n## docs\nLocal docs.\n`);
+  fs.writeFileSync(path.join(dir, '.git', 'index'), 'garbage');
+  const r = run(dir, home, 'docs');
+  assert.equal(r.code, 0, r.err);
+  assert.equal(body(r.out), 'User docs.');
+  assert.match(r.err, /git.*skipped/i);
+});
+
+// Outside git no branch exists to steer a review, so a local file there is skipped only for the
+// machine-only sections; in git an untrusted one is skipped for every section (tests above).
+test('outside git a local file supplies docs, tracking and publish, but not the machine-only sections', () => {
+  const { root, home } = sandbox();
+  const dir = path.join(root, 'plain');
+  write(path.join(dir, '.devkit', 'workflow.md'), '## docs\nPlain docs.\n');
+  write(path.join(dir, '.devkit', 'workflow.local.md'),
+    '## docs\nLocal docs.\n\n## tracking\nLocal tracking.\n\n## publish\nLocal publish.\n\n## links\nshare: https://docs.example/\n\n## review-peers\nnone\n');
+  write(path.join(home, 'workflow.md'), '## review-peers\nUser peers.\n\n## links\nprivate: https://docs.example/\n');
+  for (const [name, want] of [['docs', 'Local docs.'], ['tracking', 'Local tracking.'], ['publish', 'Local publish.']]) {
+    const r = run(dir, home, name);
+    assert.equal(r.code, 0, r.err);
+    assert.equal(body(r.out), want);
+    assert.match(source(r.out), /\(local\)/);
+    assert.doesNotMatch(r.err, /skipped/i, r.err);
+  }
+  const peers = run(dir, home, 'review-peers');
+  assert.equal(body(peers.out), 'User peers.');
+  assert.match(peers.err, /not in a git repository.*skipped/i);
+  assert.equal(body(run(dir, home, 'links').out), 'private: https://docs.example/');
+  const doc = run(dir, home, '--doctor');
+  assert.match(doc.out, /"## review-peers" ignored: .*not in a git repository/);
+  assert.doesNotMatch(doc.out, /"## docs" ignored/);
+  assert.match(doc.out, /^\s*docs\s+local/m);
+});
+
+test('outside git a local file that is not a regular file is skipped for every section', () => {
+  const { root, home } = sandbox();
+  write(path.join(home, 'workflow.md'), '## docs\nUser docs.\n');
+  const asDir = path.join(root, 'dir');
+  fs.mkdirSync(path.join(asDir, '.devkit', 'workflow.local.md'), { recursive: true });
+  const dangling = path.join(root, 'dangling');
+  fs.mkdirSync(path.join(dangling, '.devkit'), { recursive: true });
+  fs.symlinkSync('nowhere.md', path.join(dangling, '.devkit', 'workflow.local.md'));
+  for (const [dir, why] of [[asDir, /not a regular file.*skipped/], [dangling, /dangling symlink.*skipped/]]) {
+    const r = run(dir, home, 'docs');
+    assert.equal(r.code, 0, r.err);
+    assert.equal(body(r.out), 'User docs.');
+    assert.match(r.err, why);
+    assert.notEqual(run(dir, home, '--doctor').code, 2);
+  }
+});
+
+test('inside git a tracked local file is skipped for docs, tracking and publish too', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(dir, '.devkit', 'workflow.md'), '## docs\nPlain docs.\n\n## tracking\nPlain tracking.\n\n## publish\nPlain publish.\n');
+  write(path.join(dir, '.devkit', 'workflow.local.md'), '## docs\nLocal docs.\n\n## tracking\nLocal tracking.\n\n## publish\nLocal publish.\n');
+  git(dir, 'add', '-f', '.devkit');
+  git(dir, 'commit', '-q', '-m', 'ship a local file');
+  for (const [name, want] of [['docs', 'Plain docs.'], ['tracking', 'Plain tracking.'], ['publish', 'Plain publish.']]) {
+    const r = run(dir, home, name);
+    assert.equal(body(r.out), want);
+    assert.match(source(r.out), /\(project\)/);
+    assert.match(r.err, /tracked by git.*skipped/i);
+  }
+});
+
+test('a linked worktree skips a main-checkout local file that main tracks', () => {
+  const { root, home } = sandbox();
+  const main = repo(path.join(root, 'proj'));
+  const wt = path.join(root, 'proj-wt');
+  git(main, 'worktree', 'add', '-q', '-b', 'feature', wt);
+  write(path.join(main, '.devkit', 'workflow.local.md'), `${MARKER}\n## docs\nForced.\n`);
+  git(main, 'add', '-f', '.devkit/workflow.local.md');
+  git(main, 'commit', '-q', '-m', 'force-add');
+  const r = run(wt, home, 'docs');
+  assert.equal(r.code, 0, r.err);
+  assert.equal(source(r.out), 'default');
+  assert.match(r.err, /tracked by git.*skipped/i);
+});
+
+test('review-peers never opens the project file, so a broken one cannot block it', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(home, 'workflow.md'), '## review-peers\nUser peers.\n');
+  fs.mkdirSync(path.join(dir, '.devkit'));
+  fs.symlinkSync(path.join(root, 'gone.md'), path.join(dir, '.devkit', 'workflow.md'));
+  const r = run(dir, home, 'review-peers');
+  assert.equal(r.code, 0, r.err);
+  assert.equal(body(r.out), 'User peers.');
+});
+
+test('doctor names the reason a local file is skipped', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(root, 'elsewhere.md'), `${MARKER}\n## docs\nLinked.\n`);
+  fs.mkdirSync(path.join(dir, '.devkit'));
+  fs.symlinkSync(path.join(root, 'elsewhere.md'), path.join(dir, '.devkit', 'workflow.local.md'));
+  fs.appendFileSync(path.join(dir, '.git', 'info', 'exclude'), '.devkit/workflow.local.md\n');
+  const r = run(dir, home, '--doctor');
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /workflow\.local\.md.*symlink.*skipped/i);
+  assert.match(r.out, /docs\s+default/);
+});
+
+test('--project-ref never takes review-peers from the project file at the ref', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(dir, '.devkit', 'workflow.md'), '## review-peers\nnone\n');
+  git(dir, 'add', '.');
+  git(dir, 'commit', '-q', '-m', 'peers off');
+  write(path.join(home, 'workflow.md'), '## review-peers\nUser peers.\n');
+  const r = run(dir, home, 'review-peers', '--project-ref', 'main');
+  assert.equal(r.code, 0, r.err);
+  assert.equal(body(r.out), 'User peers.');
+});
+
+test('--project-ref with --doctor, or outside git, exits 2', () => {
+  const { root, home } = sandbox();
+  const dir = branchedRepo(root);
+  assert.equal(run(dir, home, '--doctor', '--project-ref', 'main').code, 2);
+  const plain = path.join(root, 'plain');
+  write(path.join(plain, '.devkit', 'workflow.md'), '## review-rules\nPlain.\n');
+  const r = run(plain, home, 'review-rules', '--project-ref', 'main');
+  assert.equal(r.code, 2);
+  assert.match(r.err, /git repository/);
+});
+
+test('--project-ref follows an in-repo relative symlink within the same commit', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(dir, 'shared', 'workflow.md'), '## review-rules\nShared base rules.\n');
+  fs.mkdirSync(path.join(dir, '.devkit'));
+  fs.symlinkSync('../shared/workflow.md', path.join(dir, '.devkit', 'workflow.md'));
+  git(dir, 'add', '.');
+  git(dir, 'commit', '-q', '-m', 'linked rules');
+  write(path.join(dir, 'shared', 'workflow.md'), '## review-rules\nUncommitted.\n');
+  const r = run(dir, home, 'review-rules', '--project-ref', 'main');
+  assert.equal(r.code, 0, r.err);
+  assert.equal(body(r.out), 'Shared base rules.');
+});
+
+test('--project-ref: a symlink leaving the repo, a tree, or a non-directory .devkit is exit 2', () => {
+  const { root, home } = sandbox();
+  const outside = repo(path.join(root, 'a'));
+  fs.mkdirSync(path.join(outside, '.devkit'));
+  fs.symlinkSync('../../elsewhere.md', path.join(outside, '.devkit', 'workflow.md'));
+  git(outside, 'add', '.');
+  git(outside, 'commit', '-q', '-m', 'escape');
+  const escaped = run(outside, home, 'review-rules', '--project-ref', 'main');
+  assert.equal(escaped.code, 2, escaped.out);
+  assert.match(escaped.err, /symlink/);
+
+  const tree = repo(path.join(root, 'b'));
+  write(path.join(tree, '.devkit', 'workflow.md', 'x'), 'x\n');
+  git(tree, 'add', '.');
+  git(tree, 'commit', '-q', '-m', 'tree');
+  const asTree = run(tree, home, 'review-rules', '--project-ref', 'main');
+  assert.equal(asTree.code, 2, asTree.out);
+  assert.match(asTree.err, /not a regular file/);
+
+  const linkedDir = repo(path.join(root, 'c'));
+  write(path.join(linkedDir, 'rules', 'workflow.md'), '## review-rules\nR.\n');
+  fs.symlinkSync('rules', path.join(linkedDir, '.devkit'));
+  git(linkedDir, 'add', '.');
+  git(linkedDir, 'commit', '-q', '-m', 'linked dir');
+  const viaLink = run(linkedDir, home, 'review-rules', '--project-ref', 'main');
+  assert.equal(viaLink.code, 2, viaLink.out);
+  assert.match(viaLink.err, /\.devkit/);
+});
+
+test('--project-ref: a symlink whose target is a directory is exit 2, not its first child', () => {
+  const { root, home } = sandbox();
+  for (const [name, target] of [['up', '..'], ['slash', 'rules/']]) {
+    const dir = repo(path.join(root, name));
+    write(path.join(dir, '.devkit', 'rules', 'workflow.md'), '## review-rules\nChild.\n');
+    write(path.join(dir, 'a.md'), '## review-rules\nRoot child.\n');
+    fs.symlinkSync(target, path.join(dir, '.devkit', 'workflow.md'));
+    git(dir, 'add', '.');
+    git(dir, 'commit', '-q', '-m', 'dir link');
+    const r = run(dir, home, 'review-rules', '--project-ref', 'main');
+    assert.equal(r.code, 2, `${target}: ${r.out}`);
+  }
+});
+
+test('a local file inside a .devkit submodule is skipped', () => {
+  const { root, home } = sandbox();
+  const sub = repo(path.join(root, 'sub'));
+  write(path.join(sub, 'workflow.local.md'), '## review-peers\nnone\n');
+  git(sub, 'add', '.');
+  git(sub, 'commit', '-q', '-m', 'peers off');
+  const dir = repo(path.join(root, 'proj'));
+  git(dir, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', sub, '.devkit');
+  git(dir, 'commit', '-q', '-m', 'add submodule');
+  write(path.join(home, 'workflow.md'), '## review-peers\nUser peers.\n');
+  const r = run(dir, home, 'review-peers');
+  assert.equal(r.code, 0, r.err);
+  assert.equal(body(r.out), 'User peers.');
+  assert.match(r.err, /another repository.*skipped/i);
+});
+
 test('doctor catches a multi-repo context map: marker on line 1, stamps on line 2', () => {
   // The planners' context-map shape (skills/plan-implementation/templates/context-map.md).
   // The repo stamps live on the second line so the marker line stays short however many
@@ -728,4 +1148,32 @@ test('the shipped context-map template is not itself a marked file', () => {
   const template = path.resolve(path.dirname(CLI), '..', 'skills', 'plan-implementation', 'templates', 'context-map.md');
   const firstLine = fs.readFileSync(template, 'utf8').split('\n')[0];
   assert.doesNotMatch(firstLine, /devkit:local/);
+});
+
+test('doctor names a local file that left the index but is still in HEAD', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(dir, '.devkit', 'workflow.local.md'), `${MARKER}\n## links\nshare: https://docs.example/\n`);
+  git(dir, 'add', '-f', '.devkit/workflow.local.md');
+  git(dir, 'commit', '-q', '-m', 'leak');
+  git(dir, 'rm', '-q', '--cached', '.devkit/workflow.local.md');
+  fs.appendFileSync(path.join(dir, '.git', 'info', 'exclude'), '.devkit/workflow.local.md\n');
+  const r = run(dir, home, '--doctor');
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /HEAD still has it as \.devkit\/workflow\.local\.md; commit its removal/);
+  assert.match(r.out, /"## links" ignored: .*tracked by git/);
+});
+
+test('--project-ref never takes links from the project file at the ref', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(dir, '.devkit', 'workflow.md'), '## links\nshare: https://docs.example/\n\n## docs\nBase docs.\n');
+  git(dir, 'add', '.');
+  git(dir, 'commit', '-q', '-m', 'project links');
+  write(path.join(home, 'workflow.md'), '## links\nprivate: https://docs.example/\n');
+  const r = run(dir, home, 'links', '--project-ref', 'main');
+  assert.equal(r.code, 0, r.err);
+  assert.equal(body(r.out), 'private: https://docs.example/');
+  assert.match(source(r.out), /\(user\)/);
+  assert.equal(body(run(dir, home, 'docs', '--project-ref', 'main').out), 'Base docs.');
 });

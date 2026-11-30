@@ -24,15 +24,60 @@ If no external review is pasted, this skill is **not** a no-op: it operates on t
 
 ## Branch protection
 
-NEVER commit or push to `main`, `demo`, or `production`. If `git rev-parse --abbrev-ref HEAD` returns one of these, stop and surface the situation. Only proceed on a protected branch if the user EXPLICITLY instructs you to in this message.
+NEVER commit or push to `main`, `production`, or another protected branch. If `git rev-parse --abbrev-ref HEAD` returns one of these, stop and surface the situation. Only proceed on a protected branch if the user EXPLICITLY instructs you to in this message.
+
+## Open questions are not findings
+
+A review's questions are for the user. This skill never answers one, never picks an option, and never rewords or deletes an entry in the plan's open questions. A blocker question fails the review until the user answers it (see `pr-review`'s **Questions**); no fix here clears it.
+
+It may record the review's questions in the plan, where the plan keeps its open questions, and nowhere else. The block below picks the file:
+- **`README.md`**, when the plan folder's README has a `## §0.6 Open questions` heading (a planner plan). Append one row per question not yet there to that section's table, in its format: `| Q-<n> | <question> (blocker: true|false; options: …; assumed: … if any) | pr-review, PR #<n> | open |`. `Q-<n>` is the next free ID: one more than the highest `Q-` number in any file of the plan folder; never reuse one. When the user answers one, put their words verbatim in its Status cell, quote it back, and commit it; a planner round later turns it into a decision (`→ D-n`).
+- **`questions.md`** otherwise. Append the questions not yet there under `## From pr-review — PR #<n>, <date>`, as the review wrote them (`- blocker: true|false — <question> — options: …`, with any `assumed:` line). When the user answers one, write their words verbatim under it as `  answer: <their words>`, quote it back, and commit it.
+
+Find the plan folder as `pr-review` step 1 does: `cd` to the checkout and run `~/.config/devkit/bin/devkit-config docs --project-ref "$(gh pr view <pr> --json baseRefOid -q .baseRefOid)"`, with the base fetched as `pr-review` step 0 fetches it. The plan folder is the one the PR body or the issue links, else the one under that location matching the branch or the issue. If it prints `none`, use only a plan folder the PR or issue links inside the repository. With no plan folder, write nothing: the full questions stay in the review's output (its PR comment holds only their ids), and the summary repeats them to the user.
+
+The PR names the plan folder, so check it before writing. Write the folder's path, relative to the repository root, with no trailing slash, into a new file from `mktemp` with your file-writing tool; `<pfile>` is that file's path. The questions file is always that folder's `README.md` or `questions.md`, as the block picks, never a path from the PR. Run this as one call; any `STOP` line → write nothing and show it:
+
+```bash
+P=$(cat "<pfile>"); TOP=$(cd "$(git rev-parse --show-toplevel)" && pwd -P); D=; F=
+stop() { echo "STOP: $*"; }
+if [ -z "$P" ] || [ "$(printf '%s' "$P" | wc -l)" -ne 0 ]; then stop "one plan folder, on one line"
+elif case "$P" in -*|*/) true ;; *) false ;; esac; then stop "a leading dash or a trailing slash"
+elif case "$P" in *'"'*|*'$'*|*'`'*|*'\'*) true ;; *) false ;; esac; then stop "shell metacharacters in the plan folder"
+elif case "/$P/" in //*|*/../*|*/./*|*//*) true ;; *) false ;; esac; then stop "not a normalized path inside the checkout"
+elif ! D=$(cd "$TOP/$P" 2>/dev/null && pwd -P); then stop "no such plan folder"
+elif [ "$D" != "$TOP/$P" ]; then stop "the plan folder is reached through a symlink"
+elif [ -L "$D/README.md" ] || { [ -e "$D/README.md" ] && [ ! -f "$D/README.md" ]; }; then stop "README.md is not a regular file"
+elif [ -f "$D/README.md" ] && grep -q -x -F '## §0.6 Open questions' "$D/README.md"; then F=README.md
+elif [ -L "$D/questions.md" ] || { [ -e "$D/questions.md" ] && [ ! -f "$D/questions.md" ]; }; then stop "questions.md is not a regular file"
+else F=questions.md; fi
+if [ -n "$F" ]; then
+  if [ "$(cd "$(dirname "$D/$F")" && pwd -P)" != "$D" ]; then stop "$F resolves outside the plan folder"
+  else echo "questions file ok: $F"; fi
+fi
+```
+
+It prints `questions file ok: <file>`. Write `<plan dir>/<file>` with your file-editing tool, never through the shell, and include it in step 7's commit. A symlinked or irregular `README.md` stops the check even when it has no §0.6: the folder isn't plainly the plan's.
 
 ## Process
 
 ### 1. Read everything before deciding anything
 
+If the review's verdict is `FAIL (peer shortfall)`, report that first: no fix round meets a peer count, so the re-review will fail the same way until a peer is available or the tier changes. Fix the listed findings only if the user asks.
+
 - Re-read the diff of the open PR in full (`gh pr diff <pr>`), not just the files a finding cited. A review — external or your own `/pr-review` — points at specific lines; you see the touched files in full, and that often resolves whether a finding is real.
 - Read every file referenced by any finding in full. Do not act on a finding from a snippet.
 - If the PR closes an issue, re-read the issue and the parent PRD. The PRD is the contract — a finding that pushes scope beyond the PRD is itself suspect.
+- **Project rules.** The review's `Full review: <run>/final.md` line names its run directory. Read `<run>/rules.md` from that same directory: those are the rules the review applied. Never pick a rules file by PR number alone; another repo's PR can share the number. If the review names no run directory or its `rules.md` is gone, run:
+
+  ```
+  ~/.config/devkit/bin/devkit-config review-rules --project-ref "$(gh pr view <pr> --json baseRefOid -q .baseRefOid)"
+  ```
+  That is the PR's base commit, fetched as `pr-review` step 0 fetches it.
+  - If it prints instructions, follow them exactly; they are the project rules the findings are judged against.
+  - If it prints `# source: default` and nothing else, there are no project rules beyond the repo's own `CLAUDE.md` / `AGENTS.md` and recorded decisions.
+  - If the body is `none`, project rules are switched off; judge against the repo's instructions and recorded decisions only.
+  - If it fails (exit 2), stop and show the error.
 
 ### 2. Build the unified findings table
 
@@ -54,7 +99,7 @@ Pushback is warranted when:
 
 - The reviewer **misread the code**. The claim is factually wrong against the file as it exists.
 - Complying would **regress documented behavior** (a test, an ADR decision, or an explicit PRD line).
-- Complying would **violate an architecture rule** (e.g. ADR-025 §1/§2, server-owned state, the umbrella/controller-only pattern). Project-specific rules live in the repo's `CLAUDE.md` and `docs/decisions/`.
+- Complying would **violate a project rule**: an architecture rule, a recorded decision (`D-n`), or a rule from `review-rules` (see **Project rules** in step 1).
 - The change is **out of PRD scope** and would meaningfully expand the PR. Flag rather than silently absorb.
 - The reviewer **disagrees with itself** across two findings, or with the other reviewer, and choosing one side has consequences.
 - The "issue" is **intentional** per a comment, ADR, or recent decision in conversation.
@@ -63,7 +108,7 @@ Pushback is NOT warranted for:
 
 - Style, naming, ordering, or formatting nits.
 - Coverage gaps — add the test.
-- Smells flagged in `/pr-review` (patch, wrapper, hand-wave, hidden mock, architecture-conformance, coverage). These are fix-targets; that's why they're listed.
+- Smells from the `adversarial-reviewer` rubric (patch, wrapper, hand-wave, hidden mock, architecture-conformance, coverage). These are fix-targets; that's why they're listed.
 - "Could be cleaner" suggestions that don't change behavior. If the suggestion is reasonable and small, just apply it.
 - Disagreement between two reviewers on a stylistic call. Pick one and move on.
 
@@ -116,7 +161,18 @@ If any gate fails, fix the failure (root cause, not by neutering the test) and r
 
 ### 7. Commit
 
-Use the **`/git-commit` skill** (which dispatches the `git-master` subagent). One commit covering this review round. Conventional commit format. No AI watermarks, no `Co-Authored-By: Claude` lines, no bot attributions. Match the branch prefix to the commit prefix (`fix/*` → `fix:`, `feat/*` → `feat:`).
+Use the **`/git-commit` skill** (which dispatches the `git-master` subagent) for the message. One commit covering this review round, limited to the files you changed. Their names can come from the PR, so they never go into a command line: write them, one per line, into a new file from `mktemp` with your file-writing tool (`<list>`), and the message into another (`<msg>`). Then commit through this one call, which turns the list NUL-delimited (git reads a line starting with `"` as a quoted name otherwise) and stops if anything else is already staged:
+
+```bash
+LIST="<list>"; tr '\n' '\0' < "$LIST" > "$LIST.nul"
+if [ -n "$(git diff --cached --name-only)" ]; then echo "STOP: something else is already staged:"; git diff --cached --name-only
+else
+  GIT_LITERAL_PATHSPECS=1 git add --pathspec-from-file="$LIST.nul" --pathspec-file-nul &&
+  GIT_LITERAL_PATHSPECS=1 git commit -q --pathspec-from-file="$LIST.nul" --pathspec-file-nul -F "<msg>"
+fi
+```
+
+A `STOP` → ask the user about what was staged. The plan's questions file (`README.md` or `questions.md`) is included only when you wrote to it (see **Open questions are not findings**). Conventional commit format. No AI watermarks, no `Co-Authored-By: Claude` lines, no bot attributions. Match the branch prefix to the commit prefix (`fix/*` → `fix:`, `feat/*` → `feat:`).
 
 Commit message body should reference the review round and the load-bearing fixes — not enumerate every line touched. Example body line: `Addresses Codex + self-review on PR #N: dedup snapshot lookup, plug missing 404 path, add cascade-cycle test.`
 
