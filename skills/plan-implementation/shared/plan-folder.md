@@ -36,3 +36,5 @@ Numbering follows [`numbering.md`](numbering.md).
 ## What is committed
 
 Everything except context maps. `*.map.md` files are snapshots of committed code that moves on; each is stamped with the commits it describes and kept out of git by `.git/info/exclude` ([`opening.md`](opening.md) §4). Committing the rest follows the repo's own workflow, and the user says when.
+
+**Never in a plan file.** No credential, token, or value taken from a local or user config layer (URLs, IDs, workspace names) is ever written to a plan file — README, transcript (both Asked and Answered), slice, design, decision table or published body. Record the tool kind only, write `[redacted]` in place of a value, and re-resolve from config when a view needs it.

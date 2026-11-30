@@ -21,7 +21,7 @@ Run `~/.config/devkit/bin/devkit-config tracking` at each point below:
 | a slice is drafted (or S1 written on direct entry) | per slice: add its item, linking to its `slice.md`, and put its link in the row's *Tracker* cell; per plan: nothing |
 | each checkpoint and close | per slice: update each changed slice's item from the roadmap's *Status* column (creating a missing one) and put its link in that row's *Tracker* cell; per plan: update the plan's item (creating a missing one), linked in README §0.1 *Views* |
 
-The config decides per plan or per slice; the planners' tracking steps only run the hook and follow this table.
+The config decides per plan or per slice; the planners' tracking steps only run the hook and follow this table. Updating an existing item first passes the destination check in [`publishing.md`](../../write-a-prd/publishing.md) *Updating*.
 
 A tracker item links into the plan folder, so the link must resolve for its readers, as [`publishing.md`](../../write-a-prd/publishing.md) step 2 checks. Until it does, record `tracking pending — plan not pushed` in README §0.1.
 
