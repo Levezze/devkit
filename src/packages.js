@@ -80,6 +80,8 @@ export const packages = {
       ...skillFilesForEnvironment('codex', '~/.codex/skills'),
       ...skillFilesForEnvironment('cursor', '~/.cursor/skills'),
       ...skillFilesForEnvironment('antigravity', '~/.gemini/config/skills'),
+      // Skills call the resolver by absolute path: GUI agent shells often lack the user's PATH.
+      { src: 'bin/devkit-config.mjs', dest: '~/.config/devkit/bin/devkit-config', name: 'devkit-config resolver' },
     ]
   },
   plugins: {
