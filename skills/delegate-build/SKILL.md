@@ -36,6 +36,15 @@ The test: **if writing the spec costs as much as writing the code, don't delegat
 > On Codex/Cursor there is no low-effort worker to delegate to — this skill degrades to "manager
 > implements directly." Don't try to fake the delegation elsewhere.
 
+## Step 0 — Preconditions (check before writing any spec)
+
+- **Your own effort is high or xhigh.** Nothing in this skill raises it: you plan and review at
+  whatever effort the session runs at. If the session is at low or medium effort, tell the user and
+  stop — a low-effort manager over a low-effort coder is the failure this skill exists to avoid.
+- **The `low-effort-coder` agent is installed** (`~/.claude/agents/low-effort-coder.md`, or it shows
+  in the Agent tool's list). It ships in devkit's `agents` package, separate from `skills`. If it is
+  missing, tell the user to install that package, or implement directly without delegating.
+
 ## Step 1 — Plan gate (blocking; you, at high effort)
 
 Produce a spec tight enough that implementation is mechanical. It must pass this checklist — if you
@@ -56,6 +65,9 @@ directory (not the project you are working in), is the checklist to fill in.
 
 - **`--tdd`** — you write the **failing tests** (the behavior contract) plus a thin spec; the coder
   makes them green without touching the tests.
+  - **Watch each chunk's tests fail before handing it off.** Run the chunk's targeted command and
+    confirm the intended assertion fails for the right reason. A test that already passes against
+    the old code passes every later gate while proving nothing.
   - *Precondition:* the design is already settled. Because this is transcription of a known design —
     not discovery — writing the tests up front is NOT the horizontal-slicing that `/tdd` forbids.
     That prohibition is about outrunning your headlights on an *undiscovered* design; here there's
@@ -72,8 +84,10 @@ Split the work, then let the **dependency structure** pick the cadence:
 
 - **Dependent chunks (each builds on the last)** → **sequential.** Delegate chunk 1, review the diff,
   only then release chunk 2. This catches drift before it compounds.
-- **Independent chunks (no ordering between them)** → **parallel fan-out.** Either spawn multiple
-  `low-effort-coder` agents at once, or use a `Workflow` with `agent(prompt, {agentType:
+- **Independent chunks (no ordering between them)** → **parallel fan-out**, but only when their
+  file lists are disjoint. Coders share one working tree, so two chunks that both touch a file
+  (a shared index, a route table) overwrite each other. Serialize overlapping chunks.
+  To fan out, either spawn multiple `low-effort-coder` agents at once, or use a `Workflow` with `agent(prompt, {agentType:
   'low-effort-coder'})`. Always name the agent type: an inline `{effort: 'low'}` agent is the
   default agent at low effort and never sees the coder's contract, tool limits or turn cap.
   Then review the merged result.
