@@ -62,37 +62,38 @@ The tier sets how many peers review the PR alongside this skill's own audit:
 | standard | 1 |
 | deep | 2 |
 
-Those are the built-in counts; a configured `review-peers` section (step 4) can change them, light included. Pick the tier by the first rule that applies, with one exception: rule 3 is a floor.
+Those are the built-in counts; a configured `review-peers` section (step 4) can change them, light included. An explicit argument, `--light`, `--standard` or `--deep`, sets the tier alone. Otherwise the tier is the deeper of:
 
-1. An explicit argument: `--light`, `--standard` or `--deep`.
-2. A `Tier:` line in the slice design doc or the PR body.
-3. A path override in the project rules (step 2), e.g. "paths under `src/billing/` are always deep".
-4. Otherwise **standard**, or **light** when every file in `gh pr diff <pr> --name-only` is docs or copy. Instruction files an agent follows (`SKILL.md`, `CLAUDE.md`, `AGENTS.md`, prompts) are behaviour, not docs.
+- **the base tier:** a path override in the project rules (step 2), e.g. "paths under `src/billing/` are always deep"; else **standard**, or **light** when every file in `gh pr diff <pr> --name-only` is docs or copy. Instruction files an agent follows (`SKILL.md`, `CLAUDE.md`, `AGENTS.md`, prompts) are behaviour, not docs.
+- **a `Tier:` line** in the slice design doc or the PR body. The PR carries both, so this can raise the tier but never lower it.
 
-When rule 2 applies, the tier is the deeper of rule 2 and rule 3, so a `Tier:` line the PR carries can't lower what the base branch's rules require. When two sources under one rule disagree (the design doc and the PR body, or two path overrides), the deeper tier wins.
+When two sources of one kind disagree (the design doc and the PR body, or two path overrides), the deeper tier wins.
 
 A dead peer is replaced by the next available peer not yet launched, in the configured order, and the verdict notes the swap. **If the tier's peer count can't be met after fallback, the verdict is `FAIL (peer shortfall)`**: deep with one available peer, or standard with none. Say which peers were missing or dead. A shortfall is not a fix round: nothing in the code can meet it, so the verdict stays `FAIL (peer shortfall)` even when there are findings too, and the review lists those findings as usual.
 
 ## Process
 
-0. **Set up.** Run from a checkout of the PR's head branch: `gh pr view <pr> --json number,title,headRefName,baseRefName,headRefOid,isCrossRepository`. If the current branch isn't `headRefName`, use the worktree `git worktree list` shows for it, or stop and ask. That checkout is `<worktree>`, and every git and file command in this skill runs in it.
+0. **Set up.** Run from a checkout of the PR's head branch: `gh pr view <pr> --json number,title,headRefName,baseRefName,baseRefOid,headRefOid,isCrossRepository,url`. If the current branch isn't `headRefName`, use the worktree `git worktree list` shows for it, or stop and ask. That checkout is `<worktree>`, and every git, file and `devkit-config` command in this skill runs in it.
 
    ```bash
    WT=$(realpath "<worktree>")
    BASE=$(gh pr view <pr> --json baseRefName -q .baseRefName)
+   BASE_OID=$(gh pr view <pr> --json baseRefOid -q .baseRefOid)
    HEAD_REF=$(gh pr view <pr> --json headRefName -q .headRefName)
    FORK=$(gh pr view <pr> --json isCrossRepository -q .isCrossRepository)
-   git -C "$WT" fetch -q origin "$BASE"
-   [ "$FORK" = true ] || git -C "$WT" fetch -q origin "$HEAD_REF"
+   BASE_URL=$(gh pr view <pr> --json url -q .url | sed 's#/pull/[0-9]*$#.git#')
+   git -C "$WT" fetch -q "$BASE_URL" "$BASE_OID" || echo "STOP: cannot fetch the base"
+   [ "$FORK" = true ] || git -C "$WT" fetch -q origin "$HEAD_REF" || echo "STOP: cannot fetch the head"
+   MERGE_BASE=$(git -C "$WT" merge-base "$BASE_OID" HEAD)
    ```
 
-   A fork PR's head branch is not on `origin`, so it is never fetched or pushed, and step 10 lands no questions. `<base>` is `origin/$BASE`.
+   The base comes from the PR's own repository, which in a contributor's clone is often not `origin`. `<base>` is `$BASE_OID`, the base commit GitHub compares against; every reviewer and the resolver use that SHA. A fork PR's head branch is not on `origin`, so it is never fetched or pushed, and step 10 lands no questions. A `STOP` line means stop and show the error.
 
-   Then confirm `<worktree>` holds exactly the commit under review. Each of these must print nothing:
+   Then confirm `<worktree>` holds exactly the commit under review, with no local edits to anything a reviewer reads. Each of these must print nothing:
 
    ```bash
    [ "$(git -C "$WT" rev-parse HEAD)" = "<headRefOid>" ] || echo "HEAD is not the PR head"
-   gh pr diff <pr> --name-only | tr '\n' '\0' | xargs -0 git -C "$WT" status --porcelain --
+   git -C "$WT" status --porcelain --untracked-files=no -- . ':!.devkit/workflow.local.md'
    ```
 
    If either prints, stop and tell the user: you and the peers would review different code from the PR. A clean `gh pr checkout <pr>` fixes it.
@@ -103,8 +104,9 @@ A dead peer is replaced by the next available peer not yet launched, in the conf
    # /pr-review PR #<n> — main audit
 
    - PR: <owner/repo>#<n> — <title>
-   - Branch: <head ref> into <base>
+   - Branch: <head ref> into <baseRefName>
    - Reviewed head: <headRefOid>
+   - Base: <baseRefName> @ <MERGE_BASE>
    - Run: <run>
 
    ## Intent sources
@@ -123,19 +125,19 @@ A dead peer is replaced by the next available peer not yet launched, in the conf
 1. **Intent sources.** Read the PR title and body, the issue it closes (`gh pr view <pr> --json number,body,closingIssuesReferences`), and the PRD the issue names. Write those bodies to `<run>/intent.md`. Then find where plans live, as the base branch says:
 
    ```
-   ~/.config/devkit/bin/devkit-config docs --project-ref "<base>"
+   cd "$WT" && ~/.config/devkit/bin/devkit-config docs --project-ref "<base>"
    ```
    - If it prints instructions, follow them exactly to find where plans live; they replace the default below.
    - If it prints `# source: default` and nothing else, plans live under `docs/plans/`.
    - If the body is `none`, there is no plans location: use only a plan folder the PR or issue links inside `<worktree>`, and search for none.
    - If it fails (exit 2), stop and show the error.
 
-   The plan folder is the one the PR body or the issue links (a PR body's Assumptions & Deviations block names its questions file), else the one there matching the branch or the issue. From it, take the slice design doc, the PRD with its user stories (`US-n`), the decisions (`D-n`) and `questions.md`. A plan file outside `<worktree>` is beyond a sandboxed peer's reach: copy it into `<run>` and list the copy, but only when it lies under the location found above. Any other path, such as one the PR body links elsewhere, needs the user's go-ahead before you read or copy it. List every path under `## Intent sources`, `<run>/intent.md` first. With no plan folder (a hotfix), `intent.md` is the whole intent.
+   The plan folder is the one the PR body or the issue links (a PR body's Assumptions & Deviations block names its questions file), else the one there matching the branch or the issue. From it, take the slice design doc, the PRD with its user stories (`US-n`), the decisions (`D-n`) and `questions.md`. A plan file outside `<worktree>` is beyond a sandboxed peer's reach: copy it into `<run>` and list the copy, but only when it lies under the location found above. Any other path, such as one the PR body links elsewhere, needs the user's go-ahead before you read or copy it. `<plan>` below is that folder as a normalized path relative to `<worktree>` (`realpath --relative-to`, no `..`, no leading `/`). List every path under `## Intent sources`, `<run>/intent.md` first. With no plan folder (a hotfix), `intent.md` is the whole intent.
 
 2. **Project rules.** Read them as the base branch has them, so the PR under review can't rewrite the rules it is judged by:
 
    ```
-   ~/.config/devkit/bin/devkit-config review-rules --project-ref "<base>"
+   cd "$WT" && ~/.config/devkit/bin/devkit-config review-rules --project-ref "<base>"
    ```
    - If it prints instructions, follow them exactly; they add project-specific checks, grep gates and tier overrides to the rubric.
    - If it prints `# source: default` and nothing else, there are no project rules; the rubric applies alone.
@@ -149,7 +151,7 @@ A dead peer is replaced by the next available peer not yet launched, in the conf
 4. **Peers.** Run this on every tier, light included:
 
    ```
-   ~/.config/devkit/bin/devkit-config review-peers
+   cd "$WT" && ~/.config/devkit/bin/devkit-config review-peers
    ```
    - If it prints instructions, follow them exactly: they name the peers, their order, their invocations, their liveness checks and the peers per tier, replacing the default below.
    - If it prints `# source: default` and nothing else, read [`PEERS.md`](PEERS.md) in this folder now and follow it.
@@ -158,12 +160,12 @@ A dead peer is replaced by the next available peer not yet launched, in the conf
 
    The tier's peer count comes from what that printed. When it is 0, launch nothing and go to step 5.
 
-   Copy the rubric into the run directory: `cp ../adversarial-reviewer/SKILL.md "<run>/rubric.md"`, the path relative to this skill's folder. Fill these placeholders in every launch line and liveness check, in a configured section as in `PEERS.md`. If a value contains `"`, `$`, a backtick, `\` or a newline, stop and show it to the user instead: inside the launch line it would run as shell.
+   Copy the rubric into the run directory from this skill's real folder, so a symlinked install still finds its sibling: `cp "$(dirname "$(realpath <this SKILL.md>)")/../adversarial-reviewer/SKILL.md" "<run>/rubric.md"`. Fill these placeholders in every launch line and liveness check, in a configured section as in `PEERS.md`. If a value contains `"`, `$`, a backtick, `\` or a newline, stop and show it to the user instead: inside the launch line it would run as shell.
 
    | placeholder | value |
    |---|---|
    | `<worktree>` | the checkout from step 0 |
-   | `<base>` | `origin/<baseRefName>` from step 0 |
+   | `<base>` | `$BASE_OID` from step 0 |
    | `<head>` | `headRefOid` from step 0 |
    | `<output-file>` | `<run>/<peer>.md` |
    | `<rubric>` | `<run>/rubric.md` |
@@ -183,7 +185,7 @@ A dead peer is replaced by the next available peer not yet launched, in the conf
      ```bash
      gh pr diff <pr> --name-only | while IFS= read -r f; do
        [ -f "$WT/$f" ] || continue   # skip deletions
-       before=$(git -C "$WT" show "origin/$BASE:$f" 2>/dev/null | wc -l | tr -d ' ')
+       before=$(git -C "$WT" show "$BASE_OID:$f" 2>/dev/null | wc -l | tr -d ' ')
        after=$(wc -l < "$WT/$f" | tr -d ' ')
        awk -v b="${before:-0}" -v a="$after" -v f="$f" \
          'BEGIN{ if (a>1000) printf "%s: %d -> %d%s\n", f, b, a, (b<=1000?"  <-- CROSSED 1k":"") }'
@@ -224,7 +226,7 @@ A dead peer is replaced by the next available peer not yet launched, in the conf
 
       `git commit -- "$Q"` commits only that path and leaves anything else staged as it was.
       - **Commit failed:** the block stays appended and uncommitted. `Questions file: not landed — commit failed <path>`.
-      - **Committed:** `git -C "$WT" push -q origin "HEAD:$HEAD_REF"`. On success, `Questions file: committed <sha> <path>`; the push starts a new CI run on the PR. On failure, `Questions file: not landed — committed <sha> locally, push failed <path>`, and ask the user to push it or reset it.
+      - **Committed:** `git -C "$WT" push -q origin "HEAD:$HEAD_REF"`. On success, `Questions file: committed <sha> <path>`, with the full SHA from `git -C "$WT" rev-parse HEAD` and `<path>` as `<plan>/questions.md`, relative to the repo root; the push starts a new CI run on the PR. On failure, `Questions file: not landed — committed <sha> locally, push failed <path>`, and ask the user to push it or reset it.
 
       After any `not landed`, stop and ask the user how to land it: their own edits in that file are theirs to commit, not yours. Merging is refused until it lands.
 
@@ -279,6 +281,8 @@ Verdict: PASS | FAIL | FAIL (peer shortfall)
 Tier: light | standard | deep — <the rule that chose it> — peers <live>/<required>
 
 Reviewed head: <sha>
+
+Base: <baseRefName> @ <merge-base sha>
 
 Questions file: none | committed <sha> <path> | not landed — <reason> <path> | outside this checkout — <where>
 

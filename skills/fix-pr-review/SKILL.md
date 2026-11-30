@@ -42,8 +42,9 @@ If the review's verdict is `FAIL (peer shortfall)`, report that first: no fix ro
 - **Project rules.** The review's `Full review: <run>/final.md` line names its run directory. Read `<run>/rules.md` from that same directory: those are the rules the review applied. Never pick a rules file by PR number alone; another repo's PR can share the number. If the review names no run directory or its `rules.md` is gone, run:
 
   ```
-  ~/.config/devkit/bin/devkit-config review-rules --project-ref "origin/<base branch>"
+  ~/.config/devkit/bin/devkit-config review-rules --project-ref "<base>"
   ```
+  `<base>` is the PR's `baseRefOid`, fetched as `pr-review` step 0 fetches it.
   - If it prints instructions, follow them exactly; they are the project rules the findings are judged against.
   - If it prints `# source: default` and nothing else, there are no project rules beyond the repo's own `CLAUDE.md` / `AGENTS.md` and recorded decisions.
   - If the body is `none`, project rules are switched off; judge against the repo's instructions and recorded decisions only.

@@ -272,13 +272,13 @@ loop:
 
   Hard stops, checked before anything else, the run-state update below included (no fix round, no merge):
     Verdict == FAIL (peer shortfall)
-      → Update run-state: next-action=STOPPED — peer shortfall; do not run /fix-pr-review; wait for the user
+      → Update run-state: review-verdict=FAIL (peer shortfall), review-findings-file=<run>/final.md, next-action=STOPPED — peer shortfall; do not run /fix-pr-review; wait for the user
         to repair a peer, configure review-peers or pick a tier, then re-run /pr-review
       → STOP → hand back: "Review needs <required> peers, got <live>: <peer status lines>.
         Install or repair a peer, configure review-peers, or rerun at a lower tier.
         Findings so far: <summary>." A fix round cannot meet a peer count.
     Questions file starts with "not landed"
-      → Update run-state: review-findings-file=<run>/final.md, next-action=STOPPED — review questions not landed in <path>; wait for the user
+      → Update run-state: review-verdict=<verdict>, review-findings-file=<run>/final.md, next-action=STOPPED — review questions not landed in <path>; wait for the user
         to land them, then re-run /pr-review
       → STOP → hand back: "pr-review could not land its questions for <path> (<reason>).
         Land them, then resume." Never commit or push that file yourself: its other edits are the user's.
@@ -330,7 +330,7 @@ loop:
 
 Update run-state: `step: step-3`, `next-action: run /merge-pr with auth "go"`.
 
-Run `/merge-pr` with invocation authorization "go" (clears its step-5 confirmation). This skill never passes `--production`. Point it at the run-state's `review-findings-file`, so its review gate reads the latest review's `Verdict:`, `Reviewed head:` and `Questions file:` lines. Every route here follows a PASS with no fix commit after it, so that gate holds.
+Run `/merge-pr` with invocation authorization "go" (clears its step-5 confirmation). This skill never passes `--production`. Point it at the run-state's `review-findings-file`, so its review gate reads the latest review's `Verdict:`, `Reviewed head:`, `Base:` and `Questions file:` lines. Every route here follows a PASS with no fix commit after it, so that gate holds. A `Questions file: outside this checkout <path>` goes into the hand-back, since nothing else shows those questions to the user.
 
 merge-pr's own hard gates apply without override:
 

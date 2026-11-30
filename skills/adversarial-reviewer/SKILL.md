@@ -22,7 +22,7 @@ You return findings and questions to whoever called you. You report and nothing 
   - `<plan>/questions.md`: questions already asked, so you don't repeat them.
 
   With no plan at all (a hotfix), the PR description and any issue it closes are the intent.
-- **Project rules.** Use the rules file your caller passes. Standalone, run the line below. For a PR or a diff, add `--project-ref <base>`, the branch it is compared against (`origin/<baseRefName>` for a PR), so the change can't rewrite the rules it is judged by. A plan or an idea uses the working tree.
+- **Project rules.** Use the rules file your caller passes. Standalone, run the line below. For a PR or a diff, add `--project-ref <base>`, the commit it is compared against (for a PR, its `baseRefOid` fetched from the PR's own repository), so the change can't rewrite the rules it is judged by. A plan or an idea uses the working tree.
 
   ```
   ~/.config/devkit/bin/devkit-config review-rules

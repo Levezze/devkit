@@ -222,7 +222,7 @@ and follows what it prints, or its built-in default when it prints `# source: de
 3. `~/.config/devkit/workflow.md`: yours, for every project (`$DEVKIT_CONFIG_HOME/workflow.md` or `$XDG_CONFIG_HOME/devkit/workflow.md` when set)
 4. the skill's default
 
-Sections are `docs`, `tracking`, `publish`, `review-peers` and `review-rules`. A section is replaced whole, never merged, so an agent never reads two competing versions. `none` switches a section off. Two layers are skipped unread, because the branch under review could control them: a project file for `review-peers` (it is machine-owned, so set it in your own file), and any `workflow.local.md` that is not plainly yours: outside git, tracked by git, reached through a symlink or a case variant, or not a regular file. A skipped local file gets a one-line warning, and `--doctor` names the reason. For the same reason `pr-review` reads `docs` and `review-rules` with `--project-ref origin/<base>`, which takes the project file as the PR's base branch has it. Local-only files start with `<!-- devkit:local — never commit -->`, and `~/.config/devkit/bin/devkit-config --doctor` fails if any marked file is not ignored by git.
+Sections are `docs`, `tracking`, `publish`, `review-peers` and `review-rules`. A section is replaced whole, never merged, so an agent never reads two competing versions. `none` switches a section off. Two layers are skipped unread, because the branch under review could control them: a project file for `review-peers` (it is machine-owned, so set it in your own file), and any `workflow.local.md` that is not plainly yours: outside git, tracked by git, reached through a symlink or a case variant, or not a regular file. A skipped local file gets a one-line warning, and `--doctor` names the reason. For the same reason `pr-review` reads `docs` and `review-rules` with `--project-ref <base>`, which takes the project file as the PR's base commit has it, fetched from the PR's own repository. Local-only files start with `<!-- devkit:local — never commit -->`, and `~/.config/devkit/bin/devkit-config --doctor` fails if any marked file is not ignored by git.
 
 Two skills write these files for you, by interview. Each shows the whole file and asks before writing, and re-running one edits the existing file section by section:
 
@@ -231,14 +231,18 @@ Two skills write these files for you, by interview. Each shows the whole file an
 
 Both finish by running `~/.config/devkit/bin/devkit-config --doctor`. The installer only reminds you of them at the end; it never runs them. To write a file by hand, start from [`workflow.example.md`](workflow.example.md). Nothing in this repo holds anyone's actual workflow.
 
-`pr-review`'s built-in peers are `codex`, then `agy`, each if installed: one peer on a standard review, two on deep. To run both on every standard review, put this in `~/.config/devkit/workflow.md`, copying the launch lines and liveness checks from [`skills/pr-review/PEERS.md`](skills/pr-review/PEERS.md):
+`pr-review`'s built-in peers are `codex`, then `agy`, each if installed: one peer on a standard review, two on deep. To run both on every standard review, put this in `~/.config/devkit/workflow.md`. It points at [`skills/pr-review/PEERS.md`](skills/pr-review/PEERS.md) for the launch lines and liveness checks rather than copying them, so a fix there reaches you:
 
 ```markdown
 ## review-peers
 
 Peers per tier: light 0, standard 2, deep 2.
-Peers in fallback order: codex, then agy (launch lines and liveness checks as in PEERS.md).
+Peers in fallback order: `codex`, then `agy`. A peer is available when its CLI is on PATH and it is not the harness running this review: skip `codex` under Codex and `agy` under Antigravity.
+A dead peer is replaced by the next available peer not yet launched, in this order, and the verdict names the swap. The review fails with a peer shortfall only when the tier's count cannot be met after fallback.
+For each peer's launch line, placeholders, traps and liveness check, follow the `## codex` and `## agy` sections of `pr-review`'s built-in `PEERS.md`.
 ```
+
+A configured section replaces `PEERS.md` whole, so it has to restate the harness skip and the fallback policy, as above.
 
 Today `pr-review`, `fix-pr-review` and `adversarial-reviewer` read `docs`, `review-peers` and `review-rules`. Other skills do not read the config yet: `write-a-prd` and `prd-to-issues`, for example, still create GitHub issues whatever `publish` says. Skills start honouring each section as they are migrated; the plan is in [`docs/plans/skill-workflow/`](docs/plans/skill-workflow/README.md).
 

@@ -48,24 +48,45 @@ Before doing anything, sniff the repo to know which commands map to which gates.
    - **A "green local" can itself be a false positive.** Piping a pass/fail gate through `tail`/`head`/`grep` (e.g. `biome check . | tail -2`, `pnpm lint | tail`) discards the gate's exit code — the pipeline reports the trimmed *output* while the gate actually exited non-zero. If CI is red on a check you "ran locally and it passed," suspect a masked exit code before suspecting flake: re-run the exact failing gate unpiped (or with `; echo "exit=${PIPESTATUS[0]}"`) and read its real status. Trust CI's conclusion over your masked local run.
    - **If the repo has no CI configured at all** (`statusCheckRollup: []`, empty `gh run list`, no `.github/workflows/` or other CI config), say so explicitly to the user and require explicit authorization to proceed on local verification alone. Don't silently treat "no CI" as "CI passed."
 
-   **Review passed on this head.** Merge only on a passing review of the commit being merged. Find the latest review of this PR: the `Full review: <run>/final.md` line, or `review-findings-file` in an `/afk-merge` run-state file. With none at hand, STOP and run `/pr-review` first. From its Output block:
+   **Review passed on this head.** Merge only on a passing review of the commit being merged. Find the latest review of this PR: the `Full review: <run>/final.md` line, or `review-findings-file` in an `/afk-merge` run-state file. With none at hand, STOP and run `/pr-review` first. From its Output block take `Verdict:`, `Reviewed head:` (`R`), `Base:` and `Questions file:`; `Q` and `QP` are the SHA and path of a `Questions file: committed <sha> <path>` line, else empty.
    - `Verdict:` must be `PASS`. `FAIL` or `FAIL (peer shortfall)` → STOP.
-   - `Reviewed head:` must be the PR's current `headRefOid`, or its parent when the head is the review's own `Questions file: committed <sha>` commit (`<sha>` is the head, `git rev-parse <sha>^` is the reviewed head, and `git diff --name-only <sha>^ <sha>` lists only that questions file). Anything else changed the code after the review → STOP and run `/pr-review` again.
-   - `Questions file:` `not landed …` → STOP: tell the user which file, and merge only after they land it and a review passes again. `none`, `outside this checkout …` and `committed …` pass.
+   - `Questions file:` `not landed …` → STOP: tell the user which file, and merge only after they land it and a review passes again. `none`, `committed …` and `outside this checkout <path>` pass; repeat an outside path in the step 5 confirmation and the final report, so those questions reach the user.
 
-   Then, whenever this machine has a checkout of the head branch, check it for a review-added block that isn't on the PR head. Uncommitted, unpushed and untracked all count:
+   Then fetch the PR head and base from the PR's own repository and check the review still covers them. Run it from any checkout of the repo:
    ```bash
-   WT=$(git worktree list --porcelain | awk -v b="branch refs/heads/<head-branch>" '/^worktree /{w=substr($0,10)} $0==b{print w}')
-   if [ -z "$WT" ]; then echo "no checkout of <head-branch>: could not check for unlanded review questions"
-   elif ! git -C "$WT" fetch -q origin "pull/<N>/head"; then echo "could not fetch the PR head: STOP"
-   else
-     { git -C "$WT" -c core.quotepath=false diff FETCH_HEAD -- ':(glob)**/questions.md' | grep -E '^\+## From pr-review — PR #<N>, '
-       git -C "$WT" ls-files -z --others --exclude-standard -- ':(glob)**/questions.md' \
-         | while IFS= read -r -d '' f; do grep -l -E '^## From pr-review — PR #<N>, ' "$WT/$f"; done
-     } | grep -q . && echo "unlanded review questions in $WT"
-   fi
+   N=<N>; T=$(mktemp -d); G=$(git rev-parse --show-toplevel)
+   HEAD_OID=$(gh pr view $N --json headRefOid -q .headRefOid)
+   BASE=$(gh pr view $N --json baseRefName -q .baseRefName)
+   BASE_OID=$(gh pr view $N --json baseRefOid -q .baseRefOid)
+   URL=$(gh pr view $N --json url -q .url | sed 's#/pull/[0-9]*$#.git#')
+   { git -C "$G" fetch -q "$URL" "pull/$N/head" && [ "$(git -C "$G" rev-parse FETCH_HEAD)" = "$HEAD_OID" ]; } || echo "STOP: could not fetch the PR head, or it moved"
+   git -C "$G" fetch -q "$URL" "$BASE_OID" || echo "STOP: could not fetch the base"
+   if [ "$R" = "$HEAD_OID" ]; then :
+   elif [ -n "$Q" ] && [ "$Q" = "$HEAD_OID" ] && [ "$(git -C "$G" rev-parse "$Q^")" = "$R" ] \
+     && [ "$(git -C "$G" -c core.quotepath=false diff --name-only "$R" "$Q")" = "$QP" ]; then :
+   else echo "STOP: the code changed after the review"; fi
+   MB=$(git -C "$G" merge-base "$BASE_OID" "$HEAD_OID") && [ "Base: $BASE @ $MB" = "<the review's Base: line>" ] || echo "STOP: the base changed after the review"
    ```
-   `unlanded review questions` or `could not fetch` → STOP, as for `not landed`. `no checkout` → nothing local to lose; repeat that line in the step 5 confirmation. `pull/<N>/head` is the PR head on GitHub, so this works for a fork PR too.
+   The head passes when it is the reviewed head, or the review's own questions commit on top of it, touching only that file. The base passes when the PR targets the same branch from the same merge base; the base branch gaining commits doesn't count. `HEAD_OID` is the accepted head: step 6 merges only that commit.
+
+   Then check every checkout of this PR on this machine for a review-added block that isn't on the PR head. Uncommitted, unpushed and untracked count, ignored files too. A checkout is found by its HEAD (the PR head or `R`, so a detached or fork checkout counts) or its branch:
+   ```bash
+   git -C "$G" worktree list --porcelain > "$T/wt" || echo "STOP: cannot list worktrees"
+   awk -v h="HEAD $HEAD_OID" -v r="HEAD $R" -v b="branch refs/heads/<head-branch>" \
+     '/^worktree /{w=substr($0,10)} $0==h||$0==r||$0==b{print w}' "$T/wt" | sort -u > "$T/wts"
+   [ -s "$T/wts" ] || echo "no checkout of this PR here: could not check for unlanded review questions"
+   while IFS= read -r wt; do
+     git -C "$wt" -c color.ui=never -c core.quotepath=false diff --no-ext-diff "$HEAD_OID" -- ':(glob)**/questions.md' > "$T/d" \
+       || { echo "STOP: git diff failed in $wt"; continue; }
+     grep -q -E '^\+## From pr-review — PR #'"$N"', ' "$T/d" && echo "unlanded review questions in $wt"
+     git -C "$wt" ls-files -z --others -- ':(glob)**/questions.md' > "$T/u" || { echo "STOP: git ls-files failed in $wt"; continue; }
+     while IFS= read -r -d '' f; do
+       grep -q -E '^## From pr-review — PR #'"$N"', ' "$wt/$f"
+       case $? in 0) echo "unlanded review questions in $wt/$f";; 1) ;; *) echo "STOP: cannot read $wt/$f";; esac
+     done < "$T/u"
+   done < "$T/wts"
+   ```
+   Any `STOP` line, or `unlanded review questions`, → STOP, as for `not landed`. `no checkout` → nothing local this check can reach (a separate clone isn't listed); repeat that line in the step 5 confirmation. `pull/<N>/head` is the PR head on GitHub, so this works for a fork PR too.
 
    A questions commit moves the PR head, so step 3's CI check applies to the new head SHA: wait for its run rather than reading a pending run as red.
 
@@ -77,7 +98,7 @@ Before doing anything, sniff the repo to know which commands map to which gates.
 
 5. **Confirm with the user**: "Merge PR #N to main?" Wait for explicit yes. Don't proceed on assumption. If the invocation message itself contains broad authorization ("yes to all", "go", "merge it"), honor it for steps that don't involve destructive prod actions; still STOP at any step that requires `--production` or destructive-migration prompts (see Mode B).
 
-6. **Merge.** Default to `gh pr merge <N> --squash`. Only deviate if the repo's `CLAUDE.md` explicitly mandates a different strategy (e.g. `--merge` for preserving multi-commit history on long branches, or `--rebase` for linear-history repos). NEVER pass `--no-verify` or hook-skip flags. If the user has overridden the strategy in the current conversation, honor that; otherwise squash.
+6. **Merge.** Default to `gh pr merge <N> --squash --match-head-commit "$HEAD_OID"`, the head step 3 accepted, so a push after the check makes GitHub refuse the merge instead of merging unreviewed code. Keep `--match-head-commit` with any strategy. Only deviate if the repo's `CLAUDE.md` explicitly mandates a different strategy (e.g. `--merge` for preserving multi-commit history on long branches, or `--rebase` for linear-history repos). NEVER pass `--no-verify` or hook-skip flags. If the user has overridden the strategy in the current conversation, honor that; otherwise squash.
 
 7. **Checkout main (or default branch) and pull.** `git checkout <default> && git pull`.
 
