@@ -130,6 +130,20 @@ for (const sh of shells) {
     accepted(gate(f, sh), f);
   });
 
+  // A merge queue merges later, against a base this gate never saw, so the policy can't be
+  // rechecked at merge time: the gate stops instead.
+  test(`${sh}: a base branch with a merge queue is a hard stop`, () => {
+    const f = fixture();
+    setGh(f, { graphql: 'true' });
+    refused(gate(f, sh), /STOP: .*merge queue/);
+  });
+
+  test(`${sh}: an unreadable merge-queue setting is a hard stop`, () => {
+    const f = fixture();
+    fs.rmSync(path.join(f.d, 'gh.graphql'));
+    refused(gate(f, sh), /STOP: .*merge queue/);
+  });
+
   // Step 6 reruns the gate in the merge call itself, so a policy change during the build or the
   // wait for confirmation still stops the merge.
   function merge(f, sh) {

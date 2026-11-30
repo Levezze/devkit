@@ -42,12 +42,13 @@ Every launch line ends by appending `devkit-exit: <status>` to its output file, 
 codex reviews a checkout, not a commit, so it gets its own: a detached worktree of `<head>` at `<snapshot>`. A branch switch in `<worktree>` while it works can't change what it reads.
 
 ```bash
-S="<snapshot>"; { git -c core.hooksPath=/dev/null -C "<worktree>" worktree add -q --detach "$S" "<head>" && cd "$S" && codex -C "$S" \
+S="<snapshot>"; rm -f "<output-file>.live"; { E=$(git -C "<worktree>" hash-object -t tree /dev/null) && \
+  git -c core.hooksPath=/dev/null -c core.attributesFile=/dev/null --attr-source="$E" -C "<worktree>" worktree add -q --detach "$S" "<head>" && cd "$S" && codex -C "$S" \
   -c developer_instructions="Review per the rubric in <rubric>. Intent sources: <intent>. Touched files: <files>. Write no files." \
   review --base "<base>"; } > "<output-file>" 2>&1; printf '\ndevkit-exit: %s\n' "$?" >> "<output-file>"
 ```
 
-- **The snapshot is the review's checkout.** `cd` and `-C` both point at it: codex otherwise resolves `process.cwd()` to the ROOT repo, not the worktree you're logically in. Making it runs no hook: `core.hooksPath=/dev/null` stops a `post-checkout` hook, which a worktree-relative hooks path would take from the PR head itself. The worktree add is registered in the repository's git metadata; the liveness check below removes it through the snapshot's own git directory, on a dead run too and even when `<worktree>` is gone, and reports a failed removal on stderr only. A review stopped before its check leaves it behind, and `git worktree prune` clears it once `/tmp` is cleaned.
+- **The snapshot is the review's checkout.** `cd` and `-C` both point at it: codex otherwise resolves `process.cwd()` to the ROOT repo, not the worktree you're logically in. Making it runs no hook: `core.hooksPath=/dev/null` stops a `post-checkout` hook, which a worktree-relative hooks path would take from the PR head itself. It runs no checkout filter either: a `smudge` or `process` filter is named by `.gitattributes`, which comes from the PR head, so `--attr-source` points attribute lookup at the empty tree and `core.attributesFile=/dev/null` drops the user's global file. No path then has a `filter` attribute, so every file is written as its raw blob. The liveness check reads the status the same way. The worktree add is registered in the repository's git metadata; the liveness check below removes it through the snapshot's own git directory, on a dead run too and even when `<worktree>` is gone, and reports a failed removal on stderr only. A review stopped before its check leaves it behind, and `git worktree prune` clears it once `/tmp` is cleaned.
 - **`-C/--cd` and `-m/--model` are GLOBAL flags — they go before `review`.** `codex review -C <dir>` is invalid. `review`'s own flags are only `--base`, `--commit`, `--uncommitted`, `--title`, `--enable`, `--disable`, `-c`.
 - **`--base` is mandatory; there is no auto-diff.** Pass `<base>`, the base commit's SHA: codex accepts a SHA there, and a local branch of the same name is routinely stale or absent.
 - **`--background` is not a flag.** Background it with `Bash(run_in_background: true)` and redirect.
@@ -56,26 +57,31 @@ S="<snapshot>"; { git -c core.hooksPath=/dev/null -C "<worktree>" worktree add -
 
 **Live when** all hold:
 1. the last line is `devkit-exit: 0`;
-2. the snapshot still holds `<head>`, and `git status` succeeds there and shows nothing changed;
+2. the snapshot still holds `<head>`, and `git status` succeeds there and shows nothing changed, untracked files included whatever the repository's `status.showUntrackedFiles` says;
 3. its `workdir:` header line names `<snapshot>` (compare with `realpath`: macOS `/tmp` is `/private/tmp`);
 4. it has a line that is exactly `codex`, and the final message after the last such line, leading blank lines dropped, is not empty and doesn't start `Review was interrupted`.
 
+The check removes the snapshot, so it records its result in `<output-file>.live` first, and only runs the checks when no record exists. A resumed review that runs it again reads the record instead of judging a snapshot that is gone; the launch line deletes the record, so a relaunch is judged afresh.
+
 ```bash
 f="<output-file>"; S="<snapshot>"
-[ "$(tail -n 1 "$f")" = "devkit-exit: 0" ] || echo "dead: $(tail -n 1 "$f")"
-if [ "$(git -C "$S" rev-parse HEAD 2>/dev/null)" != "<head>" ]; then echo "dead: the snapshot is not at <head>"
-elif ! st=$(git -C "$S" status --porcelain 2>/dev/null); then echo "dead: cannot read the snapshot's status"
-elif [ -n "$st" ]; then echo "dead: the snapshot was changed"; fi
-wd=$(sed -n 's/^workdir: //p' "$f" | head -1)
-[ -n "$wd" ] && [ -d "$S" ] && [ "$(realpath "$wd")" = "$(realpath "$S")" ] || echo "dead: wrong or missing workdir"
-review=$(awk '/^codex$/{n=NR} {l[NR]=$0} END{if(n) for(i=n+1;i<NR;i++) print l[i]}' "$f" | sed '/[^[:space:]]/,$!d')
-[ -n "$review" ] || echo "dead: no final message after the last codex line"
-case "$review" in "Review was interrupted"*) echo "dead: interrupted";; esac
+if [ ! -f "$f.live" ]; then {
+  [ "$(tail -n 1 "$f")" = "devkit-exit: 0" ] || echo "dead: $(tail -n 1 "$f")"
+  if [ "$(git -C "$S" rev-parse HEAD 2>/dev/null)" != "<head>" ]; then echo "dead: the snapshot is not at <head>"
+  elif ! E=$(git -C "$S" hash-object -t tree /dev/null) || ! st=$(git -c core.attributesFile=/dev/null --attr-source="$E" -C "$S" status --porcelain --untracked-files=all 2>/dev/null); then echo "dead: cannot read the snapshot's status"
+  elif [ -n "$st" ]; then echo "dead: the snapshot was changed"; fi
+  wd=$(sed -n 's/^workdir: //p' "$f" | head -1)
+  [ -n "$wd" ] && [ -d "$S" ] && [ "$(realpath "$wd")" = "$(realpath "$S")" ] || echo "dead: wrong or missing workdir"
+  review=$(awk '/^codex$/{n=NR} {l[NR]=$0} END{if(n) for(i=n+1;i<NR;i++) print l[i]}' "$f" | sed '/[^[:space:]]/,$!d')
+  [ -n "$review" ] || echo "dead: no final message after the last codex line"
+  case "$review" in "Review was interrupted"*) echo "dead: interrupted";; esac
+} > "$f.live.tmp" && mv "$f.live.tmp" "$f.live"; fi
+cat "$f.live" 2>/dev/null || echo "dead: no liveness record"
 C=$(git -C "$S" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)
 [ ! -d "$S" ] || { [ -n "$C" ] && git --git-dir="$C" worktree remove --force "$S" > /dev/null 2>&1; } || echo "note: could not remove the snapshot $S" >&2
 ```
 
-Prints nothing for a live run. Older codex releases exit 0 on the measured failures (no `--base`; a model the account rejects), which is why the exit line alone never counts a run.
+Prints nothing for a live run, and leaves `<output-file>.live` empty. Older codex releases exit 0 on the measured failures (no `--base`; a model the account rejects), which is why the exit line alone never counts a run.
 
 ## agy
 

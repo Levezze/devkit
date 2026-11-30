@@ -149,9 +149,27 @@ for (const sh of shells) {
     assert.equal(f.git(f.wt, 'rev-parse', 'HEAD'), before);
   });
 
+  // The newline scan fails closed: if git status or the scan itself fails, nothing is committed.
+  test(`${sh}: the commit stops when git status fails`, () => {
+    const { f, out, before } = commit(sh, ['b'], (f) => fs.writeFileSync(path.join(f.g, '.git/worktrees', fs.readdirSync(path.join(f.g, '.git/worktrees'))[0], 'index'), 'not an index\n'));
+    assert.match(out, /STOP: /, out);
+    assert.equal(f.git(f.g, 'rev-parse', `refs/heads/${'feat/$(touch${IFS}PWNED)"x'}`), before);
+  });
+
+  test(`${sh}: the commit stops when the newline scan fails`, () => {
+    const { f, out, before } = commit(sh, ['b'], (f) => fs.writeFileSync(path.join(f.d, 'bin/tr'), '#!/bin/sh\n[ "$1" = -cd ] && exit 1\nexec /usr/bin/tr "$@"\n', { mode: 0o755 }));
+    assert.match(out, /STOP: /, out);
+    assert.equal(f.git(f.wt, 'rev-parse', 'HEAD'), before);
+  });
+
   test(`${sh}: the commit stops when something else is already staged`, () => {
     const { f, out, before } = commit(sh, ['b'], (f) => f.git(f.wt, 'add', 'other'));
     assert.match(out, /STOP: /, out);
     assert.equal(f.git(f.wt, 'rev-parse', 'HEAD'), before);
   });
 }
+
+test('the newline scan runs in the C locale, byte by byte', () => {
+  const block = stepBlock(skill, '### 7. Commit', '### 8. Push');
+  assert.match(block, /LC_ALL=C tr -cd '\\n'/);
+});

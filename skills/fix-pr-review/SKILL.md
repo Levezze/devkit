@@ -165,15 +165,18 @@ Use the **`/git-commit` skill** (which dispatches the `git-master` subagent) for
 
 ```bash
 LIST="<list>"; tr '\n' '\0' < "$LIST" > "$LIST.nul"
-if [ "$(git status --porcelain -z --untracked-files=all | tr -cd '\n' | wc -c)" -ne 0 ]; then echo "STOP: a changed file's name holds a newline, which the list can't name"
-elif [ -n "$(git diff --cached --name-only)" ]; then echo "STOP: something else is already staged:"; git diff --cached --name-only
+if ! git status --porcelain -z --untracked-files=all > "$LIST.status"; then echo "STOP: git status failed"
+elif ! { LC_ALL=C tr -cd '\n' < "$LIST.status" > "$LIST.nl" && n=$(LC_ALL=C wc -c < "$LIST.nl"); }; then echo "STOP: cannot scan the changed files' names"
+elif ! [ "$n" -eq 0 ]; then echo "STOP: a changed file's name holds a newline, which the list can't name"
+elif ! git diff --cached --name-only > "$LIST.staged"; then echo "STOP: cannot read what is staged"
+elif [ -s "$LIST.staged" ]; then echo "STOP: something else is already staged:"; cat "$LIST.staged"
 else
   GIT_LITERAL_PATHSPECS=1 git add --pathspec-from-file="$LIST.nul" --pathspec-file-nul &&
   GIT_LITERAL_PATHSPECS=1 git commit -q --pathspec-from-file="$LIST.nul" --pathspec-file-nul -F "<msg>"
 fi
 ```
 
-A `STOP` → ask the user: about what was staged, or how to commit a file whose name holds a newline (by hand, or rename it first). The plan's questions file (`README.md` or `questions.md`) is included only when you wrote to it (see **Open questions are not findings**). Conventional commit format. No AI watermarks, no `Co-Authored-By: Claude` lines, no bot attributions. Match the branch prefix to the commit prefix (`fix/*` → `fix:`, `feat/*` → `feat:`).
+A `STOP` → ask the user: about what was staged, or how to commit a file whose name holds a newline (by hand, or rename it first). The newline scan counts bytes in the C locale and fails closed: if `git status` or the scan itself fails, nothing is staged or committed. The plan's questions file (`README.md` or `questions.md`) is included only when you wrote to it (see **Open questions are not findings**). Conventional commit format. No AI watermarks, no `Co-Authored-By: Claude` lines, no bot attributions. Match the branch prefix to the commit prefix (`fix/*` → `fix:`, `feat/*` → `feat:`).
 
 Commit message body should reference the review round and the load-bearing fixes — not enumerate every line touched. Example body line: `Addresses Codex + self-review on PR #N: dedup snapshot lookup, plug missing 404 path, add cascade-cycle test.`
 

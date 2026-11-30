@@ -82,12 +82,15 @@ Before doing anything, sniff the repo to know which commands map to which gates.
    [ -n "$POLICY" ] || stop "the review has no Policy line"
    gh pr view "$N" --json body -q .body > "$T/body" || stop "cannot read the PR body"
    (cd "$G" && "$CFG" review-rules --project-ref "$BASE_OID" > "$T/policy-rules" && "$CFG" docs --project-ref "$BASE_OID" > "$T/policy-docs") || stop "cannot resolve the base's review policy"
-   tr -d '\r' < "$T/body" | tr 'A-Z' 'a-z' | grep -E '^[[:space:]>*_#-]*tier[*_]*:' | sed -E 's/^[[:space:]>*_#-]*tier[*_]*:[[:space:]*_]*//; s/[[:space:]*_.]*$//' > "$T/tiers"
+   tr -d '\r' < "$T/body" | tr 'A-Z' 'a-z' | grep -E '^[[:space:]>*_#+-]*([0-9]+[.)][[:space:]]*)?[*_]*tier[*_]*:' | sed -E 's/^[[:space:]>*_#+-]*([0-9]+[.)][[:space:]]*)?[*_]*tier[*_]*:[[:space:]*_]*//; s/[[:space:]*_.]*$//' > "$T/tiers"
    NOW=$({ sed 1d "$T/policy-rules"; echo '-- docs'; sed 1d "$T/policy-docs"; echo '-- tier'; cat "$T/tiers"; } | git -C "$G" hash-object --stdin)
    [ "$POLICY" = "$NOW" ] || stop "the base's review policy changed after the review"
+   OWNER=${REPO%/*}; OWNER=${OWNER##*/}; NAME=${REPO##*/}
+   Q=$(gh api graphql -F n="$N" -f o="$OWNER" -f r="$NAME" -f query='query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){isMergeQueueEnabled}}}' -q .data.repository.pullRequest.isMergeQueueEnabled)
+   [ "$Q" = false ] || stop "the base branch uses a merge queue, or gh can't say whether it does: a queued merge lands later, so the policy can't be rechecked at merge time"
    [ -z "$STOPPED" ] && echo "accepted head: $HEAD_OID"
    ```
-   Any `STOP` line → STOP. Only a clean run prints `accepted head: <sha>`, the one commit step 6 may merge. Every stop means the review doesn't cover what would merge: run a fresh `/pr-review`. A review written before `Policy:` existed has no such line and needs one too. A FAIL caused by blocker questions needs the user's answers first (or the no-block override); a fix round can't answer them.
+   Any `STOP` line → STOP. Only a clean run prints `accepted head: <sha>`, the one commit step 6 may merge. Every stop means the review doesn't cover what would merge: run a fresh `/pr-review`. A review written before `Policy:` existed has no such line and needs one too. A base branch with a merge queue is a stop this skill can't clear: `gh pr merge` would only enqueue the PR, and the queue merges it later against a base this gate never saw. Merge it by hand once you've checked the policy yourself. A FAIL caused by blocker questions needs the user's answers first (or the no-block override); a fix round can't answer them.
 
 4. **Local production-build gate (when applicable).** Some repos exercise their production-build path ONLY at deploy time. Tests + typecheck + lint do NOT cover this path — Server Component constraints, route static analysis, image optimization, env-var binding, bundler config can all fail at build time without tripping any other gate.
    - Detect: build script in `package.json` and a framework that has a distinct prod build path (`next`, `vite`, `astro`, `remix`, `nuxt`, `sveltekit`); or a `Dockerfile` whose RUN steps include a build; or `cargo build --release`. Repo's `CLAUDE.md` may pin a specific command.

@@ -154,17 +154,19 @@ With the override, a blocker question doesn't fail the verdict. Pick the option 
    ## Synthesis notes
    ```
 
-   Then capture, once, what sets this review's **policy**: the PR body, and the base's resolved `review-rules` and `docs`. Every later step reads these saved copies, never a fresh one, and `<run>/pr/POLICY` hashes the same bytes. Run it as one call; any `STOP` line → stop and show it:
+   Then capture, once, what sets this review's **policy**: the PR body, and the base's resolved `review-rules` and `docs`. Every later step reads these saved copies, never a fresh one, and `<run>/pr/POLICY` hashes the same bytes. Run it as one call; any `STOP` line → stop and show it. It writes `<run>/pr/CAPTURED` last, and only when nothing stopped, so a resumed review can tell a finished capture from one cut off halfway:
 
    ```bash
-   L() { cat "<run>/pr/$1"; }; P="<run>/pr"; CFG=~/.config/devkit/bin/devkit-config
-   gh pr view "$(L N)" --json body -q .body > "$P/body" || echo "STOP: cannot read the PR body"
-   (cd "$(L WT)" && "$CFG" review-rules --project-ref "$(L BASE_OID)" > "$P/policy-rules" && "$CFG" docs --project-ref "$(L BASE_OID)" > "$P/policy-docs") || echo "STOP: cannot resolve the base's review policy"
-   tr -d '\r' < "$P/body" | tr 'A-Z' 'a-z' | grep -E '^[[:space:]>*_#-]*tier[*_]*:' | sed -E 's/^[[:space:]>*_#-]*tier[*_]*:[[:space:]*_]*//; s/[[:space:]*_.]*$//' > "$P/tiers"
-   { sed 1d "$P/policy-rules"; echo '-- docs'; sed 1d "$P/policy-docs"; echo '-- tier'; cat "$P/tiers"; } | git -C "$(L WT)" hash-object --stdin > "$P/POLICY" || echo "STOP: cannot hash the policy"
+   L() { cat "<run>/pr/$1"; }; P="<run>/pr"; CFG=~/.config/devkit/bin/devkit-config; ok=1; rm -f "$P/CAPTURED"
+   stop() { ok=; echo "STOP: $1"; }
+   gh pr view "$(L N)" --json body -q .body > "$P/body" || stop "cannot read the PR body"
+   (cd "$(L WT)" && "$CFG" review-rules --project-ref "$(L BASE_OID)" > "$P/policy-rules" && "$CFG" docs --project-ref "$(L BASE_OID)" > "$P/policy-docs") || stop "cannot resolve the base's review policy"
+   tr -d '\r' < "$P/body" | tr 'A-Z' 'a-z' | grep -E '^[[:space:]>*_#+-]*([0-9]+[.)][[:space:]]*)?[*_]*tier[*_]*:' | sed -E 's/^[[:space:]>*_#+-]*([0-9]+[.)][[:space:]]*)?[*_]*tier[*_]*:[[:space:]*_]*//; s/[[:space:]*_.]*$//' > "$P/tiers"
+   { sed 1d "$P/policy-rules"; echo '-- docs'; sed 1d "$P/policy-docs"; echo '-- tier'; cat "$P/tiers"; } | git -C "$(L WT)" hash-object --stdin > "$P/POLICY" || stop "cannot hash the policy"
+   [ -z "$ok" ] || : > "$P/CAPTURED" || echo "STOP: cannot mark the capture complete"
    ```
 
-   - `<run>/pr/tiers` holds the value of each `Tier:` line in the PR body, one per line, lowercased: a line whose text, after any indent, list marker, `>` or bold, starts `Tier:` (`Tier: deep`, `- **Tier:** Deep`). Step 3 takes the PR body's tier from this file only, so the tier the review applied and the tier it hashed are the same.
+   - `<run>/pr/tiers` holds the value of each `Tier:` line in the PR body, one per line, lowercased: a line whose text, after any indent, list marker (`-`, `*`, `+`, `1.`, `1)`), `>` or bold, starts `Tier:` (`Tier: deep`, `- **Tier:** Deep`, `1. Tier: deep`). `merge-pr` runs the same extraction, character for character, and a test holds the two lines identical. Step 3 takes the PR body's tier from this file only, so the tier the review applied and the tier it hashed are the same.
    - The hash leaves out each section's `# source:` line, which names the base commit. `merge-pr` recomputes it from the PR's base at merge time and refuses the merge when it differs, so a rule or tier requirement the base adds after this review voids its PASS, and an unrelated commit to the base doesn't. The local layers (`workflow.local.md`) count too: `merge-pr` resolves them from its own checkout, so a personal file that differs there makes it ask for a fresh review.
    - `<run>/pr/POLICY` is the Output block's `Policy:` line.
 
@@ -175,11 +177,11 @@ With the override, a blocker question doesn't fail the verdict. Pick the option 
 
    The plan folder is the one the PR body or the issue links (a PR body's Assumptions & Deviations block names its questions file), else the one there matching the branch or the issue. From it, take the slice design doc, the PRD with its user stories (`US-n`), the decisions (`D-n`) and the plan's open questions: README §0.6 or `questions.md` (read both when both exist).
 
-   A plan inside the repository is read from the PR head's tree, never from the checkout: a tracked symlink there could point anywhere on this machine. Write its paths, relative to the repository root and one per line (a folder or a file), to `<run>/pr/PLAN` with your file-writing tool, then run this as one call. It copies each regular file (mode `100644` or `100755`) at `$HEAD_OID` into `<run>/intent/` under a name it picks, records the original path in `<run>/intent/index`, and skips a symlink, a submodule or anything else. Also write `<run>/pr/DIRECTIVES`: the paths, one per line, of the plan's directive (its README, or its PRD when it has no README) and the active slice's design doc, and nothing else. Only those can carry the plan line:
+   A plan inside the repository is read from the PR head's tree, never from the checkout: a tracked symlink there could point anywhere on this machine. Write its paths, relative to the repository root and one per line (a folder or a file), to `<run>/pr/PLAN` with your file-writing tool, then run this as one call. It copies each regular file (mode `100644` or `100755`) at `$HEAD_OID` into `<run>/intent/` under a name it picks, records the original path in `<run>/intent/index`, and skips a symlink, a submodule or anything else. Any `STOP` line → stop and show it. The index is one line per copy, so a plan file whose name holds a newline is refused, as step 4 refuses a touched one: such a name could forge a line. Every first field is then `<run>/intent/plan-<n>`, so never open a first field from the index that isn't. The plan line is checked against each copy as it is made, never by reading the index back. Also write `<run>/pr/DIRECTIVES`: the paths, one per line, of the plan's directive (its README, or its PRD when it has no README) and the active slice's design doc, and nothing else. Only those can carry the plan line:
 
    ```bash
-   L() { cat "<run>/pr/$1"; }; WT=$(L WT); HEAD_OID=$(L HEAD_OID); OUT="<run>/intent"; i=0; TAB=$(printf '\t')
-   mkdir -p "$OUT" && : > "$OUT/index"
+   L() { cat "<run>/pr/$1"; }; WT=$(L WT); HEAD_OID=$(L HEAD_OID); OUT="<run>/intent"; i=0; TAB=$(printf '\t'); NL=$(printf '\nx'); NL=${NL%x}
+   mkdir -p "$OUT" && : > "$OUT/index" || echo "STOP: cannot write the plan index"
    while IFS= read -r p || [ -n "$p" ]; do
      [ -n "$p" ] || continue
      GIT_LITERAL_PATHSPECS=1 git -C "$WT" ls-tree -r -z --full-tree "$HEAD_OID" -- "$p" > "<run>/pr/tree" || { echo "STOP: cannot list a plan path"; continue; }
@@ -187,17 +189,17 @@ With the override, a blocker question doesn't fail the verdict. Pick the option 
      while IFS= read -r -d '' e; do
        meta=${e%%"$TAB"*}; rel=${e#*"$TAB"}; mode=${meta%% *}; oid=${meta##* }
        case "$mode" in
-         100644|100755) i=$((i + 1)); git -C "$WT" cat-file blob "$oid" > "$OUT/plan-$i" && printf '%s\t%s\n' "$OUT/plan-$i" "$rel" >> "$OUT/index" ;;
-         *) printf 'skipped (mode %s): %s\n' "$mode" "$rel" ;;
+         100644|100755) ;;
+         *) printf 'skipped (mode %s): %s\n' "$mode" "$rel"; continue ;;
        esac
+       case "$rel" in *"$NL"*) echo "STOP: a plan file's name holds a newline, which the index can't name"; continue ;; esac
+       i=$((i + 1)); c="$OUT/plan-$i"
+       { git -C "$WT" cat-file blob "$oid" > "$c" && printf '%s\t%s\n' "$c" "$rel" >> "$OUT/index"; } || { echo "STOP: cannot copy a plan file"; continue; }
+       grep -q -x -F -e "$rel" "<run>/pr/DIRECTIVES" 2>/dev/null && grep -q -x -F -e 'Questions: do not block merge' -- "$c" || continue
+       if [ "$(L CROSS)" = false ]; then printf 'no-block override: plan line in %s\n' "$rel"
+       else printf 'plan line ignored (not a same-repository PR): %s\n' "$rel"; fi
      done < "<run>/pr/tree"
    done < "<run>/pr/PLAN"
-   while IFS="$TAB" read -r c rel; do
-     grep -q -x -F -e "$rel" "<run>/pr/DIRECTIVES" 2>/dev/null || continue
-     grep -q -x -F 'Questions: do not block merge' "$c" || continue
-     if [ "$(L CROSS)" = false ]; then printf 'no-block override: plan line in %s\n' "$rel"
-     else printf 'plan line ignored (not a same-repository PR): %s\n' "$rel"; fi
-   done < "$OUT/index"
    ```
 
    Read the plan only from those copies; `index` maps each copy to its path. A `no-block override` line means a copy holds the plan line (see **Questions**): note it under `## Intent sources`. A `plan line ignored` line means the PR is from a fork, or `gh` couldn't tell: the plan line doesn't count, so say so in Notes. A plan outside the repository is beyond a sandboxed peer's reach: copy it into `<run>/intent/` with your file tools (read, then write), never through a shell command, and only when it lies under the location found above. Any other path, such as one the PR body links elsewhere, needs the user's go-ahead before you read or copy it. List every path a reviewer reads under `## Intent sources`: `<run>/intent.md` first, then `<run>/intent/index` and the copies. With no plan folder (a hotfix), `intent.md` is the whole intent.
@@ -219,23 +221,25 @@ With the override, a blocker question doesn't fail the verdict. Pick the option 
 
    `<this SKILL.md>` is this file's path in your own skills install, not a value from the PR; if it contains `"`, `$`, a backtick, `\` or a newline, copy the rubric with your file tools instead.
 
-   Then copy the touched files, on every tier, before any reviewer reads one. A touched file is read from `$HEAD_OID`, never from the checkout, as the rubric's **Reading touched files** says. Its name comes from the PR, so it never goes into a command: this one call copies each touched regular file (mode `100644` or `100755`) at `$HEAD_OID` into `<run>/head/` under a name it picks, records the original path in `<run>/head/index`, and names every other touched path. Any `STOP` line → stop and show it, before any peer launches: a file that can't be copied would otherwise get a diff-only review that looks like a symlink's. The index is one line per copy, so a touched name holding a newline is refused here, as `fix-pr-review` refuses one; every first field is then `<run>/head/file-<n>`.
+   Then copy the touched files, on every tier, before any reviewer reads one. A touched file is read from `$HEAD_OID`, never from the checkout, as the rubric's **Reading touched files** says. Its name comes from the PR, so it never goes into a command: this one call copies each touched regular file (mode `100644` or `100755`) at `$HEAD_OID` into `<run>/head/` under a name it picks, records the original path in `<run>/head/index`, and names every other touched path. It writes `<run>/head/COPIED` last, and only when nothing stopped. Any `STOP` line → stop and show it, before any peer launches: a file that can't be copied would otherwise get a diff-only review that looks like a symlink's. The index is one line per copy, so a touched name holding a newline is refused here, as `fix-pr-review` refuses one; every first field is then `<run>/head/file-<n>`.
 
    ```bash
-   L() { cat "<run>/pr/$1"; }; WT=$(L WT); HEAD_OID=$(L HEAD_OID); OUT="<run>/head"; i=0; TAB=$(printf '\t'); NL=$(printf '\nx'); NL=${NL%x}
-   mkdir -p "$OUT" && : > "$OUT/index" || echo "STOP: cannot write the index"
+   L() { cat "<run>/pr/$1"; }; WT=$(L WT); HEAD_OID=$(L HEAD_OID); OUT="<run>/head"; i=0; TAB=$(printf '\t'); NL=$(printf '\nx'); NL=${NL%x}; ok=1
+   stop() { ok=; echo "STOP: $1"; }
+   mkdir -p "$OUT" && rm -f "$OUT/COPIED" && : > "$OUT/index" || stop "cannot write the index"
    while IFS= read -r -d '' p; do
-     case "$p" in *"$NL"*) echo "STOP: a touched file's name holds a newline, which the index can't name"; continue ;; esac
-     GIT_LITERAL_PATHSPECS=1 git -C "$WT" ls-tree -z --full-tree "$HEAD_OID" -- "$p" > "<run>/pr/tree" || { echo "STOP: cannot list a touched path"; continue; }
+     case "$p" in *"$NL"*) stop "a touched file's name holds a newline, which the index can't name"; continue ;; esac
+     GIT_LITERAL_PATHSPECS=1 git -C "$WT" ls-tree -z --full-tree "$HEAD_OID" -- "$p" > "<run>/pr/tree" || { stop "cannot list a touched path"; continue; }
      [ -s "<run>/pr/tree" ] || continue   # deleted: the diff is all there is
      while IFS= read -r -d '' e; do
        meta=${e%%"$TAB"*}; rel=${e#*"$TAB"}; mode=${meta%% *}; oid=${meta##* }
        case "$mode" in
-         100644|100755) i=$((i + 1)); { git -C "$WT" cat-file blob "$oid" > "$OUT/file-$i" && printf '%s\t%s\n' "$OUT/file-$i" "$rel" >> "$OUT/index"; } || echo "STOP: cannot copy a touched file" ;;
+         100644|100755) i=$((i + 1)); { git -C "$WT" cat-file blob "$oid" > "$OUT/file-$i" && printf '%s\t%s\n' "$OUT/file-$i" "$rel" >> "$OUT/index"; } || stop "cannot copy a touched file" ;;
          *) printf 'from the diff only (mode %s): %s\n' "$mode" "$rel" ;;
        esac
      done < "<run>/pr/tree"
    done < "<run>/pr/changed"
+   [ -z "$ok" ] || : > "$OUT/COPIED" || echo "STOP: cannot mark the copy complete"
    ```
 
    A symlink (`120000`) or a submodule (`160000`) is reviewed from the diff and never followed. Every reviewer reads the same copies: you at step 5, the sub-agent at step 6, and each peer through `<files>`.
@@ -323,8 +327,9 @@ With the override, a blocker question doesn't fail the verdict. Pick the option 
 If a prior `/pr-review` run was killed mid-flight, its run directory is still on disk with a partial `main.md` and possibly `subagent.md`. To resume:
 
 - The user pastes the run directory path (or its `main.md` path) back into chat with an instruction like "resume from this".
-- Never rerun step 0 or step 4's copy block. `<run>/pr/` and `<run>/head/` hold the PR body, policy, commits and files the reviewers already used; a fresh read could change them under the run, and the `Policy:` line would then hash bytes no reviewer saw.
-- Read the partial `main.md`. `## Tier and peers` says which peers ran and where their transcripts are. Use `## Files reviewed` as the coverage log: files listed there have been audited (clean audits leave findings empty but the path still appears). Continue with files not on that list, appending to the *same* file. Do not create a new run directory — that would orphan the partial work.
+- First check both completion markers: `<run>/pr/CAPTURED` (step 0's capture) and `<run>/head/COPIED` (step 4's copy). If either is missing, the run stopped before its inputs were whole: start a fresh run in a new run directory, from step 0. Never finish a partial capture or copy.
+- With both present, never rerun step 0 or step 4's copy block. `<run>/pr/` and `<run>/head/` hold the PR body, policy, commits and files the reviewers already used; a fresh read could change them under the run, and the `Policy:` line would then hash bytes no reviewer saw.
+- Read the partial `main.md`. `## Tier and peers` says which peers ran and where their transcripts are. Use `## Files reviewed` as the coverage log: files listed there have been audited (clean audits leave findings empty but the path still appears). Continue with files not on that list, appending to the *same* file. With both markers present, do not create a new run directory — that would orphan the partial work.
 - The `## Files reviewed` log is best-effort: if the previous run crashed mid-file, re-auditing that file is cheap insurance. Prefer redundant work over missed coverage.
 - The sub-agent can be resumed the same way: pass the existing `<run>/subagent.md` path as `OUTPUT_FILE:` and instruct it to read what's already there and continue.
 

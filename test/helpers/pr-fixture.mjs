@@ -71,7 +71,7 @@ export function prFixture(env) {
   fs.mkdirSync(path.join(d, 'bin'));
   fs.writeFileSync(path.join(d, 'bin/gh'), `#!/bin/sh\nfor a in "$@"; do [ -f "${d}/gh.$a" ] && exec cat "${d}/gh.$a"; done\nexit 1\n`, { mode: 0o755 });
   const f = { d, src, bare, g, wt, head, mb, base: git(src, 'rev-parse', 'main'), git, env };
-  setGh(f, { headRefOid: head, headRefName: HOSTILE, baseRefName: 'main', baseRefOid: f.base, url: 'https://example.invalid/acme/web/pull/7', isCrossRepository: 'false', body: 'Fixes the thing.\r\n\r\nTier: standard\r\n' });
+  setGh(f, { headRefOid: head, headRefName: HOSTILE, baseRefName: 'main', baseRefOid: f.base, url: 'https://example.invalid/acme/web/pull/7', isCrossRepository: 'false', body: 'Fixes the thing.\r\n\r\nTier: standard\r\n', graphql: 'false' });
   return f;
 }
 

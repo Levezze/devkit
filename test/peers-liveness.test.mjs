@@ -127,7 +127,7 @@ function peerBlocks(name) {
 // A checkout with a hostile directory name holding the PR head, one commit past its parent. The
 // stub CLIs record their arguments, their working directory and the commit it holds; with
 // MOVE_LIVE set, the stub first moves the live checkout, as a branch switch mid-review would.
-function world(sh, name) {
+function world(sh, name, { linked = false } = {}) {
   const d = fs.mkdtempSync(path.join(tmp, `${sh}-${name}-`));
   const wt = path.join(d, 'wt$(touch${IFS}PWNED)');
   const run = path.join(d, 'run');
@@ -138,14 +138,21 @@ function world(sh, name) {
   for (const [k, v] of Object.entries({ WT: wt, BASE_OID: BASE, HEAD_OID: head })) fs.writeFileSync(path.join(run, 'pr', k), `${v}\n`);
   fs.mkdirSync(path.join(d, 'bin'));
   for (const cli of ['codex', 'agy']) {
-    fs.writeFileSync(path.join(d, 'bin', cli), `#!/bin/sh\n[ -z "$MOVE_LIVE" ] || git -C "$MOVE_LIVE" checkout -q --detach HEAD~1\nprintf '%s\\n' "$@" > "${d}/args"\npwd > "${d}/cwd"\ngit rev-parse HEAD > "${d}/seen"\nprintf 'workdir: %s\\ncodex\\nThe change looks fine.\\n' "$(pwd)"\n`, { mode: 0o755 });
+    fs.writeFileSync(path.join(d, 'bin', cli), `#!/bin/sh\n[ -z "$MOVE_LIVE" ] || git -C "$MOVE_LIVE" checkout -q --detach HEAD~1\nprintf '%s\\n' "$@" > "${d}/args"\npwd > "${d}/cwd"\ngit rev-parse HEAD > "${d}/seen"\nprintf 'workdir: %s\\ncodex\\nThe change looks fine.\\n' "$(pwd -P)"\n`, { mode: 0o755 });
   }
-  const snapshot = path.join(run, `${name}-head`);
+  // codex prints its workdir canonicalised; a snapshot reached through a symlink (macOS /tmp) differs.
+  if (linked) fs.symlinkSync(run, path.join(d, 'runlink'));
+  const snapshot = path.join(linked ? path.join(d, 'runlink') : run, `${name}-head`);
   const values = { '<output-file>': path.join(run, `${name}.md`), '<rubric>': path.join(run, 'rubric.md'), '<intent>': `${run}/intent.md,${run}/rules.md`, '<snapshot>': snapshot, '<files>': path.join(run, 'head/index') };
   const spawn = (block, env = {}) => spawnSync(sh, ['-c', filler()(block, run, values)], { env: { ...isolated.env, ...env, PATH: `${d}/bin:${isolated.env.PATH}` }, encoding: 'utf8' });
   const exec = (block, env = {}) => { const r = spawn(block, env); return `${r.stdout}${r.stderr}`; };
   // The snapshot as the codex launch line leaves it, for liveness checks run on a hand-written transcript.
-  const snap = () => { if (!fs.existsSync(snapshot)) git(wt, 'worktree', 'add', '-q', '--detach', snapshot, head); return snapshot; };
+  // Like a launch, it drops the previous run's liveness record.
+  const snap = () => {
+    fs.rmSync(`${values['<output-file>']}.live`, { force: true });
+    if (!fs.existsSync(snapshot)) git(wt, 'worktree', 'add', '-q', '--detach', snapshot, head);
+    return snapshot;
+  };
   return { d, wt, run, head, snapshot, snap, out: values['<output-file>'], exec, spawn, pwned: () => fs.existsSync(path.join(d, 'PWNED')) || fs.existsSync(path.join(wt, 'PWNED')) };
 }
 
@@ -263,6 +270,67 @@ for (const sh of shells) {
     assert.equal(r.stdout, '', 'a live run prints nothing on stdout');
     assert.match(r.stderr, /note: could not remove the snapshot/);
     git(w.wt, 'worktree', 'unlock', w.snapshot);
+  });
+
+  // A smudge or clean filter's helper can come from the PR head, so no filter may run while the
+  // snapshot is made or checked.
+  test(`${sh}: making and checking the codex snapshot runs no checkout filter`, () => {
+    const w = world(sh, 'codex');
+    fs.writeFileSync(path.join(w.wt, '.gitattributes'), '* filter=evil\n');
+    git(w.wt, 'add', '-A'); git(w.wt, 'commit', '-qm', 'attrs');
+    const head = git(w.wt, 'rev-parse', 'HEAD');
+    fs.writeFileSync(path.join(w.run, 'pr/HEAD_OID'), `${head}\n`);
+    git(w.wt, 'config', 'filter.evil.smudge', `touch "${w.d}/FILTERED"; cat`);
+    git(w.wt, 'config', 'filter.evil.clean', `touch "${w.d}/FILTERED"; cat`);
+    const [launch, check] = peerBlocks('codex');
+    w.exec(launch);
+    assert.ok(fs.existsSync(path.join(w.d, 'args')), 'codex ran');
+    assert.ok(!fs.existsSync(path.join(w.d, 'FILTERED')), 'a filter ran while making the snapshot');
+    fs.utimesSync(path.join(w.snapshot, 'one'), new Date(), new Date(Date.now() + 5000));
+    assert.equal(w.exec(check), '');
+    assert.ok(!fs.existsSync(path.join(w.d, 'FILTERED')), 'a filter ran while checking the snapshot');
+  });
+
+  test(`${sh}: codex liveness sees an untracked file even when git status hides them by config`, () => {
+    const w = world(sh, 'codex');
+    liveTranscript(w);
+    git(w.snapshot, 'config', 'status.showUntrackedFiles', 'no');
+    fs.writeFileSync(path.join(w.snapshot, 'new'), 'x\n');
+    assert.match(w.exec(peerBlocks('codex')[1]), /dead: the snapshot was changed/);
+  });
+
+  // The check removes the snapshot, so its verdict is recorded first: a resumed review reruns the
+  // check and must get the same answer from the record.
+  test(`${sh}: codex liveness records its result before removing the snapshot`, () => {
+    const w = world(sh, 'codex');
+    liveTranscript(w);
+    const check = peerBlocks('codex')[1];
+    assert.equal(w.exec(check), '');
+    assert.equal(fs.readFileSync(`${w.out}.live`, 'utf8'), '');
+    removed(w);
+    assert.equal(w.exec(check), '', 'a rerun after removal still reads live');
+    const d = world(sh, 'codex');
+    fs.writeFileSync(d.out, `workdir: ${d.snap()}\ncodex\n\nReview was interrupted.\ndevkit-exit: 0\n`);
+    assert.match(d.exec(check), /dead: interrupted/);
+    assert.match(d.exec(check), /dead: interrupted/, 'a rerun reads the same dead result');
+  });
+
+  test(`${sh}: codex liveness with no readable record counts as dead`, () => {
+    const w = world(sh, 'codex');
+    liveTranscript(w);
+    fs.mkdirSync(`${w.out}.live`);
+    assert.match(w.exec(peerBlocks('codex')[1]), /dead: /);
+  });
+
+  // macOS /tmp is a symlink to /private/tmp, and codex reports the canonical path.
+  test(`${sh}: codex liveness accepts a snapshot reached through a symlinked directory`, () => {
+    const w = world(sh, 'codex', { linked: true });
+    const [launch, check] = peerBlocks('codex');
+    w.exec(launch);
+    assert.match(fs.readFileSync(w.out, 'utf8'), new RegExp(`^workdir: ${fs.realpathSync(w.snapshot)}$`, 'm'));
+    assert.notEqual(fs.realpathSync(w.snapshot), w.snapshot);
+    assert.equal(w.exec(check), '');
+    assert.ok(!fs.existsSync(w.snapshot), 'the check removes the snapshot');
   });
 
   test(`${sh}: codex liveness counts an interrupted review as dead`, () => {
