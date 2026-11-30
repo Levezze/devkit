@@ -17,6 +17,8 @@
 // Two layers are never trusted, because the branch under review controls them:
 //   - `review-peers` is machine-owned, so the project layer never supplies it;
 //   - a local file that git tracks (staged or committed) is skipped for every section.
+// `--project-ref <rev>` reads the project layer from that commit instead of the working tree,
+// so a review can take its rules from the PR's base branch rather than from the PR itself.
 // Exit codes: 0 resolved (including default), 1 doctor found problems, 2 usage or read error.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -84,12 +86,14 @@ function findProject(cwd) {
   }
 }
 
-export function layers(cwd) {
+export function layers(cwd, { projectRef } = {}) {
   const project = findProject(cwd);
+  if (projectRef && !project.isGit) throw new Error(`--project-ref ${projectRef} needs a git repository`);
   const list = [];
   if (project.root) list.push({ label: 'local', file: path.join(project.root, '.devkit', LOCAL_FILE), repoRoot: project.root });
   if (project.mainRoot) list.push({ label: 'local, main checkout', file: path.join(project.mainRoot, '.devkit', LOCAL_FILE), repoRoot: project.mainRoot });
-  if (project.root) list.push({ label: 'project', file: path.join(project.root, '.devkit', PROJECT_FILE) });
+  if (projectRef) list.push({ label: 'project', file: `${projectRef}:.devkit/${PROJECT_FILE}`, ref: projectRef, repoRoot: project.root });
+  else if (project.root) list.push({ label: 'project', file: path.join(project.root, '.devkit', PROJECT_FILE) });
   list.push({ label: 'user', file: path.join(configHome(), PROJECT_FILE) });
   return { project, layers: list };
 }
@@ -169,9 +173,25 @@ export function untrusted(layer, name) {
   return null;
 }
 
+// The project file as committed at `layer.ref`; null when that commit has no such file.
+function readAtRef(layer) {
+  const opts = { cwd: layer.repoRoot, encoding: 'utf8' };
+  const commit = spawnSync('git', ['rev-parse', '--verify', '--quiet', `${layer.ref}^{commit}`], opts);
+  if (commit.error) throw new Error(`cannot run git: ${commit.error.message}`);
+  if (commit.status !== 0) throw new Error(`--project-ref: unknown ref "${layer.ref}"`);
+  const spec = `${commit.stdout.trim()}:.devkit/${PROJECT_FILE}`;
+  if (spawnSync('git', ['cat-file', '-e', spec], opts).status !== 0) return null;
+  const shown = spawnSync('git', ['show', spec], opts);
+  if (shown.status !== 0) throw new Error(`cannot read ${layer.file}: ${shown.stderr.trim()}`);
+  return shown.stdout;
+}
+
 function readLayer(layer) {
   let text;
-  try {
+  if (layer.ref) {
+    text = readAtRef(layer);
+    if (text === null) return null;
+  } else try {
     text = fs.readFileSync(layer.file, 'utf8');
   } catch (error) {
     // Absent is fine; a symlink whose target moved is a broken layer, never a silent fall-through.
@@ -183,7 +203,7 @@ function readLayer(layer) {
     throw new Error(`cannot read ${layer.file}: ${dangling ? 'it is a symlink to a missing file' : error.message}`);
   }
   const { sections, warnings } = parseSections(text);
-  const tracked = isTracked(layer);
+  const tracked = layer.ref ? false : isTracked(layer);
   if (tracked) warnings.push(`it is tracked by git, so it is skipped: a branch must not set its own review config (run "git rm --cached .devkit/${LOCAL_FILE}")`);
   if (layer.label === 'project') {
     for (const name of MACHINE_SECTIONS) {
@@ -220,8 +240,8 @@ export function resolve(loaded, name) {
 
 // Read layers in order and stop at the first that resolves the section, so a broken
 // lower layer that cannot change the answer cannot block it either.
-function printSection(cwd, name) {
-  const { project, layers: list } = layers(cwd);
+function printSection(cwd, name, opts) {
+  const { project, layers: list } = layers(cwd, opts);
   if (project.mainUnknown) process.stderr.write(`devkit-config: ${MAIN_UNKNOWN}\n`);
   for (const layer of list) {
     const read = readLayer(layer);
@@ -355,11 +375,15 @@ function doctor(cwd) {
 }
 
 const USAGE = `usage: devkit-config <section>    print the effective section (${SECTIONS.join(' | ')})
+       devkit-config <section> --project-ref <rev>
+                                  the same, reading the project file as committed at <rev>
        devkit-config --doctor     show every layer, where each section resolves from, and leaks`;
 
 export function main(argv, cwd = process.cwd()) {
   const [arg, ...rest] = argv;
-  if (!arg || rest.length || arg === '--help' || arg === '-h') {
+  let projectRef;
+  if (rest[0] === '--project-ref' && rest.length === 2 && rest[1] && !rest[1].startsWith('-')) [, projectRef] = rest.splice(0);
+  if (!arg || rest.length || arg === '--help' || arg === '-h' || (projectRef && arg === '--doctor')) {
     process.stderr.write(`${USAGE}\n`);
     return 2;
   }
@@ -369,7 +393,7 @@ export function main(argv, cwd = process.cwd()) {
       process.stderr.write(`devkit-config: unknown section "${arg}" (known: ${SECTIONS.join(', ')})\n`);
       return 2;
     }
-    return printSection(cwd, arg);
+    return printSection(cwd, arg, { projectRef });
   } catch (error) {
     process.stderr.write(`devkit-config: ${error.message}\n`);
     return 2;

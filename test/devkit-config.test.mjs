@@ -661,3 +661,63 @@ test('doctor does not resolve sections from a tracked local file', () => {
   assert.match(r.out, /docs\s+default/);
   assert.match(r.out, /git rm --cached/);
 });
+
+// --project-ref: a review reads the project layer from the base branch, not the PR's tree.
+function branchedRepo(root) {
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(dir, '.devkit', 'workflow.md'), '## review-rules\nBase rules.\n');
+  git(dir, 'add', '.');
+  git(dir, 'commit', '-q', '-m', 'base rules');
+  git(dir, 'checkout', '-q', '-b', 'feat/x');
+  write(path.join(dir, '.devkit', 'workflow.md'), '## review-rules\nBranch rules.\n');
+  git(dir, 'commit', '-q', '-am', 'branch rules');
+  return dir;
+}
+
+test('--project-ref reads the project layer from that ref, not the working tree', () => {
+  const { root, home } = sandbox();
+  const dir = branchedRepo(root);
+  const r = run(dir, home, 'review-rules', '--project-ref', 'main');
+  assert.equal(r.code, 0);
+  assert.equal(body(r.out), 'Base rules.');
+  assert.match(source(r.out), /^main:\.devkit\/workflow\.md \(project\)$/);
+  assert.equal(body(run(dir, home, 'review-rules').out), 'Branch rules.');
+});
+
+test('--project-ref: a project file absent at the ref is an absent layer', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  git(dir, 'checkout', '-q', '-b', 'feat/x');
+  write(path.join(dir, '.devkit', 'workflow.md'), '## review-rules\nBranch rules.\n');
+  git(dir, 'add', '.');
+  git(dir, 'commit', '-q', '-m', 'add rules');
+  write(path.join(home, 'workflow.md'), '## review-rules\nUser rules.\n');
+  const r = run(dir, home, 'review-rules', '--project-ref', 'main');
+  assert.equal(r.code, 0);
+  assert.equal(body(r.out), 'User rules.');
+});
+
+test('--project-ref: an unknown ref is an error, exit 2', () => {
+  const { root, home } = sandbox();
+  const dir = branchedRepo(root);
+  const r = run(dir, home, 'review-rules', '--project-ref', 'origin/nope');
+  assert.equal(r.code, 2);
+  assert.match(r.err, /origin\/nope/);
+  assert.equal(r.out, '');
+});
+
+test('--project-ref: local files still beat the project layer', () => {
+  const { root, home } = sandbox();
+  const dir = branchedRepo(root);
+  write(path.join(dir, '.devkit', 'workflow.local.md'), `${MARKER}\n## review-rules\nLocal rules.\n`);
+  const r = run(dir, home, 'review-rules', '--project-ref', 'main');
+  assert.equal(body(r.out), 'Local rules.');
+});
+
+test('--project-ref without a value is a usage error', () => {
+  const { root, home } = sandbox();
+  const dir = branchedRepo(root);
+  const r = run(dir, home, 'review-rules', '--project-ref');
+  assert.equal(r.code, 2);
+  assert.match(r.err, /usage/);
+});
