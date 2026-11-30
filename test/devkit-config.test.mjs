@@ -18,8 +18,11 @@ const MARKER = '<!-- devkit:local — never commit -->';
 // Fixtures and the CLI run with an isolated git config, so the developer's global
 // excludes, hooks or commit signing can't change what a test observes.
 const ISOLATED = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'devkit-config-home-')));
+// Repository overrides from the caller (GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE, ...) would
+// redirect fixture commits into a real repo, so none are inherited.
+const INHERITED = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')));
 const GIT_ENV = {
-  ...process.env,
+  ...INHERITED,
   HOME: ISOLATED,
   XDG_CONFIG_HOME: path.join(ISOLATED, '.config'),
   GIT_CONFIG_GLOBAL: path.join(ISOLATED, 'gitconfig'),
@@ -375,4 +378,91 @@ test('doctor tells you to untrack a committed local file', () => {
   const r = run(dir, home, '--doctor');
   assert.equal(r.code, 1, r.out);
   assert.match(r.out, /git rm --cached/);
+});
+
+test('doctor checks the staged copy, not only the working tree', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(dir, 'notes.md'), `${MARKER}\nprivate\n`);
+  git(dir, 'add', 'notes.md');
+  write(path.join(dir, 'notes.md'), 'public now\n');
+  const r = run(dir, home, '--doctor');
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /notes\.md/);
+  assert.match(r.out, /staged/);
+});
+
+test('doctor fails, not passes, when a file it must scan cannot be read', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  const file = path.join(dir, 'locked.md');
+  write(file, `${MARKER}\nprivate\n`);
+  fs.chmodSync(file, 0o000);
+  try {
+    const r = run(dir, home, '--doctor');
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /locked\.md/);
+  } finally {
+    fs.chmodSync(file, 0o644);
+  }
+});
+
+test('doctor does not follow a tracked symlink to an ignored marked file', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(dir, 'private', 'notes.md'), `${MARKER}\nprivate\n`);
+  fs.appendFileSync(path.join(dir, '.git', 'info', 'exclude'), 'private/\n');
+  fs.symlinkSync('private/notes.md', path.join(dir, 'link.md'));
+  git(dir, 'add', 'link.md');
+  const r = run(dir, home, '--doctor');
+  assert.equal(r.code, 0, r.out);
+});
+
+test('without git on PATH the CLI errors instead of treating the repo as non-git', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(dir, 'notes.md'), `${MARKER}\nprivate\n`);
+  const r = spawnSync(process.execPath, [CLI, '--doctor'], {
+    cwd: dir, encoding: 'utf8', env: { ...GIT_ENV, PATH: path.join(root, 'empty-bin'), DEVKIT_CONFIG_HOME: home },
+  });
+  assert.equal(r.status, 2, r.stdout);
+  assert.match(r.stderr, /git/);
+});
+
+test('a heading inside a multi-line HTML comment is not a section', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(dir, '.devkit', 'workflow.md'), '## docs\nD.\n\n<!--\n## publish\nDisabled.\n-->\n');
+  const r = run(dir, home, 'publish');
+  assert.equal(source(r.out), 'default');
+});
+
+test('a bare repo named .git has no main checkout to read', () => {
+  const { root, home } = sandbox();
+  const seed = repo(path.join(root, 'seed'));
+  const host = path.join(root, 'host');
+  git(root, 'clone', '-q', '--bare', seed, path.join(host, '.git'));
+  write(path.join(host, '.devkit', 'workflow.local.md'), `${MARKER}\n## docs\nUnrelated.\n`);
+  const wt = path.join(root, 'wt');
+  git(path.join(host, '.git'), 'worktree', 'add', '-q', '-b', 'feature', wt);
+  write(path.join(wt, '.devkit', 'workflow.md'), '## docs\nProject.\n');
+  assert.equal(body(run(wt, home, 'docs').out), 'Project.');
+});
+
+test('doctor names the real exclude file of a linked worktree', () => {
+  const { root, home } = sandbox();
+  const main = repo(path.join(root, 'proj'));
+  const wt = path.join(root, 'proj-wt');
+  git(main, 'worktree', 'add', '-q', '-b', 'feature', wt);
+  write(path.join(wt, '.devkit', 'workflow.local.md'), `${MARKER}\n## docs\nL.\n`);
+  const r = run(wt, home, '--doctor');
+  assert.equal(r.code, 1);
+  assert.match(r.out, new RegExp(path.join(main, '.git', 'info', 'exclude').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+});
+
+test('a checkout whose name ends in a space resolves', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj '));
+  write(path.join(dir, '.devkit', 'workflow.md'), '## docs\nSpaced.\n');
+  assert.equal(body(run(dir, home, 'docs').out), 'Spaced.');
 });

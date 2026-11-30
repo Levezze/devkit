@@ -33,9 +33,13 @@ function configHome() {
   return path.join(xdg, 'devkit');
 }
 
+// Run git and return its output minus the final line terminator (paths may end in spaces),
+// or null when git ran and refused (e.g. not a repository). Git failing to run at all is an
+// error: treating it as "not a repository" would silently skip every git-based check.
 function git(cwd, ...args) {
   const r = spawnSync('git', args, { cwd, encoding: 'utf8' });
-  return r.status === 0 ? r.stdout.trim() : null;
+  if (r.error) throw new Error(`cannot run git: ${r.error.message}`);
+  return r.status === 0 ? r.stdout.replace(/\r?\n$/, '') : null;
 }
 
 const MAIN_UNKNOWN = `cannot locate the main checkout of this worktree (its git dir is not "<checkout>/.git"), so its .devkit/${LOCAL_FILE} is not consulted; copy that file into this worktree if you need it`;
@@ -52,8 +56,10 @@ function findProject(cwd) {
     const gitDir = git(cwd, 'rev-parse', '--path-format=absolute', '--git-dir');
     const common = git(cwd, 'rev-parse', '--path-format=absolute', '--git-common-dir');
     if (gitDir && common && fs.realpathSync(gitDir) !== fs.realpathSync(common)) {
-      if (path.basename(common) === '.git') mainRoot = path.dirname(common);
-      else if (git(cwd, 'config', '--file', path.join(common, 'config'), '--bool', 'core.bare') !== 'true') mainUnknown = true;
+      const bare = git(cwd, 'config', '--file', path.join(common, 'config'), '--bool', 'core.bare') === 'true';
+      if (bare) { /* a bare repo has no main checkout */ }
+      else if (path.basename(common) === '.git') mainRoot = path.dirname(common);
+      else mainUnknown = true;
     }
     return { root: top, mainRoot, mainUnknown, isGit: true };
   }
@@ -82,13 +88,14 @@ function closesFence(line, fence) {
   return m !== null && m[1][0] === fence[0] && m[1].length >= fence.length;
 }
 
-// Split a markdown file into its `## name` sections. Fenced code is content, never a heading,
-// and a marker line inside fenced code is kept as content.
+// Split a markdown file into its `## name` sections. Fenced code and multi-line HTML comments
+// are content, never a heading, and a marker line inside fenced code is kept as content.
 export function parseSections(text) {
   const sections = new Map();
   const warnings = [];
   let current = null;
   let fence = null;
+  let comment = false;
   const flush = () => {
     if (!current) return;
     const bodyText = current.lines.join('\n').trim();
@@ -96,6 +103,11 @@ export function parseSections(text) {
     else sections.set(current.name, bodyText);
   };
   for (const line of text.split(/\r?\n/)) {
+    if (comment) {
+      if (line.includes('-->')) comment = false;
+      if (current) current.lines.push(line);
+      continue;
+    }
     if (fence) {
       if (closesFence(line, fence)) fence = null;
       if (current) current.lines.push(line);
@@ -104,6 +116,11 @@ export function parseSections(text) {
     const open = line.match(FENCE_OPEN);
     if (open) {
       fence = open[1] || open[2];
+      if (current) current.lines.push(line);
+      continue;
+    }
+    if (/^ {0,3}<!--/.test(line) && !line.slice(line.indexOf('<!--') + 4).includes('-->')) {
+      comment = true;
       if (current) current.lines.push(line);
       continue;
     }
@@ -174,16 +191,55 @@ function printSection(cwd, name) {
   return 0;
 }
 
+// First line of a file is the local marker? Throws when the file can't be read, so a
+// failed read is never mistaken for "not marked".
+function firstLineIsMarker(text) {
+  return MARKER_LINE.test(text.split('\n')[0]);
+}
+
 function startsWithMarker(file) {
+  const fd = fs.openSync(file, 'r');
   try {
-    const fd = fs.openSync(file, 'r');
     const buf = Buffer.alloc(256);
     const n = fs.readSync(fd, buf, 0, 256, 0);
+    return firstLineIsMarker(buf.subarray(0, n).toString('utf8'));
+  } finally {
     fs.closeSync(fd);
-    return buf.subarray(0, n).toString('utf8').split('\n')[0].match(MARKER_LINE) !== null;
-  } catch {
-    return false;
   }
+}
+
+const MARKER_GREP = '^[[:space:]]*<!--[[:space:]]*devkit:local';
+
+// Every marked file git would commit: the staged copy (what `git commit` publishes) and the
+// working-tree copy of tracked or untracked, non-ignored files (what `git add` would stage).
+// git grep finds candidates without following symlinks; each is confirmed on its first line.
+function scanForMarkedFiles(root, skip) {
+  const found = [];
+  const problems = [];
+  for (const where of ['staged', 'working tree']) {
+    const scope = where === 'staged' ? '--cached' : '--untracked';
+    const r = spawnSync('git', ['grep', scope, '-z', '-l', '-I', '-E', '-e', MARKER_GREP], {
+      cwd: root, encoding: 'utf8', maxBuffer: 1024 * 1024 * 1024,
+    });
+    const stderr = (r.stderr || '').trim();
+    if (r.error || (r.status !== 0 && r.status !== 1) || stderr) {
+      problems.push(`the ${where} leak scan is incomplete, so a marked file may be unchecked: ${(r.error && r.error.message) || stderr}`);
+    }
+    for (const rel of (r.stdout || '').split('\0')) {
+      if (!rel) continue;
+      const abs = path.join(root, rel);
+      if (skip.has(abs)) continue;
+      try {
+        const marked = where === 'staged'
+          ? firstLineIsMarker(spawnSync('git', ['cat-file', 'blob', `:${rel}`], { cwd: root, encoding: 'utf8' }).stdout || '')
+          : fs.lstatSync(abs).isFile() && startsWithMarker(abs);
+        if (marked) found.push(`${rel} is marked ${LOCAL_MARKER} but its ${where} copy is not ignored by git`);
+      } catch (error) {
+        problems.push(`cannot read ${rel} to check it for the ${LOCAL_MARKER} marker: ${error.message}`);
+      }
+    }
+  }
+  return [...found, ...problems];
 }
 
 function doctor(cwd) {
@@ -204,27 +260,16 @@ function doctor(cwd) {
     const locals = loaded.filter(l => l.label.startsWith('local'));
     for (const layer of locals) {
       const repoRoot = path.dirname(path.dirname(layer.file));
+      const exclude = git(repoRoot, 'rev-parse', '--path-format=absolute', '--git-path', 'info/exclude') || '.git/info/exclude';
       const tracked = spawnSync('git', ['ls-files', '--error-unmatch', '--', layer.file], { cwd: repoRoot, stdio: 'ignore' }).status === 0;
       const ignored = spawnSync('git', ['check-ignore', '-q', '--', layer.file], { cwd: repoRoot }).status === 0;
-      if (tracked) problems.push(`${layer.file} is committed to git; run "git rm --cached .devkit/${LOCAL_FILE}" and add it to .git/info/exclude`);
-      else if (!ignored) problems.push(`${layer.file} is not ignored by git; add ".devkit/${LOCAL_FILE}" to .git/info/exclude`);
-      if (!startsWithMarker(layer.file)) notes.push(`${layer.file} does not start with the "<!-- ${LOCAL_MARKER} — never commit -->" marker`);
+      if (tracked) problems.push(`${layer.file} is committed to git; run "git rm --cached .devkit/${LOCAL_FILE}" and add ".devkit/${LOCAL_FILE}" to ${exclude}`);
+      else if (!ignored) problems.push(`${layer.file} is not ignored by git; add ".devkit/${LOCAL_FILE}" to ${exclude}`);
+      let marked = false;
+      try { marked = startsWithMarker(layer.file); } catch { /* read errors already surfaced by readLayer */ }
+      if (!marked) notes.push(`${layer.file} does not start with the "<!-- ${LOCAL_MARKER} — never commit -->" marker`);
     }
-    // Any marked file git would commit (tracked, or untracked and not ignored) is a leak waiting to happen.
-    // NUL-delimited so git never quotes a name, and a listing failure is a problem, never "no files".
-    const listing = spawnSync('git', ['ls-files', '-z', '-co', '--exclude-standard'], {
-      cwd: project.root, encoding: 'utf8', maxBuffer: 1024 * 1024 * 1024,
-    });
-    if (listing.status !== 0) {
-      problems.push(`cannot list the files git would commit, so the leak scan did not run: ${(listing.error && listing.error.message) || listing.stderr.trim()}`);
-    } else {
-      for (const rel of listing.stdout.split('\0')) {
-        if (!rel) continue;
-        const abs = path.join(project.root, rel);
-        if (locals.some(l => l.file === abs)) continue;
-        if (startsWithMarker(abs)) problems.push(`${rel} is marked ${LOCAL_MARKER} but is not ignored by git`);
-      }
-    }
+    problems.push(...scanForMarkedFiles(project.root, new Set(locals.map(l => l.file))));
   } else if (project.root) {
     notes.push('not a git repository: ignore checks skipped');
   }
