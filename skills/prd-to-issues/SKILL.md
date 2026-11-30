@@ -63,7 +63,7 @@ Iterate until the user approves the breakdown.
 
 ### 5. Write the slice files
 
-- Standalone: with `docs: none`, show each slice in the conversation instead of writing files. Otherwise create `slices/S<n>-<name>/slice.md` per approved slice, numbered in dependency order: a `# S<n> <title>` line (the issue's title), then the body template below.
+- Standalone: run `~/.config/devkit/bin/devkit-config docs` first, wherever the PRD lives. With `none`, show each slice in the conversation instead of writing files. Otherwise create `slices/S<n>-<name>/slice.md` per approved slice, numbered in dependency order: a `# S<n> <title>` line (the issue's title), then the body template below.
 - From a plan: the files exist. Check each against the template; report a missing part, and never invent one. When `prd.md` now has a `Published:` line, put that link under *Parent PRD*.
 
 <issue-template>

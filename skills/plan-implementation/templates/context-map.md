@@ -1,6 +1,6 @@
 # Context map template
 
-A map's **first two lines** are exactly in this shape. Line 1 is the `devkit:local` marker alone: `devkit-config --doctor` reads only a file's start, so the marker stays short however many repos the map covers, and the doctor reports a map that git would commit. Line 2 stamps one `repo@sha` per repo the map covers; resume compares it with each repo's `HEAD`. This template file itself starts with a heading, so it is not mistaken for a map.
+A map's **first two lines** are exactly in this shape. Line 1 is the `devkit:local` marker alone: `devkit-config --doctor` reads only a file's start, so the marker stays short however many repos the map covers, and the doctor reports a map that git would commit. Line 2 stamps one `repo@sha` per repo the map covers; resume compares it with each repo's `HEAD`. A repo with no commit yet is stamped `<repo>@none` and gets no excerpts; resume regenerates the map once it has one. This template file itself starts with a heading, so it is not mistaken for a map.
 
 ```markdown
 <!-- devkit:local — never commit -->

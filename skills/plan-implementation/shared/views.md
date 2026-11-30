@@ -17,9 +17,9 @@ Run `~/.config/devkit/bin/devkit-config tracking` at each point below:
 
 | When | What |
 |---|---|
-| start card approved | per plan: create the plan's item, linking to README.md; per slice: nothing yet |
-| a slice is drafted (or S1 written on direct entry) | per slice: add its item, linking to its `slice.md`; per plan: nothing |
-| each checkpoint and close | per slice: update each changed slice's item from the roadmap's *Status* column (creating a missing one) and put its link in that row's *Tracker* cell; per plan: update the plan's item, linked in README §0.1 *Views* |
+| start card approved | per plan: create the plan's item, linking to README.md, and put its link in README §0.1 *Views*; per slice: nothing yet |
+| a slice is drafted (or S1 written on direct entry) | per slice: add its item, linking to its `slice.md`, and put its link in the row's *Tracker* cell; per plan: nothing |
+| each checkpoint and close | per slice: update each changed slice's item from the roadmap's *Status* column (creating a missing one) and put its link in that row's *Tracker* cell; per plan: update the plan's item (creating a missing one), linked in README §0.1 *Views* |
 
 The config decides per plan or per slice; the planners' tracking steps only run the hook and follow this table.
 

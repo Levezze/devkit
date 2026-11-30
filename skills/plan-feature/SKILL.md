@@ -68,7 +68,7 @@ Each runs `devkit-config publish`. With the default, nothing leaves the folder.
 
 ## 6. Tracking
 
-Run `~/.config/devkit/bin/devkit-config tracking` and follow [`../plan-implementation/shared/views.md`](../plan-implementation/shared/views.md), which sets per-plan or per-slice items.
+Run `~/.config/devkit/bin/devkit-config tracking` and follow [`../plan-implementation/shared/views.md`](../plan-implementation/shared/views.md), which sets per-plan or per-slice items: run its *a slice is drafted* row for each slice.
 
 ## 7. Close
 
