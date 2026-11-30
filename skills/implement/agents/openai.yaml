@@ -1,0 +1,4 @@
+interface:
+  display_name: "Implement"
+  short_description: "Build a designed slice of a plan, or a tiny fix with no plan, up to an open PR: load the slice contract (design doc, US-n, D-n, walkthrough), hand the coding to /tdd or /delegate-build, record blocker questions, and with --afk hand off to /afk-merge."
+  default_prompt: "Use the /implement skill: Build a designed slice of a plan, or a tiny fix with no plan, up to an open PR: load the slice contract (design doc, US-n, D-n, walkthrough), hand the coding to /tdd or /delegate-build, record blocker questions, and with --afk hand off to /afk-merge."

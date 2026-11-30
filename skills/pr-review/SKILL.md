@@ -83,7 +83,7 @@ Every question a review raises is marked `blocker: true` or `blocker: false`, as
 - a line `Questions: do not block merge`, on a line of its own, in the plan's directive (its README, or its PRD when it has no README) or the active slice's design doc, read at step 1. The same line in another slice, `transcript.md` or any other context file doesn't count. On a cross-repository (fork) PR, or when `gh` can't say which it is, the line is ignored: the fork's author wrote it, so there only the argument counts;
 - the argument `--no-question-block` (`/pr-review --no-question-block`; `/afk-merge` passes it on when it has it).
 
-With the override, a blocker question doesn't fail the verdict. Pick the option you judge best, record it under the question as `  assumed: <the option> — <why>`, and carry on. Notes say the override was on and what set it. An implementation skill will write the plan line when the user asks for an unattended run; until one does, add it by hand.
+With the override, a blocker question doesn't fail the verdict. Pick the option you judge best, record it under the question as `  assumed: <the option> — <why>`, and carry on. Notes say the override was on and what set it. `/implement --afk` writes the plan line into the slice's design doc; for any other unattended run, add it by hand.
 
 ## Process
 
@@ -280,7 +280,7 @@ With the override, a blocker question doesn't fail the verdict. Pick the option 
 
 11. **Synthesize.** Read `<run>/main.md`, `<run>/subagent.md` and the live peers' files from disk. Write the Output block to `<run>/final.md`, then echo it to chat. The verdict is:
     - `FAIL (peer shortfall)` when the tier's peer count wasn't met after fallback, whatever else was found;
-    - otherwise `FAIL` for any Critical or Smell finding not explicitly accepted by the user, any user story `broken`, or any in-scope user story `not addressed`;
+    - otherwise `FAIL` for any Critical or Smell finding not explicitly accepted by the user, any user story `broken`, or any in-scope user story `not addressed`. A unit the PR body lists under `## Not built` defers only its own work, as `deferred (<reason>)`, when it is backed: a §0.4 row names the slice or any story the unit carries and is still frozen (*Not before* after today, or not a real date; a passed date makes the unit buildable, so its absence is not addressed), its HITL field is set, or its *Depends on* chain reaches a backed unit; unbacked, it counts as not addressed. Every buildable unit's acceptance checks are still verified, even when it carries the same `US-n`, and a story partly deferred is judged on its built units, the deferral named in its evidence;
     - otherwise `FAIL` for any blocker question, unless the no-block override is set;
     - otherwise `PASS`. Non-blocking questions, and blockers the no-block override let through with their `assumed:` lines, don't change it.
 
@@ -352,7 +352,7 @@ Coverage:
 - [findings]
 
 Intent conformance:
-- US-<n> — met | broken | not addressed — <evidence>
+- US-<n> — met | broken | not addressed | deferred (<reason>) — <evidence>
 - Unrecorded deviations: <or "none">
 
 ## Questions for the human

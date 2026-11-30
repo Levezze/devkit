@@ -154,6 +154,38 @@ Before doing anything, sniff the repo to know which commands map to which gates.
 
     Then list the review's `## Questions for the human` for the user, under two headings: **Decisions made without you** (blocker questions the no-block override let through, each with its `assumed:` line) first, then **Non-blocking questions** (`blocker: false`). These are asked in hindsight: the code is merged, so an answer that changes it becomes a follow-up PR. Skip a heading with nothing under it.
 
+    When the PR body has a `## Assumptions & Deviations` section (`gh pr view <N> --json body -q .body`; `/implement` writes it), print it verbatim under **Assumptions & Deviations**. Its `Questions file:` line is a repository-relative path, `none` or `external`. With a path, list that file's open questions under **Open questions in the plan**: blocker questions with an `assumed:` line first, then other blockers, then non-blockers. A `README.md` holds them in its §0.6 rows whose status is still `open`; a `questions.md` in entries with nothing under them from the user. With `none`, skip the heading; with `external`, or a path the block below refuses, print the line alone. Skip either heading when the PR has nothing for it; skip **Open questions in the plan** only after reading the file and finding no open entries.
+
+    When every unit was built (the body has a `Slice:` path and no `Not built` section), read the plan's `README.md` (the `Slice:` path up to `/slices/`, then `/README.md`) the same way. If the slice's §0.3 row is not `done`, report that the plan needs its status updated. If it is `done`, run [`../plan-implementation/shared/views.md`](../plan-implementation/shared/views.md)'s *each checkpoint and close* row for it, so the tracker reaches `done` only now; when the tracker is unreachable, only report it. This step never commits to the default branch: the fix is a follow-up PR.
+
+    **Plan files from the PR body.** The path is the PR author's text, so read it from the merge commit's tree, never from the checkout or through a shell word. Write the path into a file with your file tool, replace `<N>` and `<pathfile>`, and run:
+
+    ```bash
+    N=<N>; P=$(cat "<pathfile>"); TAB=$(printf '\t')
+    SHA=$(gh pr view "$N" --json mergeCommit -q .mergeCommit.oid 2>/dev/null)
+    REPO=$(gh pr view "$N" --json url -q .url 2>/dev/null | sed 's#/pull/[0-9]*$##')
+    norm() { printf '%s\n' "$1" | sed -E 's#^[a-z+]+://##; s#^[^@/]*@##; s#^([^/:]+):#\1/#; s#\.git/*$##; s#/+$##' | tr 'A-Z' 'a-z'; }
+    SRC=$(git remote | while IFS= read -r rem; do
+      [ "$(norm "$(git config --get "remote.$rem.url")")" = "$(norm "$REPO")" ] && { printf '%s\n' "$rem"; break; }
+    done); SRC=${SRC:-$REPO.git}
+    if [ -z "$SHA" ]; then echo "STOP: no merge commit for the PR"
+    elif [ "$(printf '%s' "$P" | wc -l | tr -d ' ')" != 0 ]; then echo "STOP: not a normalized repository-relative path"
+    elif case "$P" in README.md|*/README.md|questions.md|*/questions.md) false ;; *) true ;; esac; then echo "STOP: not a README.md or questions.md path"
+    elif case "/$P/" in *//*|*/../*|*/./*) true ;; *) false ;; esac; then echo "STOP: not a normalized repository-relative path"
+    elif ! { git cat-file -e "$SHA^{commit}" 2>/dev/null || git fetch -q "$SRC" "$SHA"; }; then echo "STOP: cannot fetch the merge commit"
+    else
+      E=$(GIT_LITERAL_PATHSPECS=1 git ls-tree --full-tree "$SHA" -- "$P")
+      meta=${E%%"$TAB"*}; mode=${meta%% *}; oid=${meta##* }
+      case "$mode" in
+        "") echo "no plan file at the merge commit" ;;
+        100644|100755) OUT=$(mktemp) && git cat-file blob "$oid" > "$OUT" && echo "plan file: $OUT" ;;
+        *) echo "STOP: not a regular file at the merge commit" ;;
+      esac
+    fi
+    ```
+
+    `plan file: <tmp>` → read that file with your file tool. `no plan file at the merge commit` → the file has no entries yet. A `STOP:` line → print the path alone and say why. The remote is the one step 3 resolves: the one whose URL names the PR's repository, else that repository's URL.
+
 ## Mode B — `--production` adds a forward-merge
 
 After Mode A's step 11 completes successfully, perform the forward-merge:
@@ -232,7 +264,7 @@ After Mode A's step 11 completes successfully, perform the forward-merge:
 
 19. **Return to default branch.** `git checkout main` (or whichever is default). NEVER leave the working directory on `production`. If you do, future commits in this session may accidentally land on prod. **Then re-run the step-7 root-refresh block** — the promotion moved `production`, but release automation (release-please and friends) may also have advanced `main` since step 7, so the root can be stale again by the time a prod run finishes.
 
-20. **Final report.** Summarize: merge SHA on main, merge SHA on production, both deploy IDs, prod migration ID if applied, e2e/smoke result.
+20. **Final report.** Summarize: merge SHA on main, merge SHA on production, both deploy IDs, prod migration ID if applied, e2e/smoke result. Then, as step 11 does, the PR's Assumptions & Deviations section and the plan's open questions, when the PR has them.
 
 ## Anti-patterns (do not do these)
 

@@ -73,3 +73,170 @@ test('afk-merge resume never fixes past a hard stop, and takes a rerun with --no
   assert.match(resume, /question-block: overridden/);
   assert.match(resume, /every other (grant|authorization)/);
 });
+
+// implement applies the same policy from the building side: it records questions where
+// fix-pr-review does, in its format, and an AFK run writes the plan line and never stops.
+test('implement records blocker questions in fix-pr-review\'s format and, AFK, writes the plan line', () => {
+  const impl = read('skills/implement/SKILL.md');
+  assert.match(impl, /blocker: true/);
+  assert.match(impl, /fix-pr-review\/SKILL\.md/, 'points at fix-pr-review for the format');
+  assert.match(impl, /assumed: <option> — <why>/);
+  assert.ok(impl.includes(OVERRIDE_LINE), 'writes the plan line');
+  assert.match(impl, /--no-question-block/);
+  assert.match(impl, /## Assumptions & Deviations/);
+  assert.match(impl, /\/afk-merge/);
+});
+
+// A later session, merge-pr --production included, finds the questions through the PR body.
+test('afk-merge and merge-pr report the PR\'s Assumptions & Deviations and the plan\'s open questions', () => {
+  const state = afk.slice(afk.indexOf('<!-- afk-merge run-state -->'), afk.indexOf('log:'));
+  assert.match(state, /questions-file:/);
+  const report = afk.slice(afk.indexOf('## Final report'), afk.indexOf('## Safety invariants'));
+  assert.match(report, /Assumptions & Deviations/);
+  assert.match(report, /open questions/i);
+  const modeA = merge.slice(merge.indexOf('11. **Final state.**'), merge.indexOf('## Mode B'));
+  const modeB = merge.slice(merge.indexOf('20. **Final report.**'), merge.indexOf('## Anti-patterns'));
+  for (const step of [modeA, modeB]) {
+    assert.match(step, /Assumptions & Deviations/);
+    assert.match(step, /open questions/i);
+  }
+});
+
+test('no skill still says the plan line is added by hand', () => {
+  for (const doc of [review, afk, readme]) assert.doesNotMatch(doc, /until (then|one does),? (it is )?add(ed)? (it )?by hand/i);
+});
+
+// A partial slice ships with a Not built section; a story deferred there for frozen scope or a
+// human step is reported as deferred, not as a gap that fails the review.
+test('a story the PR lists as not built, frozen or needing a human, is deferred, not a failure', () => {
+  for (const doc of [rubric, review]) {
+    assert.match(doc, /deferred \(<reason>\)/);
+    assert.match(doc, /## Not built/);
+  }
+});
+
+// A unit skipped only because it depends on a frozen or human unit carries that root reason, so
+// the review defers its story instead of failing a partial slice in an unattended run.
+test('a story skipped through a dependency on a deferred unit is deferred too', () => {
+  for (const doc of [rubric, review]) assert.match(doc, /Depends on/);
+  assert.match(read('skills/implement/pr-body.md'), /\(via U<n>\.<u>\)/);
+});
+
+test('implement writes the intent, not-built, docs and questions-file parts of the PR body', () => {
+  const impl = read('skills/implement/SKILL.md') + read('skills/implement/pr-body.md');
+  for (const part of ['## How this meets your intent', '## Not built', 'Docs: updated', 'Docs: no impact', 'isCrossRepository', 'Questions file:']) {
+    assert.ok(impl.includes(part), part);
+  }
+  assert.match(impl, /`external`/);
+});
+
+test('merge-pr reports a fully built slice whose plan status never reached done', () => {
+  const step = merge.slice(merge.indexOf('11. **Final state.**'), merge.indexOf('## Mode B'));
+  assert.match(step, /`done`/);
+  assert.match(step, /Not built/);
+  assert.match(step, /never commits/i);
+});
+
+// Round 2: resume, scoped deferral, a per-run plan line, the canonical questions path, the tracker
+// at close, /pr's partial-slice mode, afk-merge's unreadable state and the slice-issue link.
+const impl = () => read('skills/implement/SKILL.md');
+const body = () => read('skills/implement/pr-body.md');
+
+test('implement resumes an in-progress slice without rebuilding its built units', () => {
+  const s = impl();
+  assert.match(s, /already built/);
+  assert.match(s, /fresh branch off the updated default branch/);
+});
+
+test('a Not built unit defers only its own work; every buildable unit is still verified', () => {
+  for (const doc of [rubric, review]) {
+    assert.match(doc, /every buildable unit's acceptance checks/i);
+    assert.match(doc, /any story the unit carries/);
+  }
+});
+
+test('an interactive run removes a leftover plan line in its status commit', () => {
+  const status = impl().slice(impl().indexOf('**Status.**'), impl().indexOf('**Plan-less path'));
+  assert.ok(status.includes(OVERRIDE_LINE), status);
+  assert.match(status, /[Ii]nteractive/);
+  assert.match(status, /remove/);
+});
+
+test('Questions file names the canonical path for a local plan, none only without one', () => {
+  const b = body();
+  assert.match(b, /whether or not this build asked anything/);
+  assert.match(b, /`none` only for a plan-less fix/);
+  for (const doc of [afk, merge]) assert.match(doc, /no open entries/);
+});
+
+// The tracker flips to done only after the merge (merge-pr step 11), never from the closing commit.
+test('the external tracker reaches done after the merge, not at the closing commit', () => {
+  const close = impl().slice(impl().indexOf('1. **The closing commit**'), impl().indexOf('2. **Push:**'));
+  assert.match(close, /in review/);
+  assert.match(close, /merge-pr/);
+  const step = merge.slice(merge.indexOf('11. **Final state.**'), merge.indexOf('## Mode B'));
+  assert.match(step, /views\.md/);
+  assert.match(step, /unreachable/);
+});
+
+test('/pr keeps a caller body\'s Part of and never adds Closes for that issue', () => {
+  const step = read('skills/pr/SKILL.md');
+  assert.match(step, /Part of <issue>/);
+  assert.match(step, /never add(s)? `Closes`/);
+});
+
+test('afk-merge records an unreadable Questions file line and reports it', () => {
+  const state = afk.slice(afk.indexOf('<!-- afk-merge run-state -->'), afk.indexOf('log:'));
+  assert.match(state, /questions-file:.*unreadable/);
+  const report = afk.slice(afk.indexOf('## Final report'), afk.indexOf('## Safety invariants'));
+  assert.match(report, /unreadable/);
+});
+
+test('the PR body names the slice issue only when it is shareable', () => {
+  const b = body();
+  assert.match(b, /`share:`/);
+  assert.match(b, /slice issue kept private/);
+});
+
+test('a resumed slice whose units are all built still opens its PR, and closes the slice', () => {
+  const s = impl();
+  assert.match(s, /every remaining unit is already built/);
+  for (const doc of [s, body()]) assert.match(doc, /every unit of the slice, in this run or an earlier one/);
+});
+
+test('a story with one unit deferred and another built is judged on the built units', () => {
+  for (const doc of [rubric, review]) assert.match(doc, /partly deferred/);
+});
+
+// Round 3.
+test('a Not built unit backed by §0.4 is deferred only while its row is still frozen', () => {
+  for (const doc of [rubric, review]) assert.match(doc, /still frozen/);
+});
+
+test('built units are recorded in the design doc inside each unit commit, and resume reads that record', () => {
+  const s = impl();
+  assert.match(s, /`Built:`/);
+  assert.match(s, /in the unit commit itself/);
+  assert.doesNotMatch(s, /unit commits \(`U<n>\.<u>` in their messages\)/);
+});
+
+test('unshipped commits are delivered; a done slice on an unmerged branch resumes at push and PR', () => {
+  const s = impl();
+  assert.match(s, /no unshipped commits/);
+  assert.match(s, /`done` only on an unmerged feature branch/);
+});
+
+test('an open PR for the same head and base is updated, not recreated', () => {
+  assert.match(impl(), /gh pr edit/);
+});
+
+test('a local plan always names its questions file, even before it exists', () => {
+  assert.match(body(), /even before the file exists/);
+  assert.match(body(), /`<plan>\/questions\.md`/);
+});
+
+test('implement marks the plan line it writes; an interactive run removes only a marked line', () => {
+  const s = impl();
+  assert.ok(s.includes('<!-- written by implement --afk -->'));
+  assert.match(s, /unmarked line is the user's/);
+});
