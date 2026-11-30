@@ -53,7 +53,7 @@ The review is done when every rule has been applied to every touched file and ev
 - **Intent section.** A PR body with a `Questions file:` line was written by `/implement`, and must carry `## How this meets your intent`: one line per `US-n` the slice carries and per `D-n` the change touches (plan-less: per thing the user asked for). The section missing, a story or decision it skips, or a line the diff or the plan contradicts is a finding.
 - **Docs drift.** The diff changes behaviour (a command, flag, default, file, output or skill step) that README, `docs/`, a skill's text, `CLAUDE.md` or `AGENTS.md` describes, the diff leaves that text stale, and the PR body's `Docs:` line doesn't cover it. Cite the stale line. Judge in proportion: a tiny fix with `Docs: no impact` (or similar wording) and a plausible reason passes.
 
-Both are Smells (fix or justify). Record the outcome in the Intent conformance block's `Intent section:` and `Docs:` lines.
+The intent-section and docs-drift findings are Smells (fix or justify). Record the outcome in the Intent conformance block's `Intent section:` and `Docs:` lines.
 
 ### Patch smell
 A test was modified alongside the code it covers.
