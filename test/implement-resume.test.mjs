@@ -27,12 +27,12 @@ const DESIGN = 'docs/plans/acme/slices/S1-login/design.md';
 
 const design = (built) => `# S1 login — Design\n\nTier: standard\n\n## §3.1.8 Tests\n\nBuilt: U9.9 is quoted here, not a record.\n\n## §3.1.9 Units\n\n| Unit | Goal | Stories | Depends on | Tier | HITL/AFK |\n|---|---|---|---|---|---|\n| U1.1 | form | US-1 | — | standard | AFK |\n| U1.2 | session | US-1 | U1.1 | standard | AFK |\n| U1.3 | partner SSO | US-2 | U1.2 | standard | AFK |\n${built === undefined ? '' : `\nBuilt: ${built}\n`}\n## §3.1.10 PRD and slice delta\n\nnone\n`;
 
-// A repository with an origin whose default branch is main, and a stub gh that answers
-// `gh pr list` from a file.
+// A repository with an origin (owner `acme`) whose default branch is main, and a stub gh that
+// answers `gh pr list` from a file of tab-separated number, head owner, head branch and base.
 function fixture() {
   const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'implement-resume-')));
   dirs.push(d);
-  const bare = path.join(d, 'origin.git');
+  const bare = path.join(d, 'acme', 'web.git');
   const r = path.join(d, 'r');
   git(d, 'init', '-q', '--bare', '-b', 'main', bare);
   git(d, 'clone', '-q', bare, r);
@@ -47,9 +47,13 @@ function fixture() {
   return { d, r, env: { ...baseEnv, PATH: `${bin}:${process.env.PATH}` } };
 }
 
-function state(sh, { d, r, env }, skipped = '') {
+// The block's inputs go in a file, one per line: the design doc's path, the skipped units, and
+// the units this run built that the design doc doesn't record.
+function state(sh, { d, r, env }, skipped = '', { design = DESIGN, runBuilt = '' } = {}) {
+  const args = path.join(d, 'args');
+  fs.writeFileSync(args, `${design}\n${skipped}\n${runBuilt}\n`);
   const script = path.join(d, 'state.sh');
-  fs.writeFileSync(script, block.replaceAll('<design.md>', DESIGN).replaceAll('<skipped units>', skipped));
+  fs.writeFileSync(script, block.replaceAll('<args>', args));
   const res = spawnSync(sh, [script], { cwd: r, env, encoding: 'utf8' });
   const out = `${res.stdout}${res.stderr}`;
   const line = (k) => (out.match(new RegExp(`^${k}: (.*)$`, 'm')) || [])[1];
@@ -98,10 +102,10 @@ for (const sh of shells) {
     assert.equal(s.line('slice'), 'partial', s.out);
 
     // The partial PR is open: the run updates it instead of opening another.
-    fs.writeFileSync(path.join(fx.d, 'gh.prs'), '7\n');
+    fs.writeFileSync(path.join(fx.d, 'gh.prs'), '7\tacme\tfeat/S1-login\tmain\n');
     s = state(sh, fx, 'U1.3');
     assert.equal(s.line('open PR'), '#7', s.out);
-    assert.match(fs.readFileSync(path.join(fx.d, 'gh.args'), 'utf8'), /--head feat\/S1-login --base main --state open/);
+    assert.match(fs.readFileSync(path.join(fx.d, 'gh.args'), 'utf8'), /--head feat\/S1-login --base main --state open --json number,headRepositoryOwner,headRefName,baseRefName/);
     fs.rmSync(path.join(fx.d, 'gh.prs'));
 
     // The partial PR merges. A fresh branch off the updated default branch reads the Built: line
@@ -177,9 +181,112 @@ for (const sh of shells) {
     fx = fixture();
     git(fx.r, 'checkout', '-qb', 'feat/S1-login');
     git(fx.r, 'remote', 'set-head', 'origin', '-d');
+    git(fx.r, 'remote', 'set-url', 'origin', path.join(fx.d, 'missing.git'));
     const out = state(sh, fx).out;
     assert.match(out, /^STOP: .*default branch/m, out);
     assert.doesNotMatch(out, /^next:/m, out);
+
+    fx = fixture();
+    git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+    fs.mkdirSync(path.join(fx.d, 'elsewhere'));
+    fs.renameSync(path.join(fx.r, DESIGN), path.join(fx.d, 'elsewhere', 'design.md'));
+    fs.symlinkSync(path.join(fx.d, 'elsewhere', 'design.md'), path.join(fx.r, DESIGN));
+    assert.match(state(sh, fx).out, /^STOP: .*not a regular file/m);
+  });
+
+  test(`${sh}: with origin/HEAD unset it asks the remote for the default branch`, () => {
+    const fx = fixture();
+    git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+    git(fx.r, 'remote', 'set-head', 'origin', '-d');
+    build(fx.r, 'U1.1', 'U1.1');
+    const s = state(sh, fx);
+    assert.equal(s.line('unshipped'), '1', s.out);
+    assert.equal(s.line('next'), 'build U1.2', s.out);
+  });
+
+  test(`${sh}: refs are read in full, so a same-named tag or origin/<default> branch changes nothing`, () => {
+    const fx = fixture();
+    git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+    git(fx.r, 'branch', 'origin/main', 'refs/remotes/origin/main');
+    git(fx.r, 'tag', 'feat/S1-login');
+    build(fx.r, 'U1.1', 'U1.1');
+    const s = state(sh, fx);
+    assert.equal(s.line('unshipped'), '1', s.out);
+    assert.match(fs.readFileSync(path.join(fx.d, 'gh.args'), 'utf8'), /--head feat\/S1-login --base main /);
+  });
+
+  test(`${sh}: the design path and skip list are data, even with a quote or a command in them`, () => {
+    const fx = fixture();
+    git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+    for (const dir of ["docs/it's here", 'docs/$(touch PWNED)']) {
+      const design = `${dir}/design.md`;
+      fs.mkdirSync(path.join(fx.r, dir), { recursive: true });
+      fs.copyFileSync(path.join(fx.r, DESIGN), path.join(fx.r, design));
+      const s = state(sh, fx, "U1.3 ' $(touch PWNED)", { design });
+      assert.equal(s.line('units'), 'U1.1 U1.2 U1.3', s.out);
+      assert.equal(s.line('skipped'), 'U1.3', s.out);
+    }
+    assert.ok(!fs.existsSync(path.join(fx.r, 'PWNED')) && !fs.existsSync(path.join(fx.d, 'PWNED')));
+  });
+
+  test(`${sh}: next is the first unit whose dependencies are all built, not the first in the table`, () => {
+    const fx = fixture();
+    git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+    const reordered = design().replace('| U1.1 | form | US-1 | — |', '| U1.1 | form | US-1 | U1.3 |').replace('| U1.2 | session | US-1 | U1.1 |', '| U1.2 | session | US-1 | — |');
+    fs.writeFileSync(path.join(fx.r, DESIGN), reordered);
+    let s = state(sh, fx);
+    assert.equal(s.line('to build'), 'U1.1 U1.2 U1.3', s.out);
+    assert.equal(s.line('next'), 'build U1.2', s.out);
+
+    // Every unit left waits on a skipped one: nothing can be built, and it says why.
+    s = state(sh, fx, 'U1.2');
+    assert.match(s.line('next') || '', /^stop: no unit is ready: U1\.1 waits on U1\.3; U1\.3 waits on U1\.2$/, s.out);
+  });
+
+  test(`${sh}: a hosted plan's run-local Built record counts toward built and complete`, () => {
+    const fx = fixture();
+    git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+    const tmp = path.join(fx.d, 'hosted');
+    fs.mkdirSync(tmp);
+    fs.writeFileSync(path.join(tmp, 'design.md'), design('U1.1'));
+    let s = state(sh, fx, '', { design: path.join(tmp, 'design.md'), runBuilt: 'U1.2' });
+    assert.equal(s.line('built'), 'U1.1 U1.2', s.out);
+    assert.equal(s.line('next'), 'build U1.3', s.out);
+    s = state(sh, fx, '', { design: path.join(tmp, 'design.md'), runBuilt: 'U1.2, U1.3, U7.7' });
+    assert.equal(s.line('slice'), 'complete', s.out);
+    assert.match(s.out, /^unknown built unit: U7\.7$/m, s.out);
+  });
+
+  test(`${sh}: a failed fetch warns and still reports from the last fetched state`, () => {
+    const fx = fixture();
+    git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+    git(fx.r, 'remote', 'set-url', 'origin', path.join(fx.d, 'missing.git'));
+    const s = state(sh, fx);
+    assert.match(s.out, /^warning: fetch failed/m, s.out);
+    assert.equal(s.line('next'), 'build U1.1', s.out);
+  });
+
+  test(`${sh}: a detached HEAD leaves the open PR unknown`, () => {
+    const fx = fixture();
+    git(fx.r, 'checkout', '-q', '--detach');
+    const s = state(sh, fx);
+    assert.equal(s.line('open PR'), 'unknown', s.out);
+    assert.equal(s.line('next'), 'build U1.1', s.out);
+  });
+
+  test(`${sh}: an open PR counts only when its head owner, branch and base all match`, () => {
+    const fx = fixture();
+    git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+    fs.writeFileSync(path.join(fx.d, 'gh.prs'), '5\tsomeone-else\tfeat/S1-login\tmain\n6\tacme\tfeat/S1-login\tdevelop\n');
+    let s = state(sh, fx);
+    assert.equal(s.line('open PR'), 'none', s.out);
+    fs.writeFileSync(path.join(fx.d, 'gh.prs'), '5\tsomeone-else\tfeat/S1-login\tmain\n8\tAcme\tfeat/S1-login\tmain\n');
+    s = state(sh, fx);
+    assert.equal(s.line('open PR'), '#8', s.out);
+    fs.writeFileSync(path.join(fx.d, 'gh.prs'), '8\tacme\tfeat/S1-login\tmain\n9\tacme\tfeat/S1-login\tmain\n');
+    s = state(sh, fx);
+    assert.match(s.out, /^STOP: .*more than one open PR.*#8 #9/m, s.out);
+    assert.doesNotMatch(s.out, /^next:/m, s.out);
   });
 
   test(`${sh}: gh failing leaves the open PR unknown, and the rest of the state stands`, () => {
