@@ -42,7 +42,6 @@ export const packages = {
     files: [
       { src: 'claude/CLAUDE.md', dest: '~/CLAUDE.md', name: 'Claude CLAUDE.md', mode: 'link', environments: ['claude'] },
       { src: 'claude/settings.json', dest: '~/.claude/settings.json', name: 'Claude settings.json', environments: ['claude'] },
-      { src: 'claude/settings.local.json', dest: '~/.claude/settings.local.json', name: 'Claude settings.local.json', environments: ['claude'] },
       { src: 'claude/mcp.json', dest: '~/.mcp.json', name: 'Claude mcp.json', environments: ['claude'] },
       { src: 'claude/CLAUDE.md', dest: '~/.codex/AGENTS.md', name: 'Codex AGENTS.md', mode: 'link', environments: ['codex'] },
       { src: 'claude/CLAUDE.md', dest: '~/.cursor/AGENTS.md', name: 'Cursor AGENTS.md', mode: 'link', environments: ['cursor'] },
