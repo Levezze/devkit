@@ -4,6 +4,10 @@ import { fileURLToPath } from 'url';
 import chalk from 'chalk';
 import { syncSkillMetadata } from './skill-sync.js';
 import { ask } from './prompt.js';
+import { OLD_INSTRUCTION_LINKS, missingRoutingSkills, getFilesForPackages } from './packages.js';
+import {
+  applySectionToFile, removeSectionFromFile, inspectSection, upsertSection, isLegacyDevkitLink, repoUrlFor,
+} from './managed-section.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -147,9 +151,10 @@ async function resolveApiKeys(files) {
   const envVars = loadEnv();
   // Without a terminal an existing destination is always kept, so only a file about to be
   // copied fresh can carry a placeholder, and only those count.
+  const copied = files.filter(file => file.mode !== 'section');
   const writable = process.stdin.isTTY === true
-    ? files
-    : files.filter(file => file.mode !== 'link' && !fileExists(expandPath(file.dest)));
+    ? copied
+    : copied.filter(file => file.mode !== 'link' && !fileExists(expandPath(file.dest)));
   const needed = findPlaceholders(writable);
   let changed = false;
 
@@ -349,8 +354,187 @@ async function linkFile(file) {
   }
 }
 
+// ── managed sections ─────────────────────────────────────────────────────────
+
+const MIGRATION_POINTER = 'see "Migrating from the instruction symlinks" in devkit\'s README';
+
+function sectionBody(file) {
+  return fs.readFileSync(path.join(ROOT_DIR, file.src), 'utf-8');
+}
+
+// A symlinked instruction file is written through only on a yes; with no terminal it is skipped.
+function confirmSymlink(id) {
+  return (link, real) => ask({
+    type: 'confirm',
+    message: `${link} resolves through a symlink to ${real}, which may sit inside a git repo. Change the devkit ${id} section in ${real}?`,
+    default: false,
+  }, false, `skip ${link}`);
+}
+
+function printSkippedSymlink(result, file, block) {
+  if (!result.resolved) {
+    console.log(chalk.yellow(`  ○ Skipped ${result.path}: ${result.message}. Fix or remove the link, then re-run.`));
+    return;
+  }
+  console.log(chalk.yellow(`  ○ Skipped ${result.path}: it resolves through a symlink to ${result.resolved}, which may sit inside a git repo.`));
+  if (!block) return;
+  // Pasting a second block next to an older one would leave duplicate markers the next run refuses.
+  const id = file.section;
+  console.log(chalk.gray(`    To ${result.existing ? 'update' : 'add'} the ${id} section, re-run node install.js in a terminal and answer yes,`));
+  console.log(chalk.gray(result.existing
+    ? `    or replace the lines from devkit:begin ${id} through devkit:end ${id} in ${result.resolved} with this block:`
+    : `    or paste this block at the end of ${result.resolved}:`));
+  console.log('');
+  console.log(block);
+  console.log('');
+}
+
+function printLegacyLink(dest) {
+  console.log(chalk.yellow(`  ! ${dest} is a symlink to devkit's claude/CLAUDE.md from an older install. Left in place;`));
+  console.log(chalk.yellow(`    it carries no workflow section until you migrate: ${MIGRATION_POINTER}.`));
+}
+
+// The workflow section is written only where the skills it routes to are in place: linked from
+// devkit at their destinations once this run's links are done, whether this run or an earlier one
+// made them. A kept conflicting file or a failed link does not count.
+async function installSection(file, url, legacyReported) {
+  const dest = expandPath(file.dest);
+  if (file.section === 'workflow') {
+    const missing = missingRoutingSkills(getFilesForPackages(['skills'], file.environments), file, isLinkedFromDevkit);
+    if (missing.length) {
+      const names = missing.map(src => src.startsWith('skills/') ? `/${src.slice(7)}` : path.basename(src)).join(', ');
+      console.log(chalk.gray(`  ○ Skipped the devkit workflow section in ${dest}: it routes to ${names}, which are not linked from devkit. They come with the Skills package; install it, or replace whatever sits at their place, to add the section.`));
+      return { success: true, skipped: true, file };
+    }
+  }
+  let body;
+  try {
+    body = sectionBody(file);
+  } catch {
+    console.log(chalk.red(`  ✗ Source not found: ${file.src}`));
+    return { success: false, skipped: false, file };
+  }
+  const result = await applySectionToFile(dest, { id: file.section, body, url, confirmSymlink: confirmSymlink(file.section) });
+  switch (result.status) {
+    case 'created':
+      console.log(chalk.green(`  ✓ Created ${result.path} with the devkit ${file.section} section`));
+      return { success: true, skipped: false, file };
+    case 'updated':
+      console.log(chalk.green(`  ✓ Wrote the devkit ${file.section} section in ${result.path}`));
+      return { success: true, skipped: false, file };
+    case 'unchanged':
+      return { success: true, skipped: true, file };
+    case 'skipped-symlink':
+      printSkippedSymlink(result, file, upsertSection('', file.section, body, url).trimEnd());
+      return { success: true, skipped: true, file };
+    case 'legacy-link':
+      // Reported once per path, though the workflow and personal sections both reach it.
+      if (!legacyReported.has(result.path)) printLegacyLink(result.path);
+      legacyReported.add(result.path);
+      return { success: true, skipped: true, file };
+    default:
+      console.log(chalk.red(`  ✗ ${file.name}: ${result.message}`));
+      if (result.manual) {
+        // Pasting a second block next to an older one would leave duplicate markers.
+        console.log(chalk.gray(`    Replace its devkit:begin ${file.section} … devkit:end ${file.section} lines with this block, or paste it at the end when it has none:`));
+        console.log('');
+        console.log(upsertSection('', file.section, body, url).trimEnd());
+        console.log('');
+      }
+      return { success: false, skipped: false, file };
+  }
+}
+
+// Old devkit links at every instruction path of the installed environments, current and retired,
+// that installSection has not already reported: a Minimal install, or a section skipped for want
+// of its skills, writes no section but still says the link is there.
+function reportOldLinks(environments, legacyReported) {
+  for (const old of OLD_INSTRUCTION_LINKS) {
+    if (!old.environments.some(env => environments.has(env))) continue;
+    const dest = expandPath(old.dest);
+    if (legacyReported.has(dest) || !isLegacyDevkitLink(dest)) continue;
+    printLegacyLink(dest);
+    legacyReported.add(dest);
+  }
+}
+
+function uniqueSections(files) {
+  const seen = new Set();
+  return files.filter(file => {
+    const key = `${file.dest}\0${file.section}`;
+    if (file.mode !== 'section' || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+// The sections uninstall would remove, read without writing or asking anything, each file's in
+// reverse order of where they sit, so removing one never changes the break the one before it
+// takes back. A file that cannot be read, is not a regular file or has malformed markers is in
+// `failed`, once, however many sections it could carry.
+export function sectionsPresent(files) {
+  const found = [];
+  const failed = [];
+  const failedPaths = new Set();
+  for (const file of uniqueSections(files)) {
+    const dest = expandPath(file.dest);
+    const r = inspectSection(dest, file.section);
+    if (r.status === 'present') found.push({ file, real: r.path, offset: r.offset });
+    else if (r.status === 'failed' && !failedPaths.has(dest)) {
+      failedPaths.add(dest);
+      failed.push({ file, message: r.message });
+    }
+  }
+  const firstSeen = new Map();
+  found.forEach(({ real }, i) => { if (!firstSeen.has(real)) firstSeen.set(real, i); });
+  found.sort((a, b) => firstSeen.get(a.real) - firstSeen.get(b.real) || b.offset - a.offset);
+  return { present: found.map(({ file }) => file), failed };
+}
+
+// Remove devkit's sections and nothing else. A file left empty is kept and reported.
+export async function uninstallSections(files) {
+  const results = { removed: 0, skipped: 0, failed: 0 };
+  // A file that failed once is not tried again for its next section, so it is reported once.
+  const failedPaths = new Set();
+  console.log('');
+  for (const file of uniqueSections(files)) {
+    const dest = expandPath(file.dest);
+    if (failedPaths.has(dest)) continue;
+    const result = await removeSectionFromFile(dest, { id: file.section, confirmSymlink: confirmSymlink(file.section) });
+    switch (result.status) {
+      case 'removed':
+        results.removed++;
+        console.log(chalk.green(`  ✓ Removed the devkit ${file.section} section from ${result.path}${result.empty ? ' (now empty; delete it if you have no use for it)' : ''}`));
+        break;
+      case 'absent':
+        break;
+      case 'skipped-symlink':
+        results.skipped++;
+        printSkippedSymlink(result, file, null);
+        if (result.resolved) console.log(chalk.gray(`    To remove it, re-run in a terminal and answer yes, or delete the devkit:begin ${file.section} … devkit:end ${file.section} lines by hand.`));
+        break;
+      case 'legacy-link':
+        results.skipped++;
+        printLegacyLink(result.path);
+        break;
+      default:
+        results.failed++;
+        failedPaths.add(dest);
+        console.log(chalk.red(`  ✗ ${file.name}: ${result.message}`));
+    }
+  }
+  console.log('');
+  const parts = [];
+  if (results.removed) parts.push(chalk.green(`Removed ${results.removed} devkit section(s).`));
+  if (results.skipped) parts.push(chalk.yellow(`Skipped ${results.skipped} (see above).`));
+  if (results.failed) parts.push(chalk.red(`${results.failed} failed.`));
+  console.log(parts.length ? parts.join(' ') : chalk.gray('No devkit sections to remove.'));
+  return results;
+}
+
 // Install files
-export async function installFiles(files) {
+// `environments` are the ones the run selected; without them, those the files name.
+export async function installFiles(files, { environments } = {}) {
   // Reset overwrite strategy for each installation
   overwriteStrategy = null;
 
@@ -380,10 +564,19 @@ export async function installFiles(files) {
   console.log(chalk.cyan('Installing...'));
   console.log('');
 
-  for (const file of files) {
-    const result = file.mode === 'link'
-      ? await linkFile(file)
-      : await copyFile(file, envVars);
+  const sectionFiles = files.filter(file => file.mode === 'section');
+  const repoUrl = sectionFiles.length ? repoUrlFor(ROOT_DIR) : null;
+  const legacyReported = new Set();
+
+  // Sections never reach copyFile or linkFile: an instruction file is added to, never replaced.
+  // They come last, so the workflow section can check the links it routes to are really there.
+  const ordered = [...files.filter(file => file.mode !== 'section'), ...sectionFiles];
+  for (const file of ordered) {
+    const result = file.mode === 'section'
+      ? await installSection(file, repoUrl, legacyReported)
+      : file.mode === 'link'
+        ? await linkFile(file)
+        : await copyFile(file, envVars);
     if (result.success) {
       if (result.skipped) {
         results.skipped++;
@@ -394,6 +587,8 @@ export async function installFiles(files) {
       results.failed++;
     }
   }
+
+  reportOldLinks(new Set(environments ?? files.flatMap(file => file.environments ?? [])), legacyReported);
 
   console.log('');
   console.log(chalk.cyan('─'.repeat(40)));

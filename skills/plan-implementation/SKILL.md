@@ -1,7 +1,6 @@
 ---
 name: plan-implementation
-description: "Plan one slice of work down to the code: context map and read-and-ask pause, code plan, pseudocode walkthrough, grill, then a slice design doc and PRD delta."
-disable-model-invocation: true
+description: "Plan one slice of work down to the code: context map and read-and-ask pause, code plan, pseudocode walkthrough, grill, then a slice design doc and PRD delta. Use before a code change that fits one PR with the design mostly clear, or for slice S<n> of a /plan-feature plan; a tiny fix goes to /implement, several PRs or foggy intent to /plan-feature."
 ---
 
 # Plan implementation

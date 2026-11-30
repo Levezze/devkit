@@ -5,7 +5,7 @@
 # - Skill DIRECTORIES (not files) are symlinked into ~/.claude/skills/<name>
 # - Skill DIRECTORIES are symlinked into ~/.codex/skills/<name>, ~/.cursor/skills/<name>, and ~/.gemini/config/skills/<name>
 # - Claude and Cursor subagents are symlinked into ~/.claude/agents and ~/.cursor/agents
-# - CLAUDE.md and AGENTS.md instruction files are symlinked
+# - CLAUDE.md and AGENTS.md instruction files are real files carrying the devkit workflow section
 # - Files added to a skill directory in devkit appear in ~/.claude (no re-register)
 # - mcp.json stays a real file (placeholder substitution preserved)
 # - Re-running the installer is a silent no-op for already-correct symlinks
@@ -226,7 +226,7 @@ pass "new skills are discovered and Codex metadata is generated"
 
 echo
 echo "[3/9] Run installer against sandbox HOME"
-HOME="$SANDBOX" DEVKIT_ENV_FILE="$SANDBOX/devkit.env" node -e "
+HOME="$SANDBOX" DEVKIT_ENV_FILE="$SANDBOX/devkit.env" DEVKIT_REPO_URL=https://example.invalid/o/devkit node -e "
 import('$REPO_ROOT/src/packages.js').then(async m => {
   const { installFiles } = await import('$REPO_ROOT/src/installer.js');
   const files = m.getFilesForPackages(['settings','agents','skills','plugins','shell'], ['claude','codex','cursor','antigravity']);
@@ -297,13 +297,18 @@ import('$REPO_ROOT/src/packages.js').then(m => {
 });
 " || fail "Cursor-only agent environment filter check failed"
 
-for instructions in "$SANDBOX/CLAUDE.md" "$SANDBOX/.codex/AGENTS.md" "$SANDBOX/.cursor/AGENTS.md" "$SANDBOX/.cursor/CLAUDE.md" "$SANDBOX/.gemini/AGENTS.md"; do
-  [ -L "$instructions" ] || fail "$instructions is not a symlink"
-  target="$(readlink "$instructions")"
-  expected="$REPO_ROOT/claude/CLAUDE.md"
-  [ "$target" = "$expected" ] || fail "$instructions → $target (expected $expected)"
+pass "Cursor and Claude agent symlinks created"
+
+for instructions in "$SANDBOX/.claude/CLAUDE.md" "$SANDBOX/.codex/AGENTS.md" "$SANDBOX/.cursor/AGENTS.md" "$SANDBOX/.gemini/AGENTS.md"; do
+  [ -f "$instructions" ] && [ ! -L "$instructions" ] || fail "$instructions is not a regular file"
+  [ "$(grep -c '^<!-- devkit:begin workflow https://example.invalid/o/devkit -->$' "$instructions")" = 1 ] || fail "$instructions lacks exactly one workflow section"
+  grep -q '^<!-- devkit:end workflow -->$' "$instructions" || fail "$instructions lacks the workflow end marker"
+  grep -q 'devkit:begin personal' "$instructions" && fail "$instructions got the opt-in personal section"
 done
-pass "Codex, Cursor, Antigravity and Claude agent symlinks created"
+for retired in "$SANDBOX/CLAUDE.md" "$SANDBOX/.cursor/CLAUDE.md"; do
+  [ ! -e "$retired" ] && [ ! -L "$retired" ] || fail "$retired is no longer a target but was written"
+done
+pass "instruction files carry the workflow section (no personal section, no retired targets)"
 
 echo
 echo "[6/9] Verify copy-mode files are real (mcp.json, settings.json)"
@@ -313,7 +318,9 @@ pass "copy-mode files preserved"
 
 echo
 echo "[7/9] Idempotent re-run"
-HOME="$SANDBOX" DEVKIT_ENV_FILE="$SANDBOX/devkit.env" node -e "
+INSTRUCTION_FILES=("$SANDBOX/.claude/CLAUDE.md" "$SANDBOX/.codex/AGENTS.md" "$SANDBOX/.cursor/AGENTS.md" "$SANDBOX/.gemini/AGENTS.md")
+instructions_before="$(shasum "${INSTRUCTION_FILES[@]}")"
+HOME="$SANDBOX" DEVKIT_ENV_FILE="$SANDBOX/devkit.env" DEVKIT_REPO_URL=https://example.invalid/o/devkit node -e "
 import('$REPO_ROOT/src/packages.js').then(async m => {
   const { installFiles } = await import('$REPO_ROOT/src/installer.js');
   const files = m.getFilesForPackages(['skills','agents'], ['claude','codex','cursor','antigravity']);
@@ -321,6 +328,7 @@ import('$REPO_ROOT/src/packages.js').then(async m => {
 });
 " < /dev/null > "$SANDBOX/idempotent.log" 2>&1
 grep -q "Linked" "$SANDBOX/idempotent.log" && fail "second run created new symlinks (not idempotent)"
+[ "$(shasum "${INSTRUCTION_FILES[@]}")" = "$instructions_before" ] || fail "second run changed an instruction file"
 pass "second run was a silent no-op"
 
 echo

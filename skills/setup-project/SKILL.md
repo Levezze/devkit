@@ -1,12 +1,12 @@
 ---
 name: setup-project
-description: "Interview the user about how this repo plans, tracks, publishes and reviews work, and write its devkit workflow file, shared or personal."
+description: "Interview the user about how this repo plans, tracks, publishes and reviews work, write its devkit workflow file, shared or personal, and offer the devkit workflow section for its CLAUDE.md / AGENTS.md."
 disable-model-invocation: true
 ---
 
 # Setup Project
 
-Writes the **project layer** of the devkit workflow config for the current repo: `.devkit/workflow.md` (committed, shared) or `.devkit/workflow.local.md` (personal, never committed). Either one replaces the user-level file section by section. Machine-wide defaults belong to `/setup-devkit`.
+Writes the **project layer** of the devkit workflow config for the current repo: `.devkit/workflow.md` (committed, shared) or `.devkit/workflow.local.md` (personal, never committed). Either one replaces the user-level file section by section. Step 6 then offers the devkit workflow section for the repo's `CLAUDE.md` / `AGENTS.md`. Machine-wide defaults belong to `/setup-devkit`.
 
 Read `~/.config/devkit/share/workflow-setup.md` before step 1; if it is missing, stop and ask the user to re-run devkit's installer (`node install.js` in the devkit checkout, choosing Full, or Categories with Skills selected), since it installs that file. It is the reference for the file format, the shape of each section, editing an existing file, and the write-and-verify finish.
 
@@ -74,3 +74,26 @@ Done when you know each pattern and the file it goes in.
 6. A shared file, and any `.gitignore` change, still need committing. Say so, and leave the commit to the user.
 
 Done when every planned pattern passes `check-ignore -q` (or none was planned), the doctor lists the file as `found` and reports no problem with it, and its output is shown.
+
+## 6. Instruction-file section
+
+Offer the devkit workflow section (the ladder agents use to pick `/implement`, `/plan-implementation` or `/plan-feature`) for this repo's instruction files, so it travels with the repo. It is independent of steps 2–5: the user may decline it, or take it alone.
+
+1. **Look.** If `~/.config/devkit/bin/devkit-section` is missing, the install predates this step: skip it, and tell the user to re-run devkit's installer as above to get it. The section routes to `/implement`, `/plan-implementation` and `/plan-feature`, so check they are installed for the environment you run in: a `SKILL.md` under `~/.claude/skills/<name>/` (Claude Code), `~/.codex/skills/<name>/` (Codex), `~/.cursor/skills/<name>/` (Cursor) or `~/.gemini/config/skills/<name>/` (Antigravity). If any is missing, name it, say the Skills package of devkit's installer adds them, and skip this step: offer no section. At the checkout root, check `CLAUDE.md` (Claude Code reads it) and `AGENTS.md` (Codex, Cursor, Antigravity): missing, a regular file, or a symlink (`readlink`). Two names linked to one file get the section once. Run `~/.config/devkit/bin/devkit-section print workflow` and show the block.
+2. **Ask** which files get it, and for each one, **commit** or **keep local**. For both, judge the file that receives the bytes, not the name. Resolve it first: for a symlink, its target is `realpath "<file>"`; otherwise it is the file itself. Its checkout root is `git -C "$(dirname "<target>")" rev-parse --show-toplevel`, which may be another repo, or none.
+   - **Already local:** on a rerun, a target whose first line is the `devkit:local` marker, or that `git -C "<target root>" check-ignore -q -- "<target>"` reports as ignored, stays local. Say so, and update its section as a local file. Offer commit only if the user separately approves converting it: removing the marker line, if any, and the rule that ignores it (`check-ignore -v` names it), both shown first.
+   - **Commit:** only when the target lies inside this checkout. The user commits it, like the shared workflow file. A target outside it, such as a file in a dotfiles checkout, would put the section there, and this repo's git would record only the link. Name where the write would land, and offer instead to replace the link with a regular file in this checkout holding the section, or keep local.
+   - **Keep local:**
+     - Offer keep local only when the target is untracked in its own checkout: `git -C "<target root>" ls-files --error-unmatch -- "<target>"` fails. A tracked target cannot be kept out of git, even behind an untracked link. Say so, and offer to commit the section instead, or to rely on the user-level section the installer writes.
+     - The exclude line goes in the target's own checkout, anchored at its root: `/` plus the target's path from that root, such as `/CLAUDE.md` or `/AGENTS.md`. An unanchored `CLAUDE.md` would also hide every nested `CLAUDE.md`.
+     - Otherwise follow step 4–5's rules for the personal file: plan the line, show it, add it with `add_ignore` to that checkout's exclude file, and prove `git -C "<target root>" check-ignore -q -- "<target>"` exits 0 before writing. A target outside any checkout needs no exclude.
+     - A missing local file is created with `--local`, which puts the local marker first. An existing untracked file keeps every byte and is only excluded.
+
+   Outside a git repo there is nothing to commit or exclude: offer to write the file as it is.
+3. **Write** each approved file with `~/.config/devkit/bin/devkit-section apply workflow "<file>"`, plus `--local` for a new local file. It adds the section between `<!-- devkit:begin workflow -->` and `<!-- devkit:end workflow -->` markers, never changes a byte outside them, and replaces the section in place on a re-run. Exit codes:
+   - `0`: done; it prints `created`, `updated` or `unchanged`.
+   - `3`: the file is a symlink. Ask the user, naming the file it resolves to (in the message) and saying it may sit inside a git repo. On yes, re-run with `--through-symlink`; on no, skip that file.
+   - `2` or `4`: stop and show the message. Malformed markers are fixed by hand; an old devkit symlink is migrated per devkit's README.
+4. **Verify.** After writing a local file, run the doctor again as in step 5; it must report no problem with that file. A committed file still needs committing: say so, and leave the commit to the user.
+
+Done when every file the user chose reports `created`, `updated` or `unchanged`, or was skipped by the user's answer.

@@ -1,7 +1,7 @@
 import inquirer from 'inquirer';
 import chalk from 'chalk';
-import { aiEnvironments, packages, modes, getFilesForPackages, getAllItems, withSetupPrerequisites } from './packages.js';
-import { installFiles, applyOpus200kPreference, currentOpus200kPreference, isLinkedFromDevkit } from './installer.js';
+import { aiEnvironments, packages, modes, getFilesForPackages, getAllItems, withSetupPrerequisites, instructionSections } from './packages.js';
+import { installFiles, applyOpus200kPreference, currentOpus200kPreference, isLinkedFromDevkit, sectionsPresent, uninstallSections } from './installer.js';
 import { setupHints } from './setup-offer.js';
 import { ask } from './prompt.js';
 
@@ -66,14 +66,15 @@ function packagesForChoices(selectedEnvironments, aiOnly) {
     .filter(([key, _pkg, fileCount]) => fileCount > 0 && (!aiOnly || key !== 'shell'));
 }
 
-// Select installation mode
+// Select installation mode. DEVKIT_MODE=minimal|full answers it for an unattended run.
 async function selectMode() {
+  if (['minimal', 'full'].includes(process.env.DEVKIT_MODE)) return process.env.DEVKIT_MODE;
   return ask({
     type: 'list',
     message: 'Select installation mode:',
     choices: [
         {
-          name: `${chalk.bold('Minimal')} ${chalk.gray('(core instructions + settings only)')}`,
+          name: `${chalk.bold('Minimal')} ${chalk.gray('(settings only; instruction files untouched)')}`,
           value: 'minimal'
         },
         {
@@ -166,8 +167,67 @@ async function confirmInstall(fileCount) {
 function printDryRun(files) {
   console.log('');
   console.log(chalk.yellow(`No terminal: would install ${files.length} file(s):`));
-  for (const file of files) console.log(`  ${file.dest}  (${file.mode})`);
+  const lines = files.map(file => `  ${file.dest}  (${file.mode === 'section' ? `section: ${file.section}` : file.mode})`);
+  for (const line of new Set(lines)) console.log(line);
   console.log(chalk.yellow('Nothing was written. Re-run with --yes (or DEVKIT_YES=1) to install.'));
+}
+
+// The personal package is opt-in: no mode includes it. DEVKIT_PERSONAL=1 adds it to any run.
+function withPersonalOptIn(files, selectedEnvironments) {
+  if (process.env.DEVKIT_PERSONAL !== '1') return files;
+  const extra = getFilesForPackages(['personal'], selectedEnvironments)
+    .filter(file => !files.some(f => f.dest === file.dest && f.section === file.section));
+  return [...files, ...extra];
+}
+
+// --uninstall-sections: remove devkit's managed sections from the instruction files, and nothing
+// else. Without a terminal it only lists them unless the run opts in, like an install. A file
+// that cannot be read or has malformed markers is reported and makes the run exit non-zero.
+async function runUninstallSections(assumeYes) {
+  // A typo in a filter must not widen the removal to every environment.
+  const filter = process.env.DEVKIT_AI_ENVS;
+  if (filter !== undefined) {
+    const valid = Object.keys(aiEnvironments);
+    const names = filter.split(',').map(item => item.trim()).filter(Boolean);
+    const unknown = names.filter(name => !valid.includes(name));
+    if (unknown.length || !names.length) {
+      const what = unknown.length ? `names ${unknown.join(', ')}, which devkit does not know` : 'is empty';
+      console.log(chalk.red(`  ✗ DEVKIT_AI_ENVS=${JSON.stringify(filter)} ${what}. Set it to a comma-separated list of ${valid.join(', ')}, or unset it for all. Nothing was changed.`));
+      process.exitCode = 2;
+      return;
+    }
+  }
+  const selectedEnvironments = await selectEnvironments();
+  const { present, failed } = sectionsPresent(instructionSections(selectedEnvironments));
+  for (const { file, message } of failed) console.log(chalk.red(`  ✗ ${file.dest}: ${message}`));
+  if (failed.length) process.exitCode = 1;
+  if (present.length === 0) {
+    if (!failed.length) console.log(chalk.gray('No devkit sections to remove.'));
+    return;
+  }
+  if (process.stdin.isTTY !== true && !assumeYes) {
+    console.log(chalk.yellow(`No terminal: would remove ${present.length} devkit section(s):`));
+    for (const file of present) console.log(`  ${file.section}  ${file.dest}`);
+    console.log(chalk.yellow('Nothing was written. Re-run with --yes (or DEVKIT_YES=1) to remove them.'));
+    return;
+  }
+  const confirmed = assumeYes || await ask({
+    type: 'confirm',
+    message: `Remove ${present.length} devkit section(s)? Everything outside the markers stays as it is.`,
+    default: true,
+  }, true, 'yes');
+  if (!confirmed) {
+    console.log(chalk.yellow('\nCancelled.'));
+    return;
+  }
+  const results = await uninstallSections(present);
+  if (results.failed > 0) process.exitCode = 1;
+}
+
+// One line when an AI install carries no workflow section: it comes with the Skills package.
+function noteMissingWorkflowSection(files, selectedEnvironments) {
+  if (!selectedEnvironments.length || files.some(file => file.section === 'workflow')) return;
+  console.log(chalk.gray('  The devkit workflow section is not part of this install: it comes with the Skills package (Full mode), beside the skills it routes to.'));
 }
 
 // Main CLI function
@@ -176,6 +236,11 @@ export async function runCLI(argv = process.argv.slice(2)) {
   const assumeYes = argv.includes('--yes') || argv.includes('-y') || process.env.DEVKIT_YES === '1';
 
   try {
+    if (argv.includes('--uninstall-sections')) {
+      await runUninstallSections(assumeYes);
+      return;
+    }
+
     const aiOnly = await selectScope();
     const selectedEnvironments = await selectEnvironments();
     const mode = await selectMode();
@@ -217,6 +282,9 @@ export async function runCLI(argv = process.argv.slice(2)) {
       }
     }
 
+    filesToInstall = withPersonalOptIn(filesToInstall, selectedEnvironments);
+    noteMissingWorkflowSection(filesToInstall, selectedEnvironments);
+
     // Opus auto-compact-at-200k preference — only relevant when Claude settings.json is installed
     const claudeSettingsInstalled = filesToInstall.some(file => file.dest === '~/.claude/settings.json');
     const opus200k = claudeSettingsInstalled ? await selectOpus200k() : null;
@@ -239,7 +307,7 @@ export async function runCLI(argv = process.argv.slice(2)) {
     }
 
     // Install
-    const results = await installFiles(filesToInstall);
+    const results = await installFiles(filesToInstall, { environments: selectedEnvironments });
     if (results.failed > 0) process.exitCode = 1;
 
     // Apply Opus auto-compact-at-200k preference after settings.json is in place (idempotent).

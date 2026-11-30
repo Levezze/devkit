@@ -6,14 +6,14 @@
 
 Devkit is a portable setup kit for a modern development machine and a shared AI coding workflow. It bootstraps common CLI tooling, then installs the same reusable instructions, skills, and subagents across Claude Code, Codex, Cursor, and Antigravity (which T3 Code also reads per provider).
 
-It is designed around one simple idea: keep your AI coding habits in source control, then symlink them into each tool instead of copying slightly different versions around your machine.
+It is designed around one simple idea: keep your AI coding habits in source control, then symlink them into each tool instead of copying slightly different versions around your machine. Instruction files are the exception: they are yours, so devkit adds a marked section to them and never replaces them.
 
 ```mermaid
 flowchart LR
   repo["devkit repo"]
   skills["skills/*"]
   agents["claude/agents/*"]
-  instructions["claude/CLAUDE.md"]
+  instructions["claude/devkit-workflow.md"]
 
   repo --> skills
   repo --> agents
@@ -27,10 +27,10 @@ flowchart LR
   agents --> claudeAgents["~/.claude/agents"]
   agents --> cursorAgents["~/.cursor/agents"]
 
-  instructions --> claudeMd["~/CLAUDE.md"]
-  instructions --> codexMd["~/.codex/AGENTS.md"]
-  instructions --> cursorMd["~/.cursor/AGENTS.md"]
-  instructions --> agyMd["~/.gemini/AGENTS.md"]
+  instructions -. section .-> claudeMd["~/.claude/CLAUDE.md"]
+  instructions -. section .-> codexMd["~/.codex/AGENTS.md"]
+  instructions -. section .-> cursorMd["~/.cursor/AGENTS.md"]
+  instructions -. section .-> agyMd["~/.gemini/AGENTS.md"]
 ```
 
 This repository is not affiliated with Anthropic, OpenAI, Cursor, Anysphere, or Google. It is a personal toolkit that may be useful as a starting point for your own setup.
@@ -42,7 +42,7 @@ Devkit has two layers:
 | Layer | Script | Purpose |
 |-------|--------|---------|
 | Machine bootstrap | `./bootstrap.sh` or `./setup.sh` | Installs Homebrew, shell tooling, Git, Node, Python, Docker, CLI utilities, and selected AI coding tools |
-| AI coding config | `node install.js` | Symlinks shared instructions, skills, and subagents into Claude Code, Codex, Cursor, and/or Antigravity |
+| AI coding config | `node install.js` | Symlinks skills and subagents, and adds the devkit workflow section to the instruction files, for Claude Code, Codex, Cursor, and/or Antigravity |
 
 During setup, Devkit asks:
 
@@ -81,7 +81,7 @@ npm install
 node install.js
 ```
 
-Without a terminal on stdin (CI, a piped run, an agent shell), `node install.js` writes nothing: it prints what it would install and exits 0. To install unattended, pass `--yes` (or `-y`), or set `DEVKIT_YES=1`. Every prompt then takes its default and prints one line saying so: minimal mode, all environments, existing files kept (copied or linked), API keys skipped, and `~/.claude/settings.json` left alone by the auto-compact preference. `DEVKIT_AI_ENVS` picks the environments and `DEVKIT_OPUS_200K` applies the preference. An unattended install exits 1 when any file fails to install.
+Without a terminal on stdin (CI, a piped run, an agent shell), `node install.js` writes nothing: it prints what it would install and exits 0. To install unattended, pass `--yes` (or `-y`), or set `DEVKIT_YES=1`. Every prompt then takes its default and prints one line saying so: minimal mode, all environments, existing files kept (copied or linked), API keys skipped, a symlinked instruction file skipped, and `~/.claude/settings.json` left alone by the auto-compact preference. Minimal mode leaves instruction files alone, since the workflow section comes with the Skills package. `DEVKIT_MODE=full` picks Full mode instead, which adds the section to each instruction file and keeps every other byte (see [Instruction Files](#instruction-files)). `DEVKIT_AI_ENVS` picks the environments, `DEVKIT_OPUS_200K` applies the preference, and `DEVKIT_PERSONAL=1` adds the opt-in personal section. An unattended install exits 1 when any file fails to install.
 
 A skipped API key leaves its `__NAME__` placeholder in the installed file (for example `~/.mcp.json`). Edit that file, or put the key in devkit's `.env` and re-run in a terminal, choosing to overwrite it.
 
@@ -106,14 +106,72 @@ Each component checks whether it is already installed and prompts before reinsta
 
 | Type | Installed to |
 |------|--------------|
-| Global instructions | `~/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.cursor/AGENTS.md`, `~/.cursor/CLAUDE.md`, `~/.gemini/AGENTS.md` |
+| Workflow section in your instruction files (Skills package) | `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.cursor/AGENTS.md`, `~/.gemini/AGENTS.md` (see [Instruction Files](#instruction-files)) |
 | Claude settings | `~/.claude/settings.json`, `~/.mcp.json` (`settings.local.json` is yours; devkit never writes it) |
 | Skills | `~/.claude/skills/<name>`, `~/.codex/skills/<name>`, `~/.cursor/skills/<name>`, `~/.gemini/config/skills/<name>` |
 | Subagents | `~/.claude/agents/<name>.md`, `~/.cursor/agents/<name>.md` |
-| Workflow config resolver | `~/.config/devkit/bin/devkit-config`, plus `~/.config/devkit/share/workflow-setup.md` for the setup skills (see [Workflow Config](#workflow-config)) |
+| Workflow config resolver | `~/.config/devkit/bin/devkit-config`, plus `~/.config/devkit/share/workflow-setup.md` for the setup skills and `~/.config/devkit/bin/devkit-section` for `/setup-project` (see [Workflow Config](#workflow-config)) |
 | Optional shell config | `~/.zshrc` |
 
-Settings files that need placeholder substitution are copied. Instructions, skills, and subagents are symlinked back to this repo. T3 Code discovers skills per provider from these same directories (`~/.claude/skills`, `~/.codex/skills`, and `~/.gemini/config/skills`) and automatically links `~/.gemini/config/skills` and `~/.gemini/AGENTS.md` into its isolated Antigravity profile.
+Settings files that need placeholder substitution are copied. Skills and subagents are symlinked back to this repo. Instruction files get a managed section. T3 Code discovers skills per provider from these same directories (`~/.claude/skills`, `~/.codex/skills`, and `~/.gemini/config/skills`) and automatically links `~/.gemini/config/skills` and `~/.gemini/AGENTS.md` into its isolated Antigravity profile.
+
+### Instruction Files
+
+Your `CLAUDE.md` and `AGENTS.md` files are yours. The installer adds the devkit workflow section ([`claude/devkit-workflow.md`](claude/devkit-workflow.md)) to them, and never replaces them. The section is part of the **Skills** package, because it routes to `/implement`, `/plan-implementation` and `/plan-feature`: Full mode and Categories with Skills write it, Minimal does not. It is written for an environment only when those skills and the resolver are linked from devkit at their destinations once the run's links are done; a Manual pick without them, a kept file of your own in their place, or a failed link skips the section with a line saying so.
+
+| Environment | File |
+|-------------|------|
+| Claude Code | `~/.claude/CLAUDE.md` (Claude Code's user-level memory file) |
+| Codex | `~/.codex/AGENTS.md` |
+| Cursor | `~/.cursor/AGENTS.md` |
+| Antigravity | `~/.gemini/AGENTS.md` |
+
+The section tells the agent to route every code change through the skills by size: `/implement` for a tiny fix, `/plan-implementation` for one slice, `/plan-feature` for several or a foggy one. It sits between two markers:
+
+```markdown
+<!-- devkit:begin workflow https://github.com/<owner>/devkit -->
+## devkit workflow
+
+Source and updates: https://github.com/<owner>/devkit
+...
+<!-- devkit:end workflow -->
+```
+
+- **Added, never overwritten.** When the markers are absent, the section is appended at the end of the file, after one line break. When they are present, only the lines from the begin marker to the end marker are replaced. Nothing else in the file changes, and a second install with nothing new is a no-op. The section takes the file's line endings (CRLF stays CRLF), and a changed file is replaced whole, through a temp file beside it that only you can read until it takes the file's permissions, owner and group. A read-only file (no write permission for its owner, even when the installer runs as root), one that is not valid UTF-8, one whose group cannot be kept, and one with an extended ACL, which a replacement would drop, are left alone and reported; for an ACL the installer prints the block to paste by hand.
+- **Created only when missing**, with its parent directory.
+- **Matched on `devkit:begin <id>`.** A marker is a line holding only the comment, starting at the first column as devkit writes it; an indented one, such as an example in a list item, is your text. Only the begin marker takes a URL. The URL after the id is ignored, so an install from another checkout or fork replaces the section in place and never adds a second one. A line with other text beside the comment is not a marker, and markers inside a fenced code block (```` ``` ```` or `~~~`) are ignored, so a file can show them as an example. A file that ends inside an unclosed code fence is refused rather than appended to.
+- **The URL** names where the section came from: the `repository` field of devkit's `package.json` when it has one, else the installing checkout's `origin` remote, turned into an `https://` web address with any user or token stripped. A fork's install points at the fork. A local path is never written; with no usable URL, the marker and the section carry none.
+- **Malformed markers** (two begins, a begin with no end, an end with no begin) in any section stop every write to that file, for every section, with an error that names them. Fix them by hand and re-run; the other files still install.
+- **A symlinked file** (for example `~/.codex/AGENTS.md` linked into a dotfiles repo), or one inside a symlinked directory below your home (for example `~/.codex` itself linked there), is written through, or created there, only on a yes. A link at or above your home, such as macOS `/var` → `/private/var`, does not count. The prompt names the file the link resolves to and warns that it may sit inside a git repo. With no terminal the file is skipped, and the installer prints its path, the section, and how to add it: re-run in a terminal, or paste the block into that file, replacing its older devkit block when it has one, at the end when it has none. The file is read again after a yes, so an edit made while the prompt was open is kept; an edit that breaks the markers is reported as a conflict, and the file is left as it is.
+- **Uninstall** with `node install.js --uninstall-sections` (add `--yes` with no terminal). It removes the devkit sections, and the line break the install added before each (kept when text you wrote after the section would otherwise join the line before it), so a file that existed before is byte-identical to what it was. A file the installer created is left empty, and named. A file it cannot read or look up (no permission, a link loop), that is not a regular file, or with malformed markers is named once and makes the run exit 1; the others are still processed. `DEVKIT_AI_ENVS` limits it to those environments, and a value naming an environment devkit does not know, or an empty one, stops it with exit 2 before anything changes. Skills, agents and settings are not touched.
+
+`~/CLAUDE.md` is no longer a target: Claude Code reads it only for sessions started somewhere under your home directory, while `~/.claude/CLAUDE.md` applies to every session. `~/.cursor/CLAUDE.md` is dropped too: it carried the same file as `~/.cursor/AGENTS.md`, so where Cursor reads both, the text was loaded twice. Whether Cursor reads either file globally (rather than only from a project root) is unverified; `AGENTS.md` is kept because every other environment here reads it.
+
+#### Personal instructions (opt-in)
+
+[`claude/CLAUDE.md`](claude/CLAUDE.md) holds the maintainer's personal working style. It is off by default: no mode installs it. Pick **Personal Instructions (opt-in)** in Categories or Manual mode, or set `DEVKIT_PERSONAL=1`. It is added the same way, as its own section between `devkit:begin personal` and `devkit:end personal` markers, next to the workflow section, never as a symlink.
+
+#### Migrating from the instruction symlinks
+
+Older installs symlinked the whole of `claude/CLAUDE.md` over `~/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.cursor/AGENTS.md`, `~/.cursor/CLAUDE.md` and `~/.gemini/AGENTS.md`. The installer recognises a link that resolves to `claude/CLAUDE.md` inside a devkit checkout, leaves it in place, never writes through it (that would edit devkit's own file), and reports it. A link to some other `claude/CLAUDE.md` is yours, and gets the symlink prompt above. To migrate:
+
+1. Decide whether you want the personal instructions. If you do, opt in as above.
+2. Remove the old links. Set `DEVKIT` to your devkit checkout; the loop removes only a link that resolves to that checkout's `claude/CLAUDE.md`, so nothing of yours is lost:
+
+   ```bash
+   DEVKIT=~/devkit
+   if want="$(realpath "$DEVKIT/claude/CLAUDE.md")" && [ -n "$want" ]; then
+     for f in ~/CLAUDE.md ~/.codex/AGENTS.md ~/.cursor/AGENTS.md ~/.cursor/CLAUDE.md ~/.gemini/AGENTS.md; do
+       [ -L "$f" ] && got="$(realpath "$f")" && [ "$got" = "$want" ] && rm "$f"
+     done
+   else
+     echo "Cannot resolve $DEVKIT/claude/CLAUDE.md, so nothing was removed." >&2
+   fi
+   ```
+
+   A link is removed only when both it and the checkout's file resolve, to the same path.
+
+3. Re-run `node install.js` in Full mode, or Categories with Skills. Each file is created with the workflow section, plus the personal section if you opted in.
 
 Skills can opt into a Devkit model-tier hint:
 
@@ -193,7 +251,8 @@ The repo layout is intentionally small:
 devkit/
   skills/              # Shared SKILL.md files and Codex openai.yaml files
   claude/
-    CLAUDE.md          # Shared global instruction source
+    devkit-workflow.md # The workflow section added to your instruction files
+    CLAUDE.md          # The maintainer's personal instructions (opt-in section)
     settings.json
     mcp.json
     agents/            # Claude/Cursor subagent definitions
@@ -227,7 +286,7 @@ Sections are `docs`, `tracking`, `publish`, `links`, `review-peers` and `review-
 Two skills write these files for you, by interview. Each shows the whole file and asks before writing, and re-running one edits the existing file section by section:
 
 - `/setup-devkit` writes your user-level file, above all `review-peers`: which reviewer CLIs review your PRs, in what fallback order, and how many review at each tier. Peers that `pr-review`'s `PEERS.md` covers are pointed at it; any other gets its own model, launch line and liveness check.
-- `/setup-project`, run inside a repo, writes either the committed `.devkit/workflow.md` or your personal `.devkit/workflow.local.md`. For the personal file it adds the marker line and lists the file in `.git/info/exclude`. It also offers to ignore the plan folder's `*.map.md` context maps.
+- `/setup-project`, run inside a repo, writes either the committed `.devkit/workflow.md` or your personal `.devkit/workflow.local.md`. For the personal file it adds the marker line and lists the file in `.git/info/exclude`. It also offers to ignore the plan folder's `*.map.md` context maps, and to add the devkit workflow section to the repo's `CLAUDE.md` / `AGENTS.md`, committed or kept local, with the same markers as the installer.
 
 Both finish by running `~/.config/devkit/bin/devkit-config --doctor`. The installer only reminds you of them at the end; it never runs them. To write a file by hand, start from [`workflow.example.md`](workflow.example.md). Nothing in this repo holds anyone's actual workflow.
 
@@ -325,9 +384,9 @@ git pull
 node install.js     # AI coding config only
 ```
 
-Choose "Overwrite all remaining" if you want the installer to refresh every managed file.
+Choose "Overwrite all remaining" if you want the installer to refresh every managed file. Instruction files are not part of that prompt: their devkit sections are refreshed in place. The one question they can raise is the symlink prompt, for a file that links elsewhere (see [Instruction Files](#instruction-files)).
 
-`git pull` alone updates skills, since they are symlinks, but a file the installer newly places (such as `~/.config/devkit/share/workflow-setup.md`, which `/setup-devkit` and `/setup-project` read) appears only after `node install.js` with its skills: choose Full, or Categories with Skills selected. In Manual mode, picking either setup skill brings the resolver and that file along.
+`git pull` alone updates skills, since they are symlinks, but a file the installer newly places (such as `~/.config/devkit/share/workflow-setup.md`, which `/setup-devkit` and `/setup-project` read, or `~/.config/devkit/bin/devkit-section`, which `/setup-project` runs) appears only after `node install.js` with its skills: choose Full, or Categories with Skills selected. In Manual mode, picking either setup skill brings the resolver and that file along. The workflow section in your instruction files is a copy, so a change to it reaches them only when `node install.js` runs again.
 
 ## Testing The Installer
 

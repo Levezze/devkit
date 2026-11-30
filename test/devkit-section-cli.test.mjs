@@ -1,0 +1,209 @@
+// bin/devkit-section.mjs: the managed-section writer /setup-project runs on a repo's
+// CLAUDE.md / AGENTS.md. Same markers and rules as the installer.
+// Run: node --test test/*.test.mjs
+import { test, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const URL = 'https://example.invalid/fork/devkit';
+const dirs = [];
+afterEach(() => { while (dirs.length) fs.rmSync(dirs.pop(), { recursive: true, force: true }); });
+function tmp() {
+  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'devkit-section-cli-')));
+  dirs.push(d);
+  return d;
+}
+
+// Run through a symlink, as ~/.config/devkit/bin/devkit-section is installed.
+function cli(args, { cwd } = {}) {
+  const d = tmp();
+  const link = path.join(d, 'devkit-section');
+  fs.symlinkSync(path.join(ROOT, 'bin', 'devkit-section.mjs'), link);
+  const r = spawnSync(process.execPath, [link, ...args], {
+    cwd: cwd ?? d,
+    env: { PATH: process.env.PATH, HOME: d, DEVKIT_REPO_URL: URL },
+    encoding: 'utf8',
+  });
+  return { ...r, out: r.stdout + r.stderr };
+}
+
+test('print shows the block it would write, with the URL', () => {
+  const r = cli(['print', 'workflow']);
+  assert.equal(r.status, 0, r.out);
+  assert.ok(r.stdout.startsWith(`<!-- devkit:begin workflow ${URL} -->\n## devkit workflow\n\nSource and updates: ${URL}\n`), r.stdout);
+  assert.ok(r.stdout.trimEnd().endsWith('<!-- devkit:end workflow -->'));
+});
+
+test('apply appends to an existing file, is idempotent, and remove restores it', () => {
+  const d = tmp();
+  const file = path.join(d, 'AGENTS.md');
+  fs.writeFileSync(file, '# Repo rules\n');
+  assert.equal(cli(['apply', 'workflow', file]).status, 0);
+  const once = fs.readFileSync(file, 'utf8');
+  assert.ok(once.startsWith(`# Repo rules\n\n<!-- devkit:begin workflow ${URL} -->\n`));
+  const again = cli(['apply', 'workflow', file]);
+  assert.equal(again.status, 0);
+  assert.match(again.out, /unchanged/);
+  assert.equal(fs.readFileSync(file, 'utf8'), once);
+  assert.equal(cli(['remove', 'workflow', file]).status, 0);
+  assert.equal(fs.readFileSync(file, 'utf8'), '# Repo rules\n');
+});
+
+test('apply creates a missing file; --local puts the local marker first', () => {
+  const d = tmp();
+  const plain = path.join(d, 'CLAUDE.md');
+  assert.equal(cli(['apply', 'workflow', plain]).status, 0);
+  assert.ok(fs.readFileSync(plain, 'utf8').startsWith('<!-- devkit:begin workflow '));
+  const local = path.join(d, 'sub', 'AGENTS.md');
+  assert.equal(cli(['apply', 'workflow', local, '--local']).status, 0);
+  assert.ok(fs.readFileSync(local, 'utf8').startsWith('<!-- devkit:local — never commit -->\n\n<!-- devkit:begin workflow '));
+});
+
+test('--local on an existing file is refused: the marker would land outside the section', () => {
+  const d = tmp();
+  const file = path.join(d, 'CLAUDE.md');
+  fs.writeFileSync(file, 'mine\n');
+  const r = cli(['apply', 'workflow', file, '--local']);
+  assert.equal(r.status, 2, r.out);
+  assert.equal(fs.readFileSync(file, 'utf8'), 'mine\n');
+});
+
+test('a symlink exits 3 naming its target, and --through-symlink writes through', () => {
+  const d = tmp();
+  const real = path.join(d, 'AGENTS.md');
+  fs.writeFileSync(real, 'shared\n');
+  const link = path.join(d, 'CLAUDE.md');
+  fs.symlinkSync('AGENTS.md', link);
+  const r = cli(['apply', 'workflow', link]);
+  assert.equal(r.status, 3, r.out);
+  assert.ok(r.out.includes(real), r.out);
+  assert.equal(fs.readFileSync(real, 'utf8'), 'shared\n');
+  assert.equal(cli(['apply', 'workflow', link, '--through-symlink']).status, 0);
+  assert.ok(fs.lstatSync(link).isSymbolicLink());
+  assert.match(fs.readFileSync(real, 'utf8'), /^shared\n\n<!-- devkit:begin workflow /);
+});
+
+test('malformed markers exit 2 and change nothing', () => {
+  const d = tmp();
+  const file = path.join(d, 'AGENTS.md');
+  const bad = '<!-- devkit:begin workflow -->\n<!-- devkit:begin workflow -->\n<!-- devkit:end workflow -->\n';
+  fs.writeFileSync(file, bad);
+  const r = cli(['apply', 'workflow', file]);
+  assert.equal(r.status, 2, r.out);
+  assert.match(r.out, /duplicate/);
+  assert.equal(fs.readFileSync(file, 'utf8'), bad);
+});
+
+test('only the workflow section is offered to a repo', () => {
+  const r = cli(['print', 'personal']);
+  assert.equal(r.status, 2, r.out);
+});
+
+// ── review round 1 ───────────────────────────────────────────────────────────
+
+test('an old devkit link to claude/CLAUDE.md exits 4 and is not written through', () => {
+  const d = tmp();
+  const personal = path.join(ROOT, 'claude', 'CLAUDE.md');
+  const before = fs.readFileSync(personal, 'utf8');
+  const link = path.join(d, 'CLAUDE.md');
+  fs.symlinkSync(personal, link);
+  for (const args of [['apply', 'workflow', link], ['apply', 'workflow', link, '--through-symlink'], ['remove', 'workflow', link]]) {
+    const r = cli(args);
+    assert.equal(r.status, 4, `${args.join(' ')}: ${r.out}`);
+    assert.match(r.out, /README/);
+  }
+  assert.equal(fs.readlinkSync(link), personal);
+  assert.equal(fs.readFileSync(personal, 'utf8'), before);
+});
+
+test('--local reports created: for the new file', () => {
+  const d = tmp();
+  const file = path.join(d, 'CLAUDE.md');
+  const r = cli(['apply', 'workflow', file, '--local']);
+  assert.equal(r.status, 0, r.out);
+  assert.match(r.stdout, /^created: /m, r.out);
+  assert.match(fs.readFileSync(file, 'utf8'), /^<!-- devkit:local — never commit -->\n/);
+});
+
+test('--local that cannot write exits 2 and leaves no file behind', () => {
+  const d = tmp();
+  fs.writeFileSync(path.join(d, 'notadir'), 'x\n');
+  const file = path.join(d, 'notadir', 'CLAUDE.md');
+  const r = cli(['apply', 'workflow', file, '--local']);
+  assert.equal(r.status, 2, r.out);
+  assert.match(r.out, /devkit-section:/);
+  assert.deepEqual(fs.readdirSync(d), ['notadir']);
+});
+
+for (const [name, args] of [
+  ['an extra file', ['apply', 'workflow', 'a.md', 'b.md']],
+  ['--local on remove', ['remove', 'workflow', 'a.md', '--local']],
+  ['a flag before the command', ['--local', 'apply', 'workflow', 'a.md']],
+  ['a flag in place of the file', ['apply', 'workflow', '-h']],
+  ['an unknown short flag', ['apply', 'workflow', 'a.md', '-x']],
+  ['a flag on print', ['print', 'workflow', '--local']],
+  ['an extra argument on print', ['print', 'workflow', 'a.md']],
+]) {
+  test(`${name} is a usage error: exit 2, nothing written`, () => {
+    const d = tmp();
+    const r = cli(args, { cwd: d });
+    assert.equal(r.status, 2, r.out);
+    assert.match(r.out, /usage:/);
+    assert.deepEqual(fs.readdirSync(d), [], 'a file was written');
+  });
+}
+
+test('remove through a symlink asks first, then restores the real file and keeps the link', () => {
+  const d = tmp();
+  const real = path.join(d, 'AGENTS.md');
+  fs.writeFileSync(real, 'shared\n');
+  const link = path.join(d, 'CLAUDE.md');
+  fs.symlinkSync('AGENTS.md', link);
+  assert.equal(cli(['apply', 'workflow', link, '--through-symlink']).status, 0);
+  const installed = fs.readFileSync(real, 'utf8');
+  const r = cli(['remove', 'workflow', link]);
+  assert.equal(r.status, 3, r.out);
+  assert.equal(fs.readFileSync(real, 'utf8'), installed);
+  const ok = cli(['remove', 'workflow', link, '--through-symlink']);
+  assert.equal(ok.status, 0, ok.out);
+  assert.match(ok.stdout, /^removed: /m);
+  assert.equal(fs.readlinkSync(link), 'AGENTS.md');
+  assert.equal(fs.readFileSync(real, 'utf8'), 'shared\n');
+  assert.deepEqual(fs.readdirSync(d).sort(), ['AGENTS.md', 'CLAUDE.md']);
+});
+
+// ── review round 2 ───────────────────────────────────────────────────────────
+
+test('an inherited property name is neither a command nor a section, and only remove removes', () => {
+  const d = tmp();
+  const file = path.join(d, 'AGENTS.md');
+  fs.writeFileSync(file, 'mine\n');
+  assert.equal(cli(['apply', 'workflow', file]).status, 0);
+  const withSection = fs.readFileSync(file, 'utf8');
+  for (const args of [['constructor', 'workflow', file], ['toString', 'workflow', file], ['apply', 'constructor', file], ['remove', '__proto__', file], ['print', 'constructor']]) {
+    const r = cli(args);
+    assert.equal(r.status, 2, `${args.join(' ')}: ${r.out}`);
+    assert.match(r.out, /usage:/, r.out);
+    assert.equal(fs.readFileSync(file, 'utf8'), withSection, `${args.join(' ')} changed the file`);
+  }
+});
+
+test('a file in a symlinked directory under the project exits 3; the project root itself is not asked about', () => {
+  const d = tmp();
+  const proj = path.join(d, 'proj');
+  const elsewhere = path.join(d, 'elsewhere');
+  fs.mkdirSync(proj);
+  fs.mkdirSync(elsewhere);
+  fs.symlinkSync(elsewhere, path.join(proj, 'docs'));
+  const r = cli(['apply', 'workflow', 'docs/CLAUDE.md'], { cwd: proj });
+  assert.equal(r.status, 3, r.out);
+  assert.equal(fs.existsSync(path.join(elsewhere, 'CLAUDE.md')), false);
+  assert.equal(cli(['apply', 'workflow', 'docs/CLAUDE.md', '--through-symlink'], { cwd: proj }).status, 0);
+  assert.match(fs.readFileSync(path.join(elsewhere, 'CLAUDE.md'), 'utf8'), /devkit:begin workflow/);
+  assert.equal(cli(['apply', 'workflow', 'CLAUDE.md'], { cwd: proj }).status, 0);
+});

@@ -2,5 +2,3 @@ interface:
   display_name: "Plan Implementation"
   short_description: "Plan one slice of work down to the code: context map and read-and-ask pause, code plan, pseudocode walkthrough, grill, then a slice design doc and PRD delta."
   default_prompt: "Use the /plan-implementation skill: Plan one slice of work down to the code: context map and read-and-ask pause, code plan, pseudocode walkthrough, grill, then a slice design doc and PRD delta."
-policy:
-  allow_implicit_invocation: false

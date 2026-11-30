@@ -33,21 +33,57 @@ function skillFilesForEnvironment(environment, destRoot) {
   }));
 }
 
+// Instruction files the user owns. Devkit adds its block between <!-- devkit:begin <id> --> and
+// <!-- devkit:end <id> --> markers and never replaces the file (src/managed-section.js).
+// ~/.claude/CLAUDE.md is Claude Code's user-level memory file; ~/CLAUDE.md, the old target, was
+// read only from sessions started somewhere under HOME.
+export const INSTRUCTION_FILES = {
+  claude: '~/.claude/CLAUDE.md',
+  codex: '~/.codex/AGENTS.md',
+  cursor: '~/.cursor/AGENTS.md',
+  antigravity: '~/.gemini/AGENTS.md',
+};
+
+function sectionFiles(src, section, label) {
+  return Object.entries(INSTRUCTION_FILES).map(([environment, dest]) => ({
+    src,
+    dest,
+    name: `${aiEnvironments[environment].name} ${dest.split('/').pop()} (${label})`,
+    mode: 'section',
+    section,
+    environments: [environment],
+  }));
+}
+
+// Where older installs symlinked the whole of claude/CLAUDE.md. The installer leaves such a link
+// in place and reports it; the README says how to migrate.
+export const OLD_INSTRUCTION_LINKS = [
+  { dest: '~/CLAUDE.md', environments: ['claude'] },
+  { dest: '~/.codex/AGENTS.md', environments: ['codex'] },
+  { dest: '~/.cursor/AGENTS.md', environments: ['cursor'] },
+  { dest: '~/.cursor/CLAUDE.md', environments: ['cursor'] },
+  { dest: '~/.gemini/AGENTS.md', environments: ['antigravity'] },
+];
+
 export const packages = {
   settings: {
-    name: 'Core Instructions & Settings',
-    description: 'Global instructions, permissions, auto-approve settings, and MCP configuration',
+    name: 'Core Settings',
+    description: 'Permissions, auto-approve settings, and MCP configuration',
     category: 'settings',
     defaultMode: 'copy',
     files: [
-      { src: 'claude/CLAUDE.md', dest: '~/CLAUDE.md', name: 'Claude CLAUDE.md', mode: 'link', environments: ['claude'] },
       { src: 'claude/settings.json', dest: '~/.claude/settings.json', name: 'Claude settings.json', environments: ['claude'] },
       { src: 'claude/mcp.json', dest: '~/.mcp.json', name: 'Claude mcp.json', environments: ['claude'] },
-      { src: 'claude/CLAUDE.md', dest: '~/.codex/AGENTS.md', name: 'Codex AGENTS.md', mode: 'link', environments: ['codex'] },
-      { src: 'claude/CLAUDE.md', dest: '~/.cursor/AGENTS.md', name: 'Cursor AGENTS.md', mode: 'link', environments: ['cursor'] },
-      { src: 'claude/CLAUDE.md', dest: '~/.cursor/CLAUDE.md', name: 'Cursor CLAUDE.md', mode: 'link', environments: ['cursor'] },
-      { src: 'claude/CLAUDE.md', dest: '~/.gemini/AGENTS.md', name: 'Antigravity AGENTS.md', mode: 'link', environments: ['antigravity'] },
     ]
+  },
+  // The maintainer's own instructions. Opt-in: no mode includes it, categories and manual list it
+  // unchecked, and DEVKIT_PERSONAL=1 adds it to an unattended run.
+  personal: {
+    name: 'Personal Instructions (opt-in)',
+    description: "devkit maintainer's personal claude/CLAUDE.md, added as its own section beside the workflow section",
+    category: 'personal',
+    defaultMode: 'section',
+    files: sectionFiles('claude/CLAUDE.md', 'personal', 'personal section'),
   },
   agents: {
     name: 'Agents',
@@ -72,7 +108,7 @@ export const packages = {
   },
   skills: {
     name: 'Skills',
-    description: 'Custom slash command skills shared across Claude Code, Codex, Cursor, and Antigravity (including T3 Code). Each entry symlinks the whole skill directory so files added later appear automatically.',
+    description: 'Custom slash command skills shared across Claude Code, Codex, Cursor, and Antigravity (including T3 Code), and the devkit workflow section that routes code changes to them. Each skill entry symlinks the whole skill directory so files added later appear automatically.',
     category: 'skills',
     defaultMode: 'link',
     files: [
@@ -85,6 +121,12 @@ export const packages = {
       // Shared reference for /setup-devkit and /setup-project, installed beside the resolver they
       // already depend on, so it resolves whichever of the two skills is linked.
       { src: 'share/workflow-setup.md', dest: '~/.config/devkit/share/workflow-setup.md', name: 'workflow setup reference' },
+      // /setup-project writes the workflow section into a repo's CLAUDE.md / AGENTS.md through this,
+      // with the installer's markers and rules.
+      { src: 'bin/devkit-section.mjs', dest: '~/.config/devkit/bin/devkit-section', name: 'devkit-section writer' },
+      // The section routes every code change to /implement, /plan-implementation and
+      // /plan-feature, so it ships with them (see ROUTING_SKILL_SRCS).
+      ...sectionFiles('claude/devkit-workflow.md', 'workflow', 'devkit workflow section'),
     ]
   },
   plugins: {
@@ -108,7 +150,8 @@ export const packages = {
 };
 
 // Manual mode installs exactly the picked items, so a picked skill brings what it cannot run
-// without: the setup skills need the resolver and their shared reference, the review skills
+// without: the setup skills need the resolver and their shared reference (and setup-project the
+// section writer), the review skills
 // need the resolver, pr-review copies the adversarial-reviewer rubric from its sibling, and
 // merge-pr's gate needs a pr-review run, fix-pr-review commits through git-commit, and
 // afk-merge runs pr, merge-pr and fix-pr-review. implement hands its coding to tdd or
@@ -119,7 +162,7 @@ export const packages = {
 export const SETUP_PREREQUISITE_SRCS = ['bin/devkit-config.mjs', 'share/workflow-setup.md'];
 const PREREQUISITES = {
   'skills/setup-devkit': SETUP_PREREQUISITE_SRCS,
-  'skills/setup-project': SETUP_PREREQUISITE_SRCS,
+  'skills/setup-project': [...SETUP_PREREQUISITE_SRCS, 'bin/devkit-section.mjs'],
   'skills/pr-review': ['bin/devkit-config.mjs', 'skills/adversarial-reviewer'],
   'skills/fix-pr-review': ['bin/devkit-config.mjs', 'skills/git-commit'],
   'skills/adversarial-reviewer': ['bin/devkit-config.mjs'],
@@ -149,6 +192,24 @@ export function withSetupPrerequisites(items) {
     }
   }
   return out;
+}
+
+// What the workflow section routes to. An install writes the section for an environment only
+// when these come with it; otherwise the section would name commands the agent cannot run.
+export const ROUTING_SKILL_SRCS = ['skills/implement', 'skills/plan-implementation', 'skills/plan-feature', 'bin/devkit-config.mjs'];
+
+// The routing prerequisites of a workflow section file that `files` lacks for its environment.
+// `isAvailable` narrows `files` to the entries actually in place; by default, every entry counts.
+export function missingRoutingSkills(files, sectionFile, isAvailable = () => true) {
+  const envs = sectionFile.environments ?? [];
+  return ROUTING_SKILL_SRCS.filter(src => !files.some(f => f.src === src
+    && (!f.environments || f.environments.some(env => envs.includes(env)))
+    && isAvailable(f)));
+}
+
+// Every managed section devkit can write, from any package, for the given environments.
+export function instructionSections(selectedEnvironments = Object.keys(aiEnvironments)) {
+  return getFilesForPackages(Object.keys(packages), selectedEnvironments).filter(file => file.mode === 'section');
 }
 
 // Installation modes

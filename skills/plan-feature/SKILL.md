@@ -1,7 +1,6 @@
 ---
 name: plan-feature
-description: "Plan multi-slice or foggy work: intent grill, context map and read-and-ask pause, full grill, living PRD with user stories, draft slices, then a Now/Next/Later roadmap."
-disable-model-invocation: true
+description: "Plan multi-slice or foggy work: intent grill, context map and read-and-ask pause, full grill, living PRD with user stories, draft slices, then a Now/Next/Later roadmap. Use before a code change that needs several PRs, or whose intent is still foggy; one-PR work goes to /plan-implementation, a tiny fix to /implement."
 ---
 
 # Plan feature
