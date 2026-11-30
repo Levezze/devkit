@@ -155,7 +155,7 @@ A dead peer is replaced by the next available one in the configured order, and t
 9. **Peer results.** For each launched peer, wait for it to finish, then run its liveness check before reading it for content.
    - **Dead run:** note it, launch the next available peer in order, and check that one in turn. A dead transcript's empty findings are not agreement; never fold them in.
    - **Wrong tree** (no overlap with the PR diff): discard it as dead.
-   - **Live run:** fold its findings in, deduped against your own, the sub-agent's and the other peers', and labelled by source. Independent agreement is strong signal. A single-source finding still gets the same scrutiny: read the file before agreeing.
+   - **Live run:** fold its findings in, deduped against your own, the sub-agent's and the other peers', and labelled by source. Independent agreement is strong signal. A single-source finding still gets the same scrutiny: read the file before agreeing. A live peer whose output lacks the rubric's Intent conformance or Questions block still counts; your own audit fills those blocks.
    - Count the live peers against the tier. Short after fallback → the verdict is FAIL (see **Tiers**).
 
 10. **Questions.** Collect the questions from your audit, the sub-agent and every live peer. Drop any already in `questions.md`. If the plan folder exists, append the rest to `<plan>/questions.md` under one heading, leaving every existing entry as it is:

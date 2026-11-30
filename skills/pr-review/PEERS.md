@@ -31,7 +31,7 @@ cd <worktree-abs-path> && codex -C <worktree-abs-path> \
 - **`-C/--cd` and `-m/--model` are GLOBAL flags — they go before `review`.** `codex review -C <dir>` is invalid. `review`'s own flags are only `--base`, `--commit`, `--uncommitted`, `--title`, `--enable`, `--disable`, `-c`.
 - **`--base` is mandatory; there is no auto-diff.** Use `origin/main` — a worktree's local `main` ref is routinely stale or absent.
 - **`--background` is not a flag.** Background it with `Bash(run_in_background: true)` and redirect.
-- **The rubric goes in `-c developer_instructions=`, placed before `review`.** `codex review --base` refuses a prompt (`the argument '--base <BRANCH>' cannot be used with '[PROMPT]'`, exit 2). The flag replaces any `developer_instructions` in the user's `~/.codex/config.toml` for this run only.
+- **The rubric goes in `-c developer_instructions=`, placed before `review`.** `codex review --base` refuses a prompt (`the argument '--base <BRANCH>' cannot be used with '[PROMPT]'`, exit 2). The flag replaces any `developer_instructions` in the user's `~/.codex/config.toml` for this run only. Codex reads and applies the rubric, but review mode keeps its own output format (`[P1]`/`[P2]` comments under a summary sentence), so expect no Intent conformance or Questions block from it.
 
 ## agy
 
