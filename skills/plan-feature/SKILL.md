@@ -1,0 +1,76 @@
+---
+name: plan-feature
+description: "Plan multi-slice or foggy work: intent grill, context map and read-and-ask pause, full grill, living PRD with user stories, draft slices, then a Now/Next/Later roadmap."
+disable-model-invocation: true
+---
+
+# Plan feature
+
+Plan work too big or too foggy for one slice. The result is a **living PRD** with stable user stories, one `slice.md` per slice, and a **roadmap** of those slices, all in the plan folder. Each slice then goes to `plan-implementation`, one at a time, when it is next.
+
+Invocations:
+
+- `/plan-feature <idea>` — a new plan. Steps 0–7.
+- `/plan-feature resume <slug or path>` — see [`../plan-implementation/shared/resume.md`](../plan-implementation/shared/resume.md).
+
+**Sibling paths.** The shared procedure lives in `plan-implementation`, read from here as `../plan-implementation/shared/<file>`. Every `../<skill>/` path is relative to this skill's **real** directory: resolve it with `realpath` first (an installed skill is a symlink into the devkit checkout), then read the sibling from there. Single-slice work belongs in `/plan-implementation` directly; this skill is for several slices.
+
+## 0. Opening
+
+Follow [`../plan-implementation/shared/opening.md`](../plan-implementation/shared/opening.md) in full: orient, scale questions, start card, short intent grill, the macro context map `<slug>.map.md`, and the pause.
+
+- The card's route is `plan-feature`, or `plan-feature XL` for foggy, months-long or architectural work: then also follow [`xl.md`](xl.md).
+- If the answers say one slice, recommend `/plan-implementation` before the card. After the card, switching follows the opening's §2 *Switching planners*.
+- *Ends when* on the card: `PRD → slices → roadmap → published per config → views updated`.
+
+## 1. Full grill
+
+The second grill, after the pause. With a Skill tool, call it for `grilling` and for `domain-modeling`. Without one, read [`../grilling/SKILL.md`](../grilling/SKILL.md) and [`../domain-modeling/SKILL.md`](../domain-modeling/SKILL.md) from this skill's real directory and follow both. IDs, transcript and bounds come from [`../plan-implementation/shared/rounds.md`](../plan-implementation/shared/rounds.md). `domain-modeling` lands the terms the grill settles in the glossary and turns hard-to-reverse choices into ADRs; if it isn't installed, record terms in PRD §1.12.
+
+Topics, beyond the opening's intent:
+
+1. **Shape** — components, data flow, storage, and the contracts between repos (who owns each contract, who conforms). Top-down mermaid where it helps.
+2. **Constraints** — legal, privacy, positioning, compatibility, cost.
+3. **Heart** — where mistakes are most expensive. Confirm or correct the card's deep tier; a change is a D.
+4. **Testing** — what proves the behaviour, at which level, and the prior art in the repos.
+5. **Risks and unknowns** — what could sink it.
+6. **Sequencing** — what gates what, what can run in parallel, deploy or migration order.
+7. **Dates** — what must ship by the due date, and anything in scope that must not be built before a later date.
+
+**Done when** the frontier is empty and the user confirms you share an understanding.
+
+## 2. Living PRD
+
+Fill the rest of `prd.md` from [`../write-a-prd/prd-template.md`](../write-a-prd/prd-template.md). Stories keep the US-ids the opening gave them; new ones take the next free id. The PRD is **living**: later steps and every slice's design edit it in place with the *revised from* marker, and § numbers and US-ids never change.
+
+Cold-read it and show the checkpoint card ([`../plan-implementation/shared/rounds.md`](../plan-implementation/shared/rounds.md)).
+
+## 3. Draft slices
+
+Break the stories into **tracer-bullet** slices with the vertical-slice rules in [`../prd-to-issues/SKILL.md`](../prd-to-issues/SKILL.md) step 3, and quiz the user on the breakdown as its step 4 does, in a round. The quiz also asks each slice's bucket (Now / Next / Later, [`roadmap.md`](roadmap.md)); no slice sits in an earlier bucket than its blockers. XL: slice only what [`xl.md`](xl.md) says is specifiable.
+
+For each approved slice `S<n>`, create `slices/S<n>-<name>/slice.md` as prd-to-issues step 5 writes it. Every US-id is covered by a slice, frozen, out of scope, or (XL) in `destination.md` §2.3 Not yet specified.
+
+## 4. Roadmap
+
+Follow [`roadmap.md`](roadmap.md). It owns the roadmap: from the approved slices it writes README §0.3 (the mermaid and one table row per slice) and §0.4 Frozen scope for everything date-gated.
+
+Cold-read and show the checkpoint card.
+
+## 5. Publish
+
+Read and follow, each in **from-plan** mode, which skips its interview:
+
+1. [`../write-a-prd/SKILL.md`](../write-a-prd/SKILL.md) for `prd.md`;
+2. [`../prd-to-issues/SKILL.md`](../prd-to-issues/SKILL.md) for the **Now** slices only. Next and Later slices are published when they are promoted to Now ([`../plan-implementation/shared/resume.md`](../plan-implementation/shared/resume.md)), so their issues are not stale before anyone builds them.
+
+Each runs `devkit-config publish`. With the default, nothing leaves the folder.
+
+## 6. Tracking
+
+Run `~/.config/devkit/bin/devkit-config tracking` and follow [`../plan-implementation/shared/views.md`](../plan-implementation/shared/views.md), which sets per-plan or per-slice items: per slice, run its *a slice is drafted* row for each slice; per plan, its *each checkpoint and close* row. Update the item the cell or the library names, and create one only when neither has it.
+
+## 7. Close
+
+1. Update README §0.1 so a cold reader can continue: the next action is `/plan-implementation <plan> S<first Now slice>`, or with no Now slice the decision that makes one (a promotion, a date, an XL fog question), and who or what it waits on.
+2. Report the Ds made this session, every file written, and every ignore line the run added (maps, `links.local.md`, `workflow.local.md`).

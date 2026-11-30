@@ -222,7 +222,7 @@ and follows what it prints, or its built-in default when it prints `# source: de
 3. `~/.config/devkit/workflow.md`: yours, for every project (`$DEVKIT_CONFIG_HOME/workflow.md` or `$XDG_CONFIG_HOME/devkit/workflow.md` when set)
 4. the skill's default
 
-Sections are `docs`, `tracking`, `publish`, `review-peers` and `review-rules`. A section is replaced whole, never merged, so an agent never reads two competing versions. `none` switches a section off. Two layers are skipped unread, because the branch under review could control them: a project file for `review-peers` (it is machine-owned, so set it in your own file), and any `workflow.local.md` that is not plainly yours: outside git, tracked by git, reached through a symlink or a case variant, or not a regular file. A skipped local file gets a one-line warning, and `--doctor` names the reason. For the same reason `pr-review` reads `docs` and `review-rules` with `--project-ref <base>`, which takes the project file as the PR's base commit has it, fetched from the PR's own repository. Local-only files start with `<!-- devkit:local — never commit -->`, and `~/.config/devkit/bin/devkit-config --doctor` fails if any marked file is not ignored by git.
+Sections are `docs`, `tracking`, `publish`, `links`, `review-peers` and `review-rules`. A section is replaced whole, never merged, so an agent never reads two competing versions. `none` switches a section off. Two layers are skipped unread, because the branch under review could control them: a project file for the machine-only sections, `review-peers` and `links` (set them in your own file), and any `workflow.local.md` that is not plainly yours: outside git, in a submodule, tracked by git (in the index or HEAD, under any case variant), reached through a symlink or a case variant, or not a regular file. A skipped local file gets a one-line warning, and `--doctor` names the reason. For the same reason `pr-review` reads `docs` and `review-rules` with `--project-ref <base>`, which takes the project file as the PR's base commit has it, fetched from the PR's own repository. Local-only files start with `<!-- devkit:local — never commit -->`, and `~/.config/devkit/bin/devkit-config --doctor` fails if any marked file is not ignored by git.
 
 Two skills write these files for you, by interview. Each shows the whole file and asks before writing, and re-running one edits the existing file section by section:
 
@@ -244,7 +244,19 @@ For each peer's launch line, placeholders, traps and liveness check, follow the 
 
 A configured section replaces `PEERS.md` whole, so it has to restate the harness skip and the fallback policy, as above.
 
-Today `pr-review`, `fix-pr-review` and `adversarial-reviewer` read `docs`, `review-peers` and `review-rules`. Other skills do not read the config yet: `write-a-prd` and `prd-to-issues`, for example, still create GitHub issues whatever `publish` says. Skills start honouring each section as they are migrated; the plan is in [`docs/plans/skill-workflow/`](docs/plans/skill-workflow/README.md).
+`pr-review`, `fix-pr-review` and `adversarial-reviewer` read `docs`, `review-peers` and `review-rules`. The planning skills read `docs`, `tracking` and `publish`: `/plan-feature` and `/plan-implementation` look up where the plan folder lives and which tracker to update, and `/write-a-prd` and `/prd-to-issues` publish only where `publish` says. With no config, nothing leaves the plan folder. Other skills start honouring their sections as they are migrated; the plan is in [`docs/plans/skill-workflow/`](docs/plans/skill-workflow/README.md).
+
+Three kinds of file stay out of git: `.devkit/workflow.local.md`, each plan folder's link library `links.local.md`, and context maps (`*.map.md`), the code snapshots the planners write for you to read. A map's first line is the same local marker and its second stamps the commits it describes (maps cover committed code only), and the planner adds `*.map.md` to `.git/info/exclude` before writing the first one. The planner adds the link library to `.git/info/exclude` the same way. Everything else in a plan folder is meant to be committed.
+
+`links` decides which view links (tracker items, published PRDs and issues) a planner may write into committed plan files. One rule per line, longest prefix wins:
+
+```text
+## links
+share: https://notion.so/<team-wiki>/
+private: https://notion.so/
+```
+
+A link no rule matches stays in `links.local.md`, and the planner asks: commit it, keep it local, or add a rule. A rule names a workspace, so it belongs only in your user or local file.
 
 ### Review questions
 
@@ -267,6 +279,7 @@ The reviewer then picks the option it judges best, records it under the question
 | `documentation-scholar` | Technical documentation writing |
 | `api-planner` | API research and integration planning |
 | `senior-interviewer` | Mock technical interviews |
+| `low-effort-coder` | Low-effort implementer that `/delegate-build` hands a tight spec to (Claude Code only) |
 
 ## Included Skills
 
@@ -275,6 +288,7 @@ The reviewer then picks the option it judges best, records it under the question
 | `/adversarial-reviewer` | Hostile review of a diff, PR, plan or idea against its user stories and decisions |
 | `/ask` | Answer questions without writing code |
 | `/ddd` | Design-Driven Development visual verification for UI work |
+| `/delegate-build` | Plan and review at high effort while a low-effort coder implements (Claude Code only) |
 | `/document` | Generate technical documentation via `documentation-scholar` |
 | `/documentation-pass` | Audit and update docs after meaningful codebase change |
 | `/domain-modeling` | Build and sharpen a project's glossary and ADRs |
@@ -286,16 +300,19 @@ The reviewer then picks the option it judges best, records it under the question
 | `/grill-with-docs` | Grill a plan while recording ADRs and a glossary (runs `grilling` + `domain-modeling`) |
 | `/handoff` | Write a handoff document for another team, repo, or agent |
 | `/improve-codebase-architecture` | Find module-deepening architecture improvements |
+| `/plan-feature` | Plan multi-slice work: living PRD with user stories, Now/Next/Later roadmap, slices |
+| `/plan-implementation` | Plan one slice down to the code: context map, code plan, walkthrough, design doc |
 | `/pr` | Create a clean pull request description and PR |
 | `/pr-review` | Run a diligent end-of-cycle PR review |
-| `/prd-to-issues` | Break a PRD into vertical-slice GitHub issues |
+| `/prd-to-issues` | Break a PRD into vertical-slice issues, published where `publish` says |
+| `/pseudocode` | Walk a planned change as pseudocode per unit, then ask what it exposes |
 | `/review-code` | Review code quality and testing risk |
 | `/setup-devkit` | Interview you and write your machine-wide workflow config |
 | `/setup-project` | Interview you and write this repo's workflow config, shared or personal |
 | `/sync-skills` | Audit and repair Claude Code, Codex, Cursor, and Antigravity skill synchronization |
 | `/tdd` | Build with a red-green-refactor loop |
 | `/ubiquitous-language` | Extract a DDD-style domain glossary |
-| `/write-a-prd` | Interview, explore, and write a product requirements document |
+| `/write-a-prd` | Interview, explore, and write a PRD, published where `publish` says |
 
 ## Updating
 
@@ -313,7 +330,7 @@ Choose "Overwrite all remaining" if you want the installer to refresh every mana
 
 ## Testing The Installer
 
-The smoke test runs the installer against a temporary `HOME` and verifies the filesystem contract: symlinked skill directories, Cursor agents, copied settings, idempotency, and valid skill frontmatter.
+The smoke test runs the installer against a temporary `HOME` and verifies the filesystem contract: symlinked skill directories, Claude and Cursor agents, copied settings, idempotency, and valid skill frontmatter.
 
 ```bash
 ./scripts/smoke.sh

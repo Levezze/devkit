@@ -6,7 +6,7 @@ Shared reference for `/setup-devkit` and `/setup-project`. Both write a workflow
 
 The resolver's parser is strict, and a file that breaks these rules is read wrong without failing:
 
-- A section is a `## <name>` heading. Only five names exist: `docs`, `tracking`, `publish`, `review-peers`, `review-rules`. Any other `##` heading is ignored with a warning.
+- A section is a `## <name>` heading. Only six names exist: `docs`, `tracking`, `publish`, `links`, `review-peers`, `review-rules`. `links` and `review-peers` are machine-only: the resolver ignores them in the committed project file, so write them only to the user or personal file. Any other `##` heading is ignored with a warning.
 - Inside a section, structure with `###` subheads, lists and fenced code. A `##` line outside a code fence ends the section.
 - A section is replaced whole, never merged with a lower layer. Write each one complete.
 - To switch a section off, write `none` as its whole body. That stops the fall-through to lower layers, and the skills reading it skip that step. An empty body is ignored, so it falls through instead.
@@ -45,6 +45,10 @@ Tracking is where work items are managed; it is separate from publishing.
 - Confluence: `Publish the PRD as a page under the Confluence space ACME, parent page "Specs". Link back to the plan folder.`
 - Notion: `Publish the PRD as a page under <parent page URL>, one sub-page per slice.`
 - `none`: keep everything in the plan folder.
+
+### links: which view links may be committed
+
+Machine-only: write it to the user or personal file, never the committed one, which the resolver ignores for it. One rule per line, `share: <url prefix>` or `private: <url prefix>`, longest prefix wins, e.g. `share: https://docs.example/<team-wiki>/`. A link no rule matches stays in the plan's `links.local.md`, and the planner asks.
 
 ### review-peers: which external reviewer CLIs review a PR
 
