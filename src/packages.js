@@ -82,6 +82,9 @@ export const packages = {
       ...skillFilesForEnvironment('antigravity', '~/.gemini/config/skills'),
       // Skills call the resolver by absolute path: GUI agent shells often lack the user's PATH.
       { src: 'bin/devkit-config.mjs', dest: '~/.config/devkit/bin/devkit-config', name: 'devkit-config resolver' },
+      // Shared reference for /setup-devkit and /setup-project, installed beside the resolver they
+      // already depend on, so it resolves whichever of the two skills is linked.
+      { src: 'share/workflow-setup.md', dest: '~/.config/devkit/share/workflow-setup.md', name: 'workflow setup reference' },
     ]
   },
   plugins: {

@@ -2,6 +2,7 @@ import inquirer from 'inquirer';
 import chalk from 'chalk';
 import { aiEnvironments, packages, modes, getFilesForPackages, getAllItems } from './packages.js';
 import { installFiles, applyOpus200kPreference, currentOpus200kPreference } from './installer.js';
+import { setupHints } from './setup-offer.js';
 import { ask } from './prompt.js';
 
 // Print header
@@ -223,7 +224,7 @@ export async function runCLI() {
     }
 
     // Install
-    await installFiles(filesToInstall);
+    const results = await installFiles(filesToInstall);
 
     // Apply Opus auto-compact-at-200k preference after settings.json is in place (idempotent)
     if (claudeSettingsInstalled) {
@@ -235,6 +236,13 @@ export async function runCLI() {
       } else if (opus200k && result.reason !== 'already') {
         console.log(chalk.yellow(`  ! Could not set auto-compact preference (${result.reason}); add "autoCompactWindow": 233000 to ~/.claude/settings.json by hand`));
       }
+    }
+
+    // The setup skills run inside an agent, so the installer only says what to type.
+    const hints = setupHints({ installedFiles: filesToInstall, results });
+    if (hints.length) {
+      console.log('');
+      for (const line of hints) console.log(chalk.cyan(`  ${line}`));
     }
 
   } catch (error) {
