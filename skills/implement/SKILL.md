@@ -103,10 +103,11 @@ if [ -n "$REMOTE" ]; then
   [ -n "$DEFAULT" ] || DEFAULT=$(git ls-remote --symref "$REMOTE" HEAD 2>/dev/null | awk '$1 == "ref:" && $3 == "HEAD" { sub("^refs/heads/", "", $2); print $2 }')
 fi
 OWNER=$(git remote get-url "$REMOTE" 2>/dev/null | awk '{ sub(/\/+$/, ""); sub(/\.git$/, ""); n = split($0, p, /[\/:]/); if (n >= 2) print p[n - 1] }')
-if [ -n "$DESIGN" ] && { [ ! -f "$DESIGN" ] || [ -L "$DESIGN" ]; }; then printf 'STOP: %s is not a regular file\n' "$DESIGN"
+if [ ! -f "$ARGS" ]; then printf 'STOP: no args file at %s\n' "$ARGS"
+elif [ -n "$DESIGN" ] && { [ ! -f "$DESIGN" ] || [ -L "$DESIGN" ]; }; then printf 'STOP: %s is not a regular file\n' "$DESIGN"
 elif [ -z "$DEFAULT" ]; then printf "STOP: the remote's default branch is unknown (remote: %s)\n" "${REMOTE:-none}"
 else
-  if git fetch -q "$REMOTE" "$DEFAULT" 2>/dev/null && BASE=$(git rev-parse --verify -q FETCH_HEAD); then :
+  if git fetch -q "$REMOTE" "refs/heads/$DEFAULT" 2>/dev/null && BASE=$(git rev-parse --verify -q FETCH_HEAD); then :
   else
     BASE="refs/remotes/$REMOTE/$DEFAULT"
     printf 'warning: fetch failed; counting against the last fetched %s/%s\n' "$REMOTE" "$DEFAULT"

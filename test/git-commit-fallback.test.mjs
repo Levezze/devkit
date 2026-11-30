@@ -260,6 +260,21 @@ for (const sh of shells) {
     assert.equal(commits(c), 1);
   });
 
+  test(`${sh}: the branch's configured remote wins over origin, and one remote of any name is used`, () => {
+    const { d, r } = repo('trunk');
+    const bare = path.join(d, 'up.git');
+    git(d, 'init', '-q', '--bare', '-b', 'trunk', bare);
+    git(r, 'push', '-q', bare, 'HEAD:refs/heads/trunk');
+    git(r, 'remote', 'add', 'upstream', bare);
+    let out = commit(sh, r, d, ['a']);
+    assert.match(out, /^STOP: trunk is protected/m, `one remote named upstream: ${out}`);
+    git(r, 'remote', 'add', 'origin', path.join(d, 'missing.git'));
+    git(r, 'config', 'branch.trunk.remote', 'upstream');
+    out = commit(sh, r, d, ['a']);
+    assert.match(out, /^STOP: trunk is protected/m, `configured upstream: ${out}`);
+    assert.equal(commits(r), 1);
+  });
+
   test(`${sh}: with several remotes and none configured for the branch, it falls back to origin`, () => {
     const { d, r } = repo('feat/y');
     const bare = path.join(d, 'o.git');

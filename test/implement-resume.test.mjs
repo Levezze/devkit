@@ -384,4 +384,42 @@ for (const sh of shells) {
       assert.equal(s.line('units'), 'U1.1 U1.2 U1.3', `${dir}: ${s.out}`);
     }
   });
+
+  test(`${sh}: a remote tag named like the default branch doesn't stand in for it`, () => {
+    const fx = fixture();
+    const first = git(fx.r, 'rev-parse', 'HEAD');
+    git(fx.r, 'commit', '-q', '--allow-empty', '-m', 'second');
+    git(fx.r, 'push', '-q', 'origin', 'HEAD:refs/heads/main', `${first}:refs/tags/main`);
+    git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+    const s = state(sh, fx);
+    assert.equal(s.line('unshipped'), '0', s.out);
+  });
+
+  test(`${sh}: the remote is the branch's configured one, else the only one`, () => {
+    // One remote, not named origin, and no branch config: it is the remote.
+    let fx = fixture();
+    let c = path.join(fx.d, 'up');
+    git(fx.d, 'clone', '-q', '-o', 'upstream', path.join(fx.d, 'acme', 'web.git'), c);
+    git(c, 'checkout', '-qb', 'feat/S1-login');
+    let s = state(sh, { ...fx, r: c });
+    assert.doesNotMatch(s.out, /STOP|warning/, s.out);
+    assert.equal(s.line('unshipped'), '0', s.out);
+
+    // A configured upstream wins over an origin that can't be reached.
+    git(c, 'remote', 'add', 'origin', path.join(fx.d, 'missing.git'));
+    git(c, 'config', 'branch.feat/S1-login.remote', 'upstream');
+    s = state(sh, { ...fx, r: c });
+    assert.doesNotMatch(s.out, /STOP|warning/, s.out);
+    assert.equal(s.line('unshipped'), '0', s.out);
+  });
+
+  test(`${sh}: a missing args file stops it`, () => {
+    const fx = fixture();
+    git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+    const script = path.join(fx.d, 'noargs.sh');
+    fs.writeFileSync(script, block.replaceAll('<args>', path.join(fx.d, 'absent')));
+    const res = spawnSync(sh, [script], { cwd: fx.r, env: fx.env, encoding: 'utf8' });
+    assert.match(`${res.stdout}${res.stderr}`, /^STOP: /m);
+    assert.doesNotMatch(res.stdout, /^unshipped:/m);
+  });
 }
