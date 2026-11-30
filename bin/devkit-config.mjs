@@ -49,11 +49,14 @@ const MAIN_UNKNOWN = `cannot locate the main checkout of this worktree (its git 
 // worktree doesn't have. Git can name it only when the common git dir is <checkout>/.git;
 // a --separate-git-dir repo sets mainUnknown instead, and a bare repo has no main checkout.
 function findProject(cwd) {
-  const probe = spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd, encoding: 'utf8' });
+  const probe = spawnSync('git', ['rev-parse', '--show-toplevel'], {
+    cwd, encoding: 'utf8', env: { ...process.env, LC_ALL: 'C', LANGUAGE: '' },
+  });
   if (probe.error) throw new Error(`cannot run git: ${probe.error.message}`);
-  // Only "not a git repository" means the directory is outside git. Any other refusal
-  // (dubious ownership, a corrupt config) must not silently skip every git-based check.
-  if (probe.status !== 0 && !/not a git repository/i.test(probe.stderr)) {
+  // Only git's plain "not a git repository (or any of the parent directories)" means the
+  // directory is outside git. Any other refusal (dubious ownership, a corrupt config, a .git
+  // file pointing at a moved git dir) must not silently skip every git-based check.
+  if (probe.status !== 0 && !/not a git repository \(or any of the parent directories\)/.test(probe.stderr)) {
     throw new Error(`git cannot read this repository: ${probe.stderr.trim()}`);
   }
   const top = probe.status === 0 ? probe.stdout.replace(/\r?\n$/, '') : null;
@@ -98,6 +101,7 @@ function closesFence(line, fence) {
 // Split a markdown file into its `## name` sections. Fenced code and multi-line HTML comments
 // are content, never a heading, and a marker line inside fenced code is kept as content.
 export function parseSections(text) {
+  text = text.replace(/^\uFEFF/, '');
   const sections = new Map();
   const warnings = [];
   let current = null;
@@ -132,7 +136,7 @@ export function parseSections(text) {
       if (current) current.lines.push(line);
       continue;
     }
-    const heading = line.match(/^ {0,3}##[ \t]+(.+?)\s*#*\s*$/);
+    const heading = line.match(/^ {0,3}##[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$/);
     if (heading) {
       flush();
       current = { name: heading[1].trim(), lines: [] };
@@ -226,7 +230,9 @@ function startsWithMarker(file) {
 
 function stagedBlob(root, rel) {
   // `:0:` names stage 0 explicitly, so a path like "1:1 notes.md" is not read as a stage number.
-  const r = spawnSync('git', ['cat-file', 'blob', `:0:${rel}`], { cwd: root, encoding: 'utf8', maxBuffer: 1024 * 1024 * 1024 });
+  // Only the first line matters, so cap the read: ENOBUFS still returns the leading bytes.
+  const r = spawnSync('git', ['cat-file', 'blob', `:0:${rel}`], { cwd: root, encoding: 'utf8', maxBuffer: 4096 });
+  if (r.error && r.error.code === 'ENOBUFS') return r.stdout;
   if (r.error || r.status !== 0) throw new Error((r.error && r.error.message) || r.stderr.trim() || 'git cat-file failed');
   return r.stdout;
 }
@@ -239,7 +245,7 @@ function scanForMarkedFiles(root, skip) {
   const problems = [];
   for (const where of ['staged', 'working tree']) {
     const scope = where === 'staged' ? '--cached' : '--untracked';
-    const r = spawnSync('git', ['-c', 'submodule.recurse=false', 'grep', scope, '--no-recurse-submodules', '-z', '-l', '-a', '-F', '-e', LOCAL_MARKER], {
+    const r = spawnSync('git', ['-c', 'submodule.recurse=false', '-c', 'color.ui=never', 'grep', scope, '--no-recurse-submodules', '--no-color', '-z', '-l', '-a', '-F', '-e', LOCAL_MARKER], {
       cwd: root, encoding: 'utf8', maxBuffer: 1024 * 1024 * 1024,
     });
     const stderr = (r.stderr || '').trim();
@@ -278,14 +284,17 @@ function doctor(cwd) {
   if (project.mainUnknown) notes.push(MAIN_UNKNOWN);
 
   if (project.isGit) {
-    const locals = loaded.filter(l => l.label.startsWith('local'));
+    // Every reserved local path is checked against the index, whether or not it exists on disk:
+    // one staged and then deleted from the working tree is still in the next commit.
+    const locals = layers(cwd).layers.filter(l => l.label.startsWith('local'));
     for (const layer of locals) {
       const repoRoot = path.dirname(path.dirname(layer.file));
       const exclude = git(repoRoot, 'rev-parse', '--path-format=absolute', '--git-path', 'info/exclude') || '.git/info/exclude';
       const tracked = spawnSync('git', ['ls-files', '--error-unmatch', '--', layer.file], { cwd: repoRoot, stdio: 'ignore' }).status === 0;
+      if (tracked) problems.push(`${layer.file} is in git's index (staged or committed); run "git rm --cached .devkit/${LOCAL_FILE}" and add ".devkit/${LOCAL_FILE}" to ${exclude}`);
+      if (!loaded.some(l => l.file === layer.file)) continue;
       const ignored = spawnSync('git', ['check-ignore', '-q', '--', layer.file], { cwd: repoRoot }).status === 0;
-      if (tracked) problems.push(`${layer.file} is committed to git; run "git rm --cached .devkit/${LOCAL_FILE}" and add ".devkit/${LOCAL_FILE}" to ${exclude}`);
-      else if (!ignored) problems.push(`${layer.file} is not ignored by git; add ".devkit/${LOCAL_FILE}" to ${exclude}`);
+      if (!tracked && !ignored) problems.push(`${layer.file} is not ignored by git; add ".devkit/${LOCAL_FILE}" to ${exclude}`);
       let marked = false;
       try { marked = startsWithMarker(layer.file); } catch { /* read errors already surfaced by readLayer */ }
       if (!marked) notes.push(`${layer.file} does not start with the "<!-- ${LOCAL_MARKER} — never commit -->" marker`);

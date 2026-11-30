@@ -533,3 +533,60 @@ test('a section that opens with an indented code block keeps its first-line inde
   const r = run(dir, home, 'publish');
   assert.equal(r.out.split('\n').slice(1).join('\n').replace(/\n+$/, ''), '    gh issue create\n    gh pr create');
 });
+
+test('doctor catches a local config that is staged but deleted from disk', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(dir, '.devkit', 'workflow.local.md'), '## docs\nPrivate.\n');
+  git(dir, 'add', '.devkit/workflow.local.md');
+  fs.rmSync(path.join(dir, '.devkit', 'workflow.local.md'));
+  const r = run(dir, home, '--doctor');
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /workflow\.local\.md/);
+});
+
+test('a worktree whose .git points nowhere is an error, not a non-git directory', () => {
+  const { root, home } = sandbox();
+  const dir = path.join(root, 'broken');
+  write(path.join(dir, '.git'), `gitdir: ${path.join(root, 'gone')}\n`);
+  const r = run(dir, home, '--doctor');
+  assert.equal(r.code, 2, r.out);
+});
+
+test('doctor reads real filenames with color.ui=always', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  git(dir, 'config', 'color.ui', 'always');
+  write(path.join(dir, 'doc.md'), 'Mentions devkit:local in the body only.\n');
+  const r = run(dir, home, '--doctor');
+  assert.equal(r.code, 0, r.out);
+});
+
+test('doctor checks a large staged file by its first line only', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(dir, 'big.log'), `${MARKER}\n${'x'.repeat(2 * 1024 * 1024)}\n`);
+  git(dir, 'add', 'big.log');
+  write(path.join(dir, 'big.log'), 'cleaned\n');
+  const r = run(dir, home, '--doctor');
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /big\.log.*staged/);
+});
+
+test('a BOM before the first heading does not hide the section', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(home, 'workflow.md'), '## tracking\nUser tracker.\n');
+  write(path.join(dir, '.devkit', 'workflow.md'), '﻿## tracking\nnone\n');
+  assert.equal(body(run(dir, home, 'tracking').out), 'none');
+});
+
+test('hashes glued to a heading name are part of the name', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(dir, '.devkit', 'workflow.md'), '## publish#\nTypo.\n\n## docs ##\nD.\n');
+  const r = run(dir, home, 'publish');
+  assert.equal(source(r.out), 'default');
+  assert.match(r.err, /publish#/);
+  assert.equal(body(run(dir, home, 'docs').out), 'D.');
+});
