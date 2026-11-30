@@ -36,8 +36,9 @@
 ```
 <exact build / test / lint invocation the coder runs and the manager re-runs — the final gate>
 ```
-Per chunk (when split): a targeted command that covers only that chunk's tests, so a correct
-chunk 1 is green while chunk 2's tests are still red.
+Per chunk (when split): a targeted command that covers only that chunk's tests. In sequential
+`--tdd`, later chunks' tests are written just before those chunks are delegated, so they don't
+exist yet while chunk 1 runs.
 
 ## Chunks (if split)
 1. <chunk 1 — files/scope> — depends on: none — verify: `<targeted command>`

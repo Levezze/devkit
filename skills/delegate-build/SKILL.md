@@ -1,6 +1,6 @@
 ---
 name: delegate-build
-description: "Manager-and-coder implementation loop. The main agent (high effort) writes a tight spec and reviews; a low-effort subagent on the same model does the mechanical implementation, saving reasoning tokens without dropping capability. Use ONLY for voluminous-but-mechanical work behind a settled design — apply a known pattern across N files, scaffold, mechanical refactor, transcribe an agreed design. Modes: --tdd (manager writes failing tests, coder makes them green) and --spec (tight spec, coder implements). Not for exploratory, ambiguous, or judgment-heavy work. Claude Code only."
+description: "Manager-and-coder implementation loop (Claude Code only). The main agent (high effort) writes a tight spec and reviews; a low-effort subagent on the same model does the mechanical implementation, saving reasoning tokens without dropping capability. Use ONLY for voluminous-but-mechanical work behind a settled design — apply a known pattern across N files, scaffold, mechanical refactor, transcribe an agreed design. Modes: --tdd (manager writes failing tests, coder makes them green) and --spec (tight spec, coder implements). Not for exploratory, ambiguous, or judgment-heavy work."
 ---
 
 # Delegate Build
@@ -56,9 +56,11 @@ Steps 1–3 are one planning pass that ends in a single spec file: the checklist
 Produce a spec tight enough that implementation is mechanical. It must pass this checklist — if you
 can't fill it in, the task isn't ready: plan more, or don't delegate.
 
-- [ ] **Exact files** to change (and files to create), by path.
+- [ ] **Exact files** to change, create and delete, by path.
 - [ ] **Exact signatures/types** — function sigs, schema shapes, the concrete contract.
 - [ ] **Pseudo-diffs or precise edit descriptions** per file — what changes, where, to what.
+  Required in `--spec`. In `--tdd` the failing tests carry the behavior, so file, signature and
+  boundary level is enough.
 - [ ] **Do-not-touch boundaries** — files/functions/tests the coder must not modify.
 - [ ] **Acceptance criteria** — how "done" is judged.
 - [ ] **Verification command** — the exact `build` / `test` / `lint` invocation that gates the work.
@@ -71,7 +73,7 @@ directory (not the project you are working in), is the checklist to fill in.
 
 - **`--tdd`** — you write the **failing tests** (the behavior contract) and the spec; the coder
   makes them green without touching the tests. The tests replace per-file pseudo-diffs for
-  behaviour, so the spec can stay at file, signature and boundary level; the coder may choose
+  behavior, so the spec can stay at file, signature and boundary level; the coder may choose
   internals inside the named files as long as the result is a general implementation. Anything
   else the tests and spec leave open is still a gap the coder reports.
   - **Write each sequential chunk's tests just before you delegate that chunk,** not all up front.
@@ -102,16 +104,19 @@ Split the work, then let the **dependency structure** pick the cadence:
   To fan out, either spawn multiple `low-effort-coder` agents at once, or use a `Workflow` with `agent(prompt, {agentType:
   'low-effort-coder'})`. Always name the agent type: an inline `{effort: 'low'}` agent is the
   default agent at low effort and never sees the coder's contract, tool limits or turn cap.
-  Disjoint files are not enough for verification: parallel coders running builds or the test suite
-  in one tree race on build output, caches, ports and test databases, and one coder's half-done
-  edit can break another's typecheck. Give parallel coders only file-local checks (one test file,
-  one lint target), and run the shared build and suite yourself after the fan-out.
+  Disjoint files are not enough for verification: parallel coders running checks in one tree race
+  on build output, caches, ports and test databases, and one coder's half-done edit can break
+  another's typecheck. A parallel coder runs a check only when it builds nothing shared and touches
+  no shared resource (a single lint target, a pure unit test file in an interpreted language).
+  Otherwise the coders skip verification and you run every check serially after the fan-out.
   Then review the merged result.
 
 **Never fire-all-then-review-once for dependent work** — a wrong turn in chunk 1 silently poisons
 chunks 2..N before you look.
 
-Delegate by spawning the coder with the spec file path + the mode + the specific chunk:
+Before each delegation, snapshot the tree (`git status --porcelain`) so you can tell this coder's
+changes apart later. Delegate by spawning the coder with the spec file path + the mode + the
+specific chunk:
 
 > Implement chunk N of the spec at `/tmp/delegate-<slug>.md`, `<--tdd | --spec>` mode. Follow the
 > contract in your agent definition: exactly the spec, stop-and-report on ambiguity, no commits.
@@ -131,8 +136,8 @@ For each returned chunk, check the diff against the spec:
   loosened assertion. A green suite is necessary, not sufficient — your own project rules ("never
   patch a test to pass", "green after a destructive refactor is suspicious") apply doubly here.
 - Run the chunk's verification command yourself. Don't trust the coder's report that it passed — confirm.
-  In sequential `--tdd`, later chunks' tests are still red by design, so each chunk needs its own
-  targeted command; the full-suite command is the final gate in Step 5.
+  Use the chunk's targeted command: in sequential `--tdd` later chunks' tests don't exist yet, and
+  the full-suite command is the final gate in Step 5.
 
 On drift, re-instruct cheaply: point the coder at the *specific* deviation ("line 42 hardcodes the
 return; implement the general case") rather than re-explaining the whole task. Continue the same
@@ -140,9 +145,11 @@ coder (it keeps its context) rather than spawning a new one.
 
 - **Two failed fixups on one chunk → take it over yourself.** More review rounds cost more than the
   delegation saved.
-- **The coder stopped early** (a spec gap, or it ran out of turns without a report): read
-  `git diff` first. Keep the edits that match the spec, revert the rest, fix the spec, then
-  re-delegate only the remainder.
+- **The coder stopped early** (a spec gap, or it ran out of turns without a report): compare
+  `git status` (tracked and untracked) against the snapshot you took before delegating the chunk.
+  Only changes inside that chunk's file list are this coder's; other coders' work in the same tree
+  is not yours to revert. Keep the edits that match the spec, revert or delete the rest of this
+  coder's changes, fix the spec, then re-delegate only the remainder.
 
 ## Step 5 — Finish
 

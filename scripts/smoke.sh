@@ -275,14 +275,22 @@ for agent in git-master code-reviewer testing-wizard; do
   [ "$target" = "$expected" ] || fail "Cursor $link → $target (expected $expected)"
 done
 
-for agent in $(ls "$REPO_ROOT/claude/agents" | sed 's/\.md$//'); do
+for src in "$REPO_ROOT/claude/agents"/*.md; do
+  agent="$(basename "$src" .md)"
   link="$SANDBOX/.claude/agents/$agent.md"
   [ -L "$link" ] || fail "$link is not a symlink (every claude/agents file must be registered in src/packages.js)"
   target="$(readlink "$link")"
   expected="$REPO_ROOT/claude/agents/$agent.md"
   [ "$target" = "$expected" ] || fail "Claude $link → $target (expected $expected)"
 done
-[ ! -e "$SANDBOX/.cursor/agents/low-effort-coder.md" ] || fail "low-effort-coder is Claude-only but was installed for Cursor"
+p="$SANDBOX/.cursor/agents/low-effort-coder.md"
+[ ! -e "$p" ] && [ ! -L "$p" ] || fail "low-effort-coder is Claude-only but was installed for Cursor"
+node -e "
+import('$REPO_ROOT/src/packages.js').then(m => {
+  const files = m.getFilesForPackages(['agents'], ['cursor']);
+  if (files.some(f => f.src === 'claude/agents/low-effort-coder.md')) throw new Error('Claude-only agent selected for a Cursor-only install');
+});
+" || fail "environment filter lets low-effort-coder into a Cursor-only install"
 
 for instructions in "$SANDBOX/CLAUDE.md" "$SANDBOX/.codex/AGENTS.md" "$SANDBOX/.cursor/AGENTS.md" "$SANDBOX/.cursor/CLAUDE.md" "$SANDBOX/.gemini/AGENTS.md"; do
   [ -L "$instructions" ] || fail "$instructions is not a symlink"
