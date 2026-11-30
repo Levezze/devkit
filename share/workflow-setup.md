@@ -71,6 +71,7 @@ A peer `PEERS.md` does not cover, or a covered peer the user wants with a differ
 |---|---|
 | `<worktree>` | absolute path of the checkout under review |
 | `<base>` | `origin/<baseRefName>` of the PR, fetched |
+| `<head>` | `headRefOid` of the PR, the commit under review |
 | `<output-file>` | `<run>/<peer>.md`, in the review's private run directory under `/tmp` |
 | `<rubric>` | the run directory's copy of the adversarial-reviewer rubric |
 | `<intent>` | the intent-source paths, comma-separated |
@@ -78,14 +79,14 @@ A peer `PEERS.md` does not cover, or a covered peer the user wants with a differ
 Rules for a launch line:
 
 - Write every path placeholder in double quotes, `"<worktree>"`, `"<base>"`, `"<output-file>"`, so a checkout path with spaces stays one argument. `<rubric>` and `<intent>` go inside the peer's quoted prompt.
-- `cd "<worktree>"` first, then the CLI's read-only review of `<base>...HEAD`, redirected with `> "<output-file>" 2>&1`.
+- `cd "<worktree>"` first, then the CLI's read-only review of `<base>...HEAD`, redirected with `> "<output-file>" 2>&1`, then `; echo "devkit-exit: $?" >> "<output-file>"`.
 - Hand the peer `<rubric>` and `<intent>` the way that CLI accepts them, usually in its prompt.
-- Ask for evidence the liveness check can read: a first line `Files reviewed: ` listing the diff files it read, and a last line `Verdict: PASS` or `Verdict: FAIL`.
+- Ask for evidence the liveness check can read: a first line `Reviewed HEAD: ` followed by the output of `git rev-parse HEAD`, and a last line `Verdict: PASS` or `Verdict: FAIL`.
 
 Rules for a liveness check:
 
-- It proves the review ran from positive evidence in the output, the way `PEERS.md`'s checks do: a `Verdict:` line, and a `Files reviewed:` line naming at least one file in `git -C "<worktree>" diff --name-only "<base>...HEAD"`. It prints nothing for a live run.
-- It never decides liveness by grepping for an error string: a live review can quote any error message from the diff it read. A dead run often exits 0, so it never trusts the exit code either.
+- It proves the review ran from positive evidence in the output, the way `PEERS.md`'s checks do: a last line `devkit-exit: 0`, a `Reviewed HEAD:` line naming `<head>`, and a `Verdict:` line. It prints nothing for a live run.
+- It never decides liveness by grepping for an error string: a live review can quote any error message from the diff it read. A dead run often exits 0, so exit 0 alone never counts it.
 
 Example block for a peer `PEERS.md` does not cover (the `acme-review` CLI is illustrative):
 
@@ -95,10 +96,10 @@ Example block for a peer `PEERS.md` does not cover (the `acme-review` CLI is ill
 - Launch:
   ```bash
   cd "<worktree>" && acme-review --model acme-large --read-only \
-    --prompt "Review this branch against <base> (git diff <base>...HEAD). Apply the rubric in <rubric>; intent sources: <intent>. Begin with a line 'Files reviewed: ' listing the diff files you read, comma-separated. End with a line 'Verdict: PASS' or 'Verdict: FAIL'." \
-    > "<output-file>" 2>&1
+    --prompt "Review this branch against <base> (git diff <base>...HEAD). Apply the rubric in <rubric>; intent sources: <intent>. Begin with a line 'Reviewed HEAD: ' then the output of git rev-parse HEAD. End with a line 'Verdict: PASS' or 'Verdict: FAIL'." \
+    > "<output-file>" 2>&1; echo "devkit-exit: $?" >> "<output-file>"
   ```
-- Live when: `PEERS.md`'s `## agy` check prints nothing for `"<output-file>"`. It checks the same two lines.
+- Live when: `PEERS.md`'s `## agy` check prints nothing for `"<output-file>"`. It checks the same three lines.
 ````
 
 ### review-rules: project review rules
