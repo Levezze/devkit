@@ -222,7 +222,7 @@ and follows what it prints, or its built-in default when it prints `# source: de
 3. `~/.config/devkit/workflow.md`: yours, for every project (`$DEVKIT_CONFIG_HOME/workflow.md` or `$XDG_CONFIG_HOME/devkit/workflow.md` when set)
 4. the skill's default
 
-Sections are `docs`, `tracking`, `publish`, `review-peers` and `review-rules`. A section is replaced whole, never merged, so an agent never reads two competing versions. `none` switches a section off. Local-only files start with `<!-- devkit:local — never commit -->`, and `~/.config/devkit/bin/devkit-config --doctor` fails if any marked file is not ignored by git.
+Sections are `docs`, `tracking`, `publish`, `links`, `review-peers` and `review-rules`. A section is replaced whole, never merged, so an agent never reads two competing versions. `none` switches a section off. Local-only files start with `<!-- devkit:local — never commit -->`, and `~/.config/devkit/bin/devkit-config --doctor` fails if any marked file is not ignored by git.
 
 Two skills write these files for you, by interview. Each shows the whole file and asks before writing, and re-running one edits the existing file section by section:
 
@@ -233,7 +233,17 @@ Both finish by running `~/.config/devkit/bin/devkit-config --doctor`. The instal
 
 The planning skills read `docs`, `tracking` and `publish`: `/plan-feature` and `/plan-implementation` look up where the plan folder lives and which tracker to update, and `/write-a-prd` and `/prd-to-issues` publish only where `publish` says. With no config, nothing leaves the plan folder. Other skills start honouring their sections as they are migrated; the plan is in [`docs/plans/skill-workflow/`](docs/plans/skill-workflow/README.md).
 
-Two kinds of file stay out of git: `.devkit/workflow.local.md`, and context maps (`*.map.md`), the code snapshots the planners write for you to read. A map's first line is the same local marker and its second stamps the commits it describes (maps cover committed code only), and the planner adds `*.map.md` to `.git/info/exclude` before writing the first one. Everything else in a plan folder is meant to be committed.
+Three kinds of file stay out of git: `.devkit/workflow.local.md`, each plan folder's link library `links.local.md`, and context maps (`*.map.md`), the code snapshots the planners write for you to read. A map's first line is the same local marker and its second stamps the commits it describes (maps cover committed code only), and the planner adds `*.map.md` to `.git/info/exclude` before writing the first one. The planner adds the link library to `.git/info/exclude` the same way. Everything else in a plan folder is meant to be committed.
+
+`links` decides which view links (tracker items, published PRDs and issues) a planner may write into committed plan files. One rule per line, longest prefix wins:
+
+```text
+## links
+share: https://notion.so/<team-wiki>/
+private: https://notion.so/
+```
+
+A link no rule matches stays in `links.local.md`, and the planner asks: commit it, keep it local, or add a rule. A rule names a workspace, so it belongs only in your user or local file.
 
 ## Included Agents
 

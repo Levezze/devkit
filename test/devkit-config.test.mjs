@@ -119,6 +119,17 @@ test('project replaces the user section wholesale; other sections still come fro
   assert.match(source(tracking.out), /\(user\)/);
 });
 
+test('links is a known section: resolved from the user layer, no doctor warning', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(home, 'workflow.md'), '## links\nshare: https://docs.example/<team-wiki>/\n');
+  const r = run(dir, home, 'links');
+  assert.equal(r.code, 0);
+  assert.equal(body(r.out), 'share: https://docs.example/<team-wiki>/');
+  assert.match(source(r.out), /\(user\)/);
+  assert.doesNotMatch(run(dir, home, '--doctor').out + run(dir, home, '--doctor').err, /unknown section "## links"/);
+});
+
 test('local file beats the project file', () => {
   const { root, home } = sandbox();
   const dir = repo(path.join(root, 'proj'));

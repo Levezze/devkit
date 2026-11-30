@@ -23,6 +23,7 @@ The plan is one folder, `<docs root>/<type>/<slug>/`, where `<type>` is the plur
   prd.md                 §1  living PRD, user stories US-n
   destination.md         §2  XL mode only
   transcript.md              every round, verbatim, append-only
+  links.local.md             view links, key → link       (never committed)
   <slug>.map.md              macro context map            (never committed)
   slices/S<n>-<name>/
     slice.md                 what to build: the slice's issue body
@@ -35,6 +36,17 @@ Numbering follows [`numbering.md`](numbering.md).
 
 ## What is committed
 
-Everything except context maps. `*.map.md` files are snapshots of committed code that moves on; each is stamped with the commits it describes and kept out of git by `.git/info/exclude` ([`opening.md`](opening.md) §4). Committing the rest follows the repo's own workflow, and the user says when.
+Everything except context maps and the link library. `*.map.md` files are snapshots of committed code that moves on; each is stamped with the commits it describes and kept out of git by `.git/info/exclude` ([`opening.md`](opening.md) §4). Committing the rest follows the repo's own workflow, and the user says when.
 
-**Never in a plan file.** No credential, token, or value taken from a local or user config layer (URLs, IDs, workspace names) is ever written to a plan file — README, transcript (both Asked and Answered), slice, design, decision table or published body. Record the tool kind only, write `[redacted]` in place of a value, and re-resolve from config when a view needs it.
+**Never in a plan file.** No credential, token, or value taken from a local or user config layer (URLs, IDs, workspace names), and no view link a tool returns, is ever written to a plan file — README, transcript (both Asked and Answered), slice, design, decision table or published body. Record the tool kind only, write `[redacted]` in place of a value, name a view by its key in the link library (below), and re-resolve from config when a view needs it. Two exceptions: a view link the link rules or the user clear for sharing, and a published body citing another view of the same plan.
+
+## Link library
+
+`<plan>/links.local.md` holds the plan's view links, one per line as `<key>: <link>`, with stable keys: `PRD`, `plan tracker`, `S<n>` (its published issue) and `S<n> tracker`. Line 1 is `<!-- devkit:local — never commit -->`. Before its first write, ignore it as [`opening.md`](opening.md) §4 *Ignore it first* does, with `links.local.md` in place of `*.map.md`, in the repo that holds the plan folder; a hosted plan keeps it beside its maps.
+
+Wherever a skill says to put a view link in a plan file (a `Published:` line, a *Tracker* or *Published* cell, README §0.1 *Views*), write the link here and its key there. The link itself goes in the committed file only when it is cleared for sharing:
+
+- Run `~/.config/devkit/bin/devkit-config links`. Each rule is a line `share: <url prefix>` or `private: <url prefix>`; the longest matching prefix wins.
+- No rule matches → on the plan's first link to each new destination, ask: commit it, keep it local, or make a rule. Local is the default. A rule names a workspace, so it is written only to the user or local config layer, and only after the user agrees.
+
+Every check that reads a view link (resume, and the destination check in [`publishing.md`](../../write-a-prd/publishing.md) *Updating*) reads this file first, then the plan files. With no library (a fresh clone, another machine), never create a second view silently: ask the user for the link, or search the tracker for the item, and rebuild the line.

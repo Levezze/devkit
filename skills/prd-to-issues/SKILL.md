@@ -63,13 +63,13 @@ Iterate until the user approves the breakdown.
 
 ### 5. Write the slice files
 
-- Standalone: run `~/.config/devkit/bin/devkit-config docs` first, wherever the PRD lives; exit 2 → stop and show the error. Only exit 0 with a body of `none` means no files: show each slice in the conversation instead of writing files. Otherwise create `slices/S<n>-<name>/slice.md` per approved slice, under [`../plan-implementation/shared/plan-folder.md`](../plan-implementation/shared/plan-folder.md) *Never in a plan file*, numbered in dependency order: a `# S<n> <title>` line (the issue's title), then the body template below.
-- From a plan: the files exist. Check each against the template; report a missing part, and never invent one. When `prd.md` now has a `Published:` line, put that link under *Parent PRD*.
+- Standalone: run `~/.config/devkit/bin/devkit-config docs` first; this and every later lookup run from the repo that owns the work, as [`../plan-implementation/shared/opening.md`](../plan-implementation/shared/opening.md) §2 says, asking the user if that is ambiguous; exit 2 → stop and show the error. Only exit 0 with a body of `none` means no files: show each slice in the conversation instead of writing files. Otherwise create `slices/S<n>-<name>/slice.md` per approved slice, under [`../plan-implementation/shared/plan-folder.md`](../plan-implementation/shared/plan-folder.md) *Never in a plan file*, numbered in dependency order: a `# S<n> <title>` line (the issue's title), then the body template below.
+- From a plan: the files exist. Check each against the template; report a missing part, and never invent one. When `prd.md` now has a `Published:` line, put that key under *Parent PRD*.
 
 <issue-template>
 ## Parent PRD
 
-<the `Published:` link under prd.md's title if it has one; for a published PRD with no prd.md, its URL; otherwise the path to prd.md>
+<`PRD` when the PRD is published (its link is in the link library; a published body shows the link itself), otherwise the path to prd.md>
 
 ## What to build
 
