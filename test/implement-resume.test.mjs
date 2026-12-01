@@ -15,27 +15,33 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { HOSTILE, gitIn, shells, stepBlock } from './helpers/pr-fixture.mjs';
+import { credentialRemote, lateMarker, quietHelper, stallingSsh, waitUntil } from './helpers/remote-fixture.mjs';
 
 const skill = fs.readFileSync(new URL('../skills/implement/SKILL.md', import.meta.url), 'utf8');
 const block = stepBlock(skill, '**Already built.**', '**Buildable units.**');
 const dirs = [];
 after(() => { for (const d of dirs) fs.rmSync(d, { recursive: true, force: true }); });
 
-const baseEnv = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid' };
+// Hosted-looking SSH URLs reach the local bare repositories through a stub ssh that runs the
+// remote command here: `git@example.invalid:<dir>/acme/web.git` names the repository acme/web and
+// serves <dir>/acme/web.git, with no URL rewrite that would hide the URL the block reads.
+const sshBin = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'implement-ssh-')));
+dirs.push(sshBin);
+fs.writeFileSync(path.join(sshBin, 'ssh'), '#!/bin/sh\nfor a; do last=$a; done\nexec sh -c "$last"\n', { mode: 0o755 });
+const baseEnv = { ...process.env, PATH: `${sshBin}:${process.env.PATH}`, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid' };
+for (const k of ['GIT_SSH', 'GIT_SSH_COMMAND', 'GIT_ASKPASS', 'SSH_ASKPASS', 'SSH_ASKPASS_REQUIRE']) delete baseEnv[k];
 const git = gitIn(baseEnv);
+const hostedUrl = (d, owner, name = 'web') => `git@example.invalid:${d}/${owner}/${name}.git`;
 const DESIGN = 'docs/plans/acme/slices/S1-login/design.md';
 
 const design = (built) => `# S1 login — Design\n\nTier: standard\n\n## §3.1.8 Tests\n\nBuilt: U9.9 is quoted here, not a record.\n\n## §3.1.9 Units\n\n| Unit | Goal | Stories | Depends on | Tier | HITL/AFK |\n|---|---|---|---|---|---|\n| U1.1 | form | US-1 | — | standard | AFK |\n| U1.2 | session | US-1 | U1.1 | standard | AFK |\n| U1.3 | partner SSO | US-2 | U1.2 | standard | AFK |\n${built === undefined ? '' : `\nBuilt: ${built}\n`}\n## §3.1.10 PRD and slice delta\n\nnone\n`;
 
 // A repository with an origin (owner `acme`, repository `web`) whose default branch is main, and a
-// stub gh. `gh repo view` answers the base repository gh resolves (gh.base, else acme/web);
+// stub gh. `gh repo view` answers the base repository gh resolves and its default branch (gh.base
+// and gh.basedef, else acme/web and main);
 // `gh pr list` answers from a file of tab-separated number, head owner, head branch, base, head
-// repository name and URL. The origin's URL is a hosted one, mapped to the local bare repository
-// with insteadOf, since a filesystem remote names no hosted repository.
-function hosted(r, remote, url, target) {
-  git(r, 'remote', 'set-url', remote, url);
-  git(r, 'config', `url.${target}.insteadOf`, url);
-}
+// repository name and URL. The origin's URL is a hosted one (hostedUrl), since a filesystem
+// remote names no hosted repository.
 
 function fixture() {
   const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'implement-resume-')));
@@ -44,7 +50,7 @@ function fixture() {
   const r = path.join(d, 'r');
   git(d, 'init', '-q', '--bare', '-b', 'main', bare);
   git(d, 'clone', '-q', bare, r);
-  hosted(r, 'origin', 'https://example.invalid/acme/web.git', bare);
+  git(r, 'remote', 'set-url', 'origin', hostedUrl(d, 'acme'));
   fs.mkdirSync(path.dirname(path.join(r, DESIGN)), { recursive: true });
   fs.writeFileSync(path.join(r, DESIGN), design());
   git(r, 'add', '-A'); git(r, 'commit', '-qm', 'plan');
@@ -52,8 +58,8 @@ function fixture() {
   git(r, 'remote', 'set-head', 'origin', 'main');
   const bin = path.join(d, 'bin');
   fs.mkdirSync(bin);
-  fs.writeFileSync(path.join(bin, 'gh'), `#!/bin/sh\n[ ! -f "${d}/gh.fail" ] || exit 1\nif [ "$1 $2" = "repo view" ]; then if [ -f "${d}/gh.base" ]; then cat "${d}/gh.base"; else echo https://example.invalid/acme/web; fi; exit 0; fi\n[ "$1 $2" = "pr list" ] || exit 1\nprintf '%s\\n' "$*" > "${d}/gh.args"\n[ ! -f "${d}/gh.prs" ] || cat "${d}/gh.prs"\n`, { mode: 0o755 });
-  return { d, r, env: { ...baseEnv, PATH: `${bin}:${process.env.PATH}` } };
+  fs.writeFileSync(path.join(bin, 'gh'), `#!/bin/sh\n[ ! -f "${d}/gh.fail" ] || exit 1\nif [ "$1 $2" = "repo view" ]; then U=$(cat "${d}/gh.base" 2>/dev/null || echo https://example.invalid/acme/web); B=$(cat "${d}/gh.basedef" 2>/dev/null || echo main); printf '%s\\t%s\\n' "$U" "$B"; exit 0; fi\n[ "$1 $2" = "pr list" ] || exit 1\nprintf '%s\\n' "$*" > "${d}/gh.args"\n[ ! -f "${d}/gh.prs" ] || cat "${d}/gh.prs"\n`, { mode: 0o755 });
+  return { d, r, env: { ...baseEnv, PATH: `${bin}:${baseEnv.PATH}` } };
 }
 
 // The block's inputs go in a file, one per line: the design doc's path, the skipped units, and
@@ -75,6 +81,17 @@ function build(r, unit, built) {
   fs.writeFileSync(path.join(r, DESIGN), design(built));
   git(r, 'add', '-A'); git(r, 'commit', '-qm', `feat: ${unit}`);
 }
+
+// Runs §5's push block with the remote and push remote the resume block printed.
+function push(sh, { d, r, env }, s) {
+  const args = path.join(d, 'push.args');
+  fs.writeFileSync(args, `${s.line('remote')}\n${s.line('push remote')}\n`);
+  const script = path.join(d, 'push.sh');
+  fs.writeFileSync(script, stepBlock(skill, '2. **Push:**', '3. **Open it yourself.**').replaceAll('<args>', args));
+  const res = spawnSync(sh, [script], { cwd: r, env, encoding: 'utf8' });
+  return `${res.stdout}${res.stderr}`;
+}
+const tip = (bare, ref) => spawnSync('git', ['rev-parse', '--verify', '-q', ref], { cwd: bare, env: baseEnv, encoding: 'utf8' }).stdout.trim();
 
 const row = (n, owner, head, base = 'main', name = 'web') => `${n}\t${owner}\t${head}\t${base}\t${name}\thttps://example.invalid/${owner}/${name}/pull/${n}\n`;
 
@@ -330,17 +347,82 @@ for (const sh of shells) {
       const fx = fixture();
       const fork = path.join(fx.d, 'alice', 'web.git');
       git(fx.d, 'clone', '-q', '--bare', path.join(fx.d, 'acme', 'web.git'), fork);
-      git(fx.r, 'remote', 'add', 'fork', 'https://example.invalid/alice/web.git');
-      git(fx.r, 'config', `url.${fork}.insteadOf`, 'https://example.invalid/alice/web.git');
+      git(fx.r, 'remote', 'add', 'fork', hostedUrl(fx.d, 'alice'));
       git(fx.r, 'checkout', '-q', '--track', '-b', 'feat/S1-login', 'origin/main');
       git(fx.r, 'config', key, 'fork');
       fs.writeFileSync(path.join(fx.d, 'gh.prs'), '42\talice\tfeat/S1-login\tmain\tweb\thttps://example.invalid/acme/web/pull/42\n');
       const s = state(sh, fx);
       assert.doesNotMatch(s.out, /STOP/, s.out);
       assert.equal(s.line('remote'), 'origin', `${key}: ${s.out}`);
+      assert.equal(s.line('push remote'), 'fork', `${key}: ${s.out}`);
       assert.equal(s.line('head'), 'alice/web', `${key}: ${s.out}`);
       assert.equal(s.line('open PR'), '#42', `${key}: ${s.out}`);
+
+      // §5 pushes the commits to the fork the PR's head lives in, never to the parent, and keeps
+      // the branch tracking the parent's main.
+      build(fx.r, 'U1.1', 'U1.1');
+      const out = push(sh, fx, s);
+      assert.equal(tip(fork, 'refs/heads/feat/S1-login'), git(fx.r, 'rev-parse', 'HEAD'), `${key}: ${out}`);
+      assert.equal(tip(path.join(fx.d, 'acme', 'web.git'), 'refs/heads/feat/S1-login'), '', `${key}: the parent received the branch`);
+      assert.equal(git(fx.r, 'config', 'branch.feat/S1-login.remote'), 'origin');
+      assert.equal(git(fx.r, 'config', 'branch.feat/S1-login.merge'), 'refs/heads/main');
     }
+  });
+
+  // With one remote to fetch from and push to, §5 pushes there and sets it as the upstream.
+  test(`${sh}: a branch with no push remote of its own pushes to its remote and tracks it`, () => {
+    const fx = fixture();
+    git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+    build(fx.r, 'U1.1', 'U1.1');
+    const s = state(sh, fx);
+    assert.equal(s.line('push remote'), 'origin', s.out);
+    const out = push(sh, fx, s);
+    assert.equal(tip(path.join(fx.d, 'acme', 'web.git'), 'refs/heads/feat/S1-login'), git(fx.r, 'rev-parse', 'HEAD'), out);
+    assert.equal(git(fx.r, 'rev-parse', '--abbrev-ref', '@{upstream}'), 'origin/feat/S1-login');
+  });
+
+  // One origin that fetches from the parent and pushes to the fork through pushurl: git pushes the
+  // branch to the fork, so that is the head, whatever the fetch URL names.
+  test(`${sh}: the head is the repository git pushes to, read from the push URL`, () => {
+    const fx = fixture();
+    git(fx.d, 'clone', '-q', '--bare', path.join(fx.d, 'acme', 'web.git'), path.join(fx.d, 'alice', 'web.git'));
+    git(fx.r, 'config', 'remote.origin.pushurl', hostedUrl(fx.d, 'alice'));
+    git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+    fs.writeFileSync(path.join(fx.d, 'gh.prs'), row(42, 'acme', 'feat/S1-login') + row(43, 'alice', 'feat/S1-login'));
+    const s = state(sh, fx);
+    assert.equal(s.line('head'), 'alice/web', s.out);
+    assert.equal(s.line('open PR'), '#43', s.out);
+  });
+
+  // The fork's own default branch is trunk while the parent's is main: the PR merges into the
+  // parent's main, so the lookup and the unshipped count both use it, not the fork's trunk.
+  test(`${sh}: the base branch is the base repository's default, not the fork's`, () => {
+    const fx = fixture();
+    const fork = path.join(fx.d, 'alice', 'web.git');
+    git(fx.d, 'clone', '-q', '--bare', path.join(fx.d, 'acme', 'web.git'), fork);
+    git(fx.r, 'checkout', '-qb', 'trunk');
+    fs.writeFileSync(path.join(fx.r, 'fork-only.txt'), 't');
+    git(fx.r, 'add', '-A'); git(fx.r, 'commit', '-qm', 'fork only');
+    git(fx.r, 'push', '-q', fork, 'trunk');
+    git(fork, 'symbolic-ref', 'HEAD', 'refs/heads/trunk');
+    git(fx.r, 'checkout', '-q', 'main');
+    fs.writeFileSync(path.join(fx.r, 'parent.txt'), 'p');
+    git(fx.r, 'add', '-A'); git(fx.r, 'commit', '-qm', 'parent moved on');
+    git(fx.r, 'push', '-q', 'origin', 'main');
+    git(fx.r, 'remote', 'rename', 'origin', 'upstream');
+    git(fx.r, 'remote', 'add', 'origin', hostedUrl(fx.d, 'alice'));
+    git(fx.r, 'fetch', '-q', 'origin');
+    git(fx.r, 'remote', 'set-head', 'origin', 'trunk');
+    git(fx.r, 'remote', 'add', 'a-local', path.join(fx.d, 'alice', 'web.git'));
+    git(fx.r, 'checkout', '-qb', 'feat/S1-login', 'main');
+    build(fx.r, 'U1.1', 'U1.1');
+    git(fx.r, 'push', '-q', '-u', 'origin', 'feat/S1-login');
+    fs.writeFileSync(path.join(fx.d, 'gh.prs'), row(42, 'alice', 'feat/S1-login'));
+    const s = state(sh, fx);
+    assert.doesNotMatch(s.out, /STOP/, s.out);
+    assert.equal(s.line('base branch'), 'main', s.out);
+    assert.equal(s.line('unshipped'), '1', s.out);
+    assert.equal(s.line('open PR'), '#42', s.out);
   });
 
   // The standard fork layout: origin is the contributor's fork, upstream the parent gh resolves as
@@ -351,8 +433,7 @@ for (const sh of shells) {
     git(fx.d, 'clone', '-q', '--bare', path.join(fx.d, 'acme', 'web.git'), fork);
     git(fx.r, 'remote', 'rename', 'origin', 'upstream');
     git(fx.r, 'config', 'remote.upstream.gh-resolved', 'base');
-    git(fx.r, 'remote', 'add', 'origin', 'https://example.invalid/alice/web.git');
-    git(fx.r, 'config', `url.${fork}.insteadOf`, 'https://example.invalid/alice/web.git');
+    git(fx.r, 'remote', 'add', 'origin', hostedUrl(fx.d, 'alice'));
     git(fx.r, 'checkout', '-qb', 'feat/S1-login');
     git(fx.r, 'push', '-q', '-u', 'origin', 'feat/S1-login');
     fs.writeFileSync(path.join(fx.d, 'gh.prs'), '42\talice\tfeat/S1-login\tmain\tweb\thttps://example.invalid/acme/web/pull/42\n');
@@ -372,7 +453,7 @@ for (const sh of shells) {
     test(`${sh}: the head is read from ${url}`, () => {
       const fx = fixture();
       git(fx.r, 'checkout', '-qb', 'feat/S1-login');
-      hosted(fx.r, 'origin', url, path.join(fx.d, 'acme', 'web.git'));
+      git(fx.r, 'remote', 'set-url', 'origin', url);
       fs.writeFileSync(path.join(fx.d, 'gh.prs'), row(7, 'acme', 'feat/S1-login'));
       const s = state(sh, fx);
       assert.equal(s.line('head'), 'acme/web', s.out);
@@ -382,14 +463,18 @@ for (const sh of shells) {
   }
 
   test(`${sh}: a filesystem remote names no hosted repository, so the open PR is unknown`, () => {
-    const fx = fixture();
-    git(fx.r, 'checkout', '-qb', 'feat/S1-login');
-    git(fx.r, 'remote', 'set-url', 'origin', path.join(fx.d, 'acme', 'web.git'));
-    fs.writeFileSync(path.join(fx.d, 'gh.prs'), row(7, 'acme', 'feat/S1-login'));
-    const s = state(sh, fx);
-    assert.equal(s.line('head'), 'unknown', s.out);
-    assert.equal(s.line('open PR'), 'unknown', s.out);
-    assert.ok(!fs.existsSync(path.join(fx.d, 'gh.args')), 'it asked gh about a guessed repository');
+    for (const form of ['absolute', 'relative', 'file://']) {
+      const fx = fixture();
+      const bare = path.join(fx.d, 'acme', 'web.git');
+      const url = { absolute: bare, relative: '../acme/web.git', 'file://': `file://${bare}` }[form];
+      git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+      git(fx.r, 'remote', 'set-url', 'origin', url);
+      fs.writeFileSync(path.join(fx.d, 'gh.prs'), row(7, 'acme', 'feat/S1-login'));
+      const s = state(sh, fx);
+      assert.equal(s.line('head'), 'unknown', `${form}: ${s.out}`);
+      assert.equal(s.line('open PR'), 'unknown', `${form}: ${s.out}`);
+      assert.ok(!fs.existsSync(path.join(fx.d, 'gh.args')), `${form}: it asked gh about a guessed repository`);
+    }
   });
 
   // Contacting the remote never prompts: ssh runs in batch mode with a connect timeout, keeping a
@@ -407,6 +492,49 @@ for (const sh of shells) {
     for (const opt of ['User=keep', 'BatchMode=yes', 'ConnectTimeout=10']) assert.ok(args.includes(opt), `${opt}: ${args}`);
   });
 
+  // No scratch file means no remote answer to read: it stops, and never cleans up a file it
+  // didn't make.
+  test(`${sh}: a scratch file it can't make stops it, with nothing removed`, () => {
+    const fx = fixture();
+    git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+    const bin = path.join(fx.d, 'nomktemp');
+    fs.mkdirSync(bin);
+    fs.writeFileSync(path.join(bin, 'mktemp'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    const s = state(sh, { ...fx, env: { ...fx.env, PATH: `${bin}:${fx.env.PATH}` } });
+    assert.match(s.out, /^STOP: cannot make a scratch file$/m, s.out);
+    assert.doesNotMatch(s.out, /^remote:|rm: /m, s.out);
+  });
+
+  // The same misbehaving transports git-commit is held to: a remote that never answers is given up
+  // on whole, once, at the timeout, and counted against the cached default; no askpass ever runs.
+  test(`${sh}: a remote that never answers is given up on once, transport and all`, { timeout: 30000 }, () => {
+    const fx = fixture();
+    git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+    const started = Date.now();
+    const s = state(sh, { ...fx, env: { ...fx.env, PATH: stallingSsh(fx.d, fx.env.PATH) } });
+    assert.doesNotMatch(s.out, /STOP|Terminated/, s.out);
+    assert.equal(s.line('unshipped'), '0', s.out);
+    assert.ok(Date.now() - started < 12000, `it waited ${Date.now() - started}ms`);
+    waitUntil(started, 13500);
+    assert.ok(!fs.existsSync(lateMarker(fx.d)), 'the stalled ssh outlived the timeout');
+  });
+
+  test(`${sh}: the remote is asked without running askpass, and a quiet credential helper still answers`, () => {
+    for (const helper of ['', quietHelper]) {
+      for (const url of ['cred::x', 'git@example.invalid:acme/web.git']) {
+        const fx = fixture();
+        git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+        git(fx.r, 'remote', 'set-url', 'origin', url);
+        if (helper) git(fx.r, 'config', 'credential.helper', helper);
+        const cred = credentialRemote(fx.d, fx.env.PATH);
+        const s = state(sh, { ...fx, env: { ...fx.env, ...cred.env } });
+        assert.equal(s.line('next'), 'build U1.1', s.out);
+        assert.ok(!cred.asked(), `${url}: askpass ran`);
+        if (helper && url === 'cred::x') assert.match(cred.answer(), /^password=from-helper$/m);
+      }
+    }
+  });
+
   // The remote switched its default branch to trunk; this clone's cached origin/HEAD still says main.
   test(`${sh}: a stale cached origin/HEAD gives way to the default the remote advertises`, () => {
     const fx = fixture();
@@ -417,7 +545,14 @@ for (const sh of shells) {
     git(path.join(fx.d, 'acme', 'web.git'), 'symbolic-ref', 'HEAD', 'refs/heads/trunk');
     git(fx.r, 'checkout', '-qb', 'feat/S1-login');
     assert.equal(git(fx.r, 'symbolic-ref', 'refs/remotes/origin/HEAD'), 'refs/remotes/origin/main', 'precondition: the cache is stale');
-    const s = state(sh, fx);
+    // Without gh the remote's own answer decides: counted against trunk, the cached main would say 1.
+    fs.writeFileSync(path.join(fx.d, 'gh.fail'), '');
+    let s = state(sh, fx);
+    assert.equal(s.line('unshipped'), '0', s.out);
+    // gh, which reports the same repository's default, agrees, and the PR is looked up into it.
+    fs.rmSync(path.join(fx.d, 'gh.fail'));
+    fs.writeFileSync(path.join(fx.d, 'gh.basedef'), 'trunk\n');
+    s = state(sh, fx);
     assert.equal(s.line('unshipped'), '0', s.out);
     assert.match(fs.readFileSync(path.join(fx.d, 'gh.args'), 'utf8'), /--base trunk /);
   });
@@ -444,7 +579,7 @@ for (const sh of shells) {
     const fx = fixture();
     const c = path.join(fx.d, 'up');
     git(fx.d, 'clone', '-q', '-o', 'upstream', path.join(fx.d, 'acme', 'web.git'), c);
-    hosted(c, 'upstream', 'https://example.invalid/acme/web.git', path.join(fx.d, 'acme', 'web.git'));
+    git(c, 'remote', 'set-url', 'upstream', hostedUrl(fx.d, 'acme'));
     git(c, 'checkout', '-qb', 'feat/S1-login');
     git(c, 'config', 'branch.feat/S1-login.remote', 'upstream');
     build(c, 'U1.1', 'U1.1');
@@ -566,12 +701,9 @@ for (const sh of shells) {
     assert.doesNotMatch(push, /push -u origin/, push);
     assert.match(push, /`remote:` line/, push);
   });
-}
 
-// git-commit and implement share the bounded remote call and the default-branch resolution.
-test('git-commit and implement ask the remote the same way', () => {
-  const commit = fs.readFileSync(new URL('../skills/git-commit/SKILL.md', import.meta.url), 'utf8');
-  const fn = (t) => (t.match(/^bounded\(\) \{[\s\S]*?^\}$/m) || [])[0];
-  assert.ok(fn(block), 'implement has no bounded()');
-  assert.equal(fn(stepBlock(commit, '## Without git-master', 'Additional details:')), fn(block));
-});
+  test(`${sh}: AFK reads whether the PR is cross-repository from the PR's own URL`, () => {
+    const afk = skill.slice(skill.indexOf('**AFK.** Read'));
+    assert.match(afk, /^\*\*AFK\.\*\* Read `gh pr view <PR URL> --json isCrossRepository/);
+  });
+}

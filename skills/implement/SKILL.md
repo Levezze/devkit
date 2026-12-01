@@ -82,7 +82,7 @@ The block below reads that state. Run it from the repository root: first with no
 2. the skipped unit IDs, space-separated, or an empty line;
 3. with no plan files here, the run-local `Built:` record: the units this run built that the hosted plan doesn't record (§3 step 3); otherwise an empty line. Make the `<args>` file once per run and rewrite only lines 1 and 2 between runs of the block, so line 3 carries the record for the whole run.
 
-It works against the branch's own remote (else the only remote, else `origin`) and fetches that remote's default branch: the one the remote advertises now, else the cached `refs/remotes/<remote>/HEAD` when the remote doesn't answer, the same resolution `/git-commit` uses. Both remote calls run without prompts and give up after about 10 seconds (SSH `BatchMode` and `ConnectTimeout` added to your own `core.sshCommand` or `GIT_SSH_COMMAND`, an HTTP low-speed limit, a watchdog), the same way `/git-commit` asks. It prints that `remote`, the `base` repository PRs merge into (`gh`'s resolved default, the one `gh repo set-default` names, so the parent in a fork layout), the `head` repository this branch lives in (`owner/name`, read as written from the URL of the remote it pushes to: `branch.<branch>.pushRemote`, else `remote.pushDefault`, else that same remote; `unknown` for a filesystem remote), the commits not yet on that branch (`unshipped`) and the `open PR`, with its `PR URL` when there is one. With a design doc, it then also prints the table's `units`, the `built` ones, the `skipped` ones, those left `to build` in table order, the `next` step, and whether the `slice` is `complete` (every unit built) or `partial`. The `open PR` is looked up in the `base` repository, and is the one whose head is this branch in the `head` repository (owner and name, so a same-named branch in a sibling repository or another fork never matches), into the default branch: `#<n>`, `none`, or `unknown` when `gh` can't say, HEAD is detached or the remote's URL names no repository. The next unit to build is the first, in table order, whose `Depends on` units are all built; when units are left and none is ready, `next` says which unit waits on which:
+It works against the branch's own remote (else the only remote, else `origin`) and fetches that remote's default branch: the one the remote advertises now, else the cached `refs/remotes/<remote>/HEAD` when the remote doesn't answer, the same resolution `/git-commit` uses. Remote calls run without prompts or askpass and end after about 10 seconds, the ssh or credential process they started included (SSH `BatchMode` and `ConnectTimeout` added to your own `core.sshCommand` or `GIT_SSH_COMMAND`, an HTTP low-speed limit, a watchdog), the same way `/git-commit` asks; when the remote doesn't answer, it isn't asked a second time. It prints that `remote`; the `push remote` the branch pushes to (`branch.<branch>.pushRemote`, else `remote.pushDefault`, else that same remote); the `base` repository PRs merge into (`gh`'s resolved default, the one `gh repo set-default` names, so the parent in a fork layout) and its default branch (`base branch`); the `head` repository this branch lives in (`owner/name`, read from the URL git pushes to, `pushurl` and URL rewrites applied; `unknown` for a filesystem remote); the commits not yet on the base branch (`unshipped`, counted against the remote whose URL names the base repository, else against that remote's own default branch); and the `open PR`, with its `PR URL` when there is one. When it can't make its scratch file, it stops. With a design doc, it then also prints the table's `units`, the `built` ones, the `skipped` ones, those left `to build` in table order, the `next` step, and whether the `slice` is `complete` (every unit built) or `partial`. The `open PR` is looked up in the `base` repository, and is the one whose head is this branch in the `head` repository (owner and name, so a same-named branch in a sibling repository or another fork never matches), into the `base branch`: `#<n>`, `none`, or `unknown` when `gh` can't say, HEAD is detached or the remote's URL names no repository. The next unit to build is the first, in table order, whose `Depends on` units are all built; when units are left and none is ready, `next` says which unit waits on which:
 
 ```bash
 ARGS="<args>"
@@ -102,21 +102,23 @@ bounded() {
   ( if [ -n "$BS" ] || [ -z "${GIT_SSH:-}" ]; then
       GIT_SSH_COMMAND="${BS:-ssh} -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=5 -o ServerAliveCountMax=2"; export GIT_SSH_COMMAND
     fi
-    GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=10
-    export GIT_TERMINAL_PROMPT GCM_INTERACTIVE GIT_HTTP_LOW_SPEED_LIMIT GIT_HTTP_LOW_SPEED_TIME
+    GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never GIT_ASKPASS=false SSH_ASKPASS=false SSH_ASKPASS_REQUIRE=never
+    GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=10
+    export GIT_TERMINAL_PROMPT GCM_INTERACTIVE GIT_ASKPASS SSH_ASKPASS SSH_ASKPASS_REQUIRE GIT_HTTP_LOW_SPEED_LIMIT GIT_HTTP_LOW_SPEED_TIME
     exec "$@" > "$BO" 2>/dev/null ) &
   BP=$!
-  ( sleep 10; kill "$BP" ) > /dev/null 2>&1 &
+  ( sleep 10
+    ps -A -o pid= -o ppid= | awk -v r="$BP" '{ k[$1] = $2 } END { t[r] = 1; do { c = 0; for (p in k) if (!(p in t) && (k[p] in t)) { t[p] = 1; c = 1 } } while (c); for (p in t) print p }' |
+      while read -r p; do kill -TERM "$p"; kill -CONT "$p"; done ) > /dev/null 2>&1 &
   BK=$!
-  wait "$BP"; BRC=$?
+  wait "$BP" 2>/dev/null; BRC=$?
   kill "$BK" 2>/dev/null; wait "$BK" 2>/dev/null
   return "$BRC"
 }
-F=$(mktemp) || F=/dev/null
-trap 'rm -f "$F"' EXIT
-DEFAULT=""
-if [ -n "$REMOTE" ]; then
-  ! bounded "$F" git ls-remote --symref "$REMOTE" HEAD || DEFAULT=$(awk '$1 == "ref:" && $3 == "HEAD" { sub("^refs/heads/", "", $2); print $2 }' "$F")
+F=$(mktemp) && trap 'rm -f "$F"' EXIT || F=""
+DEFAULT=""; ANSWERED=""
+if [ -n "$REMOTE" ] && [ -n "$F" ]; then
+  ! bounded "$F" git ls-remote --symref "$REMOTE" HEAD || { ANSWERED=1; DEFAULT=$(awk '$1 == "ref:" && $3 == "HEAD" { sub("^refs/heads/", "", $2); print $2 }' "$F"); }
   if [ -z "$DEFAULT" ]; then
     DEFAULT=$(git symbolic-ref --quiet "refs/remotes/$REMOTE/HEAD" 2>/dev/null) || DEFAULT=""
     DEFAULT=${DEFAULT#"refs/remotes/$REMOTE/"}
@@ -126,40 +128,53 @@ PUSH=""
 [ -z "$BRANCH" ] || PUSH=$(git config --get "branch.$BRANCH.pushRemote" 2>/dev/null) || PUSH=""
 [ -n "$PUSH" ] || PUSH=$(git config --get remote.pushDefault 2>/dev/null) || PUSH=""
 [ -n "$PUSH" ] && [ "$PUSH" != . ] || PUSH=$REMOTE
-URL=$(git config --get "remote.$PUSH.url" 2>/dev/null) || URL=""
-RPATH=""
-case $URL in
-  [Ff][Ii][Ll][Ee]://*) ;;
-  *://*) RPATH=${URL#*://}; case $RPATH in */*) RPATH=${RPATH#*/} ;; *) RPATH="" ;; esac ;;
-  /*|.*|~*) ;;
-  *:*) case ${URL%%:*} in */*) ;; *) RPATH=${URL#*:} ;; esac ;;
-esac
-HEADREPO=$(printf '%s\n' "$RPATH" | awk '{ sub(/\/+$/, ""); sub(/\.git$/, ""); n = split($0, p, "/"); if (n >= 2 && p[n - 1] != "" && p[n] != "") print p[n - 1] "/" p[n] }')
+repo_of() {
+  RP=""
+  case $1 in
+    [Ff][Ii][Ll][Ee]://*) ;;
+    *://*) RP=${1#*://}; case $RP in */*) RP=${RP#*/} ;; *) RP="" ;; esac ;;
+    /*|.*|~*) ;;
+    *:*) case ${1%%:*} in */*) ;; *) RP=${1#*:} ;; esac ;;
+  esac
+  printf '%s\n' "$RP" | awk '{ sub(/\/+$/, ""); sub(/\.git$/, ""); n = split($0, p, "/"); if (n >= 2 && p[n - 1] != "" && p[n] != "") print p[n - 1] "/" p[n] }'
+}
+URL=$(git remote get-url --push "$PUSH" 2>/dev/null) || URL=""
+HEADREPO=$(repo_of "$URL")
 OWNER=${HEADREPO%/*}; NAME=${HEADREPO#*/}
+BASEREPO=""; BASEDEF=""; CMP=$REMOTE
+if [ -n "$BRANCH" ] && [ -n "$HEADREPO" ]; then
+  BASEREPO=$(gh repo view --json url,defaultBranchRef -q '[.url, .defaultBranchRef.name] | @tsv' 2>/dev/null) || BASEREPO=""
+  BASEDEF=$(printf '%s\n' "$BASEREPO" | awk -F '\t' 'NR == 1 { print $2 }')
+  BASEREPO=$(printf '%s\n' "$BASEREPO" | awk -F '\t' 'NR == 1 { sub(/^[^:\/]*:\/\//, "", $1); sub(/\/+$/, "", $1); print $1 }')
+fi
+if [ -n "$BASEDEF" ]; then
+  BR=$({ printf '%s\n' "$REMOTE"; git remote; } | while IFS= read -r r; do
+    if [ -n "$r" ] && repo_of "$(git remote get-url "$r" 2>/dev/null)" | B="${BASEREPO#*/}" awk '{ m = tolower($0) == tolower(ENVIRON["B"]) } END { exit !m }'; then printf '%s\n' "$r"; break; fi
+  done)
+  [ -z "$BR" ] || { CMP=$BR; DEFAULT=$BASEDEF; }
+fi
+PRBASE=${BASEDEF:-$DEFAULT}
 if [ ! -f "$ARGS" ]; then printf 'STOP: no args file at %s\n' "$ARGS"
 elif [ -n "$DESIGN" ] && { [ ! -f "$DESIGN" ] || [ -L "$DESIGN" ]; }; then printf 'STOP: %s is not a regular file\n' "$DESIGN"
+elif [ -z "$F" ]; then echo "STOP: cannot make a scratch file"
 elif [ -z "$DEFAULT" ]; then printf "STOP: the remote's default branch is unknown (remote: %s)\n" "${REMOTE:-none}"
 else
-  if bounded "$F" git fetch -q "$REMOTE" "refs/heads/$DEFAULT" && BASE=$(git rev-parse --verify -q FETCH_HEAD); then :
+  if [ -n "$ANSWERED" ] && bounded "$F" git fetch -q "$CMP" "refs/heads/$DEFAULT" && BASE=$(git rev-parse --verify -q FETCH_HEAD); then :
   else
-    BASE="refs/remotes/$REMOTE/$DEFAULT"
-    printf 'warning: fetch failed; counting against the last fetched %s/%s\n' "$REMOTE" "$DEFAULT"
+    BASE="refs/remotes/$CMP/$DEFAULT"
+    printf 'warning: fetch failed; counting against the last fetched %s/%s\n' "$CMP" "$DEFAULT"
   fi
-  if ! UNSHIPPED=$(git rev-list --count "$BASE..HEAD" 2>/dev/null); then printf 'STOP: cannot compare HEAD with %s/%s\n' "$REMOTE" "$DEFAULT"
+  if ! UNSHIPPED=$(git rev-list --count "$BASE..HEAD" 2>/dev/null); then printf 'STOP: cannot compare HEAD with %s/%s\n' "$CMP" "$DEFAULT"
   else
-    PR=unknown; PRURL=""; BASEREPO=""
-    if [ -n "$BRANCH" ] && [ -n "$HEADREPO" ]; then
-      BASEREPO=$(gh repo view --json url -q .url 2>/dev/null) || BASEREPO=""
-      BASEREPO=${BASEREPO#*://}; BASEREPO=${BASEREPO%/}
-    fi
-    if [ -n "$BASEREPO" ] && PRS=$(gh pr list --repo "$BASEREPO" --head "$BRANCH" --base "$DEFAULT" --state open --json number,headRepositoryOwner,headRefName,baseRefName,headRepository,url -q '.[] | [.number, .headRepositoryOwner.login, .headRefName, .baseRefName, .headRepository.name, .url] | @tsv' 2>/dev/null); then
-      MATCH=$(printf '%s\n' "$PRS" | O="$OWNER" N="$NAME" B="$BRANCH" D="$DEFAULT" awk -F '\t' 'tolower($2) == tolower(ENVIRON["O"]) && tolower($5) == tolower(ENVIRON["N"]) && $3 == ENVIRON["B"] && $4 == ENVIRON["D"] { print "#" $1 "\t" $6 }')
+    PR=unknown; PRURL=""
+    if [ -n "$BASEREPO" ] && PRS=$(gh pr list --repo "$BASEREPO" --head "$BRANCH" --base "$PRBASE" --state open --json number,headRepositoryOwner,headRefName,baseRefName,headRepository,url -q '.[] | [.number, .headRepositoryOwner.login, .headRefName, .baseRefName, .headRepository.name, .url] | @tsv' 2>/dev/null); then
+      MATCH=$(printf '%s\n' "$PRS" | O="$OWNER" N="$NAME" B="$BRANCH" D="$PRBASE" awk -F '\t' 'tolower($2) == tolower(ENVIRON["O"]) && tolower($5) == tolower(ENVIRON["N"]) && $3 == ENVIRON["B"] && $4 == ENVIRON["D"] { print "#" $1 "\t" $6 }')
       PR=$(printf '%s\n' "$MATCH" | awk -F '\t' 'NF { printf "%s%s", (n++ ? " " : ""), $1 }')
       PRURL=$(printf '%s\n' "$MATCH" | awk -F '\t' 'NF { print $2; exit }')
     fi
     case $PR in
-      *" "*) printf 'STOP: more than one open PR from %s:%s into %s: %s\n' "$HEADREPO" "$BRANCH" "$DEFAULT" "$PR" ;;
-      *) printf 'remote: %s\nbase: %s\nhead: %s\nunshipped: %s\nopen PR: %s\n' "$REMOTE" "${BASEREPO:-unknown}" "${HEADREPO:-unknown}" "$UNSHIPPED" "${PR:-none}"
+      *" "*) printf 'STOP: more than one open PR from %s:%s into %s: %s\n' "$HEADREPO" "$BRANCH" "$PRBASE" "$PR" ;;
+      *) printf 'remote: %s\npush remote: %s\nbase: %s\nbase branch: %s\nhead: %s\nunshipped: %s\nopen PR: %s\n' "$REMOTE" "$PUSH" "${BASEREPO:-unknown}" "$PRBASE" "${HEADREPO:-unknown}" "$UNSHIPPED" "${PR:-none}"
       [ -z "$PRURL" ] || printf 'PR URL: %s\n' "$PRURL"
       [ -z "$DESIGN" ] || SKIPPED="$SKIPPED" RUN_BUILT="$RUN_BUILT" UNSHIPPED="$UNSHIPPED" awk '
       function list(a, n,   i, o) { o = ""; for (i = 1; i <= n; i++) o = o (i > 1 ? " " : "") a[i]; return n ? o : "none" }
@@ -229,7 +244,7 @@ Questions: do not block merge
 
 The user opts into it per run. An interactive run removes a marked pair from the active slice's `design.md` in its status commit, or in the closing commit on a resume that goes straight to §4, and says so in the close report. An unmarked line is the user's: keep it, and say in the close report that question blocking stays off.
 
-**Plan-less path (tiny fix).** No plan folder is created. Interactive: ask one round of one or two clarifying questions, each with your recommendation, then build. AFK: ask nothing; take the most reversible reading. The fix is one unit; its intent is what the user said. Before §5, run the *Already built* block with an empty first line: it prints only the `remote`, the `base`, the `head`, `unshipped` and the `open PR`, with its `PR URL` when there is one. If it outgrows one sitting or changes a contract, recommend `/plan-implementation` (interactive) or record it as a deviation (AFK).
+**Plan-less path (tiny fix).** No plan folder is created. Interactive: ask one round of one or two clarifying questions, each with your recommendation, then build. AFK: ask nothing; take the most reversible reading. The fix is one unit; its intent is what the user said. Before §5, run the *Already built* block with an empty first line: it prints only the `remote`, the `push remote`, the `base`, the `base branch`, the `head`, `unshipped` and the `open PR`, with its `PR URL` when there is one. If it outgrows one sitting or changes a contract, recommend `/plan-implementation` (interactive) or record it as a deviation (AFK).
 
 ## 2. Questions
 
@@ -263,13 +278,23 @@ Before the PR, in every mode and size: find the docs whose claims this change ma
 One closing commit, then the PR:
 
 1. **The closing commit** holds the docs updates; in AFK, the marked plan line (§1 *Plan line*) in the active slice's `design.md` (once, when the plan lives in this repo: `pr-review` honours it only there or in the plan's README/PRD, from the PR head's tree); and, when every unit of the slice, in this run or an earlier one, is built (the *Already built* block, run again now, prints `slice: complete`), the slice's §0.3 status set to `done` with README §0.1's next action moved to the next eligible slice, so the status lands with the merge. The external tracker doesn't reach `done` here: set it to in review when it has that state, else leave it; `/merge-pr` step 11 sets `done` after the merge. A partial slice stays `in progress`.
-2. **Push:** with a clean tree, `git push -u <remote> HEAD`, in every mode, where `<remote>` is the *Already built* block's `remote:` line: the branch's own remote, else the only one, else `origin`.
-3. **Open it yourself.** If an open PR already exists for this head and base (the block's `open PR: #<n>` and `PR URL:`; on `unknown`, ask `gh pr list --repo <base> --head <branch> --base <default> --state open --json number,url,headRepositoryOwner,headRepository` yourself, with the block's `base:`, and keep only a PR whose head owner and repository name are the block's `head:`; when either is `unknown`, ask the user which repositories), update its body with `gh pr edit <PR URL> --body-file <file>`, by URL so it can't land on a same-numbered PR in another repository, and hand off that URL. Otherwise open it through `/pr` against the default branch, never through `/afk-merge`'s bare `/pr`, with the body [`pr-body.md`](pr-body.md) describes. A partial slice with a published issue references it as `Part of`, which `/pr` keeps; one with none says `No slice issue` ([`pr-body.md`](pr-body.md) *Slice issue*).
+2. **Push:** with a clean tree, in every mode, push to the repository the PR's head lives in. Write the *Already built* block's `remote:` line and its `push remote:` line, one per line, with your file tool into a new `mktemp` file (`<args>`), and run this. It pushes to the push remote: with `-u` when that is the branch's own remote, and without it when the branch pushes elsewhere (`branch.<branch>.pushRemote` or `remote.pushDefault`, a fork in a triangular setup), so the branch keeps tracking what it tracks:
+
+   ```bash
+   ARGS="<args>"
+   REMOTE=$(sed -n 1p "$ARGS"); PUSH=$(sed -n 2p "$ARGS")
+   if [ -z "$REMOTE" ] || [ -z "$PUSH" ]; then echo "STOP: no remote to push to"
+   elif [ "$PUSH" = "$REMOTE" ]; then git push -u "$PUSH" HEAD
+   else git push "$PUSH" HEAD
+   fi
+   ```
+
+3. **Open it yourself.** If an open PR already exists for this head and base (the block's `open PR: #<n>` and `PR URL:`; on `unknown`, ask `gh pr list --repo <base> --head <branch> --base <base branch> --state open --json number,url,headRepositoryOwner,headRepository` yourself, with the block's `base:`, and keep only a PR whose head owner and repository name are the block's `head:`; when either is `unknown`, ask the user which repositories), update its body with `gh pr edit <PR URL> --body-file <file>`, by URL so it can't land on a same-numbered PR in another repository, and hand off that URL. Otherwise open it through `/pr` against the default branch, never through `/afk-merge`'s bare `/pr`, with the body [`pr-body.md`](pr-body.md) describes. A partial slice with a published issue references it as `Part of`, which `/pr` keeps; one with none says `No slice issue` ([`pr-body.md`](pr-body.md) *Slice issue*).
 
 ## 6. Stop, or hand off
 
 **Interactive.** Stop at the open PR. Show its URL, the body's `## Assumptions & Deviations` and `## Not built` sections, and the plan's open questions, blockers first. Suggest `/pr-review`.
 
-**AFK.** Read `gh pr view --json isCrossRepository -q .isCrossRepository`. Run `/afk-merge --no-question-block` when the plan line can't reach the review: no plan folder, a plan outside the PR's repository, or a fork PR (`true`, or no answer). Otherwise run `/afk-merge`. It records the questions file from the PR body in its run-state and prints it in its final report.
+**AFK.** Read `gh pr view <PR URL> --json isCrossRepository -q .isCrossRepository`, with the URL §5 step 3 handed off, so it reads this PR and not a same-named branch's PR in `gh`'s default repository. Run `/afk-merge --no-question-block` when the plan line can't reach the review: no plan folder, a plan outside the PR's repository, or a fork PR (`true`, or no answer). Otherwise run `/afk-merge`. It records the questions file from the PR body in its run-state and prints it in its final report.
 
 **Close.** Report the PR URL, the units built and not built, every question with its id and status, the docs line, any link kept local, and README §0.1's next action (or, for a plan without a planner README, the plan edits it still needs).

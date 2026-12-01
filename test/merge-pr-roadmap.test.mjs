@@ -61,6 +61,17 @@ for (const sh of shells) {
     assert.match(roadmap(sh, readme, 'S2'), /^roadmap: S2 has no row$/m);
   });
 
+  // A path that looks like an awk assignment (`x=y.md`) is still read as the README.
+  test(`${sh}: a README path with an = in it is read as a file`, () => {
+    const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'merge-roadmap-')));
+    dirs.push(d);
+    fs.writeFileSync(path.join(d, 'x=y.md'), ROADMAP('| S1 | Now | US-1 | — | done | — | — |\n'));
+    fs.writeFileSync(path.join(d, 'args'), 'x=y.md\nS1\n');
+    fs.writeFileSync(path.join(d, 'roadmap.sh'), block.replaceAll('<args>', path.join(d, 'args')));
+    const res = spawnSync(sh, [path.join(d, 'roadmap.sh')], { cwd: d, encoding: 'utf8', input: '', timeout: 10000 });
+    assert.match(`${res.stdout}${res.stderr}`, /^roadmap: S1 done$/m);
+  });
+
   test(`${sh}: a slice ID that isn't S<n> stops, and is never run`, () => {
     for (const slice of ['S1$(touch PWNED)', 'S1 ', '', '../S1']) {
       assert.match(roadmap(sh, ROADMAP('| S1 | Now | US-1 | — | done | — | — |\n'), slice), /^STOP: not a slice ID/m, slice);

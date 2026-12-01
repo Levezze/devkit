@@ -8,7 +8,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { HOSTILE, HOSTILE_FILE, gitIn, shells, stepBlock } from './helpers/pr-fixture.mjs';
+import { HOSTILE, HOSTILE_FILE, IN_PROGRESS, gitIn, markInProgress, shells, stepBlock } from './helpers/pr-fixture.mjs';
+import { credentialRemote, lateMarker, quietHelper, stallingSsh, waitUntil } from './helpers/remote-fixture.mjs';
 
 const skill = fs.readFileSync(new URL('../skills/git-commit/SKILL.md', import.meta.url), 'utf8');
 const block = stepBlock(skill, '## Without git-master', 'Additional details:');
@@ -16,6 +17,7 @@ const dirs = [];
 after(() => { for (const d of dirs) fs.rmSync(d, { recursive: true, force: true }); });
 
 const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid' };
+for (const k of ['GIT_SSH', 'GIT_SSH_COMMAND', 'GIT_ASKPASS', 'SSH_ASKPASS', 'SSH_ASKPASS_REQUIRE']) delete env[k];
 const git = gitIn(env);
 
 // A repository on `branch` with two changed files, `a` and `other`.
@@ -280,15 +282,42 @@ for (const sh of shells) {
     for (const opt of ['User=keep', 'BatchMode=yes', 'ConnectTimeout=10']) assert.ok(args.includes(opt), `${opt}: ${args}`);
   });
 
-  test(`${sh}: a remote that never answers is given up on, and the cached default stands`, { timeout: 30000 }, () => {
+  // The stub ssh would write its marker at 12s: the whole transport has to end at the timeout,
+  // not only git.
+  test(`${sh}: a remote that never answers is given up on, transport and all, and the cached default stands`, { timeout: 30000 }, () => {
     const { d, r } = repo('trunk');
     sshRemote(r, 'trunk');
     git(r, 'checkout', '-qb', 'feat/y');
-    let started = Date.now();
-    let out = commit(sh, r, d, ['a'], undefined, r, sshStub(d, 'sleep 30'));
-    assert.doesNotMatch(out, /STOP/, out);
+    const started = Date.now();
+    const out = commit(sh, r, d, ['a'], undefined, r, { PATH: stallingSsh(d) });
+    assert.doesNotMatch(out, /STOP|Terminated/, out);
     assert.equal(commits(r), 2);
-    assert.ok(Date.now() - started < 20000, `it waited ${Date.now() - started}ms`);
+    assert.ok(Date.now() - started < 12000, `it waited ${Date.now() - started}ms`);
+    waitUntil(started, 13500);
+    assert.ok(!fs.existsSync(lateMarker(d)), 'the stalled ssh outlived the timeout');
+  });
+
+  // No askpass runs, git's or ssh's: an HTTPS challenge or an SSH passphrase never opens a prompt.
+  // A credential helper that answers quietly still does.
+  test(`${sh}: the remote is asked without running askpass, and a quiet credential helper still answers`, () => {
+    for (const url of ['cred::x', 'git@example.invalid:acme/web.git']) {
+      const { d, r } = repo();
+      sshRemote(r);
+      git(r, 'remote', 'set-url', 'origin', url);
+      const cred = credentialRemote(d);
+      const out = commit(sh, r, d, ['a'], undefined, r, cred.env);
+      assert.doesNotMatch(out, /STOP/, out);
+      assert.equal(commits(r), 2);
+      assert.ok(!cred.asked(), `${url}: askpass ran`);
+    }
+    const { d, r } = repo();
+    sshRemote(r);
+    git(r, 'remote', 'set-url', 'origin', 'cred::x');
+    git(r, 'config', 'credential.helper', quietHelper);
+    const cred = credentialRemote(d);
+    commit(sh, r, d, ['a'], undefined, r, cred.env);
+    assert.match(cred.answer(), /^password=from-helper$/m);
+    assert.ok(!cred.asked(), 'askpass ran');
   });
 
   test(`${sh}: a pending merge stops it before staging, and keeps MERGE_HEAD`, () => {
@@ -304,6 +333,17 @@ for (const sh of shells) {
     assert.match(out, /^STOP: .*in progress.*MERGE_HEAD/m, out);
     assert.equal(commits(r), 1);
     assert.ok(fs.existsSync(path.join(r, '.git', 'MERGE_HEAD')), 'MERGE_HEAD was cleared');
+  });
+
+  // The same half-done operations fix-pr-review's pre-commit check stops on.
+  test(`${sh}: every operation in progress stops it before staging`, () => {
+    for (const op of IN_PROGRESS) {
+      const { d, r } = repo();
+      markInProgress(path.join(r, '.git'), op, git(r, 'rev-parse', 'HEAD'));
+      const out = commit(sh, r, d, ['a']);
+      assert.match(out, new RegExp(`^STOP: a git operation is in progress \\(${op}\\)`, 'm'), `${op}: ${out}`);
+      assert.equal(commits(r), 1);
+    }
   });
 
   // A multi-commit cherry-pick paused on a conflict: once the resolution is committed with
@@ -369,6 +409,23 @@ for (const sh of shells) {
     const out = commit(sh, r, d, ['my file', 'new/one']);
     assert.doesNotMatch(out, /STOP|fatal/, out);
     assert.deepEqual(committed(r).sort(), ['my file', 'new/one']);
+  });
+
+  // A tracked file moved and its new name added with -N: the listing gives each path its own record
+  // with a status, so both are listed and the commit removes the old one.
+  test(`${sh}: an unstaged rename lists both paths, and the commit drops the old one`, () => {
+    const { d, r } = repo();
+    fs.writeFileSync(path.join(r, 'kept'), Array.from({ length: 20 }, (_, i) => `line ${i}\n`).join(''));
+    git(r, 'add', 'kept'); git(r, 'commit', '-qm', 'kept');
+    fs.renameSync(path.join(r, 'kept'), path.join(r, 'renamed'));
+    git(r, 'add', '-N', 'renamed');
+    const listing = skill.match(/^1\. .*?`(git status [^`]*)`/m);
+    const res = spawnSync('sh', ['-c', listing[1]], { cwd: r, env, encoding: 'utf8' });
+    const lines = res.stdout.split('\n').filter(Boolean);
+    assert.ok(lines.includes(' D kept') && lines.includes(' A renamed'), res.stdout);
+    const out = commit(sh, r, d, lines.filter(l => / (kept|renamed)$/.test(l)).map(l => l.slice(3)));
+    assert.doesNotMatch(out, /STOP|fatal/, out);
+    assert.deepEqual(git(r, 'ls-tree', '--name-only', 'HEAD').split('\n').sort(), ['a', 'other', 'renamed']);
   });
 
   // An intent-to-add entry passes the staged check (diff --cached doesn't show it), so it is index

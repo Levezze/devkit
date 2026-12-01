@@ -227,7 +227,7 @@ Before doing anything, sniff the repo to know which commands map to which gates.
           if (!table) print "roadmap: none (no §0.3 table)"
           else if (!found) print "roadmap: " ENVIRON["S"] " has no row"
           else print "roadmap: " ENVIRON["S"] " " status
-        }' "$README"
+        }' < "$README"
     fi
     ```
 
