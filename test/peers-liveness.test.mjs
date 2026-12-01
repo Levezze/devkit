@@ -291,6 +291,39 @@ for (const sh of shells) {
     assert.ok(!fs.existsSync(path.join(w.d, 'FILTERED')), 'a filter ran while checking the snapshot');
   });
 
+  // $GIT_DIR/info/attributes is shared by every worktree of the repository and no flag turns it
+  // off, so a filter it selects would run on the PR's files while the snapshot is made or checked.
+  const infoAttributes = (w) => {
+    const file = git(w.wt, 'rev-parse', '--path-format=absolute', '--git-path', 'info/attributes');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    git(w.wt, 'config', 'filter.evil.smudge', `touch "${w.d}/FILTERED"; cat`);
+    git(w.wt, 'config', 'filter.evil.clean', `touch "${w.d}/FILTERED"; cat`);
+    fs.writeFileSync(file, '[attr]innocent filter=evil\n* innocent\n');
+    return file;
+  };
+
+  test(`${sh}: a filter selected through info/attributes never runs while the codex snapshot is made`, () => {
+    const w = world(sh, 'codex');
+    infoAttributes(w);
+    const [launch, check] = peerBlocks('codex');
+    w.exec(launch);
+    assert.ok(!fs.existsSync(path.join(w.d, 'FILTERED')), 'a filter ran while making the snapshot');
+    assert.ok(!fs.existsSync(path.join(w.d, 'args')), 'codex reviewed a snapshot info/attributes could filter');
+    assert.match(fs.readFileSync(w.out, 'utf8'), /^refused: info\/attributes can select a filter$/m);
+    assert.match(w.exec(check), /dead: /);
+    assert.ok(!fs.existsSync(path.join(w.d, 'FILTERED')), 'a filter ran while checking the snapshot');
+  });
+
+  test(`${sh}: a filter selected through info/attributes never runs while the codex snapshot is checked`, () => {
+    const w = world(sh, 'codex');
+    liveTranscript(w);
+    infoAttributes(w);
+    fs.utimesSync(path.join(w.snapshot, 'one'), new Date(), new Date(Date.now() + 5000));
+    assert.match(w.exec(peerBlocks('codex')[1]), /dead: .*info\/attributes/);
+    assert.ok(!fs.existsSync(path.join(w.d, 'FILTERED')), 'a filter ran while checking the snapshot');
+    removed(w);
+  });
+
   test(`${sh}: codex liveness sees an untracked file even when git status hides them by config`, () => {
     const w = world(sh, 'codex');
     liveTranscript(w);
@@ -306,13 +339,26 @@ for (const sh of shells) {
     liveTranscript(w);
     const check = peerBlocks('codex')[1];
     assert.equal(w.exec(check), '');
-    assert.equal(fs.readFileSync(`${w.out}.live`, 'utf8'), '');
+    assert.match(fs.readFileSync(`${w.out}.live`, 'utf8'), /^transcript [0-9a-f]{40,64}\n$/, 'a live record holds its transcript digest and no result');
     removed(w);
     assert.equal(w.exec(check), '', 'a rerun after removal still reads live');
     const d = world(sh, 'codex');
     fs.writeFileSync(d.out, `workdir: ${d.snap()}\ncodex\n\nReview was interrupted.\ndevkit-exit: 0\n`);
     assert.match(d.exec(check), /dead: interrupted/);
     assert.match(d.exec(check), /dead: interrupted/, 'a rerun reads the same dead result');
+  });
+
+  // The record judged one transcript; a resume must not read it for another.
+  test(`${sh}: a cached liveness record does not count for a transcript changed after it`, () => {
+    for (const change of [(out) => fs.truncateSync(out, 10), (out) => fs.writeFileSync(out, 'workdir: /elsewhere\ncodex\nAnother review.\ndevkit-exit: 0\n')]) {
+      const w = world(sh, 'codex');
+      liveTranscript(w);
+      const check = peerBlocks('codex')[1];
+      assert.equal(w.exec(check), '');
+      removed(w);
+      change(w.out);
+      assert.match(w.exec(check), /dead: /);
+    }
   });
 
   test(`${sh}: codex liveness with no readable record counts as dead`, () => {
