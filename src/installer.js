@@ -291,21 +291,22 @@ async function copyFile(file, envVars) {
   }
 
   // Check if destination exists
-  if (fileExists(destPath)) {
+  const replace = fileExists(destPath);
+  if (replace) {
     const shouldOverwrite = await handleExistingFile(destPath, file.name);
     if (!shouldOverwrite) {
       console.log(chalk.gray(`  ○ Skipped ${file.name}`));
       return { success: true, skipped: true, file };
     }
-    // Remove existing dest (could be file or symlink) before writing
-    fs.rmSync(destPath, { force: true });
   }
 
-  // Ensure destination directory exists
-  ensureDir(destDir);
-
-  // Copy the file, substituting env vars in text files
+  // Any failure here, such as a regular file where a parent directory should be, is reported for
+  // this destination and the run goes on to the next.
   try {
+    // Remove existing dest (could be file or symlink) before writing
+    if (replace) fs.rmSync(destPath, { force: true });
+    ensureDir(destDir);
+    // Copy the file, substituting env vars in text files
     const content = fs.readFileSync(srcPath, 'utf-8');
     const processed = substituteEnvVars(content, envVars);
     fs.writeFileSync(destPath, processed, 'utf-8');
@@ -333,18 +334,19 @@ async function linkFile(file) {
     return { success: true, skipped: true, file };
   }
 
-  if (fileExists(destPath)) {
+  const replace = fileExists(destPath);
+  if (replace) {
     const shouldOverwrite = await handleExistingFile(destPath, file.name);
     if (!shouldOverwrite) {
       console.log(chalk.gray(`  ○ Skipped ${file.name}`));
       return { success: true, skipped: true, file };
     }
-    fs.rmSync(destPath, { recursive: true, force: true });
   }
 
-  ensureDir(destDir);
-
+  // As in copyFile, a failure is reported for this destination and the run goes on.
   try {
+    if (replace) fs.rmSync(destPath, { recursive: true, force: true });
+    ensureDir(destDir);
     fs.symlinkSync(srcPath, destPath);
     console.log(chalk.green(`  ✓ Linked ${file.name}`));
     return { success: true, skipped: false, file };
@@ -371,15 +373,28 @@ function confirmSymlink(id) {
   }, false, `skip ${link}`);
 }
 
-function printSkippedSymlink(result, file, block) {
+// A link that changed while the user was asked was never read where it leads now, so what it
+// holds there is unknown: the user re-runs and answers for that file, with no instructions
+// built from the old one.
+export function printSkippedSymlink(result, file, block, { removing = false } = {}) {
   if (!result.resolved) {
     console.log(chalk.yellow(`  ○ Skipped ${result.path}: ${result.message}. Fix or remove the link, then re-run.`));
     return;
   }
+  const id = file.section;
+  if (result.retargeted) {
+    const now = result.resolved === result.path ? 'it is no longer a symlink' : `it now resolves to ${result.resolved}`;
+    console.log(chalk.yellow(`  ○ Skipped ${result.path}: it changed while you were asked about it, and ${now}. Nothing was written.`));
+    console.log(chalk.gray(`    Re-run in a terminal and answer for the file it reaches now.`));
+    return;
+  }
   console.log(chalk.yellow(`  ○ Skipped ${result.path}: it resolves through a symlink to ${result.resolved}, which may sit inside a git repo.`));
+  if (removing) {
+    console.log(chalk.gray(`    To remove it, re-run in a terminal and answer yes, or delete the devkit:begin ${id} … devkit:end ${id} lines by hand.`));
+    return;
+  }
   if (!block) return;
   // Pasting a second block next to an older one would leave duplicate markers the next run refuses.
-  const id = file.section;
   console.log(chalk.gray(`    To ${result.existing ? 'update' : 'add'} the ${id} section, re-run node install.js in a terminal and answer yes,`));
   console.log(chalk.gray(result.existing
     ? `    or replace the lines from devkit:begin ${id} through devkit:end ${id} in ${result.resolved} with this block:`
@@ -510,8 +525,7 @@ export async function uninstallSections(files) {
         break;
       case 'skipped-symlink':
         results.skipped++;
-        printSkippedSymlink(result, file, null);
-        if (result.resolved) console.log(chalk.gray(`    To remove it, re-run in a terminal and answer yes, or delete the devkit:begin ${file.section} … devkit:end ${file.section} lines by hand.`));
+        printSkippedSymlink(result, file, null, { removing: true });
         break;
       case 'legacy-link':
         results.skipped++;

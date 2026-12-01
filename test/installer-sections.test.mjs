@@ -459,3 +459,67 @@ test('a file with an ACL is reported with the block to paste', { skip: process.p
   assert.match(r.out, /ACL/, r.out);
   assert.match(r.out, /^<!-- devkit:begin workflow /m, r.out);
 });
+
+test('a regular file at ~/.codex fails each destination under it and the install carries on', () => {
+  const home = freshHome();
+  fs.writeFileSync(path.join(home, '.codex'), 'not a directory\n');
+  const r = install(home);
+  assert.equal(r.status, 1, r.out);
+  assert.doesNotMatch(r.out, /^Error: ENOTDIR/m, r.out);
+  assert.match(r.out, /✗ Failed to link Codex .*ENOTDIR/, r.out);
+  assert.match(r.out, /file\(s\) failed/, r.out);
+  assert.equal(fs.readFileSync(path.join(home, '.codex'), 'utf8'), 'not a directory\n');
+  for (const rel of ['.claude/CLAUDE.md', '.cursor/AGENTS.md', '.gemini/AGENTS.md']) {
+    assert.match(read(home, rel), /devkit:begin workflow/, `${rel} was not reached`);
+  }
+});
+
+test('a regular file at ~/.claude fails its copied and linked files, and the install carries on', () => {
+  const home = freshHome();
+  fs.writeFileSync(path.join(home, '.claude'), 'not a directory\n');
+  const r = install(home);
+  assert.equal(r.status, 1, r.out);
+  assert.doesNotMatch(r.out, /^Error: ENOTDIR/m, r.out);
+  assert.match(r.out, /✗ Failed to copy .*ENOTDIR/, r.out);
+  assert.match(r.out, /file\(s\) failed/, r.out);
+  assert.equal(fs.readFileSync(path.join(home, '.claude'), 'utf8'), 'not a directory\n');
+  for (const rel of ['.codex/AGENTS.md', '.cursor/AGENTS.md', '.gemini/AGENTS.md']) {
+    assert.match(read(home, rel), /devkit:begin workflow/, `${rel} was not reached`);
+  }
+});
+
+// ── PR review round 2 ────────────────────────────────────────────────────────
+
+function printed(fn) {
+  const out = [];
+  const log = console.log;
+  console.log = (...a) => out.push(a.join(' '));
+  try { fn(); } finally { console.log = log; }
+  return out.join('\n').replace(/\x1b\[[0-9;]*m/g, '');
+}
+
+test('a link that changed during the prompt is reported as changed, with no paste or delete instructions', async () => {
+  const { printSkippedSymlink } = await import('../src/installer.js');
+  const file = { section: 'workflow' };
+  const moved = { status: 'skipped-symlink', path: '/h/.codex/AGENTS.md', resolved: '/b/AGENTS.md', existing: false, retargeted: true };
+  const replaced = { ...moved, resolved: moved.path, existing: true };
+  for (const [name, result] of [['moved', moved], ['replaced', replaced]]) {
+    for (const [block, removing] of [['BLOCK-TEXT', false], [null, true]]) {
+      const out = printed(() => printSkippedSymlink(result, file, block, { removing }));
+      assert.match(out, /changed while you were asked/, `${name} ${out}`);
+      assert.match(out, /[Rr]e-run/, out);
+      assert.doesNotMatch(out, /BLOCK-TEXT|paste|replace the lines|delete the devkit/, `${name} ${out}`);
+      assert.doesNotMatch(out, /resolves through a symlink/, out);
+    }
+  }
+  assert.match(printed(() => printSkippedSymlink(moved, file, null)), /now resolves to \/b\/AGENTS\.md/);
+  assert.match(printed(() => printSkippedSymlink(replaced, file, null)), /no longer a symlink/);
+});
+
+test('a link skipped on uninstall still says how to remove the section', async () => {
+  const { printSkippedSymlink } = await import('../src/installer.js');
+  const result = { status: 'skipped-symlink', path: '/h/.codex/AGENTS.md', resolved: '/b/AGENTS.md', existing: true };
+  const out = printed(() => printSkippedSymlink(result, { section: 'workflow' }, null, { removing: true }));
+  assert.match(out, /resolves through a symlink to \/b\/AGENTS\.md/);
+  assert.match(out, /delete the devkit:begin workflow … devkit:end workflow lines by hand/);
+});
