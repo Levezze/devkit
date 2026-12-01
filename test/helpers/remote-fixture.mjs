@@ -2,6 +2,7 @@
 // fallback, implement's resume block), so each caller is held to the same observable behaviour.
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 
 // Writes an executable into <dir>/<bin> and returns that bin directory.
 function tool(dir, bin, name, body) {
@@ -12,10 +13,53 @@ function tool(dir, bin, name, body) {
 }
 
 // An ssh that hangs past the ten-second limit, then writes <dir>/ssh.late. The marker appearing
-// means the transport outlived the timeout. Returns a PATH with it first.
-export function stallingSsh(dir, basePath = process.env.PATH) {
-  const bin = tool(dir, 'stallbin', 'ssh', `sleep 12\ntouch "${dir}/ssh.late"`);
+// means the transport outlived the timeout. Returns a PATH with it first. Beside it, by default, a
+// ps that fails, as setuid /bin/ps does in a macOS agent sandbox, so the timeout can't rest on
+// listing processes.
+export function stallingSsh(dir, basePath = process.env.PATH, { denyPs = true } = {}) {
+  const bin = tool(dir, denyPs ? 'stallbin' : 'stallps', 'ssh', `sleep 12\ntouch "${dir}/ssh.late"`);
+  if (denyPs) tool(dir, 'stallbin', 'ps', 'exit 1');
   return `${bin}:${basePath}`;
+}
+
+// basePath without setsid or perl: every other program on it, linked into one directory. With
+// neither, a bounded call can't have a process group of its own and falls back to listing them.
+export function withoutProcessGroups(dir, basePath = process.env.PATH) {
+  const farm = path.join(dir, 'nogroups');
+  fs.mkdirSync(farm, { recursive: true });
+  for (const p of basePath.split(':')) {
+    let names = [];
+    try { names = fs.readdirSync(p); } catch { continue; }
+    for (const n of names) {
+      if (/^(setsid|perl)/.test(n) || fs.existsSync(path.join(farm, n))) continue;
+      fs.symlinkSync(path.join(p, n), path.join(farm, n));
+    }
+  }
+  return farm;
+}
+
+// Whether ps can list processes here; the fallback can only be tested where it can.
+export const psWorks = spawnSync('ps', ['-A', '-o', 'pid=']).status === 0;
+
+// A setsid that records it ran, then starts the program in a new process group the way setsid
+// does, so the setsid path runs where the system has none.
+export function recordingSetsid(dir, basePath = process.env.PATH) {
+  const bin = tool(dir, 'setsidbin', 'setsid', `touch "${dir}/setsid.ran"\nexec perl -e 'setpgrp(0, 0); exec @ARGV or exit 127' -- "$@"`);
+  return { PATH: `${bin}:${basePath}`, ran: () => fs.existsSync(path.join(dir, 'setsid.ran')) };
+}
+
+// An ssh that records its arguments, one per line, in <dir>/ssh.argv, and fails as an unreachable
+// host does. Lives at <dir>/argbin/ssh, so a user's ssh command can name it by path.
+export function recordingSsh(dir) {
+  const bin = tool(dir, 'argbin', 'ssh', `printf '%s\\n' "$@" > "${dir}/ssh.argv"\nexit 255`);
+  return { ssh: path.join(bin, 'ssh'), argv: () => (fs.existsSync(path.join(dir, 'ssh.argv')) ? fs.readFileSync(path.join(dir, 'ssh.argv'), 'utf8').split('\n').filter(Boolean) : null) };
+}
+
+// The batch mode ssh settles on for those arguments: ssh keeps the first value an option is given.
+export function batchMode(argv) {
+  const opts = argv.slice(0, argv.findIndex((a, i) => !a.startsWith('-') && argv[i - 1] !== '-o'));
+  const res = spawnSync('ssh', ['-G', ...opts, 'example.invalid'], { encoding: 'utf8' });
+  return (res.stdout.match(/^batchmode (\w+)$/m) || [])[1];
 }
 export const lateMarker = (dir) => path.join(dir, 'ssh.late');
 

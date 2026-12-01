@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { HOSTILE, HOSTILE_FILE, IN_PROGRESS, gitIn, markInProgress, shells, stepBlock } from './helpers/pr-fixture.mjs';
-import { credentialRemote, lateMarker, quietHelper, stallingSsh, waitUntil } from './helpers/remote-fixture.mjs';
+import { batchMode, credentialRemote, lateMarker, psWorks, quietHelper, recordingSetsid, recordingSsh, stallingSsh, waitUntil, withoutProcessGroups } from './helpers/remote-fixture.mjs';
 
 const skill = fs.readFileSync(new URL('../skills/git-commit/SKILL.md', import.meta.url), 'utf8');
 const block = stepBlock(skill, '## Without git-master', 'Additional details:');
@@ -295,6 +295,62 @@ for (const sh of shells) {
     assert.ok(Date.now() - started < 15000, `it waited ${Date.now() - started}ms`);
     waitUntil(Date.now(), 3000);
     assert.ok(!fs.existsSync(lateMarker(d)), 'the stalled ssh outlived the timeout');
+  });
+
+  // With neither setsid nor perl there is no process group to end, so the watchdog lists the
+  // call's processes and ends them, children before the call itself.
+  test(`${sh}: with no way to start a process group, the listed transport still ends at the timeout`, { timeout: 30000, skip: !psWorks && 'ps is denied here' }, () => {
+    const { d, r } = repo('trunk');
+    sshRemote(r, 'trunk');
+    git(r, 'checkout', '-qb', 'feat/y');
+    const started = Date.now();
+    const out = commit(sh, r, d, ['a'], undefined, r, { PATH: stallingSsh(d, withoutProcessGroups(d), { denyPs: false }) });
+    assert.doesNotMatch(out, /STOP|Terminated/, out);
+    assert.equal(commits(r), 2);
+    assert.ok(Date.now() - started < 15000, `it waited ${Date.now() - started}ms`);
+    waitUntil(Date.now(), 3000);
+    assert.ok(!fs.existsSync(lateMarker(d)), 'the stalled ssh outlived the timeout');
+  });
+
+  // Where setsid exists the call runs under it, and its answer still comes back: the remote's new
+  // default is protected.
+  test(`${sh}: a call made through setsid still reads the remote's answer`, () => {
+    const { d, r } = repo('trunk');
+    const bare = path.join(d, 'origin.git');
+    git(d, 'init', '-q', '--bare', '-b', 'main', bare);
+    git(r, 'remote', 'add', 'origin', bare);
+    git(r, 'push', '-q', 'origin', 'main', 'trunk');
+    git(r, 'fetch', '-q', 'origin');
+    git(r, 'remote', 'set-head', 'origin', 'main');
+    git(bare, 'symbolic-ref', 'HEAD', 'refs/heads/trunk');
+    const setsid = recordingSetsid(d, env.PATH);
+    const out = commit(sh, r, d, ['a'], undefined, r, { PATH: setsid.PATH });
+    assert.ok(setsid.ran(), 'setsid was not used');
+    assert.match(out, /^STOP: trunk is protected/m, out);
+  });
+
+  // ssh keeps the first value an option gets, so batch mode goes ahead of the user's own options; a
+  // command that isn't ssh (a wrapper) can't be given it, so the remote isn't asked and the cached
+  // default decides.
+  test(`${sh}: batch mode wins over the user's own BatchMode=no, and a wrapper command isn't run`, () => {
+    let { d, r } = repo();
+    sshRemote(r);
+    const rec = recordingSsh(d);
+    git(r, 'config', 'core.sshCommand', `${rec.ssh} -o BatchMode=no -o User=keep`);
+    let out = commit(sh, r, d, ['a']);
+    assert.doesNotMatch(out, /STOP/, out);
+    assert.ok(rec.argv(), 'the remote was not asked');
+    assert.ok(rec.argv().includes('User=keep'), rec.argv().join(' '));
+    assert.equal(batchMode(rec.argv()), 'yes', rec.argv().join(' '));
+
+    ({ d, r } = repo());
+    sshRemote(r);
+    const wrap = path.join(d, 'wrap');
+    fs.writeFileSync(wrap, `#!/bin/sh\ntouch "${d}/wrap.ran"\nexit 255\n`, { mode: 0o755 });
+    out = commit(sh, r, d, ['a'], undefined, r, { GIT_SSH_COMMAND: wrap });
+    assert.doesNotMatch(out, /STOP/, out);
+    assert.equal(commits(r), 2);
+    assert.ok(!fs.existsSync(path.join(d, 'wrap.ran')), 'the wrapper ran without batch mode');
   });
 
   // No askpass runs, git's or ssh's: an HTTPS challenge or an SSH passphrase never opens a prompt.

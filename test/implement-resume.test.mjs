@@ -15,7 +15,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { HOSTILE, gitIn, shells, stepBlock } from './helpers/pr-fixture.mjs';
-import { credentialRemote, lateMarker, quietHelper, stallingSsh, waitUntil } from './helpers/remote-fixture.mjs';
+import { batchMode, credentialRemote, lateMarker, psWorks, quietHelper, recordingSetsid, recordingSsh, stallingSsh, waitUntil, withoutProcessGroups } from './helpers/remote-fixture.mjs';
 
 const skill = fs.readFileSync(new URL('../skills/implement/SKILL.md', import.meta.url), 'utf8');
 const block = stepBlock(skill, '**Already built.**', '**Buildable units.**');
@@ -82,10 +82,10 @@ function build(r, unit, built) {
   git(r, 'add', '-A'); git(r, 'commit', '-qm', `feat: ${unit}`);
 }
 
-// Runs §5's push block with the remote and push remote the resume block printed.
+// Runs §5's push block with the remote, push remote and base branch the resume block printed.
 function push(sh, { d, r, env }, s) {
   const args = path.join(d, 'push.args');
-  fs.writeFileSync(args, `${s.line('remote')}\n${s.line('push remote')}\n`);
+  fs.writeFileSync(args, `${s.line('remote')}\n${s.line('push remote')}\n${s.line('base branch')}\n`);
   const script = path.join(d, 'push.sh');
   fs.writeFileSync(script, stepBlock(skill, '2. **Push:**', '3. **Open it yourself.**').replaceAll('<args>', args));
   const res = spawnSync(sh, [script], { cwd: r, env, encoding: 'utf8' });
@@ -399,6 +399,50 @@ for (const sh of shells) {
     assert.equal(tip(fork, 'refs/heads/feat/S1-login'), git(fx.r, 'rev-parse', 'HEAD'), out);
   });
 
+  // The PR would merge into production: §5 stops before pushing, so /pr never opens or updates a
+  // PR against it without the user confirming that PR.
+  test(`${sh}: a base branch of production stops §5 before anything is pushed`, () => {
+    const fx = fixture();
+    const bare = path.join(fx.d, 'acme', 'web.git');
+    git(fx.r, 'push', '-q', 'origin', 'main:production');
+    fs.writeFileSync(path.join(fx.d, 'gh.basedef'), 'production\n');
+    git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+    build(fx.r, 'U1.1', 'U1.1');
+    const s = state(sh, fx);
+    assert.equal(s.line('base branch'), 'production', s.out);
+    const out = push(sh, fx, s);
+    assert.match(out, /^STOP: .*production/m, out);
+    assert.equal(tip(bare, 'refs/heads/feat/S1-login'), '', 'it pushed toward a production PR');
+  });
+
+  // With no remote of the branch's own, no remote answered before the base fetch, yet the base's
+  // remote is a different one: it is fetched, so a never-fetched or moved-on base counts right.
+  test(`${sh}: the base remote is fetched even when the branch has no remote of its own`, () => {
+    for (const layout of ['unfetched', 'advanced']) {
+      const fx = fixture();
+      const parent = path.join(fx.d, 'acme', 'web.git');
+      git(fx.d, 'clone', '-q', '--bare', parent, path.join(fx.d, 'alice', 'web.git'));
+      git(fx.r, 'remote', 'rename', 'origin', 'upstream');
+      git(fx.r, 'remote', 'add', 'fork', hostedUrl(fx.d, 'alice'));
+      git(fx.r, 'config', 'remote.pushDefault', 'fork');
+      git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+      build(fx.r, 'U1.1', 'U1.1');
+      let unshipped = '1';
+      if (layout === 'unfetched') {
+        git(fx.r, 'remote', 'set-head', 'upstream', '-d');
+        git(fx.r, 'update-ref', '-d', 'refs/remotes/upstream/main');
+      } else {
+        // The parent merged the unit: the stale upstream/main still says 1, the parent says 0.
+        git(fx.r, 'push', '-q', parent, 'HEAD:main');
+        git(fx.r, 'update-ref', 'refs/remotes/upstream/main', 'HEAD~1');
+        unshipped = '0';
+      }
+      const s = state(sh, fx);
+      assert.doesNotMatch(s.out, /STOP|warning/, `${layout}: ${s.out}`);
+      assert.equal(s.line('unshipped'), unshipped, `${layout}: ${s.out}`);
+    }
+  });
+
   // One origin that fetches from the parent and pushes to the fork through pushurl: git pushes the
   // branch to the fork, so that is the head, whatever the fetch URL names.
   test(`${sh}: the head is the repository git pushes to, read from the push URL`, () => {
@@ -535,6 +579,48 @@ for (const sh of shells) {
     assert.ok(Date.now() - started < 15000, `it waited ${Date.now() - started}ms`);
     waitUntil(Date.now(), 3000);
     assert.ok(!fs.existsSync(lateMarker(fx.d)), 'the stalled ssh outlived the timeout');
+  });
+
+  test(`${sh}: with no way to start a process group, the listed transport still ends at the timeout`, { timeout: 30000, skip: !psWorks && 'ps is denied here' }, () => {
+    const fx = fixture();
+    git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+    const started = Date.now();
+    const s = state(sh, { ...fx, env: { ...fx.env, PATH: stallingSsh(fx.d, withoutProcessGroups(fx.d, fx.env.PATH), { denyPs: false }) } });
+    assert.doesNotMatch(s.out, /STOP|Terminated/, s.out);
+    assert.equal(s.line('unshipped'), '0', s.out);
+    assert.ok(Date.now() - started < 15000, `it waited ${Date.now() - started}ms`);
+    waitUntil(Date.now(), 3000);
+    assert.ok(!fs.existsSync(lateMarker(fx.d)), 'the stalled ssh outlived the timeout');
+  });
+
+  test(`${sh}: calls made through setsid still read the remote's answer and fetch`, () => {
+    const fx = fixture();
+    git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+    const setsid = recordingSetsid(fx.d, fx.env.PATH);
+    const s = state(sh, { ...fx, env: { ...fx.env, PATH: setsid.PATH } });
+    assert.ok(setsid.ran(), 'setsid was not used');
+    assert.doesNotMatch(s.out, /STOP|warning/, s.out);
+    assert.equal(s.line('next'), 'build U1.1', s.out);
+  });
+
+  test(`${sh}: batch mode wins over the user's own BatchMode=no, and a wrapper command isn't run`, () => {
+    let fx = fixture();
+    git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+    const rec = recordingSsh(fx.d);
+    git(fx.r, 'config', 'core.sshCommand', `${rec.ssh} -o BatchMode=no -o User=keep`);
+    let s = state(sh, fx);
+    assert.equal(s.line('next'), 'build U1.1', s.out);
+    assert.ok(rec.argv(), 'the remote was not asked');
+    assert.ok(rec.argv().includes('User=keep'), rec.argv().join(' '));
+    assert.equal(batchMode(rec.argv()), 'yes', rec.argv().join(' '));
+
+    fx = fixture();
+    git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+    const wrap = path.join(fx.d, 'wrap');
+    fs.writeFileSync(wrap, `#!/bin/sh\ntouch "${fx.d}/wrap.ran"\nexit 255\n`, { mode: 0o755 });
+    s = state(sh, { ...fx, env: { ...fx.env, GIT_SSH_COMMAND: wrap } });
+    assert.equal(s.line('next'), 'build U1.1', s.out);
+    assert.ok(!fs.existsSync(path.join(fx.d, 'wrap.ran')), 'the wrapper ran without batch mode');
   });
 
   test(`${sh}: the remote is asked without running askpass, and a quiet credential helper still answers`, () => {
@@ -717,7 +803,8 @@ for (const sh of shells) {
     assert.equal(state(sh, fx).line('remote'), 'origin');
     const push = skill.slice(skill.indexOf('2. **Push:**'), skill.indexOf('3. **Open it yourself.**'));
     assert.doesNotMatch(push, /push -u origin/, push);
-    assert.match(push, /`remote:` line/, push);
+    assert.match(push, /values of the block's `remote:`, `push remote:` and `base branch:` lines/, push);
+    assert.match(push, /line 1 empty when `remote:` is empty/, push);
   });
 
   test(`${sh}: AFK reads whether the PR is cross-repository from the PR's own URL`, () => {
