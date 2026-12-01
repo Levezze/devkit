@@ -27,8 +27,9 @@ const DESIGN = 'docs/plans/acme/slices/S1-login/design.md';
 
 const design = (built) => `# S1 login — Design\n\nTier: standard\n\n## §3.1.8 Tests\n\nBuilt: U9.9 is quoted here, not a record.\n\n## §3.1.9 Units\n\n| Unit | Goal | Stories | Depends on | Tier | HITL/AFK |\n|---|---|---|---|---|---|\n| U1.1 | form | US-1 | — | standard | AFK |\n| U1.2 | session | US-1 | U1.1 | standard | AFK |\n| U1.3 | partner SSO | US-2 | U1.2 | standard | AFK |\n${built === undefined ? '' : `\nBuilt: ${built}\n`}\n## §3.1.10 PRD and slice delta\n\nnone\n`;
 
-// A repository with an origin (owner `acme`) whose default branch is main, and a stub gh that
-// answers `gh pr list` from a file of tab-separated number, head owner, head branch and base.
+// A repository with an origin (owner `acme`, repository `web`) whose default branch is main, and a
+// stub gh that answers `gh pr list` from a file of tab-separated number, head owner, head branch,
+// base, head repository name and URL.
 function fixture() {
   const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'implement-resume-')));
   dirs.push(d);
@@ -67,6 +68,8 @@ function build(r, unit, built) {
   git(r, 'add', '-A'); git(r, 'commit', '-qm', `feat: ${unit}`);
 }
 
+const row = (n, owner, head, base = 'main', name = 'web') => `${n}\t${owner}\t${head}\t${base}\t${name}\thttps://example.invalid/${owner}/${name}/pull/${n}\n`;
+
 for (const sh of shells) {
   test(`${sh}: a slice moves through build, partial delivery, resume after merge and close`, () => {
     const fx = fixture();
@@ -102,7 +105,7 @@ for (const sh of shells) {
     assert.equal(s.line('slice'), 'partial', s.out);
 
     // The partial PR is open: the run updates it instead of opening another.
-    fs.writeFileSync(path.join(fx.d, 'gh.prs'), '7\tacme\tfeat/S1-login\tmain\n');
+    fs.writeFileSync(path.join(fx.d, 'gh.prs'), row(7, 'acme', 'feat/S1-login'));
     s = state(sh, fx, 'U1.3');
     assert.equal(s.line('open PR'), '#7', s.out);
     assert.match(fs.readFileSync(path.join(fx.d, 'gh.args'), 'utf8'), /--head feat\/S1-login --base main --state open --json number,headRepositoryOwner,headRefName,baseRefName/);
@@ -277,16 +280,58 @@ for (const sh of shells) {
   test(`${sh}: an open PR counts only when its head owner, branch and base all match`, () => {
     const fx = fixture();
     git(fx.r, 'checkout', '-qb', 'feat/S1-login');
-    fs.writeFileSync(path.join(fx.d, 'gh.prs'), '5\tsomeone-else\tfeat/S1-login\tmain\n6\tacme\tfeat/S1-login\tdevelop\n');
+    fs.writeFileSync(path.join(fx.d, 'gh.prs'), row(5, 'someone-else', 'feat/S1-login') + row(6, 'acme', 'feat/S1-login', 'develop'));
     let s = state(sh, fx);
     assert.equal(s.line('open PR'), 'none', s.out);
-    fs.writeFileSync(path.join(fx.d, 'gh.prs'), '5\tsomeone-else\tfeat/S1-login\tmain\n8\tAcme\tfeat/S1-login\tmain\n');
+    fs.writeFileSync(path.join(fx.d, 'gh.prs'), row(5, 'someone-else', 'feat/S1-login') + row(8, 'Acme', 'feat/S1-login'));
     s = state(sh, fx);
     assert.equal(s.line('open PR'), '#8', s.out);
-    fs.writeFileSync(path.join(fx.d, 'gh.prs'), '8\tacme\tfeat/S1-login\tmain\n9\tacme\tfeat/S1-login\tmain\n');
+    fs.writeFileSync(path.join(fx.d, 'gh.prs'), row(8, 'acme', 'feat/S1-login') + row(9, 'acme', 'feat/S1-login'));
     s = state(sh, fx);
     assert.match(s.out, /^STOP: .*more than one open PR.*#8 #9/m, s.out);
     assert.doesNotMatch(s.out, /^next:/m, s.out);
+  });
+
+  // Two repositories of one owner, each with a feat/S1-login → main PR: only this one's counts, the
+  // lookup is pinned to it, and the PR's URL is carried to the edit.
+  test(`${sh}: the PR lookup is pinned to this repository, and a same-owner sibling's PR doesn't count`, () => {
+    const fx = fixture();
+    git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+    fs.writeFileSync(path.join(fx.d, 'gh.prs'), row(3, 'acme', 'feat/S1-login', 'main', 'api'));
+    let s = state(sh, fx);
+    assert.equal(s.line('open PR'), 'none', s.out);
+    assert.equal(s.line('repo'), 'acme/web', s.out);
+    assert.match(fs.readFileSync(path.join(fx.d, 'gh.args'), 'utf8'), /^pr list --repo acme\/web --head /);
+    fs.writeFileSync(path.join(fx.d, 'gh.prs'), row(3, 'acme', 'feat/S1-login', 'main', 'api') + row(7, 'acme', 'feat/S1-login'));
+    s = state(sh, fx);
+    assert.equal(s.line('open PR'), '#7', s.out);
+    assert.equal(s.line('PR URL'), 'https://example.invalid/acme/web/pull/7', s.out);
+  });
+
+  for (const [form, url] of [['https', 'https://example.invalid/acme/web.git'], ['scp-like ssh', 'git@example.invalid:acme/web.git'], ['ssh', 'ssh://git@example.invalid:2222/acme/web']]) {
+    test(`${sh}: a ${form} remote pins the lookup to its host`, () => {
+      const fx = fixture();
+      git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+      git(fx.r, 'remote', 'set-url', 'origin', url);
+      const s = state(sh, fx);
+      assert.equal(s.line('repo'), 'example.invalid/acme/web', s.out);
+      assert.match(fs.readFileSync(path.join(fx.d, 'gh.args'), 'utf8'), /--repo example\.invalid\/acme\/web /);
+    });
+  }
+
+  // The remote switched its default branch to trunk; this clone's cached origin/HEAD still says main.
+  test(`${sh}: a stale cached origin/HEAD gives way to the default the remote advertises`, () => {
+    const fx = fixture();
+    git(fx.r, 'checkout', '-qb', 'trunk');
+    fs.writeFileSync(path.join(fx.r, 'trunk.txt'), 't');
+    git(fx.r, 'add', '-A'); git(fx.r, 'commit', '-qm', 'trunk');
+    git(fx.r, 'push', '-q', 'origin', 'trunk');
+    git(path.join(fx.d, 'acme', 'web.git'), 'symbolic-ref', 'HEAD', 'refs/heads/trunk');
+    git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+    assert.equal(git(fx.r, 'symbolic-ref', 'refs/remotes/origin/HEAD'), 'refs/remotes/origin/main', 'precondition: the cache is stale');
+    const s = state(sh, fx);
+    assert.equal(s.line('unshipped'), '0', s.out);
+    assert.match(fs.readFileSync(path.join(fx.d, 'gh.args'), 'utf8'), /--base trunk /);
   });
 
   test(`${sh}: gh failing leaves the open PR unknown, and the rest of the state stands`, () => {
@@ -314,7 +359,7 @@ for (const sh of shells) {
     git(c, 'checkout', '-qb', 'feat/S1-login');
     git(c, 'config', 'branch.feat/S1-login.remote', 'upstream');
     build(c, 'U1.1', 'U1.1');
-    fs.writeFileSync(path.join(fx.d, 'gh.prs'), '4\tacme\tfeat/S1-login\tmain\n');
+    fs.writeFileSync(path.join(fx.d, 'gh.prs'), row(4, 'acme', 'feat/S1-login'));
     const s = state(sh, { ...fx, r: c });
     assert.doesNotMatch(s.out, /STOP/, s.out);
     assert.equal(s.line('remote'), 'upstream', s.out);
@@ -367,7 +412,7 @@ for (const sh of shells) {
     git(fx.r, 'checkout', '-qb', 'fix/typo');
     fs.writeFileSync(path.join(fx.r, 'typo.txt'), 'x');
     git(fx.r, 'add', '-A'); git(fx.r, 'commit', '-qm', 'fix: typo');
-    fs.writeFileSync(path.join(fx.d, 'gh.prs'), '12\tacme\tfix/typo\tmain\n');
+    fs.writeFileSync(path.join(fx.d, 'gh.prs'), row(12, 'acme', 'fix/typo'));
     const s = state(sh, fx, '', { design: '' });
     assert.doesNotMatch(s.out, /STOP/, s.out);
     assert.equal(s.line('unshipped'), '1', s.out);

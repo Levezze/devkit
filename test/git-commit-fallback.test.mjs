@@ -216,6 +216,71 @@ for (const sh of shells) {
     assert.ok(fs.existsSync(path.join(r, '.git', 'MERGE_HEAD')), 'MERGE_HEAD was cleared');
   });
 
+  // A multi-commit cherry-pick paused on a conflict: once the resolution is committed with
+  // `git commit`, CHERRY_PICK_HEAD is gone but the sequencer still holds the rest of the range.
+  test(`${sh}: a paused multi-commit cherry-pick stops it, even after CHERRY_PICK_HEAD is gone`, () => {
+    const { d, r } = repo();
+    git(r, 'checkout', '-q', 'main');
+    git(r, 'checkout', '-qb', 'side');
+    for (const v of ['side1', 'side2']) {
+      fs.writeFileSync(path.join(r, 'c'), `${v}\n`);
+      git(r, 'add', 'c'); git(r, 'commit', '-qm', v);
+    }
+    git(r, 'checkout', '-q', 'feat/x');
+    fs.writeFileSync(path.join(r, 'c'), 'mine\n');
+    git(r, 'add', 'c'); git(r, 'commit', '-qm', 'mine');
+    spawnSync('git', ['cherry-pick', 'main..side'], { cwd: r, env, encoding: 'utf8' });
+    fs.writeFileSync(path.join(r, 'c'), 'resolved\n');
+    git(r, 'add', 'c'); git(r, 'commit', '-qm', 'resolved');
+    assert.ok(!fs.existsSync(path.join(r, '.git', 'CHERRY_PICK_HEAD')), 'precondition: CHERRY_PICK_HEAD is gone');
+    assert.ok(fs.existsSync(path.join(r, '.git', 'sequencer')), 'precondition: the sequencer is still there');
+    const before = commits(r);
+    const out = commit(sh, r, d, ['a']);
+    assert.match(out, /^STOP: .*in progress.*sequencer/m, out);
+    assert.equal(commits(r), before);
+  });
+
+  // The remote switched its default branch to trunk; this clone's cached origin/HEAD still says main.
+  test(`${sh}: a stale cached origin/HEAD doesn't leave the remote's new default unprotected`, () => {
+    const { d, r } = repo('trunk');
+    const bare = path.join(d, 'origin.git');
+    git(d, 'init', '-q', '--bare', '-b', 'main', bare);
+    git(r, 'remote', 'add', 'origin', bare);
+    git(r, 'push', '-q', 'origin', 'main', 'trunk');
+    git(r, 'fetch', '-q', 'origin');
+    git(r, 'remote', 'set-head', 'origin', 'main');
+    git(bare, 'symbolic-ref', 'HEAD', 'refs/heads/trunk');
+    assert.equal(git(r, 'symbolic-ref', 'refs/remotes/origin/HEAD'), 'refs/remotes/origin/main', 'precondition: the cache is stale');
+    const out = commit(sh, r, d, ['a']);
+    assert.match(out, /^STOP: trunk is protected/m, out);
+    assert.equal(commits(r), 1);
+  });
+
+  // The documented listing prints every untracked file as its own record, with its name unquoted.
+  test(`${sh}: paths copied from the documented listing commit, a directory or quoted name is refused`, () => {
+    const { d, r } = repo();
+    fs.mkdirSync(path.join(r, 'new'));
+    fs.writeFileSync(path.join(r, 'new', 'one'), '1\n');
+    fs.writeFileSync(path.join(r, 'new', 'two'), '2\n');
+    fs.writeFileSync(path.join(r, 'my file'), 'x\n');
+    const listing = skill.match(/^1\. .*?`(git status [^`]*)`/m);
+    assert.ok(listing, 'step 1 names the listing command');
+    const res = spawnSync('sh', ['-c', listing[1]], { cwd: r, env, encoding: 'utf8' });
+    const records = res.stdout.split('\n').filter(Boolean).map(l => l.slice(3));
+    assert.ok(records.includes('my file') && records.includes('new/one') && records.includes('new/two'), res.stdout);
+    assert.ok(!records.includes('new/'), res.stdout);
+
+    for (const bad of [['new/'], ['"my file"']]) {
+      const out = commit(sh, r, d, bad);
+      assert.match(out, /^STOP: .*not changed files/m, `${bad}: ${out}`);
+      assert.equal(commits(r), 1);
+      assert.equal(git(r, 'diff', '--cached', '--name-only'), '');
+    }
+    const out = commit(sh, r, d, ['my file', 'new/one']);
+    assert.doesNotMatch(out, /STOP|fatal/, out);
+    assert.deepEqual(committed(r).sort(), ['my file', 'new/one']);
+  });
+
   // An intent-to-add entry passes the staged check (diff --cached doesn't show it), so it is index
   // state the cleanup after a failed commit must leave alone.
   test(`${sh}: a failed commit unstages only the listed paths`, () => {

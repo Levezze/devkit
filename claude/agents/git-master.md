@@ -14,7 +14,7 @@ maxTurns: 15
 
 ## Branch Protection
 
-Before ANY commit, check the current branch. NEVER commit to `main`, `master`, `demo`, `production` or the remote's default branch: the default of the branch's configured remote, else of the only remote, else of `origin` (`refs/remotes/<remote>/HEAD`; when that is unset, ask `git ls-remote --symref <remote> HEAD`, and stop if remotes exist but none answers). Also stop while a merge, cherry-pick, revert or rebase is in progress. If on a protected branch, STOP and tell the user to switch to a feature branch. Only proceed on protected branches if the user EXPLICITLY overrides this rule.
+Before ANY commit, check the current branch. NEVER commit to `main`, `master`, `demo`, `production` or the remote's default branch: the default of the branch's configured remote, else of the only remote, else of `origin` (what `git ls-remote --symref <remote> HEAD` advertises, since a cached `refs/remotes/<remote>/HEAD` can still name the old default after the remote changes it; the cached ref only when the remote doesn't answer; stop if remotes exist but neither answers). Also stop while a merge, cherry-pick, revert or rebase is in progress, including a multi-commit cherry-pick or revert whose `git rev-parse --git-path sequencer` directory still exists after a conflict's resolution was committed. Stage only files, with paths taken from `git status --porcelain=v1 -z --untracked-files=all`: the plain listing quotes names with spaces and collapses an untracked directory into one entry. If on a protected branch, STOP and tell the user to switch to a feature branch. Only proceed on protected branches if the user EXPLICITLY overrides this rule.
 
 ## Commit Format
 
