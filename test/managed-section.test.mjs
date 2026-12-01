@@ -1020,6 +1020,27 @@ test('an existing file behind a link moved during the prompt is refused, on appl
   assert.equal(fs.readFileSync(b, 'utf8'), withSection);
 });
 
+test('a link that cannot be looked up after the prompt fails with the lookup error, on apply and on remove', async () => {
+  const d = tmp();
+  const a = path.join(d, 'a.md');
+  const withSection = upsertSection('x\n', 'workflow', 'old\n', URL);
+  fs.writeFileSync(a, withSection);
+  const link = path.join(d, 'AGENTS.md');
+  fs.symlinkSync(a, link);
+  // A link to itself: every lookup through it fails with ELOOP.
+  const loop = async () => { fs.rmSync(link); fs.symlinkSync('AGENTS.md', link); return true; };
+  const applied = await applySectionToFile(link, opts({ confirmSymlink: loop }));
+  assert.equal(applied.status, 'failed');
+  assert.equal(applied.retargeted, undefined);
+  assert.match(applied.message, /ELOOP|too many/i);
+  fs.rmSync(link); fs.symlinkSync(a, link);
+  const removed = await removeSectionFromFile(link, opts({ confirmSymlink: loop }));
+  assert.equal(removed.status, 'failed');
+  assert.equal(removed.retargeted, undefined);
+  assert.match(removed.message, /ELOOP|too many/i);
+  assert.equal(fs.readFileSync(a, 'utf8'), withSection);
+});
+
 // ── PR review round 2 ────────────────────────────────────────────────────────
 // Each document below was checked against the CommonMark reference parser: the markers sit
 // inside a code block, so they are an example and stay.

@@ -745,12 +745,14 @@ const deleteByHand = id => `edit it by hand, deleting the lines from devkit:begi
 // longer where the file resolves. Reported as a skipped symlink naming the file it resolves to now.
 const retargeted = (file, now, existing) => ({ status: 'skipped-symlink', path: file, resolved: now, existing, retargeted: true });
 
-// Where `file` resolves now, when that is no longer `t.path`; null while it still is. Looked up
-// again just before a write, so a link changed while the user was asked is not followed.
-function movedTo(file, t, roots) {
+// The result a write gets because `file` no longer resolves to `t.path`, or null while it still
+// does. Looked up again just before a write, so a link changed while the user was asked is not
+// followed. A lookup that fails (a loop, a target that cannot be read) is that failure, not a
+// retarget: nothing resolved elsewhere.
+function moved(file, t, roots, existing) {
   const now = resolveTarget(file, roots);
-  if (now.stop) return file;
-  return now.path === t.path ? null : now.path;
+  if (now.stop) return now.stop;
+  return now.path === t.path ? null : retargeted(file, now.path, existing);
 }
 
 // statuses: created | updated | unchanged | skipped-symlink | legacy-link | failed
@@ -781,13 +783,13 @@ export async function applySectionToFile(file, { id, body, url, confirmSymlink, 
       const text = upsertSection(prefix, id, body, url);
       // Created at the path the user approved, not by following the link again.
       if (t.link) {
-        const moved = movedTo(file, t, roots);
-        if (moved !== null) return retargeted(file, moved, false);
+        const elsewhere = moved(file, t, roots, false);
+        if (elsewhere) return elsewhere;
       }
       fs.mkdirSync(path.dirname(t.path), { recursive: true });
       if (t.link) {
-        const moved = movedTo(file, t, roots);
-        if (moved !== null) return retargeted(file, moved, false);
+        const elsewhere = moved(file, t, roots, false);
+        if (elsewhere) return elsewhere;
       }
       createFile(t.path, text);
       return { status: 'created', path: t.path };
@@ -806,8 +808,8 @@ export async function applySectionToFile(file, { id, body, url, confirmSymlink, 
     // The answer can take a while: an edit made meanwhile is kept, and the change is worked out
     // again from the file as it now stands. A link moved meanwhile is not followed.
     try {
-      const moved = movedTo(file, t, roots);
-      if (moved !== null) return retargeted(file, moved, existing);
+      const elsewhere = moved(file, t, roots, existing);
+      if (elsewhere) return elsewhere;
       const now = readText(t.path);
       if (now !== before) {
         after = recompute(t.path, now, current => upsertSection(current, id, body, url));
@@ -856,8 +858,8 @@ export async function removeSectionFromFile(file, { id, confirmSymlink, roots, a
       return { status: 'skipped-symlink', path: t.link, resolved: t.path, existing: true };
     }
     try {
-      const moved = movedTo(file, t, roots);
-      if (moved !== null) return retargeted(file, moved, true);
+      const elsewhere = moved(file, t, roots, true);
+      if (elsewhere) return elsewhere;
       const now = readText(t.path);
       if (now !== before) {
         const result = recompute(t.path, now, current => removeSection(current, id));
