@@ -275,6 +275,7 @@ for (const sh of shells) {
     assert.doesNotMatch(out, /STOP/, out);
     assert.equal(commits(r), 2);
     assert.ok(Date.now() - started < 5000, 'it waited on a prompt');
+    assert.doesNotMatch(out, /Terminated/, 'the watchdog it stopped was reported as a failure');
     const args = fs.readFileSync(path.join(d, 'ssh.args'), 'utf8');
     for (const opt of ['User=keep', 'BatchMode=yes', 'ConnectTimeout=10']) assert.ok(args.includes(opt), `${opt}: ${args}`);
   });

@@ -382,6 +382,7 @@ for (const sh of shells) {
     fs.writeFileSync(path.join(fx.d, 'bin', 'ssh'), `#!/bin/sh\nprintf '%s\\n' "$*" >> "${fx.d}/ssh.args"\nexit 255\n`, { mode: 0o755 });
     const s = state(sh, fx);
     assert.equal(s.line('next'), 'build U1.1', s.out);
+    assert.doesNotMatch(s.out, /Terminated/, 'the watchdog it stopped was reported as a failure');
     const args = fs.readFileSync(path.join(fx.d, 'ssh.args'), 'utf8');
     for (const opt of ['User=keep', 'BatchMode=yes', 'ConnectTimeout=10']) assert.ok(args.includes(opt), `${opt}: ${args}`);
   });

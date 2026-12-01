@@ -109,7 +109,7 @@ bounded() {
   ( sleep 10; kill "$BP" ) > /dev/null 2>&1 &
   BK=$!
   wait "$BP"; BRC=$?
-  kill "$BK" 2>/dev/null
+  kill "$BK" 2>/dev/null; wait "$BK" 2>/dev/null
   return "$BRC"
 }
 F=$(mktemp) || F=/dev/null
