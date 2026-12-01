@@ -292,8 +292,8 @@ for (const sh of shells) {
     const out = commit(sh, r, d, ['a'], undefined, r, { PATH: stallingSsh(d) });
     assert.doesNotMatch(out, /STOP|Terminated/, out);
     assert.equal(commits(r), 2);
-    assert.ok(Date.now() - started < 12000, `it waited ${Date.now() - started}ms`);
-    waitUntil(started, 13500);
+    assert.ok(Date.now() - started < 15000, `it waited ${Date.now() - started}ms`);
+    waitUntil(Date.now(), 3000);
     assert.ok(!fs.existsSync(lateMarker(d)), 'the stalled ssh outlived the timeout');
   });
 

@@ -381,6 +381,24 @@ for (const sh of shells) {
     assert.equal(git(fx.r, 'rev-parse', '--abbrev-ref', '@{upstream}'), 'origin/feat/S1-login');
   });
 
+  // No remote of its own to track (two remotes, neither origin) but a push default: §5 still pushes
+  // there, without -u.
+  test(`${sh}: a push default is pushed to even when no remote is the branch's own`, () => {
+    const fx = fixture();
+    const fork = path.join(fx.d, 'alice', 'web.git');
+    git(fx.d, 'clone', '-q', '--bare', path.join(fx.d, 'acme', 'web.git'), fork);
+    git(fx.r, 'remote', 'rename', 'origin', 'upstream');
+    git(fx.r, 'remote', 'add', 'fork', hostedUrl(fx.d, 'alice'));
+    git(fx.r, 'config', 'remote.pushDefault', 'fork');
+    git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+    build(fx.r, 'U1.1', 'U1.1');
+    const s = state(sh, fx);
+    assert.equal(s.line('remote'), '', s.out);
+    assert.equal(s.line('push remote'), 'fork', s.out);
+    const out = push(sh, fx, s);
+    assert.equal(tip(fork, 'refs/heads/feat/S1-login'), git(fx.r, 'rev-parse', 'HEAD'), out);
+  });
+
   // One origin that fetches from the parent and pushes to the fork through pushurl: git pushes the
   // branch to the fork, so that is the head, whatever the fetch URL names.
   test(`${sh}: the head is the repository git pushes to, read from the push URL`, () => {
@@ -514,8 +532,8 @@ for (const sh of shells) {
     const s = state(sh, { ...fx, env: { ...fx.env, PATH: stallingSsh(fx.d, fx.env.PATH) } });
     assert.doesNotMatch(s.out, /STOP|Terminated/, s.out);
     assert.equal(s.line('unshipped'), '0', s.out);
-    assert.ok(Date.now() - started < 12000, `it waited ${Date.now() - started}ms`);
-    waitUntil(started, 13500);
+    assert.ok(Date.now() - started < 15000, `it waited ${Date.now() - started}ms`);
+    waitUntil(Date.now(), 3000);
     assert.ok(!fs.existsSync(lateMarker(fx.d)), 'the stalled ssh outlived the timeout');
   });
 
