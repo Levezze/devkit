@@ -22,7 +22,8 @@ export function gitIn(env) {
 
 // A PR #7 whose head branch, worktree directory and one changed file carry hostile names, in a
 // repository reachable only through a remote whose URL uses another transport than the one gh
-// reports. bin/gh answers `gh pr view` from gh.<field> files.
+// reports. bin/gh answers `gh pr view` from gh.<field> files, and `gh issue view <ref>` from the
+// gh.issue.<ref> file setIssues writes.
 export function prFixture(env) {
   const git = gitIn(env);
   const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pr-fixture-')));
@@ -69,10 +70,16 @@ export function prFixture(env) {
   const wt = path.join(d, HOSTILE_DIR);
   git(g, 'worktree', 'add', '-q', '-b', HOSTILE, wt, `origin/${HOSTILE}`);
   fs.mkdirSync(path.join(d, 'bin'));
-  fs.writeFileSync(path.join(d, 'bin/gh'), `#!/bin/sh\nfor a in "$@"; do [ -f "${d}/gh.$a" ] && exec cat "${d}/gh.$a"; done\nexit 1\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(d, 'bin/gh'), `#!/bin/sh\nif [ "$1" = issue ]; then k=$(printf '%s' "$3" | tr -c 'A-Za-z0-9' '_'); [ -f "${d}/gh.issue.$k" ] && exec cat "${d}/gh.issue.$k"; exit 1; fi\nfor a in "$@"; do [ -f "${d}/gh.$a" ] && exec cat "${d}/gh.$a"; done\nexit 1\n`, { mode: 0o755 });
   const f = { d, src, bare, g, wt, head, mb, base: git(src, 'rev-parse', 'main'), git, env };
-  setGh(f, { headRefOid: head, headRefName: HOSTILE, baseRefName: 'main', baseRefOid: f.base, url: 'https://example.invalid/acme/web/pull/7', isCrossRepository: 'false', body: 'Fixes the thing.\r\n\r\nTier: standard\r\n', graphql: 'false' });
+  setGh(f, { headRefOid: head, headRefName: HOSTILE, baseRefName: 'main', baseRefOid: f.base, url: 'https://example.invalid/acme/web/pull/7', isCrossRepository: 'false', body: 'Fixes the thing.\r\n\r\nTier: standard\r\n', graphql: 'false', closingIssuesReferences: '' });
   return f;
+}
+
+// Issues by reference (a URL or #<n>) with their bodies; `closing` lists the PR's closing issues.
+export function setIssues(f, bodies, closing = Object.keys(bodies).filter((r) => !r.startsWith('#'))) {
+  for (const [ref, body] of Object.entries(bodies)) fs.writeFileSync(path.join(f.d, `gh.issue.${ref.replace(/[^A-Za-z0-9]/g, '_')}`), `${body}\n`);
+  setGh(f, { closingIssuesReferences: closing.join('\n') });
 }
 
 // Point the checkout's remote at the PR's repository through a URL whose scheme is in capitals.

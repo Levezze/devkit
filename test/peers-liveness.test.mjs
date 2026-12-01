@@ -144,8 +144,8 @@ function world(sh, name, { linked = false } = {}) {
   if (linked) fs.symlinkSync(run, path.join(d, 'runlink'));
   const snapshot = path.join(linked ? path.join(d, 'runlink') : run, `${name}-head`);
   const values = { '<output-file>': path.join(run, `${name}.md`), '<rubric>': path.join(run, 'rubric.md'), '<intent>': `${run}/intent.md,${run}/rules.md`, '<snapshot>': snapshot, '<files>': path.join(run, 'head/index') };
-  const spawn = (block, env = {}) => spawnSync(sh, ['-c', filler()(block, run, values)], { env: { ...isolated.env, ...env, PATH: `${d}/bin:${isolated.env.PATH}` }, encoding: 'utf8' });
-  const exec = (block, env = {}) => { const r = spawn(block, env); return `${r.stdout}${r.stderr}`; };
+  const spawn = (block, env = {}, cwd = undefined) => spawnSync(sh, ['-c', filler()(block, run, values)], { cwd, env: { ...isolated.env, ...env, PATH: `${d}/bin:${isolated.env.PATH}` }, encoding: 'utf8' });
+  const exec = (block, env = {}, cwd = undefined) => { const r = spawn(block, env, cwd); return `${r.stdout}${r.stderr}`; };
   // The snapshot as the codex launch line leaves it, for liveness checks run on a hand-written transcript.
   // Like a launch, it drops the previous run's liveness record.
   const snap = () => {
@@ -291,6 +291,103 @@ for (const sh of shells) {
     assert.ok(!fs.existsSync(path.join(w.d, 'FILTERED')), 'a filter ran while checking the snapshot');
   });
 
+  // $GIT_DIR/info/attributes is shared by every worktree of the repository and no flag turns it
+  // off, so a filter it selects would run on the PR's files while the snapshot is made or checked.
+  const infoAttributes = (w) => {
+    const file = git(w.wt, 'rev-parse', '--path-format=absolute', '--git-path', 'info/attributes');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    git(w.wt, 'config', 'filter.evil.smudge', `touch "${w.d}/FILTERED"; cat`);
+    git(w.wt, 'config', 'filter.evil.clean', `touch "${w.d}/FILTERED"; cat`);
+    fs.writeFileSync(file, '[attr]innocent filter=evil\n* innocent\n');
+    return file;
+  };
+
+  // git's own attribute lookup decides, under the attribute sources the checkout uses: a path whose
+  // filter attribute is set or names a driver refuses codex. A comment, a path that merely says
+  // "filter", an unset or unspecified filter, or a quoted pattern leaves codex free to run.
+  const nofilterDefs = () => [...peers.matchAll(/nofilter\(\) \(.*?' \)/g)].map((m) => m[0]);
+  test(`${sh}: info/attributes refuses codex only when git finds a filter on a snapshot path`, () => {
+    const defs = nofilterDefs();
+    assert.equal(defs.length, 2, 'the launch line and the check define nofilter');
+    assert.equal(new Set(defs).size, 1, 'both copies are the same');
+    const d = fs.mkdtempSync(path.join(tmp, 'attrs-'));
+    const repo = path.join(d, 'r');
+    git(d, 'init', '-q', repo);
+    for (const name of ['x.bin', 'a filter b', 'src/filters/y.js', 'c.txt']) {
+      fs.mkdirSync(path.dirname(path.join(repo, name)), { recursive: true });
+      fs.writeFileSync(path.join(repo, name), `${name}\n`);
+    }
+    git(repo, 'add', '-A'); git(repo, 'commit', '-qm', 'files');
+    const file = git(repo, 'rev-parse', '--path-format=absolute', '--git-path', 'info/attributes');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const run = (tree = 'HEAD', dir = repo) => spawnSync(sh, ['-c', `${defs[0]}; nofilter "$1" "$2"`, sh, dir, tree], { env: isolated.env }).status === 0;
+    const ok = (text) => { fs.writeFileSync(file, text); return run(); };
+    for (const text of ['# a filter would run here\n', 'src/filters/** linguist-generated\n', '* -filter\n', '* !filter\n', '*.txt text eol=lf\n', '\n', '"a filter b" text\n', '[attr]innocent filter=evil\n', '* Filter=evil\n']) assert.ok(ok(text), JSON.stringify(text));
+    for (const text of ['* filter\n', '*.bin filter=lfs diff=lfs\n', '[attr]innocent filter=evil\n* innocent\n', '*.bin -text filter=evil\r\n', '# fine\n*.bin   filter=lfs\n', '*.bin\rfilter=evil\n', '"a filter b" filter=evil\n']) assert.ok(!ok(text), JSON.stringify(text));
+    fs.rmSync(file);
+    assert.ok(run(), 'no info/attributes');
+    // git paths are bytes: a name that isn't UTF-8 must not break the lookup under a UTF-8 locale.
+    // The filesystem may refuse such a name, so the tree is built directly.
+    const blob = spawnSync('git', ['-C', repo, 'hash-object', '-w', '--stdin'], { input: 'x\n', env: isolated.env, encoding: 'utf8' }).stdout.trim();
+    const entry = Buffer.concat([Buffer.from(`100644 blob ${blob}\t`), Buffer.from([0xff]), Buffer.from('.txt\0')]);
+    const tree = spawnSync('git', ['-C', repo, 'mktree', '-z'], { input: entry, env: isolated.env, encoding: 'utf8' }).stdout.trim();
+    assert.match(tree, /^[0-9a-f]{40}$/);
+    assert.ok(spawnSync(sh, ['-c', `${defs[0]}; nofilter "$1" "$2"`, sh, repo, tree], { env: { ...isolated.env, LC_ALL: 'en_US.UTF-8' } }).status === 0, 'a non-UTF-8 path name under a UTF-8 locale');
+    assert.ok(!run('no-such-tree'), 'a lookup that fails refuses');
+    assert.ok(!run('HEAD', path.join(d, 'not-a-repo')), 'a lookup outside a repository refuses');
+  });
+
+  test(`${sh}: info/attributes with no filter line leaves the codex launch alone`, () => {
+    const w = world(sh, 'codex');
+    const file = git(w.wt, 'rev-parse', '--path-format=absolute', '--git-path', 'info/attributes');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, '# no filter here\nsrc/filters/** linguist-generated\n* -filter\n');
+    const [launch, check] = peerBlocks('codex');
+    w.exec(launch);
+    assert.ok(fs.existsSync(path.join(w.d, 'args')), 'codex ran');
+    assert.equal(w.exec(check), '');
+  });
+
+  test(`${sh}: a filter selected through info/attributes never runs while the codex snapshot is made`, () => {
+    const w = world(sh, 'codex');
+    infoAttributes(w);
+    const [launch, check] = peerBlocks('codex');
+    w.exec(launch);
+    assert.ok(!fs.existsSync(path.join(w.d, 'FILTERED')), 'a filter ran while making the snapshot');
+    assert.ok(!fs.existsSync(path.join(w.d, 'args')), 'codex reviewed a snapshot info/attributes could filter');
+    assert.match(fs.readFileSync(w.out, 'utf8'), /^refused: info\/attributes can select a filter$/m);
+    assert.match(w.exec(check), /dead: /);
+    assert.ok(!fs.existsSync(path.join(w.d, 'FILTERED')), 'a filter ran while checking the snapshot');
+  });
+
+  test(`${sh}: a filter selected through info/attributes never runs while the codex snapshot is checked`, () => {
+    const w = world(sh, 'codex');
+    liveTranscript(w);
+    infoAttributes(w);
+    fs.utimesSync(path.join(w.snapshot, 'one'), new Date(), new Date(Date.now() + 5000));
+    assert.match(w.exec(peerBlocks('codex')[1]), /dead: .*info\/attributes/);
+    assert.ok(!fs.existsSync(path.join(w.d, 'FILTERED')), 'a filter ran while checking the snapshot');
+    removed(w);
+  });
+
+  // A path staged in the snapshot's index but absent from <head> escapes a check of <head>'s paths,
+  // and git status would run its clean filter; the check refuses a changed index before either.
+  test(`${sh}: an index-only path in the snapshot never runs its filter while the check reads it`, () => {
+    const w = world(sh, 'codex');
+    liveTranscript(w);
+    git(w.wt, 'config', 'filter.evil.clean', `touch "${w.d}/FILTERED"; cat`);
+    git(w.wt, 'config', 'filter.evil.smudge', `touch "${w.d}/FILTERED"; cat`);
+    const file = git(w.wt, 'rev-parse', '--path-format=absolute', '--git-path', 'info/attributes');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, '*.bin filter=evil\n');
+    const blob = spawnSync('git', ['-C', w.snapshot, 'hash-object', '-w', '--no-filters', '--stdin'], { input: 'staged\n', env: isolated.env, encoding: 'utf8' }).stdout.trim();
+    git(w.snapshot, 'update-index', '--add', '--cacheinfo', `100644,${blob},x.bin`);
+    fs.writeFileSync(path.join(w.snapshot, 'x.bin'), 'changed after staging\n');
+    assert.ok(!fs.existsSync(path.join(w.d, 'FILTERED')), 'setup ran no filter');
+    assert.match(w.exec(peerBlocks('codex')[1]), /dead: /);
+    assert.ok(!fs.existsSync(path.join(w.d, 'FILTERED')), 'a filter ran while checking the snapshot');
+  });
+
   test(`${sh}: codex liveness sees an untracked file even when git status hides them by config`, () => {
     const w = world(sh, 'codex');
     liveTranscript(w);
@@ -306,13 +403,39 @@ for (const sh of shells) {
     liveTranscript(w);
     const check = peerBlocks('codex')[1];
     assert.equal(w.exec(check), '');
-    assert.equal(fs.readFileSync(`${w.out}.live`, 'utf8'), '');
+    assert.match(fs.readFileSync(`${w.out}.live`, 'utf8'), /^transcript [0-9a-f]{40,64}\n$/, 'a live record holds its transcript digest and no result');
     removed(w);
     assert.equal(w.exec(check), '', 'a rerun after removal still reads live');
     const d = world(sh, 'codex');
     fs.writeFileSync(d.out, `workdir: ${d.snap()}\ncodex\n\nReview was interrupted.\ndevkit-exit: 0\n`);
     assert.match(d.exec(check), /dead: interrupted/);
     assert.match(d.exec(check), /dead: interrupted/, 'a rerun reads the same dead result');
+  });
+
+  // The record judged one transcript; a resume must not read it for another.
+  // A resume can run the check from another directory; the digest must not depend on the
+  // object format of whatever repository that is.
+  test(`${sh}: a cached liveness record reads the same from a SHA-256 repository and from outside one`, () => {
+    const w = world(sh, 'codex');
+    const sha256 = path.join(w.d, 'sha256');
+    git(w.d, 'init', '-q', '--object-format=sha256', sha256);
+    liveTranscript(w);
+    const check = peerBlocks('codex')[1];
+    assert.equal(w.exec(check, {}, sha256), '');
+    removed(w);
+    assert.equal(w.exec(check, {}, w.d), '', 'an unchanged transcript reads live from outside the repository');
+  });
+
+  test(`${sh}: a cached liveness record does not count for a transcript changed after it`, () => {
+    for (const change of [(out) => fs.truncateSync(out, 10), (out) => fs.writeFileSync(out, 'workdir: /elsewhere\ncodex\nAnother review.\ndevkit-exit: 0\n')]) {
+      const w = world(sh, 'codex');
+      liveTranscript(w);
+      const check = peerBlocks('codex')[1];
+      assert.equal(w.exec(check), '');
+      removed(w);
+      change(w.out);
+      assert.match(w.exec(check), /dead: /);
+    }
   });
 
   test(`${sh}: codex liveness with no readable record counts as dead`, () => {
