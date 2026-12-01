@@ -85,8 +85,8 @@ Before doing anything, sniff the repo to know which commands map to which gates.
    tr -d '\r' < "$T/body" | tr 'A-Z' 'a-z' | grep -E '^[[:space:]>*_#+-]*([0-9]+[.)][[:space:]]*)?[*_]*tier[*_]*:' | sed -E 's/^[[:space:]>*_#+-]*([0-9]+[.)][[:space:]]*)?[*_]*tier[*_]*:[[:space:]*_]*//; s/[[:space:]*_.]*$//' > "$T/tiers"
    NOW=$({ sed 1d "$T/policy-rules"; echo '-- docs'; sed 1d "$T/policy-docs"; echo '-- tier'; cat "$T/tiers"; } | git -C "$G" hash-object --stdin)
    [ "$POLICY" = "$NOW" ] || stop "the base's review policy changed after the review"
-   OWNER=${REPO%/*}; OWNER=${OWNER##*/}; NAME=${REPO##*/}
-   Q=$(gh api graphql -F n="$N" -f o="$OWNER" -f r="$NAME" -f query='query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){isMergeQueueEnabled}}}' -q .data.repository.pullRequest.isMergeQueueEnabled)
+   HOST=${REPO#*://}; HOST=${HOST%%/*}; OWNER=${REPO%/*}; OWNER=${OWNER##*/}; NAME=${REPO##*/}
+   Q=$(gh api --hostname "$HOST" graphql -F n="$N" -f o="$OWNER" -f r="$NAME" -f query='query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){isMergeQueueEnabled}}}' -q .data.repository.pullRequest.isMergeQueueEnabled)
    [ "$Q" = false ] || stop "the base branch uses a merge queue, or gh can't say whether it does: a queued merge lands later, so the policy can't be rechecked at merge time"
    [ -z "$STOPPED" ] && echo "accepted head: $HEAD_OID"
    ```
@@ -100,7 +100,7 @@ Before doing anything, sniff the repo to know which commands map to which gates.
 
 5. **Confirm with the user**: "Merge PR #N to main?" Wait for explicit yes. Don't proceed on assumption. If the invocation message itself contains broad authorization ("yes to all", "go", "merge it"), honor it for steps that don't involve destructive prod actions; still STOP at any step that requires `--production` or destructive-migration prompts (see Mode B).
 
-6. **Merge.** Merge in the same call as a fresh run of step 3's gate, right now, after the build and the confirmation: either can take long, and in that time the base can add a review rule or the PR body can raise its tier, which `--match-head-commit` doesn't see. Run step 3's gate block again, filled in the same way, with this line appended, as **one** shell call:
+6. **Merge.** Merge in the same call as a fresh run of step 3's gate, right now, after the build and the confirmation: either can take long, and in that time the base can add a review rule or the PR body can raise its tier, which `--match-head-commit` doesn't see. Run step 3's gate block again, filled in the same way, with this line appended, as **one** shell call. The recheck is best-effort: it narrows the window to the seconds between the gate's reads and the merge, but it can't bind the policy to the merge itself. A rule the base gains, or a tier the PR body raises, inside that window still merges. Only a server-side rule can close it, which is what branch protection and rulesets are for.
 
    ```bash
    [ -z "$STOPPED" ] && [ -n "$HEAD_OID" ] && gh pr merge "$N" --squash --match-head-commit "$HEAD_OID"

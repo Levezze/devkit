@@ -355,6 +355,30 @@ for (const sh of shells) {
     assert.equal(commits(r), 1);
   });
 
+  // The changed-path listing names files unrelated to the commit, so its scratch files live in an
+  // owner-only directory, gone afterwards, whether the block commits or stops. A stub wc, called
+  // mid-scan while they exist, records any that another user could read.
+  for (const files of [['a'], ['missing-file']]) {
+    test(`${sh}: scratch files stay private and are removed (${files[0]})`, () => {
+      const { d, r } = repo();
+      const tmp = path.join(d, 'tmp'); fs.mkdirSync(tmp);
+      const bin = path.join(path.dirname(d), `${path.basename(d)}-bin`); fs.mkdirSync(bin); dirs.push(bin);
+      const rec = path.join(bin, 'rec');
+      const realWc = spawnSync('sh', ['-c', 'command -v wc'], { encoding: 'utf8' }).stdout.trim();
+      fs.writeFileSync(path.join(bin, 'wc'), `#!/bin/sh\n{ find "${tmp}" -perm -004 ! -type d; find "${tmp}" -mindepth 1 -type d -perm -004; ls "${d}" | grep '^list\\.'; } >> "${rec}" 2>&1\nexec ${realWc} "$@"\n`, { mode: 0o755 });
+      const list = path.join(d, 'list'); const msg = path.join(d, 'msg');
+      fs.writeFileSync(list, files.map(f => `${f}\n`).join('')); fs.writeFileSync(msg, 'fix: change a\n');
+      const script = path.join(d, 'commit.sh');
+      fs.writeFileSync(script, `umask 022\n${block.replaceAll('<list>', list).replaceAll('<msg>', msg)}`);
+      const res = spawnSync(sh, [script], { cwd: r, env: { ...env, TMPDIR: tmp, PATH: `${bin}:${process.env.PATH}` }, encoding: 'utf8' });
+      const out = `${res.stdout}${res.stderr}`;
+      assert.ok(fs.existsSync(rec), `the scan never ran: ${out}`);
+      assert.equal(fs.readFileSync(rec, 'utf8'), '', 'a scratch file was readable by others or sat beside the list');
+      assert.deepEqual(fs.readdirSync(tmp), [], 'the scratch directory was left behind');
+      assert.deepEqual(fs.readdirSync(d).filter(n => n.startsWith('list.')), []);
+    });
+  }
+
   test(`${sh}: hostile branch and file names are committed, never run`, () => {
     const { d, r } = repo(HOSTILE);
     fs.writeFileSync(path.join(r, HOSTILE_FILE), 'x\n');

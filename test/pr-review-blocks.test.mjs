@@ -255,6 +255,16 @@ for (const sh of shells) {
     assert.ok(fs.existsSync(path.join(f.run, 'head/COPIED')));
   });
 
+  // Without the changed-file list the copy loop never runs; an empty index must not be marked whole.
+  test(`${sh}: step 4's copy stops, unmarked, when the changed-file list can't be read`, () => {
+    const f = fixture();
+    assert.doesNotMatch(setup(f, sh, f.wt), /STOP/);
+    fs.rmSync(path.join(f.run, 'pr/changed'));
+    const copy = fill(stepBlock(review, '4. **Peers.**', '5. **Read the diff in full**'), f);
+    assert.match(runScript(f, sh, 'files.sh', copy, f.wt), /STOP: /);
+    assert.ok(!fs.existsSync(path.join(f.run, 'head/COPIED')), 'an unread list is marked complete');
+  });
+
   test(`${sh}: step 1 reads a plan path list whose last line has no newline`, () => {
     const f = fixture();
     assert.doesNotMatch(setup(f, sh, f.wt), /STOP/);

@@ -138,6 +138,16 @@ for (const sh of shells) {
     refused(gate(f, sh), /STOP: .*merge queue/);
   });
 
+  // gh defaults to github.com; an Enterprise PR's queue setting lives on its own host, so the query
+  // names the host from the verified PR URL. This stub answers only a query sent to that host.
+  test(`${sh}: the merge-queue query goes to the PR's own host`, () => {
+    const f = fixture();
+    const real = fs.readFileSync(path.join(f.d, 'bin/gh'), 'utf8');
+    fs.writeFileSync(path.join(f.d, 'bin/gh.real'), real, { mode: 0o755 });
+    fs.writeFileSync(path.join(f.d, 'bin/gh'), `#!/bin/sh\nif [ "$1" = api ]; then\n  [ "$2" = --hostname ] && [ "$3" = example.invalid ] || exit 1\nfi\nexec "${f.d}/bin/gh.real" "$@"\n`, { mode: 0o755 });
+    accepted(gate(f, sh), f);
+  });
+
   test(`${sh}: an unreadable merge-queue setting is a hard stop`, () => {
     const f = fixture();
     fs.rmSync(path.join(f.d, 'gh.graphql'));
