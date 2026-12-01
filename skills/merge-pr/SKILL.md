@@ -203,7 +203,7 @@ Before doing anything, sniff the repo to know which commands map to which gates.
 
     `plan file: <tmp>` → read that file with your file tool. `no plan file at the merge commit` → the file has no entries yet. A `STOP:` line → print the path alone and say why. The remote is the one step 3 resolves: the one whose URL names the PR's repository, else that repository's URL.
 
-    **Roadmap row.** Write two lines with your file tool into a new `mktemp` file (`<args>`): the README the block above printed (`plan file: <tmp>`), or an empty line when it printed `no plan file at the merge commit`; then the slice ID, the `S<n>` that starts the `Slice:` path's folder name under `slices/`. Both are data, never shell source. It reads only the planner's table, the one under `## §0.3` whose header has `Slice` and `Status` columns:
+    **Roadmap row.** Write two lines with your file tool into a new `mktemp` file (`<args>`): the README the block above printed (`plan file: <tmp>`), or an empty line when it printed `no plan file at the merge commit`; then the slice ID, the `S<n>` that starts the `Slice:` path's folder name under `slices/`. Both are data, never shell source. It reads only the planner's table, the first one under `## §0.3` whose header has `Slice` and `Status` columns, and stops at that table's last row:
 
     ```bash
     ARGS="<args>"; README=$(sed -n 1p "$ARGS"); SLICE=$(sed -n 2p "$ARGS")
@@ -215,6 +215,7 @@ Before doing anything, sniff the repo to know which commands map to which gates.
       S="$SLICE" awk '
         function trim(x) { gsub(/^[ \t`*]+|[ \t`*]+$/, "", x); return x }
         /^## / { sec = ($0 ~ /^## §0\.3([ \t]|$)/); sc = 0; st = 0; next }
+        sec && sc && !/^\|/ { sec = 0; next }
         sec && /^\|/ {
           row = $0; gsub(/\\[|]/, "\001", row); n = split(row, c, "|")
           if (!sc) { for (i = 2; i < n; i++) { h = trim(c[i]); if (h == "Slice") a = i; if (h == "Status") b = i }

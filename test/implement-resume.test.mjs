@@ -28,8 +28,15 @@ const DESIGN = 'docs/plans/acme/slices/S1-login/design.md';
 const design = (built) => `# S1 login — Design\n\nTier: standard\n\n## §3.1.8 Tests\n\nBuilt: U9.9 is quoted here, not a record.\n\n## §3.1.9 Units\n\n| Unit | Goal | Stories | Depends on | Tier | HITL/AFK |\n|---|---|---|---|---|---|\n| U1.1 | form | US-1 | — | standard | AFK |\n| U1.2 | session | US-1 | U1.1 | standard | AFK |\n| U1.3 | partner SSO | US-2 | U1.2 | standard | AFK |\n${built === undefined ? '' : `\nBuilt: ${built}\n`}\n## §3.1.10 PRD and slice delta\n\nnone\n`;
 
 // A repository with an origin (owner `acme`, repository `web`) whose default branch is main, and a
-// stub gh that answers `gh pr list` from a file of tab-separated number, head owner, head branch,
-// base, head repository name and URL.
+// stub gh. `gh repo view` answers the base repository gh resolves (gh.base, else acme/web);
+// `gh pr list` answers from a file of tab-separated number, head owner, head branch, base, head
+// repository name and URL. The origin's URL is a hosted one, mapped to the local bare repository
+// with insteadOf, since a filesystem remote names no hosted repository.
+function hosted(r, remote, url, target) {
+  git(r, 'remote', 'set-url', remote, url);
+  git(r, 'config', `url.${target}.insteadOf`, url);
+}
+
 function fixture() {
   const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'implement-resume-')));
   dirs.push(d);
@@ -37,6 +44,7 @@ function fixture() {
   const r = path.join(d, 'r');
   git(d, 'init', '-q', '--bare', '-b', 'main', bare);
   git(d, 'clone', '-q', bare, r);
+  hosted(r, 'origin', 'https://example.invalid/acme/web.git', bare);
   fs.mkdirSync(path.dirname(path.join(r, DESIGN)), { recursive: true });
   fs.writeFileSync(path.join(r, DESIGN), design());
   git(r, 'add', '-A'); git(r, 'commit', '-qm', 'plan');
@@ -44,7 +52,7 @@ function fixture() {
   git(r, 'remote', 'set-head', 'origin', 'main');
   const bin = path.join(d, 'bin');
   fs.mkdirSync(bin);
-  fs.writeFileSync(path.join(bin, 'gh'), `#!/bin/sh\n[ "$1 $2" = "pr list" ] || exit 1\n[ ! -f "${d}/gh.fail" ] || exit 1\nprintf '%s\\n' "$*" > "${d}/gh.args"\n[ ! -f "${d}/gh.prs" ] || cat "${d}/gh.prs"\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'gh'), `#!/bin/sh\n[ ! -f "${d}/gh.fail" ] || exit 1\nif [ "$1 $2" = "repo view" ]; then if [ -f "${d}/gh.base" ]; then cat "${d}/gh.base"; else echo https://example.invalid/acme/web; fi; exit 0; fi\n[ "$1 $2" = "pr list" ] || exit 1\nprintf '%s\\n' "$*" > "${d}/gh.args"\n[ ! -f "${d}/gh.prs" ] || cat "${d}/gh.prs"\n`, { mode: 0o755 });
   return { d, r, env: { ...baseEnv, PATH: `${bin}:${process.env.PATH}` } };
 }
 
@@ -293,31 +301,90 @@ for (const sh of shells) {
   });
 
   // Two repositories of one owner, each with a feat/S1-login → main PR: only this one's counts, the
-  // lookup is pinned to it, and the PR's URL is carried to the edit.
-  test(`${sh}: the PR lookup is pinned to this repository, and a same-owner sibling's PR doesn't count`, () => {
+  // lookup asks the base repository gh resolves, and the PR's URL is carried to the edit.
+  test(`${sh}: the PR lookup asks the base repository, and a same-owner sibling's PR doesn't count`, () => {
     const fx = fixture();
     git(fx.r, 'checkout', '-qb', 'feat/S1-login');
     fs.writeFileSync(path.join(fx.d, 'gh.prs'), row(3, 'acme', 'feat/S1-login', 'main', 'api'));
     let s = state(sh, fx);
     assert.equal(s.line('open PR'), 'none', s.out);
-    assert.equal(s.line('repo'), 'acme/web', s.out);
-    assert.match(fs.readFileSync(path.join(fx.d, 'gh.args'), 'utf8'), /^pr list --repo acme\/web --head /);
+    assert.equal(s.line('base'), 'example.invalid/acme/web', s.out);
+    assert.equal(s.line('head'), 'acme/web', s.out);
+    assert.match(fs.readFileSync(path.join(fx.d, 'gh.args'), 'utf8'), /^pr list --repo example\.invalid\/acme\/web --head /);
     fs.writeFileSync(path.join(fx.d, 'gh.prs'), row(3, 'acme', 'feat/S1-login', 'main', 'api') + row(7, 'acme', 'feat/S1-login'));
     s = state(sh, fx);
     assert.equal(s.line('open PR'), '#7', s.out);
     assert.equal(s.line('PR URL'), 'https://example.invalid/acme/web/pull/7', s.out);
+
+    // gh's default repository is the sibling: its own PR from itself is not this branch's.
+    fs.writeFileSync(path.join(fx.d, 'gh.base'), 'https://example.invalid/acme/api\n');
+    fs.writeFileSync(path.join(fx.d, 'gh.prs'), row(3, 'acme', 'feat/S1-login', 'main', 'api'));
+    s = state(sh, fx);
+    assert.equal(s.line('open PR'), 'none', s.out);
   });
 
-  for (const [form, url] of [['https', 'https://example.invalid/acme/web.git'], ['scp-like ssh', 'git@example.invalid:acme/web.git'], ['ssh', 'ssh://git@example.invalid:2222/acme/web']]) {
-    test(`${sh}: a ${form} remote pins the lookup to its host`, () => {
+  // The standard fork layout: origin is the contributor's fork, upstream the parent gh resolves as
+  // the base, and the open PR lives in the parent with its head in the fork.
+  test(`${sh}: a fork branch finds its open PR in the parent repository`, () => {
+    const fx = fixture();
+    const fork = path.join(fx.d, 'alice', 'web.git');
+    git(fx.d, 'clone', '-q', '--bare', path.join(fx.d, 'acme', 'web.git'), fork);
+    git(fx.r, 'remote', 'rename', 'origin', 'upstream');
+    git(fx.r, 'config', 'remote.upstream.gh-resolved', 'base');
+    git(fx.r, 'remote', 'add', 'origin', 'https://example.invalid/alice/web.git');
+    git(fx.r, 'config', `url.${fork}.insteadOf`, 'https://example.invalid/alice/web.git');
+    git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+    git(fx.r, 'push', '-q', '-u', 'origin', 'feat/S1-login');
+    fs.writeFileSync(path.join(fx.d, 'gh.prs'), '42\talice\tfeat/S1-login\tmain\tweb\thttps://example.invalid/acme/web/pull/42\n');
+    const s = state(sh, fx);
+    assert.doesNotMatch(s.out, /STOP/, s.out);
+    assert.equal(s.line('remote'), 'origin', s.out);
+    assert.equal(s.line('base'), 'example.invalid/acme/web', s.out);
+    assert.equal(s.line('head'), 'alice/web', s.out);
+    assert.equal(s.line('open PR'), '#42', s.out);
+    assert.equal(s.line('PR URL'), 'https://example.invalid/acme/web/pull/42', s.out);
+    assert.match(fs.readFileSync(path.join(fx.d, 'gh.args'), 'utf8'), /--repo example\.invalid\/acme\/web /);
+  });
+
+  // The head is the push remote's owner and name, read from its URL in any hosted form; the API host
+  // comes from gh's base, never from the transport (an SSH endpoint like ssh.github.com is not one).
+  for (const url of ['git@example.invalid:acme/web.git', 'ssh://git@ssh.github.com:443/acme/web.git', 'git://example.invalid/acme/web.git', 'HTTPS://EXAMPLE.INVALID/acme/web', 'https://example.invalid/acme/web/']) {
+    test(`${sh}: the head is read from ${url}`, () => {
       const fx = fixture();
       git(fx.r, 'checkout', '-qb', 'feat/S1-login');
-      git(fx.r, 'remote', 'set-url', 'origin', url);
+      hosted(fx.r, 'origin', url, path.join(fx.d, 'acme', 'web.git'));
+      fs.writeFileSync(path.join(fx.d, 'gh.prs'), row(7, 'acme', 'feat/S1-login'));
       const s = state(sh, fx);
-      assert.equal(s.line('repo'), 'example.invalid/acme/web', s.out);
-      assert.match(fs.readFileSync(path.join(fx.d, 'gh.args'), 'utf8'), /--repo example\.invalid\/acme\/web /);
+      assert.equal(s.line('head'), 'acme/web', s.out);
+      assert.equal(s.line('base'), 'example.invalid/acme/web', s.out);
+      assert.equal(s.line('open PR'), '#7', s.out);
     });
   }
+
+  test(`${sh}: a filesystem remote names no hosted repository, so the open PR is unknown`, () => {
+    const fx = fixture();
+    git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+    git(fx.r, 'remote', 'set-url', 'origin', path.join(fx.d, 'acme', 'web.git'));
+    fs.writeFileSync(path.join(fx.d, 'gh.prs'), row(7, 'acme', 'feat/S1-login'));
+    const s = state(sh, fx);
+    assert.equal(s.line('head'), 'unknown', s.out);
+    assert.equal(s.line('open PR'), 'unknown', s.out);
+    assert.ok(!fs.existsSync(path.join(fx.d, 'gh.args')), 'it asked gh about a guessed repository');
+  });
+
+  // Contacting the remote never prompts: ssh runs in batch mode with a connect timeout, keeping a
+  // user's own ssh command.
+  test(`${sh}: the remote is asked without prompts, keeping the user's ssh command`, () => {
+    const fx = fixture();
+    git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+    git(fx.r, 'remote', 'set-url', 'origin', 'git@example.invalid:acme/web.git');
+    git(fx.r, 'config', 'core.sshCommand', 'ssh -o User=keep');
+    fs.writeFileSync(path.join(fx.d, 'bin', 'ssh'), `#!/bin/sh\nprintf '%s\\n' "$*" >> "${fx.d}/ssh.args"\nexit 255\n`, { mode: 0o755 });
+    const s = state(sh, fx);
+    assert.equal(s.line('next'), 'build U1.1', s.out);
+    const args = fs.readFileSync(path.join(fx.d, 'ssh.args'), 'utf8');
+    for (const opt of ['User=keep', 'BatchMode=yes', 'ConnectTimeout=10']) assert.ok(args.includes(opt), `${opt}: ${args}`);
+  });
 
   // The remote switched its default branch to trunk; this clone's cached origin/HEAD still says main.
   test(`${sh}: a stale cached origin/HEAD gives way to the default the remote advertises`, () => {
@@ -356,6 +423,7 @@ for (const sh of shells) {
     const fx = fixture();
     const c = path.join(fx.d, 'up');
     git(fx.d, 'clone', '-q', '-o', 'upstream', path.join(fx.d, 'acme', 'web.git'), c);
+    hosted(c, 'upstream', 'https://example.invalid/acme/web.git', path.join(fx.d, 'acme', 'web.git'));
     git(c, 'checkout', '-qb', 'feat/S1-login');
     git(c, 'config', 'branch.feat/S1-login.remote', 'upstream');
     build(c, 'U1.1', 'U1.1');
@@ -478,3 +546,11 @@ for (const sh of shells) {
     assert.match(push, /`remote:` line/, push);
   });
 }
+
+// git-commit and implement share the bounded remote call and the default-branch resolution.
+test('git-commit and implement ask the remote the same way', () => {
+  const commit = fs.readFileSync(new URL('../skills/git-commit/SKILL.md', import.meta.url), 'utf8');
+  const fn = (t) => (t.match(/^bounded\(\) \{[\s\S]*?^\}$/m) || [])[0];
+  assert.ok(fn(block), 'implement has no bounded()');
+  assert.equal(fn(stepBlock(commit, '## Without git-master', 'Additional details:')), fn(block));
+});

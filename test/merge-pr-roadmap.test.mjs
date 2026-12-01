@@ -55,6 +55,12 @@ for (const sh of shells) {
     assert.match(roadmap(sh, readme, 'S1'), /^roadmap: S1 done$/m);
   });
 
+  test(`${sh}: a second table under §0.3 doesn't override the roadmap row`, () => {
+    const readme = `# Plan\n\n## §0.3 Roadmap\n\n| Slice | Bucket | Status |\n|---|---|---|\n| S1 | Now | in progress |\n\n| Slice | Status |\n|---|---|\n| S1 | done |\n| S2 | done |\n`;
+    assert.match(roadmap(sh, readme, 'S1'), /^roadmap: S1 in progress$/m);
+    assert.match(roadmap(sh, readme, 'S2'), /^roadmap: S2 has no row$/m);
+  });
+
   test(`${sh}: a slice ID that isn't S<n> stops, and is never run`, () => {
     for (const slice of ['S1$(touch PWNED)', 'S1 ', '', '../S1']) {
       assert.match(roadmap(sh, ROADMAP('| S1 | Now | US-1 | — | done | — | — |\n'), slice), /^STOP: not a slice ID/m, slice);

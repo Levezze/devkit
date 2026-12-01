@@ -188,3 +188,12 @@ for (const sh of shells) {
     assert.equal(f.git(f.wt, 'rev-parse', 'HEAD'), before);
   });
 }
+
+// The pre-commit check stops on exactly the operations git-commit's fallback stops on, a paused
+// multi-commit cherry-pick or revert (its sequencer) among them.
+test('fix-pr-review and git-commit check the same in-progress operations', () => {
+  const ops = (block) => (block.match(/^for f in (.*); do$/m) || [])[1];
+  const pre = ops(stepBlock(skill, '### 7. Commit', '### 8. Push'));
+  assert.ok(pre && pre.split(' ').includes('sequencer'), pre);
+  assert.equal(pre, ops(stepBlock(gitCommit, '## Without git-master', 'Additional details:')));
+});

@@ -201,17 +201,93 @@ for (const sh of shells) {
     assert.equal(git(r, 'diff', '--cached', '--name-only'), '', 'the failed add left files staged');
   });
 
-  // A listed path that passes the list check but that git can't read: the add itself fails, and the
-  // cleanup leaves nothing staged.
-  test(`${sh}: a changed file git can't read fails the add, and leaves nothing staged`, () => {
+  // Another git process holds the index lock: the read-only checks pass, the add itself fails,
+  // whoever runs the tests, and nothing is left staged.
+  test(`${sh}: a held index lock fails the add, and leaves nothing staged`, () => {
     const { d, r } = repo();
-    fs.chmodSync(path.join(r, 'a'), 0o000);
-    try {
-      const out = commit(sh, r, d, ['a', 'other']);
-      assert.match(out, /^STOP: git add or git commit failed/m, out);
-      assert.equal(commits(r), 1, out);
-      assert.equal(git(r, 'diff', '--cached', '--name-only'), '', 'the failed add left files staged');
-    } finally { fs.chmodSync(path.join(r, 'a'), 0o644); }
+    const lock = path.join(r, '.git', 'index.lock');
+    fs.writeFileSync(lock, '');
+    const out = commit(sh, r, d, ['a', 'other']);
+    fs.rmSync(lock);
+    assert.match(out, /^STOP: git add or git commit failed/m, out);
+    assert.equal(commits(r), 1, out);
+    assert.equal(git(r, 'diff', '--cached', '--name-only'), '', 'the failed add left files staged');
+  });
+
+  // An untracked nested checkout is listed as `nested/` by git itself, and adding it records a
+  // gitlink without its files. A listed directory stops; a tracked submodule's new commit doesn't.
+  test(`${sh}: a listed directory, such as an untracked nested checkout, stops it`, () => {
+    const { d, r } = repo();
+    git(r, 'init', '-q', 'nested');
+    fs.writeFileSync(path.join(r, 'nested', 'f'), 'x\n');
+    git(path.join(r, 'nested'), 'add', 'f'); git(path.join(r, 'nested'), 'commit', '-qm', 'n');
+    // `nested/` is what git lists, so it passes the list check and the directory check stops it;
+    // `nested` is not a listed record at all.
+    for (const [p, stop] of [['nested/', /^STOP: .*are directories/m], ['nested', /^STOP: .*not changed files/m]]) {
+      const out = commit(sh, r, d, [p]);
+      assert.match(out, stop, `${p}: ${out}`);
+      assert.equal(commits(r), 1);
+      assert.equal(git(r, 'diff', '--cached', '--name-only'), '');
+    }
+  });
+
+  test(`${sh}: a tracked submodule's new commit is still committed`, () => {
+    const { d, r } = repo();
+    git(r, 'init', '-q', 'sub');
+    git(path.join(r, 'sub'), 'commit', '-q', '--allow-empty', '-m', 's1');
+    git(r, 'add', 'sub'); git(r, 'commit', '-qm', 'add sub');
+    git(path.join(r, 'sub'), 'commit', '-q', '--allow-empty', '-m', 's2');
+    const out = commit(sh, r, d, ['sub']);
+    assert.doesNotMatch(out, /STOP|fatal/, out);
+    assert.deepEqual(committed(r), ['sub']);
+  });
+
+  // The remote is contacted only once every local check passes, never prompts, and gives up after
+  // about ten seconds, falling back to the cached default branch.
+  const sshStub = (d, body) => {
+    const bin = path.join(d, 'sshbin');
+    fs.mkdirSync(bin, { recursive: true });
+    fs.writeFileSync(path.join(bin, 'ssh'), `#!/bin/sh\nprintf '%s\\n' "$*" >> "${d}/ssh.args"\n${body}\n`, { mode: 0o755 });
+    return { PATH: `${bin}:${process.env.PATH}` };
+  };
+  const sshRemote = (r, cached = 'main') => {
+    git(r, 'remote', 'add', 'origin', 'git@example.invalid:acme/web.git');
+    git(r, 'update-ref', `refs/remotes/origin/${cached}`, 'HEAD');
+    git(r, 'symbolic-ref', 'refs/remotes/origin/HEAD', `refs/remotes/origin/${cached}`);
+  };
+
+  test(`${sh}: a local stop never contacts the remote`, () => {
+    for (const [branch, msg] of [['main', 'fix: x\n'], ['feat/x', '']]) {
+      const { d, r } = repo(branch);
+      sshRemote(r);
+      const out = commit(sh, r, d, ['a'], msg, r, sshStub(d, 'exit 255'));
+      assert.match(out, /^STOP: /m, out);
+      assert.ok(!fs.existsSync(path.join(d, 'ssh.args')), `${branch}: it asked the remote before a local stop`);
+    }
+  });
+
+  test(`${sh}: the remote is asked in batch mode, keeping the user's ssh command`, () => {
+    const { d, r } = repo();
+    sshRemote(r);
+    git(r, 'config', 'core.sshCommand', 'ssh -o User=keep');
+    const started = Date.now();
+    const out = commit(sh, r, d, ['a'], undefined, r, sshStub(d, 'case "$*" in *BatchMode=yes*) exit 255 ;; esac\nsleep 30'));
+    assert.doesNotMatch(out, /STOP/, out);
+    assert.equal(commits(r), 2);
+    assert.ok(Date.now() - started < 5000, 'it waited on a prompt');
+    const args = fs.readFileSync(path.join(d, 'ssh.args'), 'utf8');
+    for (const opt of ['User=keep', 'BatchMode=yes', 'ConnectTimeout=10']) assert.ok(args.includes(opt), `${opt}: ${args}`);
+  });
+
+  test(`${sh}: a remote that never answers is given up on, and the cached default stands`, { timeout: 30000 }, () => {
+    const { d, r } = repo('trunk');
+    sshRemote(r, 'trunk');
+    git(r, 'checkout', '-qb', 'feat/y');
+    let started = Date.now();
+    let out = commit(sh, r, d, ['a'], undefined, r, sshStub(d, 'sleep 30'));
+    assert.doesNotMatch(out, /STOP/, out);
+    assert.equal(commits(r), 2);
+    assert.ok(Date.now() - started < 20000, `it waited ${Date.now() - started}ms`);
   });
 
   test(`${sh}: a pending merge stops it before staging, and keeps MERGE_HEAD`, () => {
