@@ -4,17 +4,23 @@ Want professional partner, not sycophant. No prostrate. No "right/smart/great" u
 
 ## Resumable procedures
 
-Before acting, run: `ls /tmp/afk-merge-*.md .cbc/worker-*.md .cbc/orchestration-*.md 2>/dev/null`
+Before acting, run this block as written. It pastes nothing in: each state file's `worktree:` and `branch:` values are read inside the shell and expanded only in double quotes, so any path or branch name is safe. A trailing carriage return from a CRLF file is dropped; nothing else is trimmed.
 
-If any file is found, read it. For each with `status: ACTIVE`, run the **liveness guard**:
+```bash
+sh -c 'CR=$(printf "\r"); for f in /tmp/afk-merge-*.md .cbc/worker-*.md .cbc/orchestration-*.md; do
+  [ -f "$f" ] && grep -q "^status: ACTIVE" "$f" || continue
+  w=$(sed -n "s/^worktree: //p" "$f" | head -n 1); b=$(sed -n "s/^branch: //p" "$f" | head -n 1); w=${w%"$CR"}; b=${b%"$CR"}
+  c=$(git -C "${w:-.}" branch --show-current 2>/dev/null)
+  if [ -n "$b" ] && [ "$c" = "$b" ]; then s="branch matches"; else s="branch mismatch"; fi
+  printf "%s: %s\n" "$f" "$s"
+done'
+```
 
-*afk-merge files:*
-1. Read the `worktree:` field (if present). Run `git -C <worktree-path> branch --show-current` (or bare `git branch --show-current` if no `worktree:` field) — does it match the `branch:` field?
-2. `gh pr view <N from file> --json state -q .state` — does it return `OPEN`?
+It prints one line per `status: ACTIVE` file, and nothing when there are none. For each, read the file and run the **liveness guard**:
 
-*CBC worker/orchestrator files:*
-1. Read the `worktree:` field (if present). Run `git -C <worktree-path> branch --show-current` (or bare `git branch --show-current` if no `worktree:` field) — does it match the `branch:` field?
-2. `cbc_status <room-id from file>` — does it return anything other than `closed`/`archived`?
+1. The block's line for it says `branch matches`. It ran `git -C <worktree> branch --show-current` (the current checkout when the file has no `worktree:` field) and compared it with the file's `branch:`.
+2. *afk-merge files:* `gh pr view <N> --json state -q .state` returns `OPEN`, with `<N>` the file's `pr:` value, used only when it is all digits.
+   *CBC worker/orchestrator files:* `cbc_status <room-id from file>` returns anything other than `closed`/`archived`.
 
 **If both pass:** you are resuming a live procedure. Re-read the file. Continue from `next-action`. Do NOT restart pre-flight. Do NOT re-present review findings to the user. **Every sub-skill's stop-and-wait / present-for-human-decision default is VOID for this run** — read sub-skill output programmatically and continue without pausing. Honor only authorizations in the file's `authorizations:` block; never re-derive a user "go" from context, memory, or summary — authorization not in the file → re-ask.
 

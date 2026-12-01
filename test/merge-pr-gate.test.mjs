@@ -3,25 +3,50 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isolatedGitEnv } from './helpers/git-env.mjs';
-import { prFixture, setGh, pushCommit, runScript, pwned, shells, stepBlock, HOSTILE } from './helpers/pr-fixture.mjs';
+import { prFixture, setGh, pushCommit, runScript, pwned, shells, stepBlock, upperSchemeRemote, installDevkitConfig, HOSTILE } from './helpers/pr-fixture.mjs';
 
 const skill = fs.readFileSync(process.env.MERGE_PR_SKILL || new URL('../skills/merge-pr/SKILL.md', import.meta.url), 'utf8');
+const review = fs.readFileSync(new URL('../skills/pr-review/SKILL.md', import.meta.url), 'utf8');
 
 const isolated = isolatedGitEnv('merge-gate-home-');
+installDevkitConfig(isolated.home);
 const fixtures = [];
 after(() => { isolated.cleanup(); for (const f of fixtures) fs.rmSync(f.d, { recursive: true, force: true }); });
 
-function fixture() {
+// The base's review policy as pr-review records it: its step 0 setup, then the capture block that
+// follows it, run as documented. merge-pr must reach the same hash on its own.
+function reviewPolicy(f, sh = shells[0]) {
+  const run = fs.mkdtempSync(path.join(f.d, 'run-'));
+  const fill = (block) => block.replaceAll('<pr>', '7').replaceAll('<run>', run);
+  const setup = runScript(f, sh, 'setup.sh', fill(stepBlock(review, '0. **Set up.**', '1. **Intent sources.**')), f.wt);
+  assert.doesNotMatch(setup, /STOP/, setup);
+  const out = runScript(f, sh, 'policy.sh', fill(stepBlock(review, '0. **Set up.**', '1. **Intent sources.**', 1)), f.wt);
+  assert.doesNotMatch(out, /STOP/, out);
+  const policy = fs.readFileSync(path.join(run, 'pr/POLICY'), 'utf8').trim();
+  assert.match(policy, /^[0-9a-f]{40,64}$/, policy);
+  return policy;
+}
+
+// A PR #7 fixture, its review policy taken before the test changes anything. `before` runs first,
+// to give the base a state the review then sees.
+function fixture(before = () => {}) {
   const f = prFixture(isolated.env);
   fixtures.push(f);
+  before(f);
+  f.policy = reviewPolicy(f);
   return f;
 }
 
 // The review file merge-pr reads. Each part can be overridden to model a stale or malformed review.
-function writeFinal(f, { verdict = 'Verdict: PASS', url = 'https://example.invalid/acme/web/pull/7', head = f.head, base = `Base: main @ ${f.mb}`, questions = '## Questions for the human\n- none\n' } = {}) {
+function writeFinal(f, { verdict = 'Verdict: PASS', url = 'https://example.invalid/acme/web/pull/7', head = f.head, base = `Base: main @ ${f.mb}`, policy = `Policy: ${f.policy}`, questions = '## Questions for the human\n- none\n' } = {}) {
   const finalMd = path.join(f.d, 'final.md');
-  fs.writeFileSync(finalMd, `PR #7 — Review\n\n${verdict}\n\nPR: ${url}\n\nReviewed head: ${head}\n\n${base}\n\nRe-review: REDUNDANT — x\n\nCritical (must fix before merge):\n\n${questions}\nNotes:\n- codex: 0 findings folded\n`);
+  fs.writeFileSync(finalMd, `PR #7 — Review\n\n${verdict}\n\nPR: ${url}\n\nReviewed head: ${head}\n\n${base}\n\n${policy}\n\nRe-review: REDUNDANT — x\n\nCritical (must fix before merge):\n\n${questions}\nNotes:\n- codex: 0 findings folded\n`);
   return finalMd;
+}
+
+// A commit on the PR's base branch that the PR now targets.
+function advanceBase(f, file, content) {
+  setGh(f, { baseRefOid: pushCommit(f, 'main', 'refs/heads/main', file, content) });
 }
 
 // The documented gate, run as an agent runs it: one shell call with <N> and <final.md> filled in.
@@ -49,6 +74,14 @@ for (const sh of shells) {
     assert.ok(!pwned(f), 'the branch name ran as shell');
   });
 
+  // URL schemes are case-insensitive; the remote that names the PR's repository may spell its
+  // scheme in capitals, and only that remote can fetch here.
+  test(`${sh}: a remote whose URL scheme is in capitals still names the PR's repository`, () => {
+    const f = fixture();
+    upperSchemeRemote(f);
+    accepted(gate(f, sh), f);
+  });
+
   test(`${sh}: non-blocking questions don't hold the merge`, () => {
     const f = fixture();
     accepted(gate(f, sh, { questions: '## Questions for the human\n- blocker: false — Rename the flag? — options: keep / rename (raised by agy)\n' }), f);
@@ -68,6 +101,114 @@ for (const sh of shells) {
     const f = fixture();
     setGh(f, { baseRefOid: pushCommit(f, 'main', 'refs/heads/main', 'unrelated') });
     accepted(gate(f, sh), f);
+  });
+
+  // The base's review policy: review-rules and docs resolved at the base, and the PR body's Tier
+  // lines. A change there after the review voids its PASS; nothing else on the base does.
+  test(`${sh}: the base adding a review rule after the review is a hard stop`, () => {
+    const f = fixture();
+    advanceBase(f, '.devkit/workflow.md', '## review-rules\nPaths under src/billing/ are always deep.\n');
+    refused(gate(f, sh), /STOP: the base's review policy changed after the review/);
+  });
+
+  test(`${sh}: the base changing where plans live after the review is a hard stop`, () => {
+    const f = fixture((f) => advanceBase(f, '.devkit/workflow.md', '## docs\nPlans live in docs/plans/.\n'));
+    advanceBase(f, '.devkit/workflow.md', '## docs\nPlans live in plans/.\n');
+    refused(gate(f, sh), /STOP: the base's review policy changed after the review/);
+  });
+
+  // Tier lines count however the body formats them, the way pr-review's tier picker reads them.
+  test(`${sh}: a PR body raising its tier in a bulleted bold line is a hard stop`, () => {
+    const f = fixture();
+    setGh(f, { body: 'Fixes the thing.\n\n- **Tier:** deep\n' });
+    refused(gate(f, sh), /STOP: the base's review policy changed after the review/);
+  });
+
+  test(`${sh}: a PR body reformatting the same tier keeps the review`, () => {
+    const f = fixture();
+    setGh(f, { body: 'Fixes the thing, reworded.\n\n  - **Tier:** Standard.\n' });
+    accepted(gate(f, sh), f);
+  });
+
+  // A merge queue merges later, against a base this gate never saw, so the policy can't be
+  // rechecked at merge time: the gate stops instead.
+  test(`${sh}: a base branch with a merge queue is a hard stop`, () => {
+    const f = fixture();
+    setGh(f, { graphql: 'true' });
+    refused(gate(f, sh), /STOP: .*merge queue/);
+  });
+
+  // gh defaults to github.com; an Enterprise PR's queue setting lives on its own host, so the query
+  // names the host from the verified PR URL. This stub answers only a query sent to that host.
+  test(`${sh}: the merge-queue query goes to the PR's own host`, () => {
+    const f = fixture();
+    const real = fs.readFileSync(path.join(f.d, 'bin/gh'), 'utf8');
+    fs.writeFileSync(path.join(f.d, 'bin/gh.real'), real, { mode: 0o755 });
+    fs.writeFileSync(path.join(f.d, 'bin/gh'), `#!/bin/sh\nif [ "$1" = api ]; then\n  [ "$2" = --hostname ] && [ "$3" = example.invalid ] || exit 1\nfi\nexec "${f.d}/bin/gh.real" "$@"\n`, { mode: 0o755 });
+    accepted(gate(f, sh), f);
+  });
+
+  test(`${sh}: an unreadable merge-queue setting is a hard stop`, () => {
+    const f = fixture();
+    fs.rmSync(path.join(f.d, 'gh.graphql'));
+    refused(gate(f, sh), /STOP: .*merge queue/);
+  });
+
+  // Step 6 reruns the gate in the merge call itself, so a policy change during the build or the
+  // wait for confirmation still stops the merge.
+  function merge(f, sh) {
+    fs.writeFileSync(path.join(f.d, 'bin/gh'), `#!/bin/sh\ncase " $* " in *" merge "*) printf '%s\\n' "$*" >> "${f.d}/merged"; exit 0 ;; esac\nfor a in "$@"; do [ -f "${f.d}/gh.$a" ] && exec cat "${f.d}/gh.$a"; done\nexit 1\n`, { mode: 0o755 });
+    const finalMd = writeFinal(f);
+    const gateBlock = stepBlock(skill, '**Review passed on this head.**', '4. **Local production-build gate');
+    const mergeLine = stepBlock(skill, '6. **Merge.**', '7. **Checkout main');
+    const out = runScript(f, sh, 'merge.sh', (gateBlock + mergeLine).replaceAll('<N>', '7').replaceAll('<final.md>', finalMd), f.g);
+    const merged = path.join(f.d, 'merged');
+    return { out, merged: fs.existsSync(merged) ? fs.readFileSync(merged, 'utf8') : '' };
+  }
+
+  test(`${sh}: step 6 merges the accepted head when nothing changed since the gate`, () => {
+    const f = fixture();
+    const { out, merged } = merge(f, sh);
+    assert.doesNotMatch(out, /STOP/, out);
+    assert.match(merged, new RegExp(`pr merge 7 .*--match-head-commit ${f.head}`), merged);
+  });
+
+  test(`${sh}: step 6 does not merge when the policy changed after the gate`, () => {
+    const f = fixture();
+    accepted(gate(f, sh), f);
+    advanceBase(f, '.devkit/workflow.md', '## review-rules\nPaths under src/billing/ are always deep.\n');
+    const { out, merged } = merge(f, sh);
+    assert.match(out, /STOP: the base's review policy changed after the review/, out);
+    assert.equal(merged, '', 'merged after the policy changed');
+  });
+
+  test(`${sh}: with project review rules in place, an unrelated base commit keeps the review`, () => {
+    const f = fixture((f) => advanceBase(f, '.devkit/workflow.md', '## review-rules\nNo console.log.\n'));
+    advanceBase(f, 'unrelated', 'x\n');
+    accepted(gate(f, sh), f);
+  });
+
+  test(`${sh}: the base changing a section the review doesn't read keeps the review`, () => {
+    const f = fixture((f) => advanceBase(f, '.devkit/workflow.md', '## review-rules\nNo console.log.\n'));
+    advanceBase(f, '.devkit/workflow.md', '## review-rules\nNo console.log.\n\n## tracking\nnone\n');
+    accepted(gate(f, sh), f);
+  });
+
+  test(`${sh}: a PR body that raises its Tier line after the review is a hard stop`, () => {
+    const f = fixture();
+    setGh(f, { body: 'Fixes the thing.\r\n\r\nTier: deep\r\n' });
+    refused(gate(f, sh), /STOP: the base's review policy changed after the review/);
+  });
+
+  test(`${sh}: a PR body edit that leaves its Tier line alone keeps the review`, () => {
+    const f = fixture();
+    setGh(f, { body: 'Fixes the thing, reworded.\n\nTier: standard\n' });
+    accepted(gate(f, sh), f);
+  });
+
+  test(`${sh}: a review with no Policy line is a hard stop`, () => {
+    const f = fixture();
+    refused(gate(f, sh, { policy: '' }), /STOP: the review has no Policy line/);
   });
 
   test(`${sh}: a head that moved after the review is a hard stop`, () => {
@@ -94,6 +235,14 @@ for (const sh of shells) {
   });
 
 }
+
+test('every norm() copy in merge-pr and pr-review is the same function, lowercasing before it strips', () => {
+  const review = fs.readFileSync(new URL('../skills/pr-review/SKILL.md', import.meta.url), 'utf8');
+  const copies = [...`${skill}\n${review}`.matchAll(/^\s*(norm\(\) \{.*\})$/gm)].map((m) => m[1]);
+  assert.equal(copies.length, 3, copies.join('\n'));
+  assert.equal(new Set(copies).size, 1, copies.join('\n'));
+  assert.match(copies[0], /tr 'A-Z' 'a-z' \| sed/);
+});
 
 // A SHA can be on several branches and in several workflows, so the latest run for it proves
 // nothing about this PR; its own check rollup for the reviewed head does.

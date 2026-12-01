@@ -28,6 +28,8 @@ L() { cat "<run>/pr/$1"; }; WT=$(L WT); BASE_OID=$(L BASE_OID); HEAD_OID=$(L HEA
 | `<output-file>` | `<run>/<peer>.md` in the review's run directory |
 | `<rubric>` | `<run>/rubric.md`, the copy of the adversarial-reviewer rubric |
 | `<intent>` | the intent-source paths plus `<run>/rules.md`, comma-separated; all in `<run>`, named by `pr-review` |
+| `<snapshot>` | `<run>/<peer>-head`: a directory for a detached checkout of `<head>`, which a launch line may create and its liveness check removes |
+| `<files>` | `<run>/head/index`: one line per touched regular file, its copy at `<head>`, a tab, and its path. A touched path comes from the PR, so a peer reads these copies and never puts a path in a command |
 
 Every placeholder sits inside double quotes, so each expands once, as data.
 
@@ -37,14 +39,16 @@ Every launch line ends by appending `devkit-exit: <status>` to its output file, 
 
 ## codex
 
+codex reviews a checkout, not a commit, so it gets its own: a detached worktree of `<head>` at `<snapshot>`. A branch switch in `<worktree>` while it works can't change what it reads.
+
 ```bash
-cd "<worktree>" && codex -C "<worktree>" \
-  -c developer_instructions="Review per the rubric in <rubric>. Intent sources: <intent>. Write no files." \
-  review --base "<base>" \
-  > "<output-file>" 2>&1; printf '\ndevkit-exit: %s\n' "$?" >> "<output-file>"
+S="<snapshot>"; rm -f "<output-file>.live"; { E=$(git -C "<worktree>" hash-object -t tree /dev/null) && \
+  git -c core.hooksPath=/dev/null -c core.attributesFile=/dev/null --attr-source="$E" -C "<worktree>" worktree add -q --detach "$S" "<head>" && cd "$S" && codex -C "$S" \
+  -c developer_instructions="Review per the rubric in <rubric>. Intent sources: <intent>. Touched files: <files>. Write no files." \
+  review --base "<base>"; } > "<output-file>" 2>&1; printf '\ndevkit-exit: %s\n' "$?" >> "<output-file>"
 ```
 
-- **Worktree trap:** codex resolves `process.cwd()` = the ROOT repo, NOT the worktree you're logically in (shell cwd snaps back to root), so it reviews unrelated changes on the root's branch. Both the `cd` and the `-C` guard against that (and `cd` guards `agy` too).
+- **The snapshot is the review's checkout.** `cd` and `-C` both point at it: codex otherwise resolves `process.cwd()` to the ROOT repo, not the worktree you're logically in. Making it runs no hook: `core.hooksPath=/dev/null` stops a `post-checkout` hook, which a worktree-relative hooks path would take from the PR head itself. It runs no checkout filter either: a `smudge` or `process` filter is named by `.gitattributes`, which comes from the PR head, so `--attr-source` points attribute lookup at the empty tree and `core.attributesFile=/dev/null` drops the user's global file. No path then has a `filter` attribute, so every file is written as its raw blob. The liveness check reads the status the same way. The worktree add is registered in the repository's git metadata; the liveness check below removes it through the snapshot's own git directory, on a dead run too and even when `<worktree>` is gone, and reports a failed removal on stderr only. A review stopped before its check leaves it behind, and `git worktree prune` clears it once `/tmp` is cleaned.
 - **`-C/--cd` and `-m/--model` are GLOBAL flags — they go before `review`.** `codex review -C <dir>` is invalid. `review`'s own flags are only `--base`, `--commit`, `--uncommitted`, `--title`, `--enable`, `--disable`, `-c`.
 - **`--base` is mandatory; there is no auto-diff.** Pass `<base>`, the base commit's SHA: codex accepts a SHA there, and a local branch of the same name is routinely stale or absent.
 - **`--background` is not a flag.** Background it with `Bash(run_in_background: true)` and redirect.
@@ -53,25 +57,36 @@ cd "<worktree>" && codex -C "<worktree>" \
 
 **Live when** all hold:
 1. the last line is `devkit-exit: 0`;
-2. its `workdir:` header line names `<worktree>` (compare with `realpath`: macOS `/tmp` is `/private/tmp`);
-3. it has a line that is exactly `codex`, and the final message after the last such line, leading blank lines dropped, is not empty and doesn't start `Review was interrupted`.
+2. the snapshot still holds `<head>`, and `git status` succeeds there and shows nothing changed, untracked files included whatever the repository's `status.showUntrackedFiles` says;
+3. its `workdir:` header line names `<snapshot>` (compare with `realpath`: macOS `/tmp` is `/private/tmp`);
+4. it has a line that is exactly `codex`, and the final message after the last such line, leading blank lines dropped, is not empty and doesn't start `Review was interrupted`.
+
+The check removes the snapshot, so it records its result in `<output-file>.live` first, and only runs the checks when no record exists. A resumed review that runs it again reads the record instead of judging a snapshot that is gone; the launch line deletes the record, so a relaunch is judged afresh.
 
 ```bash
-f="<output-file>"
-[ "$(tail -n 1 "$f")" = "devkit-exit: 0" ] || echo "dead: $(tail -n 1 "$f")"
-wd=$(sed -n 's/^workdir: //p' "$f" | head -1)
-[ -n "$wd" ] && [ "$(realpath "$wd")" = "$(realpath "<worktree>")" ] || echo "dead: wrong or missing workdir"
-review=$(awk '/^codex$/{n=NR} {l[NR]=$0} END{if(n) for(i=n+1;i<NR;i++) print l[i]}' "$f" | sed '/[^[:space:]]/,$!d')
-[ -n "$review" ] || echo "dead: no final message after the last codex line"
-case "$review" in "Review was interrupted"*) echo "dead: interrupted";; esac
+f="<output-file>"; S="<snapshot>"
+if [ ! -f "$f.live" ]; then {
+  [ "$(tail -n 1 "$f")" = "devkit-exit: 0" ] || echo "dead: $(tail -n 1 "$f")"
+  if [ "$(git -C "$S" rev-parse HEAD 2>/dev/null)" != "<head>" ]; then echo "dead: the snapshot is not at <head>"
+  elif ! E=$(git -C "$S" hash-object -t tree /dev/null) || ! st=$(git -c core.attributesFile=/dev/null --attr-source="$E" -C "$S" status --porcelain --untracked-files=all 2>/dev/null); then echo "dead: cannot read the snapshot's status"
+  elif [ -n "$st" ]; then echo "dead: the snapshot was changed"; fi
+  wd=$(sed -n 's/^workdir: //p' "$f" | head -1)
+  [ -n "$wd" ] && [ -d "$S" ] && [ "$(realpath "$wd")" = "$(realpath "$S")" ] || echo "dead: wrong or missing workdir"
+  review=$(awk '/^codex$/{n=NR} {l[NR]=$0} END{if(n) for(i=n+1;i<NR;i++) print l[i]}' "$f" | sed '/[^[:space:]]/,$!d')
+  [ -n "$review" ] || echo "dead: no final message after the last codex line"
+  case "$review" in "Review was interrupted"*) echo "dead: interrupted";; esac
+} > "$f.live.tmp" && mv "$f.live.tmp" "$f.live"; fi
+cat "$f.live" 2>/dev/null || echo "dead: no liveness record"
+C=$(git -C "$S" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)
+[ ! -d "$S" ] || { [ -n "$C" ] && git --git-dir="$C" worktree remove --force "$S" > /dev/null 2>&1; } || echo "note: could not remove the snapshot $S" >&2
 ```
 
-Prints nothing for a live run. Older codex releases exit 0 on the measured failures (no `--base`; a model the account rejects), which is why the exit line alone never counts a run.
+Prints nothing for a live run, and leaves `<output-file>.live` empty. Older codex releases exit 0 on the measured failures (no `--base`; a model the account rejects), which is why the exit line alone never counts a run.
 
 ## agy
 
 ```bash
-cd "<worktree>" && agy -p "Perform a read-only PR review of this branch against <base> (run git diff <base>...HEAD and read touched files in full). Do NOT edit any files or run mutating commands. Apply the review rubric in <rubric>; intent sources: <intent>. Flag bugs, regressions, edge cases, architectural/test smells, and missing coverage with file:line references and severity. Begin your answer with one line: 'Reviewed HEAD: ' then the output of git rev-parse HEAD. Before the verdict, give the rubric's Intent conformance and Questions blocks. End with a line 'Verdict: PASS' or 'Verdict: FAIL', optionally followed by ' — ' and the basis." \
+cd "<worktree>" && agy -p "Perform a read-only PR review of this branch against <base> (run git diff <base>...<head>, then read each touched file in full from its copy: every line of <files> is a copy, a tab, and the path it came from. Never open a touched path on disk, since a symlink there can point anywhere, and never put one in a command, since its name can hold shell syntax; review a path with no copy from the diff). Do NOT edit any files or run mutating commands. Apply the review rubric in <rubric>; intent sources: <intent>. Flag bugs, regressions, edge cases, architectural/test smells, and missing coverage with file:line references and severity. Begin your answer with one line: 'Reviewed HEAD: ' then the output of git rev-parse HEAD. Before the verdict, give the rubric's Intent conformance and Questions blocks. End with a line 'Verdict: PASS' or 'Verdict: FAIL', optionally followed by ' — ' and the basis." \
   --model gemini-4-neon-high --effort high --mode plan --sandbox --dangerously-skip-permissions \
   > "<output-file>" 2>&1; printf '\ndevkit-exit: %s\n' "$?" >> "<output-file>"
 ```
@@ -105,5 +120,6 @@ Liveness is decided by the positive evidence above, never by finding an error st
 | `Error: invalid model selection` | agy's model slug changed; check `agy models` |
 | `jetski: no output produced` | agy soft-denied its shell: `--dangerously-skip-permissions` is missing |
 | `authentication required`, `Failed to start:` | the CLI needs a login or failed to start |
+| `fatal: '<snapshot>' already exists`, or `invalid reference` | codex's snapshot couldn't be made: a leftover directory at `<snapshot>`, or `<head>` isn't in the checkout's repository |
 
 Never assert a model name is invalid; the CLI version is the moving part.

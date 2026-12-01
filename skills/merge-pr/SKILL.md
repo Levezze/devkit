@@ -54,7 +54,8 @@ Before doing anything, sniff the repo to know which commands map to which gates.
    - the review's first `Verdict:` line is exactly `Verdict: PASS`;
    - its `PR:` line is this PR's URL;
    - its `Reviewed head:` is the PR head, fetched from the PR's own repository through the remote whose URL names it (any transport), else the URL `gh` reports;
-   - the PR targets the same branch from the same merge base as its `Base:` line (the base branch gaining commits doesn't count).
+   - the PR targets the same branch from the same merge base as its `Base:` line (the base branch gaining commits doesn't count);
+   - its `Policy:` is the base's review policy now: `review-rules` and `docs` resolved at the PR's current base commit and the values of the PR body's `Tier:` lines, hashed as `pr-review` step 0 does. A base commit that changes a review rule, the docs location or the tier requirement voids the review; any other base commit doesn't.
    ```bash
    N=<N>; F="<final.md>"; T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; G=$(git rev-parse --show-toplevel); STOPPED=
    stop() { echo "STOP: $*"; STOPPED=1; }
@@ -68,7 +69,7 @@ Before doing anything, sniff the repo to know which commands map to which gates.
    BASE=$(gh pr view "$N" --json baseRefName -q .baseRefName)
    BASE_OID=$(gh pr view "$N" --json baseRefOid -q .baseRefOid)
    REPO=$(printf '%s\n' "$URL" | sed 's#/pull/[0-9]*$##')
-   norm() { printf '%s\n' "$1" | sed -E 's#^[a-z+]+://##; s#^[^@/]*@##; s#^([^/:]+):#\1/#; s#\.git/*$##; s#/+$##' | tr 'A-Z' 'a-z'; }
+   norm() { printf '%s\n' "$1" | tr 'A-Z' 'a-z' | sed -E 's#^[a-z+]+://##; s#^[^@/]*@##; s#^([^/:]+):#\1/#; s#\.git/*$##; s#/+$##'; }
    SRC="$REPO.git"; git -C "$G" remote > "$T/remotes" || stop "cannot list remotes"
    while IFS= read -r rem; do
      [ "$(norm "$(git -C "$G" config --get "remote.$rem.url")")" = "$(norm "$REPO")" ] && { SRC=$rem; break; }
@@ -77,9 +78,19 @@ Before doing anything, sniff the repo to know which commands map to which gates.
    git -C "$G" fetch -q "$SRC" "$BASE_OID" || stop "could not fetch the base"
    [ "$R" = "$HEAD_OID" ] || stop "the code changed after the review"
    MB=$(git -C "$G" merge-base "$BASE_OID" "$HEAD_OID") && [ "$BASE @ $MB" = "$BASE_LINE" ] || stop "the base changed after the review"
+   POLICY=$(field 'Policy'); CFG=~/.config/devkit/bin/devkit-config
+   [ -n "$POLICY" ] || stop "the review has no Policy line"
+   gh pr view "$N" --json body -q .body > "$T/body" || stop "cannot read the PR body"
+   (cd "$G" && "$CFG" review-rules --project-ref "$BASE_OID" > "$T/policy-rules" && "$CFG" docs --project-ref "$BASE_OID" > "$T/policy-docs") || stop "cannot resolve the base's review policy"
+   tr -d '\r' < "$T/body" | tr 'A-Z' 'a-z' | grep -E '^[[:space:]>*_#+-]*([0-9]+[.)][[:space:]]*)?[*_]*tier[*_]*:' | sed -E 's/^[[:space:]>*_#+-]*([0-9]+[.)][[:space:]]*)?[*_]*tier[*_]*:[[:space:]*_]*//; s/[[:space:]*_.]*$//' > "$T/tiers"
+   NOW=$({ sed 1d "$T/policy-rules"; echo '-- docs'; sed 1d "$T/policy-docs"; echo '-- tier'; cat "$T/tiers"; } | git -C "$G" hash-object --stdin)
+   [ "$POLICY" = "$NOW" ] || stop "the base's review policy changed after the review"
+   HOST=${REPO#*://}; HOST=${HOST%%/*}; OWNER=${REPO%/*}; OWNER=${OWNER##*/}; NAME=${REPO##*/}
+   Q=$(gh api --hostname "$HOST" graphql -F n="$N" -f o="$OWNER" -f r="$NAME" -f query='query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){isMergeQueueEnabled}}}' -q .data.repository.pullRequest.isMergeQueueEnabled)
+   [ "$Q" = false ] || stop "the base branch uses a merge queue, or gh can't say whether it does: a queued merge lands later, so the policy can't be rechecked at merge time"
    [ -z "$STOPPED" ] && echo "accepted head: $HEAD_OID"
    ```
-   Any `STOP` line → STOP. Only a clean run prints `accepted head: <sha>`, the one commit step 6 may merge. Every stop means the review doesn't cover what would merge: run a fresh `/pr-review`. A FAIL caused by blocker questions needs the user's answers first (or the no-block override); a fix round can't answer them.
+   Any `STOP` line → STOP. Only a clean run prints `accepted head: <sha>`, the one commit step 6 may merge. Every stop means the review doesn't cover what would merge: run a fresh `/pr-review`. A review written before `Policy:` existed has no such line and needs one too. A base branch with a merge queue is a stop this skill can't clear: `gh pr merge` would only enqueue the PR, and the queue merges it later against a base this gate never saw. Merge it by hand once you've checked the policy yourself. A FAIL caused by blocker questions needs the user's answers first (or the no-block override); a fix round can't answer them.
 
 4. **Local production-build gate (when applicable).** Some repos exercise their production-build path ONLY at deploy time. Tests + typecheck + lint do NOT cover this path — Server Component constraints, route static analysis, image optimization, env-var binding, bundler config can all fail at build time without tripping any other gate.
    - Detect: build script in `package.json` and a framework that has a distinct prod build path (`next`, `vite`, `astro`, `remix`, `nuxt`, `sveltekit`); or a `Dockerfile` whose RUN steps include a build; or `cargo build --release`. Repo's `CLAUDE.md` may pin a specific command.
@@ -89,7 +100,13 @@ Before doing anything, sniff the repo to know which commands map to which gates.
 
 5. **Confirm with the user**: "Merge PR #N to main?" Wait for explicit yes. Don't proceed on assumption. If the invocation message itself contains broad authorization ("yes to all", "go", "merge it"), honor it for steps that don't involve destructive prod actions; still STOP at any step that requires `--production` or destructive-migration prompts (see Mode B).
 
-6. **Merge.** Default to `gh pr merge <N> --squash --match-head-commit <accepted head>`, the full SHA step 3 printed (no value → STOP and rerun step 3), so a push after the check makes GitHub refuse the merge instead of merging unreviewed code. Keep `--match-head-commit` with any strategy. Only deviate if the repo's `CLAUDE.md` explicitly mandates a different strategy (e.g. `--merge` for preserving multi-commit history on long branches, or `--rebase` for linear-history repos). NEVER pass `--no-verify` or hook-skip flags. If the user has overridden the strategy in the current conversation, honor that; otherwise squash.
+6. **Merge.** Merge in the same call as a fresh run of step 3's gate, right now, after the build and the confirmation: either can take long, and in that time the base can add a review rule or the PR body can raise its tier, which `--match-head-commit` doesn't see. Run step 3's gate block again, filled in the same way, with this line appended, as **one** shell call. The recheck is best-effort: it narrows the window to the seconds between the gate's reads and the merge, but it can't bind the policy to the merge itself. A rule the base gains, or a tier the PR body raises, inside that window still merges. Only a server-side rule can close it, which is what branch protection and rulesets are for.
+
+   ```bash
+   [ -z "$STOPPED" ] && [ -n "$HEAD_OID" ] && gh pr merge "$N" --squash --match-head-commit "$HEAD_OID"
+   ```
+
+   Any `STOP` line → no merge happened; run a fresh `/pr-review`. `$HEAD_OID` is the head the gate just accepted, so a push after the check makes GitHub refuse the merge instead of merging unreviewed code. Keep `--match-head-commit` with any strategy. Only deviate from `--squash` if the repo's `CLAUDE.md` explicitly mandates a different strategy (e.g. `--merge` for preserving multi-commit history on long branches, or `--rebase` for linear-history repos). NEVER pass `--no-verify` or hook-skip flags. If the user has overridden the strategy in the current conversation, honor that; otherwise squash.
 
 7. **Checkout main (or default branch) and pull.** `D=$(gh repo view --json defaultBranchRef -q .defaultBranchRef.name) && git checkout "$D" && git pull`.
 
@@ -164,7 +181,7 @@ Before doing anything, sniff the repo to know which commands map to which gates.
     N=<N>; P=$(cat "<pathfile>"); TAB=$(printf '\t')
     SHA=$(gh pr view "$N" --json mergeCommit -q .mergeCommit.oid 2>/dev/null)
     REPO=$(gh pr view "$N" --json url -q .url 2>/dev/null | sed 's#/pull/[0-9]*$##')
-    norm() { printf '%s\n' "$1" | sed -E 's#^[a-z+]+://##; s#^[^@/]*@##; s#^([^/:]+):#\1/#; s#\.git/*$##; s#/+$##' | tr 'A-Z' 'a-z'; }
+    norm() { printf '%s\n' "$1" | tr 'A-Z' 'a-z' | sed -E 's#^[a-z+]+://##; s#^[^@/]*@##; s#^([^/:]+):#\1/#; s#\.git/*$##; s#/+$##'; }
     SRC=$(git remote | while IFS= read -r rem; do
       [ "$(norm "$(git config --get "remote.$rem.url")")" = "$(norm "$REPO")" ] && { printf '%s\n' "$rem"; break; }
     done); SRC=${SRC:-$REPO.git}

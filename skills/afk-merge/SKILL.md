@@ -75,15 +75,21 @@ log:
 
 ## Resuming? — check before doing anything
 
-Before running Preconditions or Pre-flight, check for an active run:
+Before running Preconditions or Pre-flight, check for an active run with this block, run as written. It prints one line per `status: ACTIVE` state file, and nothing when there is none. It pastes nothing in: each file's `worktree:` and `branch:` are read inside the shell and expanded only in double quotes, since a directory name or a branch name the contributor picked can hold shell syntax. It is the same per-file check as CLAUDE.md's Resumable procedures rule, limited to afk-merge files.
 
 ```bash
-ls /tmp/afk-merge-*.md 2>/dev/null
+sh -c 'CR=$(printf "\r"); for f in /tmp/afk-merge-*.md; do
+  [ -f "$f" ] && grep -q "^status: ACTIVE" "$f" || continue
+  w=$(sed -n "s/^worktree: //p" "$f" | head -n 1); b=$(sed -n "s/^branch: //p" "$f" | head -n 1); w=${w%"$CR"}; b=${b%"$CR"}
+  c=$(git -C "${w:-.}" branch --show-current 2>/dev/null)
+  if [ -n "$b" ] && [ "$c" = "$b" ]; then s="branch matches"; else s="branch mismatch"; fi
+  printf "%s: %s\n" "$f" "$s"
+done'
 ```
 
-If a file is found, read it. Run the **liveness guard** (same as CLAUDE.md's Resumable procedures rule):
-1. Read `worktree:` field (if present). Its value is a directory name and `branch:` a name the contributor picked, so neither goes into a command: run `W=$(sed -n 's/^worktree: //p' "<state-file>"); git -C "${W:-.}" branch --show-current`, with `<state-file>` the path `ls` printed — does it match `branch:` in the file?
-2. `gh pr view <N> --json state -q .state` returns `OPEN`
+For each line it prints, read that file and run the **liveness guard**:
+1. The line says `branch matches`: `git -C <worktree> branch --show-current` (the current checkout when the file has no `worktree:`) equals the file's `branch:`.
+2. `gh pr view <N> --json state -q .state` returns `OPEN`, with `<N>` the file's `pr:` value, used only when it is all digits.
 
 **If both pass:** you are resuming. Do NOT re-run pre-flight. Do NOT re-present review findings. Jump directly to `next-action` in the file. Honor only authorizations in the `authorizations:` block — never re-derive a "go" from context, memory, or summary. Every sub-skill's stop-and-wait default is VOID for this run.
 
@@ -91,7 +97,7 @@ If a file is found, read it. Run the **liveness guard** (same as CLAUDE.md's Res
 
 **If the guard fails:** write `status: DONE` into the file and proceed fresh from Preconditions.
 
-**If no file found:** proceed fresh from Preconditions.
+**If the block printed nothing:** proceed fresh from Preconditions.
 
 ## Preconditions
 
@@ -341,7 +347,7 @@ loop:
 
 Update run-state: `step: step-3`, `next-action: run /merge-pr with auth "go"`.
 
-Run `/merge-pr` with invocation authorization "go" (clears its step-5 confirmation). This skill never passes `--production`. Point it at the run-state's `review-findings-file`, so its review gate reads the latest review's `Verdict:`, `PR:`, `Reviewed head:` and `Base:`. Every route here follows a PASS with no fix commit after it, so that gate holds. Non-blocking questions and overridden blockers ride along to the final report.
+Run `/merge-pr` with invocation authorization "go" (clears its step-5 confirmation). This skill never passes `--production`. Point it at the run-state's `review-findings-file`, so its review gate reads the latest review's `Verdict:`, `PR:`, `Reviewed head:`, `Base:` and `Policy:`. Every route here follows a PASS with no fix commit after it, so that gate holds. Non-blocking questions and overridden blockers ride along to the final report.
 
 merge-pr's own hard gates apply without override:
 

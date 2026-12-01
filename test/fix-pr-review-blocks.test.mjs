@@ -69,6 +69,18 @@ for (const sh of shells) {
     ok(check(sh, 'docs/plans/r', (f) => readme(f, 'docs/plans/r', '# Plan\n\n## §0.6 (removed — D-4)\n')).out);
   });
 
+  // A dangling link fails `-f` and `-e` alike; only `-L` sees it.
+  test(`${sh}: a dangling symlink as questions.md or README.md is refused`, () => {
+    refused(check(sh, 'docs/plans/dq', (f) => {
+      fs.mkdirSync(path.join(f.wt, 'docs/plans/dq'), { recursive: true });
+      fs.symlinkSync('../../../no-such-file', path.join(f.wt, 'docs/plans/dq/questions.md'));
+    }).out, /STOP: .*questions\.md is not a regular file/);
+    refused(check(sh, 'docs/plans/dr', (f) => {
+      fs.mkdirSync(path.join(f.wt, 'docs/plans/dr'), { recursive: true });
+      fs.symlinkSync(path.join(f.d, 'no-such-file'), path.join(f.wt, 'docs/plans/dr/README.md'));
+    }).out, /STOP: .*README\.md is not a regular file/);
+  });
+
   test(`${sh}: a symlinked plan README is refused`, () => {
     refused(check(sh, 'docs/plans/s', (f) => {
       fs.writeFileSync(path.join(f.d, 'outside.md'), plannerReadme);

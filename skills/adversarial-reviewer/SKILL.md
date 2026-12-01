@@ -14,7 +14,7 @@ You return findings and questions to whoever called you. You report and nothing 
 
 ## Inputs
 
-- **Target.** A diff or PR (read the diff, then every touched file in full), a plan doc, or an idea stated in prose.
+- **Target.** A diff or PR (read the diff, then every touched file in full, as **Reading touched files** says), a plan doc, or an idea stated in prose.
 - **Intent sources**, when they exist. Your caller passes their paths; without a caller, look in the plan folder the PR or doc links to:
   - the slice design doc;
   - user stories, `US-1, US-2, …` (in the PRD or the design doc);
@@ -32,10 +32,29 @@ You return findings and questions to whoever called you. You report and nothing 
   - If the body is `none`, project rules are switched off; use the rubric below alone.
   - If it fails (exit 2), stop and show the error.
 
+## Reading touched files
+
+For a PR or a committed diff, read a touched file from the commit under review, never from the checkout. A tracked symlink in a checkout can point anywhere on your machine, and a checkout can move to another branch while you read it.
+
+- When your caller hands you an index of copies (pr-review's `<files>`, `<run>/head/index`), read touched files from those copies only. Each line is a copy, a tab, and the path it came from; the copy is always `<run>/head/file-<n>`, so open no first field that isn't. pr-review's `<run>/intent/index` works the same way for plan files: open only a first field that is `<run>/intent/plan-<n>`. A touched path with no copy is a symlink, a submodule or a deleted file: review it from the diff.
+- Without an index, a path still comes from the PR and can hold shell syntax. Check its mode first, from the repository root and with the path in single quotes: `GIT_LITERAL_PATHSPECS=1 git ls-tree --full-tree <head> -- '<path>'`. Read it with `git show '<head>:<path>'` only when the mode is `100644` or `100755`. Never run either for a path that holds a single quote or a newline: review that file from the diff.
+- A symlink (`120000`) is reviewed as its link text, from the diff. A submodule (`160000`) is reviewed as the commit it points to. Never open either path on disk.
+- `<head>` is the commit under review: the `<head>` your caller passes, or for a standalone run, the PR's head commit or `git rev-parse HEAD` of the branch you were asked to review.
+
+This applies to every reviewer: pr-review's own audit, its sub-agent, each peer, and a standalone run.
+
+An uncommitted working-tree diff has no commit to read from. Review a deleted path from the diff. Open any other touched path only when this prints `ok`, run from the repository root under the same single-quote rule; it refuses a symlink at the path or in any directory above it, since an uncommitted change can turn a tracked directory into a link out of the checkout:
+
+```sh
+p='<path>'; while [ ! -L "$p" ]; do case "$p" in */*) p=${p%/*} ;; *) [ -f '<path>' ] && echo ok; break ;; esac; done
+```
+
+Review a refused path from the diff.
+
 ## Procedure
 
 1. Read every intent source in full before the target. Note each `US-n`, each `D-n`, and the out-of-scope list.
-2. Read the target in full. For a diff, the touched files too: diffs hide the context that decides whether a line is wrong.
+2. Read the target in full. For a diff, the touched files too, as **Reading touched files** says: diffs hide the context that decides whether a line is wrong.
 3. Apply every rule in **Rubric** and every project rule. Each finding cites `file:line`, or a section of the doc, as evidence.
 4. Run the **empirical gate** on every claim that something doesn't exist or can't work.
 5. Fill in the **Intent conformance** block: every `US-n` gets a status.

@@ -79,12 +79,14 @@ A peer `PEERS.md` does not cover, or a covered peer the user wants with a differ
 | `<output-file>` | `<run>/<peer>.md`, in the review's private run directory under `/tmp` |
 | `<rubric>` | the run directory's copy of the adversarial-reviewer rubric |
 | `<intent>` | the intent-source paths plus `<run>/rules.md`, comma-separated |
+| `<files>` | `<run>/head/index`: one line per touched regular file, its copy at `<head>`, a tab, and its path |
+| `<snapshot>` | `<run>/<peer>-head`, a directory for a detached checkout of `<head>`, if the line makes one; its liveness check removes it |
 
 Rules for a launch line:
 
-- Write every placeholder inside double quotes, `"<worktree>"`, `"<base>"`, `"<output-file>"`, or inside the peer's double-quoted prompt (`<rubric>`, `<intent>`), so each expands once, as data. `pr-review` refuses a line with a placeholder anywhere else.
-- `cd "<worktree>"` first, then the CLI's read-only review of `<base>...HEAD`, redirected with `> "<output-file>" 2>&1`, then `; printf '\ndevkit-exit: %s\n' "$?" >> "<output-file>"`, so the sentinel lands on its own line.
-- Hand the peer `<rubric>` and `<intent>` the way that CLI accepts them, usually in its prompt.
+- Write every placeholder inside double quotes, `"<worktree>"`, `"<base>"`, `"<output-file>"`, or inside the peer's double-quoted prompt (`<rubric>`, `<intent>`, `<files>`), so each expands once, as data. `pr-review` refuses a line with a placeholder anywhere else.
+- `cd "<worktree>"` first, then the CLI's read-only review of `<base>...<head>`, redirected with `> "<output-file>" 2>&1`, then `; printf '\ndevkit-exit: %s\n' "$?" >> "<output-file>"`, so the sentinel lands on its own line.
+- Hand the peer `<rubric>`, `<intent>` and `<files>` the way that CLI accepts them, usually in its prompt. Tell it to read touched files from the copies in `<files>`: a touched path comes from the PR, so the peer must never open one on disk or put one in a command.
 - Ask for evidence the liveness check can read: a first line `Reviewed HEAD: ` followed by the output of `git rev-parse HEAD`, and a last line `Verdict: PASS` or `Verdict: FAIL`, optionally with a ` — <basis>` tail.
 
 Rules for a liveness check:
@@ -100,7 +102,7 @@ Example block for a peer `PEERS.md` does not cover (the `acme-review` CLI is ill
 - Launch:
   ```bash
   cd "<worktree>" && acme-review --model acme-large --read-only \
-    --prompt "Review this branch against <base> (git diff <base>...HEAD). Apply the rubric in <rubric>; intent sources: <intent>. Begin with a line 'Reviewed HEAD: ' then the output of git rev-parse HEAD. End with a line 'Verdict: PASS' or 'Verdict: FAIL'." \
+    --prompt "Review this branch against <base> (git diff <base>...<head>). Apply the rubric in <rubric>; intent sources: <intent>; read touched files from the copies listed in <files>. Begin with a line 'Reviewed HEAD: ' then the output of git rev-parse HEAD. End with a line 'Verdict: PASS' or 'Verdict: FAIL'." \
     > "<output-file>" 2>&1; printf '\ndevkit-exit: %s\n' "$?" >> "<output-file>"
   ```
 - Live when: `PEERS.md`'s `## agy` check prints nothing for `"<output-file>"`. It checks the same three lines.

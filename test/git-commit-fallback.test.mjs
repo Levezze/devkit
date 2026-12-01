@@ -33,14 +33,14 @@ function repo(branch = 'feat/x') {
   return { d, r };
 }
 
-function commit(sh, r, d, files, message = 'fix: change a\n', cwd = r) {
+function commit(sh, r, d, files, message = 'fix: change a\n', cwd = r, extraEnv = {}) {
   const list = path.join(d, 'list');
   const msg = path.join(d, 'msg');
   fs.writeFileSync(list, files.map(f => `${f}\n`).join(''));
   fs.writeFileSync(msg, message);
   const script = path.join(d, 'commit.sh');
   fs.writeFileSync(script, block.replaceAll('<list>', list).replaceAll('<msg>', msg));
-  const res = spawnSync(sh, [script], { cwd, env, encoding: 'utf8' });
+  const res = spawnSync(sh, [script], { cwd, env: { ...env, ...extraEnv }, encoding: 'utf8' });
   return `${res.stdout}${res.stderr}`;
 }
 
@@ -322,6 +322,63 @@ for (const sh of shells) {
     assert.equal(git(r, 'diff', '--cached', '--name-only'), '');
   });
 
+  // The newline scan fails closed: when the listing, the scan or the staged check can't run, it
+  // stops before staging anything instead of reading an empty answer as "no newlines".
+  const stub = (d, name, fails) => {
+    const bin = path.join(d, 'bin');
+    fs.mkdirSync(bin, { recursive: true });
+    const real = spawnSync('sh', ['-c', `command -v ${name}`], { encoding: 'utf8' }).stdout.trim();
+    fs.writeFileSync(path.join(bin, name), `#!/bin/sh\nfor a in "$@"; do [ "$a" = ${fails} ] && exit 1; done\nexec ${real} "$@"\n`, { mode: 0o755 });
+    return { PATH: `${bin}:${process.env.PATH}` };
+  };
+
+  test(`${sh}: a failed listing of the changed paths stops it before staging`, () => {
+    const { d, r } = repo();
+    const out = commit(sh, r, d, ['a'], undefined, r, stub(d, 'git', 'ls-files'));
+    assert.match(out, /^STOP: /m, out);
+    assert.equal(commits(r), 1);
+    assert.equal(git(r, 'diff', '--cached', '--name-only'), '');
+  });
+
+  test(`${sh}: a failed newline scan stops it before staging`, () => {
+    const { d, r } = repo();
+    const out = commit(sh, r, d, ['a'], undefined, r, stub(d, 'tr', '-cd'));
+    assert.match(out, /^STOP: /m, out);
+    assert.equal(commits(r), 1);
+    assert.equal(git(r, 'diff', '--cached', '--name-only'), '');
+  });
+
+  test(`${sh}: an unreadable index stops it before staging`, () => {
+    const { d, r } = repo();
+    const out = commit(sh, r, d, ['a'], undefined, r, stub(d, 'git', '--cached'));
+    assert.match(out, /^STOP: /m, out);
+    assert.equal(commits(r), 1);
+  });
+
+  // The changed-path listing names files unrelated to the commit, so its scratch files live in an
+  // owner-only directory, gone afterwards, whether the block commits or stops. A stub wc, called
+  // mid-scan while they exist, records any that another user could read.
+  for (const files of [['a'], ['missing-file']]) {
+    test(`${sh}: scratch files stay private and are removed (${files[0]})`, () => {
+      const { d, r } = repo();
+      const tmp = path.join(d, 'tmp'); fs.mkdirSync(tmp);
+      const bin = path.join(path.dirname(d), `${path.basename(d)}-bin`); fs.mkdirSync(bin); dirs.push(bin);
+      const rec = path.join(bin, 'rec');
+      const realWc = spawnSync('sh', ['-c', 'command -v wc'], { encoding: 'utf8' }).stdout.trim();
+      fs.writeFileSync(path.join(bin, 'wc'), `#!/bin/sh\n{ find "${tmp}" -perm -004 ! -type d; find "${tmp}" -mindepth 1 -type d -perm -004; ls "${d}" | grep '^list\\.'; } >> "${rec}" 2>&1\nexec ${realWc} "$@"\n`, { mode: 0o755 });
+      const list = path.join(d, 'list'); const msg = path.join(d, 'msg');
+      fs.writeFileSync(list, files.map(f => `${f}\n`).join('')); fs.writeFileSync(msg, 'fix: change a\n');
+      const script = path.join(d, 'commit.sh');
+      fs.writeFileSync(script, `umask 022\n${block.replaceAll('<list>', list).replaceAll('<msg>', msg)}`);
+      const res = spawnSync(sh, [script], { cwd: r, env: { ...env, TMPDIR: tmp, PATH: `${bin}:${process.env.PATH}` }, encoding: 'utf8' });
+      const out = `${res.stdout}${res.stderr}`;
+      assert.ok(fs.existsSync(rec), `the scan never ran: ${out}`);
+      assert.equal(fs.readFileSync(rec, 'utf8'), '', 'a scratch file was readable by others or sat beside the list');
+      assert.deepEqual(fs.readdirSync(tmp), [], 'the scratch directory was left behind');
+      assert.deepEqual(fs.readdirSync(d).filter(n => n.startsWith('list.')), []);
+    });
+  }
+
   test(`${sh}: hostile branch and file names are committed, never run`, () => {
     const { d, r } = repo(HOSTILE);
     fs.writeFileSync(path.join(r, HOSTILE_FILE), 'x\n');
@@ -332,3 +389,8 @@ for (const sh of shells) {
     assert.ok(!fs.existsSync(path.join(r, 'PWNED')) && !fs.existsSync(path.join(d, 'PWNED')));
   });
 }
+
+test('the newline scan counts bytes in the C locale', () => {
+  assert.match(block, /LC_ALL=C tr -cd '\\n'/);
+  assert.match(block, /LC_ALL=C wc -c/);
+});
