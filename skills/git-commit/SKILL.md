@@ -88,6 +88,6 @@ else
 fi
 ```
 
-A `STOP` on a branch, or on an unknown default branch → ask the user, as **Branch protection** says. A `STOP` on an operation in progress, staged files or a newline in a path → ask the user about them. Listed paths that are not changed files → fix the list from the listing and run the block again. An empty message → write it and run the block again. A failed add or commit → read git's error above it (an ignored path or a hook, usually), fix the cause and run the block again. `nothing to commit` → report it and make no empty commit.
+A `STOP` on a branch, or on an unknown default branch → ask the user, as **Branch protection** says. A `STOP` on an operation in progress, staged files or a newline in a path → ask the user about them. Listed paths that are not changed files → fix the list from the listing and run the block again. An empty message → write it and run the block again. A failed add or commit → read git's error above it (a hook, or a file git can't read, usually), fix the cause and run the block again. `nothing to commit` → report it and make no empty commit.
 
 Additional details: $ARGUMENTS

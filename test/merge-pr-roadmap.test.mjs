@@ -50,6 +50,11 @@ for (const sh of shells) {
     assert.match(roadmap(sh, readme, 'S2'), /^roadmap: S2 has no row$/m);
   });
 
+  test(`${sh}: an escaped pipe in a cell doesn't shift the Status column`, () => {
+    const readme = ROADMAP('| S1 | Now | US-1 \\| US-2 | — | done | — | — |\n');
+    assert.match(roadmap(sh, readme, 'S1'), /^roadmap: S1 done$/m);
+  });
+
   test(`${sh}: a slice ID that isn't S<n> stops, and is never run`, () => {
     for (const slice of ['S1$(touch PWNED)', 'S1 ', '', '../S1']) {
       assert.match(roadmap(sh, ROADMAP('| S1 | Now | US-1 | — | done | — | — |\n'), slice), /^STOP: not a slice ID/m, slice);

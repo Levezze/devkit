@@ -201,6 +201,19 @@ for (const sh of shells) {
     assert.equal(git(r, 'diff', '--cached', '--name-only'), '', 'the failed add left files staged');
   });
 
+  // A listed path that passes the list check but that git can't read: the add itself fails, and the
+  // cleanup leaves nothing staged.
+  test(`${sh}: a changed file git can't read fails the add, and leaves nothing staged`, () => {
+    const { d, r } = repo();
+    fs.chmodSync(path.join(r, 'a'), 0o000);
+    try {
+      const out = commit(sh, r, d, ['a', 'other']);
+      assert.match(out, /^STOP: git add or git commit failed/m, out);
+      assert.equal(commits(r), 1, out);
+      assert.equal(git(r, 'diff', '--cached', '--name-only'), '', 'the failed add left files staged');
+    } finally { fs.chmodSync(path.join(r, 'a'), 0o644); }
+  });
+
   test(`${sh}: a pending merge stops it before staging, and keeps MERGE_HEAD`, () => {
     const { d, r } = repo();
     git(r, 'checkout', '-q', 'main');
