@@ -372,6 +372,11 @@ test('an unclosed comment is not a marker, and is not appended after', () => {
   const text = 'a\n<!-- devkit:begin workflow\nb\n';
   assert.deepEqual(removeSection(text, 'workflow'), { text, removed: false });
   assert.throws(() => upsertSection(text, 'workflow', BODY, URL), /unclosed HTML comment/);
+  // A section an older devkit appended there sits partly inside the comment: it is refused,
+  // never removed or rewritten.
+  const appended = `${text}${upsertSection('', 'workflow', BODY, URL)}`;
+  assert.throws(() => removeSection(appended, 'workflow'), /no "devkit:begin workflow"/);
+  assert.throws(() => upsertSection(appended, 'workflow', BODY, URL), /no "devkit:begin workflow"/);
 });
 
 for (const fence of ['```', '~~~', '````']) {
