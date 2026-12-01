@@ -24,7 +24,7 @@ function reviewPolicy(f, sh = shells[0]) {
   assert.doesNotMatch(out, /STOP/, out);
   const policy = fs.readFileSync(path.join(run, 'pr/POLICY'), 'utf8').trim();
   assert.match(policy, /^[0-9a-f]{40,64}$/, policy);
-  return policy;
+  return { policy, run };
 }
 
 // A PR #7 fixture, its review policy taken before the test changes anything. `before` runs first,
@@ -33,13 +33,14 @@ function fixture(before = () => {}) {
   const f = prFixture(isolated.env);
   fixtures.push(f);
   before(f);
-  f.policy = reviewPolicy(f);
+  Object.assign(f, reviewPolicy(f));
   return f;
 }
 
-// The review file merge-pr reads. Each part can be overridden to model a stale or malformed review.
+// The review file merge-pr reads, in the review's run directory as pr-review writes it. Each part
+// can be overridden to model a stale or malformed review.
 function writeFinal(f, { verdict = 'Verdict: PASS', url = 'https://example.invalid/acme/web/pull/7', head = f.head, base = `Base: main @ ${f.mb}`, policy = `Policy: ${f.policy}`, questions = '## Questions for the human\n- none\n' } = {}) {
-  const finalMd = path.join(f.d, 'final.md');
+  const finalMd = path.join(f.run, 'final.md');
   fs.writeFileSync(finalMd, `PR #7 — Review\n\n${verdict}\n\nPR: ${url}\n\nReviewed head: ${head}\n\n${base}\n\n${policy}\n\nRe-review: REDUNDANT — x\n\nCritical (must fix before merge):\n\n${questions}\nNotes:\n- codex: 0 findings folded\n`);
   return finalMd;
 }
@@ -127,6 +128,53 @@ for (const sh of shells) {
   test(`${sh}: a PR body reformatting the same tier keeps the review`, () => {
     const f = fixture();
     setGh(f, { body: 'Fixes the thing, reworded.\n\n  - **Tier:** Standard.\n' });
+    accepted(gate(f, sh), f);
+  });
+
+  // The body's Slice: and Design: lines pick the active slice, whose design doc sets a tier, so
+  // pointing them at another slice after the review voids it; reformatting them doesn't.
+  const sliced = (design) => `Slice: docs/plans/auto/slices/S1/slice.md\nDesign: ${design}\nTier: standard\n`;
+  test(`${sh}: a PR body pointing its Design line at another slice after the review is a hard stop`, () => {
+    const f = fixture((f) => setGh(f, { body: sliced('docs/plans/auto/slices/S1/design.md') }));
+    setGh(f, { body: sliced('docs/plans/auto/slice.md') });
+    refused(gate(f, sh), /STOP: the base's review policy changed after the review/);
+  });
+
+  test(`${sh}: a PR body pointing its Slice line at another slice after the review is a hard stop`, () => {
+    const f = fixture((f) => setGh(f, { body: sliced('docs/plans/auto/slices/S1/design.md') }));
+    setGh(f, { body: sliced('docs/plans/auto/slices/S1/design.md').replace('S1/slice.md', 'S2-other/slice.md') });
+    refused(gate(f, sh), /STOP: the base's review policy changed after the review/);
+  });
+
+  test(`${sh}: a PR body reformatting its Slice and Design lines keeps the review`, () => {
+    const f = fixture((f) => setGh(f, { body: sliced('docs/plans/auto/slices/S1/design.md') }));
+    setGh(f, { body: 'Reworded.\r\n\r\n- **Slice:** docs/plans/auto/slices/S1/slice.md\r\n- **design:**  docs/plans/auto/slices/S1/design.md  \r\nTier: standard\r\n' });
+    accepted(gate(f, sh), f);
+  });
+
+  // The local layers (workflow.local.md) are resolved where the review ran, so merging from
+  // another checkout of the repository reads the same local policy.
+  const localRules = (dir) => {
+    fs.mkdirSync(path.join(dir, '.devkit'), { recursive: true });
+    fs.writeFileSync(path.join(dir, '.devkit/workflow.local.md'), '## review-rules\nPaths under src/billing/ are always deep.\n');
+  };
+  test(`${sh}: the gate reads the local policy from the checkout the review ran in`, () => {
+    const f = fixture((f) => localRules(f.wt));
+    accepted(gate(f, sh), f);
+    assert.ok(!pwned(f));
+  });
+
+  test(`${sh}: with the reviewed checkout gone, a different local policy names both checkouts`, () => {
+    const f = fixture((f) => localRules(f.wt));
+    fs.writeFileSync(path.join(f.run, 'pr/WT'), `${path.join(f.d, 'gone')}\n`);
+    const out = gate(f, sh);
+    refused(out, /STOP: the review resolved its local policy in .*gone/);
+    assert.ok(out.includes(f.g), out);
+  });
+
+  test(`${sh}: with the reviewed checkout gone, the same local policy keeps the review`, () => {
+    const f = fixture();
+    fs.writeFileSync(path.join(f.run, 'pr/WT'), `${path.join(f.d, 'gone')}\n`);
     accepted(gate(f, sh), f);
   });
 

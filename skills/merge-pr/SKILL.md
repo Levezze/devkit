@@ -55,7 +55,7 @@ Before doing anything, sniff the repo to know which commands map to which gates.
    - its `PR:` line is this PR's URL;
    - its `Reviewed head:` is the PR head, fetched from the PR's own repository through the remote whose URL names it (any transport), else the URL `gh` reports;
    - the PR targets the same branch from the same merge base as its `Base:` line (the base branch gaining commits doesn't count);
-   - its `Policy:` is the base's review policy now: `review-rules` and `docs` resolved at the PR's current base commit and the values of the PR body's `Tier:` lines, hashed as `pr-review` step 0 does. A base commit that changes a review rule, the docs location or the tier requirement voids the review; any other base commit doesn't.
+   - its `Policy:` is the base's review policy now: `review-rules` and `docs` resolved at the PR's current base commit, the values of the PR body's `Tier:` lines and its `Slice:` and `Design:` lines, hashed as `pr-review` step 0 does. A base commit that changes a review rule, the docs location or the tier requirement voids the review, as does a body edit that changes a tier or points at another slice; any other base commit or edit doesn't. The local layers (`workflow.local.md`) are resolved in the checkout the review ran in, which its run directory records; when that is no longer a checkout of this repository, they are resolved here, and a differing result names both checkouts: merge from one with the reviewed local file, or review again.
    ```bash
    N=<N>; F="<final.md>"; T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; G=$(git rev-parse --show-toplevel); STOPPED=
    stop() { echo "STOP: $*"; STOPPED=1; }
@@ -81,10 +81,15 @@ Before doing anything, sniff the repo to know which commands map to which gates.
    POLICY=$(field 'Policy'); CFG=~/.config/devkit/bin/devkit-config
    [ -n "$POLICY" ] || stop "the review has no Policy line"
    gh pr view "$N" --json body -q .body > "$T/body" || stop "cannot read the PR body"
-   (cd "$G" && "$CFG" review-rules --project-ref "$BASE_OID" > "$T/policy-rules" && "$CFG" docs --project-ref "$BASE_OID" > "$T/policy-docs") || stop "cannot resolve the base's review policy"
+   RWT=$(cat "$(dirname "$F")/pr/WT" 2>/dev/null); CO=$G; common() { git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null; }
+   [ -n "$RWT" ] && [ -d "$RWT" ] && [ "$(common "$RWT")" = "$(common "$G")" ] && CO=$RWT
+   (cd "$CO" && "$CFG" review-rules --project-ref "$BASE_OID" > "$T/policy-rules" && "$CFG" docs --project-ref "$BASE_OID" > "$T/policy-docs") || stop "cannot resolve the base's review policy"
    tr -d '\r' < "$T/body" | tr 'A-Z' 'a-z' | grep -E '^[[:space:]>*_#+-]*([0-9]+[.)][[:space:]]*)?[*_]*tier[*_]*:' | sed -E 's/^[[:space:]>*_#+-]*([0-9]+[.)][[:space:]]*)?[*_]*tier[*_]*:[[:space:]*_]*//; s/[[:space:]*_.]*$//' > "$T/tiers"
-   NOW=$({ sed 1d "$T/policy-rules"; echo '-- docs'; sed 1d "$T/policy-docs"; echo '-- tier'; cat "$T/tiers"; } | git -C "$G" hash-object --stdin)
-   [ "$POLICY" = "$NOW" ] || stop "the base's review policy changed after the review"
+   for k in slice design; do tr -d '\r' < "$T/body" | grep -i -E "^[[:space:]>*_#+-]*([0-9]+[.)][[:space:]]*)?[*_]*${k}[*_]*:" | sed -E "s/^[^:]*:[[:space:]*_]*/${k}: /; s/[[:space:]]*\$//"; done > "$T/selectors"
+   NOW=$({ sed 1d "$T/policy-rules"; echo '-- docs'; sed 1d "$T/policy-docs"; echo '-- tier'; cat "$T/tiers"; echo '-- slice'; cat "$T/selectors"; } | git -C "$G" hash-object --stdin)
+   if [ "$POLICY" = "$NOW" ]; then :
+   elif [ -n "$RWT" ] && [ "$CO" != "$RWT" ]; then stop "the review resolved its local policy in $RWT, which is no longer a checkout of this repository, and the policy resolved in $G differs: run the merge from a checkout with the reviewed workflow.local.md, or a fresh /pr-review"
+   else stop "the base's review policy changed after the review"; fi
    HOST=${REPO#*://}; HOST=${HOST%%/*}; OWNER=${REPO%/*}; OWNER=${OWNER##*/}; NAME=${REPO##*/}
    Q=$(gh api --hostname "$HOST" graphql -F n="$N" -f o="$OWNER" -f r="$NAME" -f query='query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){isMergeQueueEnabled}}}' -q .data.repository.pullRequest.isMergeQueueEnabled)
    [ "$Q" = false ] || stop "the base branch uses a merge queue, or gh can't say whether it does: a queued merge lands later, so the policy can't be rechecked at merge time"
@@ -100,7 +105,7 @@ Before doing anything, sniff the repo to know which commands map to which gates.
 
 5. **Confirm with the user**: "Merge PR #N to main?" Wait for explicit yes. Don't proceed on assumption. If the invocation message itself contains broad authorization ("yes to all", "go", "merge it"), honor it for steps that don't involve destructive prod actions; still STOP at any step that requires `--production` or destructive-migration prompts (see Mode B).
 
-6. **Merge.** Merge in the same call as a fresh run of step 3's gate, right now, after the build and the confirmation: either can take long, and in that time the base can add a review rule or the PR body can raise its tier, which `--match-head-commit` doesn't see. Run step 3's gate block again, filled in the same way, with this line appended, as **one** shell call. The recheck is best-effort: it narrows the window to the seconds between the gate's reads and the merge, but it can't bind the policy to the merge itself. A rule the base gains, or a tier the PR body raises, inside that window still merges. Only a server-side rule can close it, which is what branch protection and rulesets are for.
+6. **Merge.** Merge in the same call as a fresh run of step 3's gate, right now, after the build and the confirmation: either can take long, and in that time the base can add a review rule or the PR body can raise its tier, which `--match-head-commit` doesn't see. Run step 3's gate block again, filled in the same way, with this line appended, as **one** shell call. The recheck is best-effort: it narrows the window to the seconds between the gate's reads and the merge, but it can't bind the policy to the merge itself. A rule the base gains, or a tier the PR body raises, inside that window still merges. Only GitHub can close it. On the base branch, set *Require status checks to pass before merging* (the same name in branch protection and in a ruleset) with *Require branches to be up to date before merging*, and let no one bypass it: *Do not allow bypassing the above settings* in branch protection, no bypass permissions in a ruleset. Name as required a check that recomputes this policy and compares it with the review's, running on `pull_request` with the `edited` type as well as the defaults so that a body edit reruns it. devkit ships no such check. The up-to-date rule makes a base commit that adds a rule force a new head, which no review covers yet.
 
    ```bash
    [ -z "$STOPPED" ] && [ -n "$HEAD_OID" ] && gh pr merge "$N" --squash --match-head-commit "$HEAD_OID"
