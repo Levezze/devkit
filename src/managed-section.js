@@ -54,6 +54,8 @@ const QUOTE = /^ {0,3}> ?/;
 const HTML_COMMENT = /^ {0,3}<!--/;
 const BLANK = /^[ \t]*$/;
 const LEAD = /^[ \t]*/;
+// Stands for an HTML comment block left open in a quote, where a fence's characters would go.
+const COMMENT = '<!--';
 const TRAIL = /[ \t]*$/y;
 const BOM = '﻿';
 
@@ -187,11 +189,13 @@ function textOf(line) {
   let depth = 0;
   let col = 0;
   let item = null;
-  const done = (text, fence = null) => ({ text, depth, item, fence: depth > 0 ? fence : null });
+  const done = (text, fence = null, comment = false) => ({ text, depth, item, fence: depth > 0 ? fence : null, comment });
   for (;;) {
     const fence = fenceAt(s);
     if (fence) return done(false, fence.chars);
-    if (BLANK.test(s) || HEADING.test(s) || breakAt() || HTML_COMMENT.test(s)) return done(false);
+    // A comment block runs to the first line holding `-->`, which may be this one.
+    if (HTML_COMMENT.test(s)) return done(false, s.includes('-->') ? null : COMMENT, !s.includes('-->'));
+    if (BLANK.test(s) || HEADING.test(s) || breakAt()) return done(false);
     const quote = s[0] === '>';
     let width;
     if (quote) {
@@ -237,6 +241,7 @@ function scan(text) {
   let quoteAt = 0;
   let quoteDepth = 0;
   let quoteItem = null;
+  let comment = null;
   let paragraph = null;
   let emptyItem = false;
   const items = [];
@@ -270,6 +275,15 @@ function scan(text) {
       paragraph = null;
       continue;
     }
+    // An HTML comment block (CommonMark type 2) holds every line as text through the first one
+    // holding `-->`. Opened in a list item, it ends with the item, like a fence there.
+    if (comment) {
+      if (comment.indent > 0 && !blank && indent < comment.indent) comment = null;
+      else {
+        if (line.includes('-->')) comment = null;
+        continue;
+      }
+    }
     if (blank) {
       paragraph = null;
       quoted = null;
@@ -285,6 +299,10 @@ function scan(text) {
         // A fence opened in a list item inside the quote ends with the item: on a line with text
         // left of the item's content column. That line is then read like any other.
         if (quoteItem === null || BLANK.test(body) || indentOf(body) >= quoteItem) {
+          if (quoted === COMMENT) {
+            if (body.includes('-->')) quoted = null;
+            continue;
+          }
           const close = FENCE_CLOSE.exec(body);
           if (close && indentOf(close[1]) <= 3 && close[2][0] === quoted[0] && close[2].length >= quoted.length) quoted = null;
           continue;
@@ -334,10 +352,11 @@ function scan(text) {
       quoteItem = held.item;
     }
     quoted = held?.fence ?? null;
+    if (held?.comment && held.depth === 0) comment = { indent: starts ? items[items.length - 1] : base };
     if (!held?.text) paragraph = null;
     else paragraph = held.depth > 0 ? 'quote' : starts || items.length ? 'item' : 'top';
   }
-  return { markers: found, openFence: fence && fence.indent === 0 ? fence.chars : null };
+  return { markers: found, openFence: fence && fence.indent === 0 ? fence.chars : null, openComment: comment !== null && comment.indent === 0 };
 }
 
 // Every section in the text, by id. Throws MarkerError unless each id has one begin followed by
@@ -417,9 +436,13 @@ export function upsertSection(text, id, body, url) {
   const fresh = block(id, body, url, eol);
   let out;
   if (!span) {
-    const fence = scan(text).openFence;
+    const { openFence: fence, openComment } = scan(text);
     if (fence) {
       throw new MarkerError(`the file ends inside an unclosed ${fence} code fence, so an appended section would read as code. Close the fence, then re-run.`);
+    }
+    // The comment would run on to the begin marker's own `-->`, so that marker would be text.
+    if (openComment) {
+      throw new MarkerError('the file ends inside an unclosed HTML comment (`<!--` with no `-->`), so an appended section would read as part of it. Close the comment, then re-run.');
     }
     out = `${text}${separatorFor(text, eol)}${fresh}${eol}`;
   } else {

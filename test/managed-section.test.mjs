@@ -366,12 +366,12 @@ test('a marker line with trailing text is not a marker, and its text is never de
   assert.equal(removeSection(after, 'workflow').text, lone);
 });
 
-test('an unclosed comment is not a marker', () => {
+test('an unclosed comment is not a marker, and is not appended after', () => {
+  // The comment runs to the first `-->`, which would be the appended begin marker's own, so
+  // that marker would be comment text and the section could never be found again.
   const text = 'a\n<!-- devkit:begin workflow\nb\n';
-  const after = upsertSection(text, 'workflow', BODY, URL);
-  assert.ok(after.startsWith(text));
-  assert.equal(after.match(/<!-- devkit:begin workflow/g).length, 2);
-  assert.equal(removeSection(after, 'workflow').text, text);
+  assert.deepEqual(removeSection(text, 'workflow'), { text, removed: false });
+  assert.throws(() => upsertSection(text, 'workflow', BODY, URL), /unclosed HTML comment/);
 });
 
 for (const fence of ['```', '~~~', '````']) {
@@ -1071,6 +1071,17 @@ test('a long run of carriage returns scans in linear time', () => {
   removeSection(once, 'workflow');
   const ms = Number(process.hrtime.bigint() - t0) / 1e6;
   assert.ok(ms < 300, `took ${ms} ms`);
+});
+
+test('an HTML comment block holds its lines as text until the line holding -->', () => {
+  for (const [name, lead] of [
+    ['a comment holding a bullet', '<!--\n- note\n-->\n'],
+    ['after a paragraph', 'Text\n<!--\n- note\n-->\n'],
+    ['closed after text', '<!-- start\n- note -->\n'],
+  ]) keepsExample(`${lead}  ~~~\n${EXAMPLE}  ~~~\n`, name);
+  // A fence line inside the comment opens nothing, so the markers after it are real.
+  const doc = `<!--\n~~~\n-->\n${EXAMPLE}`;
+  assert.equal(removeSection(doc, 'workflow').removed, true);
 });
 
 test('a line of many quote and list markers scans in linear time', () => {
