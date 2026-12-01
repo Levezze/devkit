@@ -191,8 +191,8 @@ for (const sh of shells) {
   // Without a Slice: or Design: path, step 1 finds the plan through the closing issue or the body's
   // Questions file: line, so those are hashed too: pointing them elsewhere voids the review. An
   // issue is named by its URL, since a number alone is the same in every repository.
-  const APP = 'https://github.com/acme/app/issues/';
-  const PLANS = 'https://github.com/acme/plans/issues/';
+  const APP = 'https://example.invalid/acme/app/issues/';
+  const PLANS = 'https://example.invalid/acme/plans/issues/';
   test(`${sh}: a PR body that closes another issue after the review is a hard stop`, () => {
     const f = fixture((f) => setIssues(f, { [`${APP}5`]: 'Plan: docs/plans/auto' }));
     setIssues(f, { [`${APP}6`]: 'Plan: docs/plans/auto' });
@@ -221,7 +221,7 @@ for (const sh of shells) {
   test(`${sh}: a closing issue unreadable at merge time is a hard stop`, () => {
     const f = fixture((f) => setIssues(f, { [`${APP}5`]: 'five' }));
     fs.rmSync(path.join(f.d, `gh.issue.${`${APP}5`.replace(/[^A-Za-z0-9]/g, '_')}`));
-    refused(gate(f, sh), /STOP: cannot read issue https:\/\/github\.com\/acme\/app\/issues\/5/);
+    refused(gate(f, sh), /STOP: cannot read issue https:\/\/example\.invalid\/acme\/app\/issues\/5/);
   });
 
   test(`${sh}: a PR body pointing its Questions file line at another plan after the review is a hard stop`, () => {

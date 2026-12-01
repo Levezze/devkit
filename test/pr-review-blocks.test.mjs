@@ -93,13 +93,13 @@ for (const sh of shells) {
     const f = fixture();
     assert.doesNotMatch(setup(f, sh, f.wt), /STOP/);
     setGh(f, { body: 'Fixes the thing.\n\n- **Tier:** Standard.\n> tier: deep\n+ Tier: light\n1. Tier: deep\n2) **Tier:** standard\n**Slice:** docs/plans/A/slices/S1/slice.md\r\n- design: docs/plans/A/slices/S1/Design.md \n**Design:** _x\nDesign:_y\n_Design:_z\nQuestions file: docs/plans/A/questions.md\nPart of #9\n- part of the change is a refactor\n' });
-    setIssues(f, { 'https://github.com/acme/plans/issues/5': 'five', 'https://github.com/acme/app/issues/5': 'five', '#9': 'nine' }, ['https://github.com/acme/plans/issues/5', 'https://github.com/acme/app/issues/5']);
+    setIssues(f, { 'https://example.invalid/acme/plans/issues/5': 'five', 'https://example.invalid/acme/app/issues/5': 'five', '#9': 'nine' }, ['https://example.invalid/acme/plans/issues/5', 'https://example.invalid/acme/app/issues/5']);
     const digest = (body) => spawnSync('git', ['hash-object', '--no-filters', '--stdin'], { input: `${body}\n`, env: { ...process.env, GIT_DIR: '/dev/null' }, encoding: 'utf8' }).stdout.trim();
     const capture = fill(stepBlock(review, '0. **Set up.**', '1. **Intent sources.**', 1), f);
     const out = runScript(f, sh, 'capture.sh', capture, f.d);
     assert.doesNotMatch(out, /STOP/, out);
     assert.equal(saved(f, 'tiers'), 'standard\ndeep\nlight\ndeep\nstandard\n');
-    assert.equal(saved(f, 'selectors'), `slice: docs/plans/A/slices/S1/slice.md\ndesign: docs/plans/A/slices/S1/Design.md\ndesign: _x\ndesign: _y\ndesign: z\nquestions file: docs/plans/A/questions.md\npart of: #9\nissue: https://github.com/acme/app/issues/5\nissue: https://github.com/acme/plans/issues/5\nissue body: https://github.com/acme/app/issues/5 ${digest('five')}\nissue body: https://github.com/acme/plans/issues/5 ${digest('five')}\nissue body: #9 ${digest('nine')}\n`, 'keys normalised, values kept as written, issues by URL and sorted, each issue body digested');
+    assert.equal(saved(f, 'selectors'), `slice: docs/plans/A/slices/S1/slice.md\ndesign: docs/plans/A/slices/S1/Design.md\ndesign: _x\ndesign: _y\ndesign: z\nquestions file: docs/plans/A/questions.md\npart of: #9\nissue: https://example.invalid/acme/app/issues/5\nissue: https://example.invalid/acme/plans/issues/5\nissue body: https://example.invalid/acme/app/issues/5 ${digest('five')}\nissue body: https://example.invalid/acme/plans/issues/5 ${digest('five')}\nissue body: #9 ${digest('nine')}\n`, 'keys normalised, values kept as written, issues by URL and sorted, each issue body digested');
     const policy = saved(f, 'POLICY');
     assert.match(policy, /^[0-9a-f]{40,64}\n$/);
     runScript(f, sh, 'capture.sh', capture, f.wt);
