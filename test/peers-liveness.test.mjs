@@ -144,8 +144,8 @@ function world(sh, name, { linked = false } = {}) {
   if (linked) fs.symlinkSync(run, path.join(d, 'runlink'));
   const snapshot = path.join(linked ? path.join(d, 'runlink') : run, `${name}-head`);
   const values = { '<output-file>': path.join(run, `${name}.md`), '<rubric>': path.join(run, 'rubric.md'), '<intent>': `${run}/intent.md,${run}/rules.md`, '<snapshot>': snapshot, '<files>': path.join(run, 'head/index') };
-  const spawn = (block, env = {}) => spawnSync(sh, ['-c', filler()(block, run, values)], { env: { ...isolated.env, ...env, PATH: `${d}/bin:${isolated.env.PATH}` }, encoding: 'utf8' });
-  const exec = (block, env = {}) => { const r = spawn(block, env); return `${r.stdout}${r.stderr}`; };
+  const spawn = (block, env = {}, cwd = undefined) => spawnSync(sh, ['-c', filler()(block, run, values)], { cwd, env: { ...isolated.env, ...env, PATH: `${d}/bin:${isolated.env.PATH}` }, encoding: 'utf8' });
+  const exec = (block, env = {}, cwd = undefined) => { const r = spawn(block, env, cwd); return `${r.stdout}${r.stderr}`; };
   // The snapshot as the codex launch line leaves it, for liveness checks run on a hand-written transcript.
   // Like a launch, it drops the previous run's liveness record.
   const snap = () => {
@@ -302,6 +302,36 @@ for (const sh of shells) {
     return file;
   };
 
+  // Only a line that sets a filter attribute counts; a comment, a path that merely says "filter",
+  // or a line that unsets the attribute leaves codex free to run.
+  const nofilterDefs = () => [...peers.matchAll(/nofilter\(\) \{.*?; \}; \}/g)].map((m) => m[0]);
+  test(`${sh}: info/attributes refuses codex only for a line that sets a filter`, () => {
+    const defs = nofilterDefs();
+    assert.equal(defs.length, 2, 'the launch line and the check define nofilter');
+    assert.equal(new Set(defs).size, 1, 'both copies are the same');
+    const d = fs.mkdtempSync(path.join(tmp, 'attrs-'));
+    const ok = (text) => {
+      const f = path.join(d, 'attributes');
+      fs.writeFileSync(f, text);
+      return spawnSync(sh, ['-c', `${defs[0]}; nofilter "$1"`, sh, f]).status === 0;
+    };
+    for (const text of ['# a filter would run here\n', 'src/filters/** linguist-generated\n', '* -filter\n', '* !filter\n', '*.txt text eol=lf\n', '\n']) assert.ok(ok(text), text);
+    for (const text of ['* filter\n', '*.bin filter=lfs diff=lfs\n', '[attr]innocent filter=evil\n', '*.x -text Filter=evil\r\n', '# fine\n*.bin   filter=lfs\n']) assert.ok(!ok(text), text);
+    assert.ok(spawnSync(sh, ['-c', `${defs[0]}; nofilter "$1"`, sh, path.join(d, 'missing')]).status === 0, 'no file');
+    assert.ok(spawnSync(sh, ['-c', `${defs[0]}; nofilter "$1"`, sh, d]).status !== 0, 'a directory where the file should be');
+  });
+
+  test(`${sh}: info/attributes with no filter line leaves the codex launch alone`, () => {
+    const w = world(sh, 'codex');
+    const file = git(w.wt, 'rev-parse', '--path-format=absolute', '--git-path', 'info/attributes');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, '# no filter here\nsrc/filters/** linguist-generated\n* -filter\n');
+    const [launch, check] = peerBlocks('codex');
+    w.exec(launch);
+    assert.ok(fs.existsSync(path.join(w.d, 'args')), 'codex ran');
+    assert.equal(w.exec(check), '');
+  });
+
   test(`${sh}: a filter selected through info/attributes never runs while the codex snapshot is made`, () => {
     const w = world(sh, 'codex');
     infoAttributes(w);
@@ -349,6 +379,19 @@ for (const sh of shells) {
   });
 
   // The record judged one transcript; a resume must not read it for another.
+  // A resume can run the check from another directory; the digest must not depend on the
+  // object format of whatever repository that is.
+  test(`${sh}: a cached liveness record reads the same from a SHA-256 repository and from outside one`, () => {
+    const w = world(sh, 'codex');
+    const sha256 = path.join(w.d, 'sha256');
+    git(w.d, 'init', '-q', '--object-format=sha256', sha256);
+    liveTranscript(w);
+    const check = peerBlocks('codex')[1];
+    assert.equal(w.exec(check, {}, sha256), '');
+    removed(w);
+    assert.equal(w.exec(check, {}, w.d), '', 'an unchanged transcript reads live from outside the repository');
+  });
+
   test(`${sh}: a cached liveness record does not count for a transcript changed after it`, () => {
     for (const change of [(out) => fs.truncateSync(out, 10), (out) => fs.writeFileSync(out, 'workdir: /elsewhere\ncodex\nAnother review.\ndevkit-exit: 0\n')]) {
       const w = world(sh, 'codex');

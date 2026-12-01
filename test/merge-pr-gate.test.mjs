@@ -178,6 +178,46 @@ for (const sh of shells) {
     accepted(gate(f, sh), f);
   });
 
+  // Without a Slice: or Design: path, step 1 finds the plan through the closing issue or the body's
+  // Questions file: line, so those are hashed too: pointing them elsewhere voids the review.
+  test(`${sh}: a PR body that closes another issue after the review is a hard stop`, () => {
+    const f = fixture((f) => setGh(f, { closingIssuesReferences: '5' }));
+    setGh(f, { closingIssuesReferences: '6' });
+    refused(gate(f, sh), /STOP: the base's review policy changed after the review/);
+  });
+
+  test(`${sh}: the same closing issues in another order keep the review`, () => {
+    const f = fixture((f) => setGh(f, { closingIssuesReferences: '5\n12' }));
+    setGh(f, { closingIssuesReferences: '12\n5' });
+    accepted(gate(f, sh), f);
+  });
+
+  test(`${sh}: a PR body pointing its Questions file line at another plan after the review is a hard stop`, () => {
+    const f = fixture((f) => setGh(f, { body: 'Fixes it.\n\nQuestions file: docs/plans/x/questions.md\n' }));
+    setGh(f, { body: 'Fixes it.\n\nQuestions file: docs/plans/auto/questions.md\n' });
+    refused(gate(f, sh), /STOP: the base's review policy changed after the review/);
+  });
+
+  // An external plan is a marker, not a path: the closing issue still picks it.
+  test(`${sh}: an external slice whose closing issue changes after the review is a hard stop`, () => {
+    const f = fixture((f) => setGh(f, { body: 'Slice: external\nDesign: external\n', closingIssuesReferences: '5' }));
+    setGh(f, { closingIssuesReferences: '9' });
+    refused(gate(f, sh), /STOP: the base's review policy changed after the review/);
+  });
+
+  // A leading underscore is part of the path, not Markdown around the key.
+  test(`${sh}: a Design path that loses its leading underscore after the review is a hard stop`, () => {
+    const f = fixture((f) => setGh(f, { body: '**Design:** _docs/plans/s1/design.md\n' }));
+    setGh(f, { body: '**Design:** docs/plans/s1/design.md\n' });
+    refused(gate(f, sh), /STOP: the base's review policy changed after the review/);
+  });
+
+  test(`${sh}: the closing issues unreadable at merge time is a hard stop`, () => {
+    const f = fixture();
+    fs.rmSync(path.join(f.d, 'gh.closingIssuesReferences'));
+    refused(gate(f, sh), /STOP: cannot read the PR's closing issues/);
+  });
+
   // A merge queue merges later, against a base this gate never saw, so the policy can't be
   // rechecked at merge time: the gate stops instead.
   test(`${sh}: a base branch with a merge queue is a hard stop`, () => {

@@ -42,7 +42,7 @@ Every launch line ends by appending `devkit-exit: <status>` to its output file, 
 codex reviews a checkout, not a commit, so it gets its own: a detached worktree of `<head>` at `<snapshot>`. A branch switch in `<worktree>` while it works can't change what it reads.
 
 ```bash
-S="<snapshot>"; rm -f "<output-file>.live"; nofilter() { [ ! -e "$1" ] || { grep -q -i -e filter -- "$1"; [ $? = 1 ]; }; }
+S="<snapshot>"; rm -f "<output-file>.live"; nofilter() { [ ! -e "$1" ] || { [ -f "$1" ] && awk '{ sub(/\r$/, "") } /^[[:space:]]*(#|$)/ { next } { for (i = 2; i <= NF; i++) { t = tolower($i); if (t == "filter" || t ~ /^filter=/) bad = 1 } } END { exit bad }' "$1"; }; }
 { E=$(git -C "<worktree>" hash-object -t tree /dev/null) && A=$(git -C "<worktree>" rev-parse --path-format=absolute --git-path info/attributes) && \
   { nofilter "$A" || { echo "refused: info/attributes can select a filter"; false; }; } && \
   GIT_ATTR_NOSYSTEM=1 git -c core.hooksPath=/dev/null -c core.attributesFile=/dev/null --attr-source="$E" -C "<worktree>" worktree add -q --detach "$S" "<head>" && cd "$S" && codex -C "$S" \
@@ -50,7 +50,7 @@ S="<snapshot>"; rm -f "<output-file>.live"; nofilter() { [ ! -e "$1" ] || { grep
   review --base "<base>"; } > "<output-file>" 2>&1; printf '\ndevkit-exit: %s\n' "$?" >> "<output-file>"
 ```
 
-- **The snapshot is the review's checkout.** `cd` and `-C` both point at it: codex otherwise resolves `process.cwd()` to the ROOT repo, not the worktree you're logically in. Making it runs no hook: `core.hooksPath=/dev/null` stops a `post-checkout` hook, which a worktree-relative hooks path would take from the PR head itself. It runs no checkout filter either: a `smudge` or `process` filter is named by `.gitattributes`, which comes from the PR head, so `--attr-source` points attribute lookup at the empty tree and `core.attributesFile=/dev/null` drops the user's global file. `GIT_ATTR_NOSYSTEM=1` drops the system file. The one source left is `$GIT_DIR/info/attributes`, which every worktree of the repository shares and no flag turns off, so the launch line refuses to make the snapshot when that file mentions `filter` at all, even in a comment or a macro. No path then has a `filter` attribute, so every file is written as its raw blob. The liveness check reads the status the same way, and checks that file again first, since it can change while codex works. The worktree add is registered in the repository's git metadata; the liveness check below removes it through the snapshot's own git directory, on a dead run too and even when `<worktree>` is gone, and reports a failed removal on stderr only. A review stopped before its check leaves it behind, and `git worktree prune` clears it once `/tmp` is cleaned.
+- **The snapshot is the review's checkout.** `cd` and `-C` both point at it: codex otherwise resolves `process.cwd()` to the ROOT repo, not the worktree you're logically in. Making it runs no hook: `core.hooksPath=/dev/null` stops a `post-checkout` hook, which a worktree-relative hooks path would take from the PR head itself. It runs no checkout filter either: a `smudge` or `process` filter is named by `.gitattributes`, which comes from the PR head, so `--attr-source` points attribute lookup at the empty tree and `core.attributesFile=/dev/null` drops the user's global file. `GIT_ATTR_NOSYSTEM=1` drops the system file. The one source left is `$GIT_DIR/info/attributes`, which every worktree of the repository shares and no flag turns off, so the launch line refuses to make the snapshot when a line there sets a `filter` attribute, directly or in an `[attr]` macro. A comment, a pattern that only contains the word, and `-filter` or `!filter` don't count; a file git can't read as a regular file does. No path then has a `filter` attribute, so every file is written as its raw blob. The liveness check reads the status the same way, and checks that file again first, since it can change while codex works. The worktree add is registered in the repository's git metadata; the liveness check below removes it through the snapshot's own git directory, on a dead run too and even when `<worktree>` is gone, and reports a failed removal on stderr only. A review stopped before its check leaves it behind, and `git worktree prune` clears it once `/tmp` is cleaned.
 - **`-C/--cd` and `-m/--model` are GLOBAL flags — they go before `review`.** `codex review -C <dir>` is invalid. `review`'s own flags are only `--base`, `--commit`, `--uncommitted`, `--title`, `--enable`, `--disable`, `-c`.
 - **`--base` is mandatory; there is no auto-diff.** Pass `<base>`, the base commit's SHA: codex accepts a SHA there, and a local branch of the same name is routinely stale or absent.
 - **`--background` is not a flag.** Background it with `Bash(run_in_background: true)` and redirect.
@@ -63,11 +63,11 @@ S="<snapshot>"; rm -f "<output-file>.live"; nofilter() { [ ! -e "$1" ] || { grep
 3. its `workdir:` header line names `<snapshot>` (compare with `realpath`: macOS `/tmp` is `/private/tmp`);
 4. it has a line that is exactly `codex`, and the final message after the last such line, leading blank lines dropped, is not empty and doesn't start `Review was interrupted`.
 
-The check removes the snapshot, so it records its result in `<output-file>.live` first, and only runs the checks when no record exists. The record's first line is `transcript <digest>`, the transcript's `git hash-object`. A resumed review that runs the check again reads the record instead of judging a snapshot that is gone, but only while the transcript still has that digest: a transcript truncated or replaced since its check is a dead run. The launch line deletes the record, so a relaunch is judged afresh.
+The check removes the snapshot, so it records its result in `<output-file>.live` first, and only runs the checks when no record exists. The record's first line is `transcript <digest>`, the transcript's `git hash-object`, run with `GIT_DIR=/dev/null` so the digest is SHA-1 whatever repository the check runs in. A resumed review that runs the check again reads the record instead of judging a snapshot that is gone, but only while the transcript still has that digest: a transcript truncated or replaced since its check is a dead run. The launch line deletes the record, so a relaunch is judged afresh.
 
 ```bash
-f="<output-file>"; S="<snapshot>"; nofilter() { [ ! -e "$1" ] || { grep -q -i -e filter -- "$1"; [ $? = 1 ]; }; }
-D=$(git hash-object --no-filters --stdin < "$f" 2>/dev/null)
+f="<output-file>"; S="<snapshot>"; nofilter() { [ ! -e "$1" ] || { [ -f "$1" ] && awk '{ sub(/\r$/, "") } /^[[:space:]]*(#|$)/ { next } { for (i = 2; i <= NF; i++) { t = tolower($i); if (t == "filter" || t ~ /^filter=/) bad = 1 } } END { exit bad }' "$1"; }; }
+D=$(GIT_DIR=/dev/null git hash-object --no-filters --stdin < "$f" 2>/dev/null)
 if [ ! -f "$f.live" ]; then {
   printf 'transcript %s\n' "$D"
   [ "$(tail -n 1 "$f")" = "devkit-exit: 0" ] || echo "dead: $(tail -n 1 "$f")"
@@ -126,7 +126,7 @@ Liveness is decided by the positive evidence above, never by finding an error st
 | `Error: invalid model selection` | agy's model slug changed; check `agy models` |
 | `jetski: no output produced` | agy soft-denied its shell: `--dangerously-skip-permissions` is missing |
 | `authentication required`, `Failed to start:` | the CLI needs a login or failed to start |
-| `refused: info/attributes can select a filter` | the repository's `info/attributes` (`git rev-parse --git-path info/attributes`) names a filter, which would run on the PR's files; codex can't review this repository until it doesn't |
+| `refused: info/attributes can select a filter` | the repository's `info/attributes` (`git rev-parse --git-path info/attributes`) has a line that sets a `filter` attribute, which would run on the PR's files; codex can't review this repository until it doesn't |
 | `fatal: '<snapshot>' already exists`, or `invalid reference` | codex's snapshot couldn't be made: a leftover directory at `<snapshot>`, or `<head>` isn't in the checkout's repository |
 
 Never assert a model name is invalid; the CLI version is the moving part.
