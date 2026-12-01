@@ -161,11 +161,11 @@ If any gate fails, fix the failure (root cause, not by neutering the test) and r
 
 ### 7. Commit
 
-First, before dispatching `git-master` or the fallback, run this check. It stops on anything already staged and on a merge, cherry-pick, revert or rebase in progress, whichever path commits:
+First, before dispatching `git-master` or the fallback, run this check. It stops on anything already staged and on a merge, cherry-pick, revert or rebase in progress (a multi-commit cherry-pick or revert until its sequence ends), the same list git-commit checks, whichever path commits:
 
 ```bash
 OP=""
-for f in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD rebase-merge rebase-apply; do
+for f in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD sequencer rebase-merge rebase-apply; do
   [ ! -e "$(git rev-parse --git-path "$f")" ] || OP="$OP $f"
 done
 if [ -n "$OP" ]; then printf 'STOP: a git operation is in progress (%s); finish or abort it first\n' "${OP# }"

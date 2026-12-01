@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isolatedGitEnv } from './helpers/git-env.mjs';
-import { prFixture, runScript, pwned, shells, stepBlock } from './helpers/pr-fixture.mjs';
+import { IN_PROGRESS, markInProgress, prFixture, runScript, pwned, shells, stepBlock } from './helpers/pr-fixture.mjs';
 
 const skill = fs.readFileSync(process.env.FIX_PR_REVIEW_SKILL || new URL('../skills/fix-pr-review/SKILL.md', import.meta.url), 'utf8');
 const gitCommit = fs.readFileSync(new URL('../skills/git-commit/SKILL.md', import.meta.url), 'utf8');
@@ -136,6 +136,16 @@ for (const sh of shells) {
     assert.match(out, /^STOP: something else is already staged/m, out);
     assert.match(out, /^other$/m, out);
     assert.doesNotMatch(out, /^ready to commit$/m, out);
+  });
+
+  // The same half-done operations git-commit's fallback stops on, a paused multi-commit
+  // cherry-pick or revert (its sequencer) among them.
+  test(`${sh}: before either commit path, every operation in progress stops the step`, () => {
+    for (const op of IN_PROGRESS) {
+      const { out } = precheck(sh, (f) => markInProgress(f.git(f.wt, 'rev-parse', '--absolute-git-dir'), op, f.git(f.wt, 'rev-parse', 'HEAD')));
+      assert.match(out, new RegExp(`^STOP: a git operation is in progress \\(${op}\\)`, 'm'), `${op}: ${out}`);
+      assert.doesNotMatch(out, /^ready to commit$/m, out);
+    }
   });
 
   test(`${sh}: before either commit path, a pending merge stops the step`, () => {

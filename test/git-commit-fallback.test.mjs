@@ -8,7 +8,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { HOSTILE, HOSTILE_FILE, gitIn, shells, stepBlock } from './helpers/pr-fixture.mjs';
+import { HOSTILE, HOSTILE_FILE, IN_PROGRESS, gitIn, markInProgress, shells, stepBlock } from './helpers/pr-fixture.mjs';
+import { batchMode, credentialRemote, lateMarker, psWorks, quietHelper, recordingSetsid, recordingSsh, stallingSsh, waitUntil, withoutProcessGroups } from './helpers/remote-fixture.mjs';
 
 const skill = fs.readFileSync(new URL('../skills/git-commit/SKILL.md', import.meta.url), 'utf8');
 const block = stepBlock(skill, '## Without git-master', 'Additional details:');
@@ -16,6 +17,7 @@ const dirs = [];
 after(() => { for (const d of dirs) fs.rmSync(d, { recursive: true, force: true }); });
 
 const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid' };
+for (const k of ['GIT_SSH', 'GIT_SSH_COMMAND', 'GIT_ASKPASS', 'SSH_ASKPASS', 'SSH_ASKPASS_REQUIRE']) delete env[k];
 const git = gitIn(env);
 
 // A repository on `branch` with two changed files, `a` and `other`.
@@ -201,6 +203,179 @@ for (const sh of shells) {
     assert.equal(git(r, 'diff', '--cached', '--name-only'), '', 'the failed add left files staged');
   });
 
+  // Another git process holds the index lock: the read-only checks pass, the add itself fails,
+  // whoever runs the tests, and nothing is left staged.
+  test(`${sh}: a held index lock fails the add, and leaves nothing staged`, () => {
+    const { d, r } = repo();
+    const lock = path.join(r, '.git', 'index.lock');
+    fs.writeFileSync(lock, '');
+    const out = commit(sh, r, d, ['a', 'other']);
+    fs.rmSync(lock);
+    assert.match(out, /^STOP: git add or git commit failed/m, out);
+    assert.equal(commits(r), 1, out);
+    assert.equal(git(r, 'diff', '--cached', '--name-only'), '', 'the failed add left files staged');
+  });
+
+  // An untracked nested checkout is listed as `nested/` by git itself, and adding it records a
+  // gitlink without its files. A listed directory stops; a tracked submodule's new commit doesn't.
+  test(`${sh}: a listed directory, such as an untracked nested checkout, stops it`, () => {
+    const { d, r } = repo();
+    git(r, 'init', '-q', 'nested');
+    fs.writeFileSync(path.join(r, 'nested', 'f'), 'x\n');
+    git(path.join(r, 'nested'), 'add', 'f'); git(path.join(r, 'nested'), 'commit', '-qm', 'n');
+    // `nested/` is what git lists, so it passes the list check and the directory check stops it;
+    // `nested` is not a listed record at all.
+    for (const [p, stop] of [['nested/', /^STOP: .*are directories/m], ['nested', /^STOP: .*not changed files/m]]) {
+      const out = commit(sh, r, d, [p]);
+      assert.match(out, stop, `${p}: ${out}`);
+      assert.equal(commits(r), 1);
+      assert.equal(git(r, 'diff', '--cached', '--name-only'), '');
+    }
+  });
+
+  test(`${sh}: a tracked submodule's new commit is still committed`, () => {
+    const { d, r } = repo();
+    git(r, 'init', '-q', 'sub');
+    git(path.join(r, 'sub'), 'commit', '-q', '--allow-empty', '-m', 's1');
+    git(r, 'add', 'sub'); git(r, 'commit', '-qm', 'add sub');
+    git(path.join(r, 'sub'), 'commit', '-q', '--allow-empty', '-m', 's2');
+    const out = commit(sh, r, d, ['sub']);
+    assert.doesNotMatch(out, /STOP|fatal/, out);
+    assert.deepEqual(committed(r), ['sub']);
+  });
+
+  // The remote is contacted only once every local check passes, never prompts, and gives up after
+  // about ten seconds, falling back to the cached default branch.
+  const sshStub = (d, body) => {
+    const bin = path.join(d, 'sshbin');
+    fs.mkdirSync(bin, { recursive: true });
+    fs.writeFileSync(path.join(bin, 'ssh'), `#!/bin/sh\nprintf '%s\\n' "$*" >> "${d}/ssh.args"\n${body}\n`, { mode: 0o755 });
+    return { PATH: `${bin}:${process.env.PATH}` };
+  };
+  const sshRemote = (r, cached = 'main') => {
+    git(r, 'remote', 'add', 'origin', 'git@example.invalid:acme/web.git');
+    git(r, 'update-ref', `refs/remotes/origin/${cached}`, 'HEAD');
+    git(r, 'symbolic-ref', 'refs/remotes/origin/HEAD', `refs/remotes/origin/${cached}`);
+  };
+
+  test(`${sh}: a local stop never contacts the remote`, () => {
+    for (const [branch, msg] of [['main', 'fix: x\n'], ['feat/x', '']]) {
+      const { d, r } = repo(branch);
+      sshRemote(r);
+      const out = commit(sh, r, d, ['a'], msg, r, sshStub(d, 'exit 255'));
+      assert.match(out, /^STOP: /m, out);
+      assert.ok(!fs.existsSync(path.join(d, 'ssh.args')), `${branch}: it asked the remote before a local stop`);
+    }
+  });
+
+  test(`${sh}: the remote is asked in batch mode, keeping the user's ssh command`, () => {
+    const { d, r } = repo();
+    sshRemote(r);
+    git(r, 'config', 'core.sshCommand', 'ssh -o User=keep');
+    const started = Date.now();
+    const out = commit(sh, r, d, ['a'], undefined, r, sshStub(d, 'case "$*" in *BatchMode=yes*) exit 255 ;; esac\nsleep 30'));
+    assert.doesNotMatch(out, /STOP/, out);
+    assert.equal(commits(r), 2);
+    assert.ok(Date.now() - started < 5000, 'it waited on a prompt');
+    assert.doesNotMatch(out, /Terminated/, 'the watchdog it stopped was reported as a failure');
+    const args = fs.readFileSync(path.join(d, 'ssh.args'), 'utf8');
+    for (const opt of ['User=keep', 'BatchMode=yes', 'ConnectTimeout=10']) assert.ok(args.includes(opt), `${opt}: ${args}`);
+  });
+
+  // The stub ssh would write its marker at 12s: the whole transport has to end at the timeout,
+  // not only git.
+  test(`${sh}: a remote that never answers is given up on, transport and all, and the cached default stands`, { timeout: 30000 }, () => {
+    const { d, r } = repo('trunk');
+    sshRemote(r, 'trunk');
+    git(r, 'checkout', '-qb', 'feat/y');
+    const started = Date.now();
+    const out = commit(sh, r, d, ['a'], undefined, r, { PATH: stallingSsh(d) });
+    assert.doesNotMatch(out, /STOP|Terminated/, out);
+    assert.equal(commits(r), 2);
+    assert.ok(Date.now() - started < 15000, `it waited ${Date.now() - started}ms`);
+    waitUntil(Date.now(), 3000);
+    assert.ok(!fs.existsSync(lateMarker(d)), 'the stalled ssh outlived the timeout');
+  });
+
+  // With neither setsid nor perl there is no process group to end, so the watchdog lists the
+  // call's processes and ends them, children before the call itself.
+  test(`${sh}: with no way to start a process group, the listed transport still ends at the timeout`, { timeout: 30000, skip: !psWorks && 'ps is denied here' }, () => {
+    const { d, r } = repo('trunk');
+    sshRemote(r, 'trunk');
+    git(r, 'checkout', '-qb', 'feat/y');
+    const started = Date.now();
+    const out = commit(sh, r, d, ['a'], undefined, r, { PATH: stallingSsh(d, withoutProcessGroups(d), { denyPs: false }) });
+    assert.doesNotMatch(out, /STOP|Terminated/, out);
+    assert.equal(commits(r), 2);
+    assert.ok(Date.now() - started < 15000, `it waited ${Date.now() - started}ms`);
+    waitUntil(Date.now(), 3000);
+    assert.ok(!fs.existsSync(lateMarker(d)), 'the stalled ssh outlived the timeout');
+  });
+
+  // Where setsid exists the call runs under it, and its answer still comes back: the remote's new
+  // default is protected.
+  test(`${sh}: a call made through setsid still reads the remote's answer`, () => {
+    const { d, r } = repo('trunk');
+    const bare = path.join(d, 'origin.git');
+    git(d, 'init', '-q', '--bare', '-b', 'main', bare);
+    git(r, 'remote', 'add', 'origin', bare);
+    git(r, 'push', '-q', 'origin', 'main', 'trunk');
+    git(r, 'fetch', '-q', 'origin');
+    git(r, 'remote', 'set-head', 'origin', 'main');
+    git(bare, 'symbolic-ref', 'HEAD', 'refs/heads/trunk');
+    const setsid = recordingSetsid(d, env.PATH);
+    const out = commit(sh, r, d, ['a'], undefined, r, { PATH: setsid.PATH });
+    assert.ok(setsid.ran(), 'setsid was not used');
+    assert.match(out, /^STOP: trunk is protected/m, out);
+  });
+
+  // ssh keeps the first value an option gets, so batch mode goes ahead of the user's own options; a
+  // command that isn't ssh (a wrapper) can't be given it, so the remote isn't asked and the cached
+  // default decides.
+  test(`${sh}: batch mode wins over the user's own BatchMode=no, and a wrapper command isn't run`, () => {
+    let { d, r } = repo();
+    sshRemote(r);
+    const rec = recordingSsh(d);
+    git(r, 'config', 'core.sshCommand', `${rec.ssh} -o BatchMode=no -o User=keep`);
+    let out = commit(sh, r, d, ['a']);
+    assert.doesNotMatch(out, /STOP/, out);
+    assert.ok(rec.argv(), 'the remote was not asked');
+    assert.ok(rec.argv().includes('User=keep'), rec.argv().join(' '));
+    assert.equal(batchMode(rec.argv()), 'yes', rec.argv().join(' '));
+
+    ({ d, r } = repo());
+    sshRemote(r);
+    const wrap = path.join(d, 'wrap');
+    fs.writeFileSync(wrap, `#!/bin/sh\ntouch "${d}/wrap.ran"\nexit 255\n`, { mode: 0o755 });
+    out = commit(sh, r, d, ['a'], undefined, r, { GIT_SSH_COMMAND: wrap });
+    assert.doesNotMatch(out, /STOP/, out);
+    assert.equal(commits(r), 2);
+    assert.ok(!fs.existsSync(path.join(d, 'wrap.ran')), 'the wrapper ran without batch mode');
+  });
+
+  // No askpass runs, git's or ssh's: an HTTPS challenge or an SSH passphrase never opens a prompt.
+  // A credential helper that answers quietly still does.
+  test(`${sh}: the remote is asked without running askpass, and a quiet credential helper still answers`, () => {
+    for (const url of ['cred::x', 'git@example.invalid:acme/web.git']) {
+      const { d, r } = repo();
+      sshRemote(r);
+      git(r, 'remote', 'set-url', 'origin', url);
+      const cred = credentialRemote(d);
+      const out = commit(sh, r, d, ['a'], undefined, r, cred.env);
+      assert.doesNotMatch(out, /STOP/, out);
+      assert.equal(commits(r), 2);
+      assert.ok(!cred.asked(), `${url}: askpass ran`);
+    }
+    const { d, r } = repo();
+    sshRemote(r);
+    git(r, 'remote', 'set-url', 'origin', 'cred::x');
+    git(r, 'config', 'credential.helper', quietHelper);
+    const cred = credentialRemote(d);
+    commit(sh, r, d, ['a'], undefined, r, cred.env);
+    assert.match(cred.answer(), /^password=from-helper$/m);
+    assert.ok(!cred.asked(), 'askpass ran');
+  });
+
   test(`${sh}: a pending merge stops it before staging, and keeps MERGE_HEAD`, () => {
     const { d, r } = repo();
     git(r, 'checkout', '-q', 'main');
@@ -214,6 +389,99 @@ for (const sh of shells) {
     assert.match(out, /^STOP: .*in progress.*MERGE_HEAD/m, out);
     assert.equal(commits(r), 1);
     assert.ok(fs.existsSync(path.join(r, '.git', 'MERGE_HEAD')), 'MERGE_HEAD was cleared');
+  });
+
+  // The same half-done operations fix-pr-review's pre-commit check stops on.
+  test(`${sh}: every operation in progress stops it before staging`, () => {
+    for (const op of IN_PROGRESS) {
+      const { d, r } = repo();
+      markInProgress(path.join(r, '.git'), op, git(r, 'rev-parse', 'HEAD'));
+      const out = commit(sh, r, d, ['a']);
+      assert.match(out, new RegExp(`^STOP: a git operation is in progress \\(${op}\\)`, 'm'), `${op}: ${out}`);
+      assert.equal(commits(r), 1);
+    }
+  });
+
+  // A multi-commit cherry-pick paused on a conflict: once the resolution is committed with
+  // `git commit`, CHERRY_PICK_HEAD is gone but the sequencer still holds the rest of the range.
+  test(`${sh}: a paused multi-commit cherry-pick stops it, even after CHERRY_PICK_HEAD is gone`, () => {
+    const { d, r } = repo();
+    git(r, 'checkout', '-q', 'main');
+    git(r, 'checkout', '-qb', 'side');
+    for (const v of ['side1', 'side2']) {
+      fs.writeFileSync(path.join(r, 'c'), `${v}\n`);
+      git(r, 'add', 'c'); git(r, 'commit', '-qm', v);
+    }
+    git(r, 'checkout', '-q', 'feat/x');
+    fs.writeFileSync(path.join(r, 'c'), 'mine\n');
+    git(r, 'add', 'c'); git(r, 'commit', '-qm', 'mine');
+    spawnSync('git', ['cherry-pick', 'main..side'], { cwd: r, env, encoding: 'utf8' });
+    fs.writeFileSync(path.join(r, 'c'), 'resolved\n');
+    git(r, 'add', 'c'); git(r, 'commit', '-qm', 'resolved');
+    assert.ok(!fs.existsSync(path.join(r, '.git', 'CHERRY_PICK_HEAD')), 'precondition: CHERRY_PICK_HEAD is gone');
+    assert.ok(fs.existsSync(path.join(r, '.git', 'sequencer')), 'precondition: the sequencer is still there');
+    const before = commits(r);
+    const out = commit(sh, r, d, ['a']);
+    assert.match(out, /^STOP: .*in progress.*sequencer/m, out);
+    assert.equal(commits(r), before);
+  });
+
+  // The remote switched its default branch to trunk; this clone's cached origin/HEAD still says main.
+  test(`${sh}: a stale cached origin/HEAD doesn't leave the remote's new default unprotected`, () => {
+    const { d, r } = repo('trunk');
+    const bare = path.join(d, 'origin.git');
+    git(d, 'init', '-q', '--bare', '-b', 'main', bare);
+    git(r, 'remote', 'add', 'origin', bare);
+    git(r, 'push', '-q', 'origin', 'main', 'trunk');
+    git(r, 'fetch', '-q', 'origin');
+    git(r, 'remote', 'set-head', 'origin', 'main');
+    git(bare, 'symbolic-ref', 'HEAD', 'refs/heads/trunk');
+    assert.equal(git(r, 'symbolic-ref', 'refs/remotes/origin/HEAD'), 'refs/remotes/origin/main', 'precondition: the cache is stale');
+    const out = commit(sh, r, d, ['a']);
+    assert.match(out, /^STOP: trunk is protected/m, out);
+    assert.equal(commits(r), 1);
+  });
+
+  // The documented listing prints every untracked file as its own record, with its name unquoted.
+  test(`${sh}: paths copied from the documented listing commit, a directory or quoted name is refused`, () => {
+    const { d, r } = repo();
+    fs.mkdirSync(path.join(r, 'new'));
+    fs.writeFileSync(path.join(r, 'new', 'one'), '1\n');
+    fs.writeFileSync(path.join(r, 'new', 'two'), '2\n');
+    fs.writeFileSync(path.join(r, 'my file'), 'x\n');
+    const listing = skill.match(/^1\. .*?`(git status [^`]*)`/m);
+    assert.ok(listing, 'step 1 names the listing command');
+    const res = spawnSync('sh', ['-c', listing[1]], { cwd: r, env, encoding: 'utf8' });
+    const records = res.stdout.split('\n').filter(Boolean).map(l => l.slice(3));
+    assert.ok(records.includes('my file') && records.includes('new/one') && records.includes('new/two'), res.stdout);
+    assert.ok(!records.includes('new/'), res.stdout);
+
+    for (const bad of [['new/'], ['"my file"']]) {
+      const out = commit(sh, r, d, bad);
+      assert.match(out, /^STOP: .*not changed files/m, `${bad}: ${out}`);
+      assert.equal(commits(r), 1);
+      assert.equal(git(r, 'diff', '--cached', '--name-only'), '');
+    }
+    const out = commit(sh, r, d, ['my file', 'new/one']);
+    assert.doesNotMatch(out, /STOP|fatal/, out);
+    assert.deepEqual(committed(r).sort(), ['my file', 'new/one']);
+  });
+
+  // A tracked file moved and its new name added with -N: the listing gives each path its own record
+  // with a status, so both are listed and the commit removes the old one.
+  test(`${sh}: an unstaged rename lists both paths, and the commit drops the old one`, () => {
+    const { d, r } = repo();
+    fs.writeFileSync(path.join(r, 'kept'), Array.from({ length: 20 }, (_, i) => `line ${i}\n`).join(''));
+    git(r, 'add', 'kept'); git(r, 'commit', '-qm', 'kept');
+    fs.renameSync(path.join(r, 'kept'), path.join(r, 'renamed'));
+    git(r, 'add', '-N', 'renamed');
+    const listing = skill.match(/^1\. .*?`(git status [^`]*)`/m);
+    const res = spawnSync('sh', ['-c', listing[1]], { cwd: r, env, encoding: 'utf8' });
+    const lines = res.stdout.split('\n').filter(Boolean);
+    assert.ok(lines.includes(' D kept') && lines.includes(' A renamed'), res.stdout);
+    const out = commit(sh, r, d, lines.filter(l => / (kept|renamed)$/.test(l)).map(l => l.slice(3)));
+    assert.doesNotMatch(out, /STOP|fatal/, out);
+    assert.deepEqual(git(r, 'ls-tree', '--name-only', 'HEAD').split('\n').sort(), ['a', 'other', 'renamed']);
   });
 
   // An intent-to-add entry passes the staged check (diff --cached doesn't show it), so it is index

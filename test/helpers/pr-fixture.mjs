@@ -132,3 +132,13 @@ export function stepBlock(doc, from, to, index = 0) {
   assert.ok(blocks[index], `no bash block ${index} between ${from} and ${to}`);
   return blocks[index][1].replace(/^ {3,4}/gm, '');
 }
+
+// Every git operation that leaves a commit half-done, as its marker in the git directory: a pending
+// merge, cherry-pick or revert, a multi-commit sequence paused between picks, and a rebase of
+// either backend. A block that commits has to stop on each.
+export const IN_PROGRESS = ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'sequencer', 'rebase-merge', 'rebase-apply'];
+export function markInProgress(gitDir, op, head) {
+  const p = path.join(gitDir, op);
+  if (op.endsWith('_HEAD')) fs.writeFileSync(p, `${head}\n`);
+  else fs.mkdirSync(p, { recursive: true });
+}
