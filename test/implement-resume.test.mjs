@@ -323,6 +323,26 @@ for (const sh of shells) {
     assert.equal(s.line('open PR'), 'none', s.out);
   });
 
+  // A triangular workflow: the branch tracks the parent but pushes to the fork, so the head is
+  // the push remote's repository (branch.<b>.pushRemote, else remote.pushDefault).
+  test(`${sh}: a branch that pushes to a fork takes its head from the push remote`, () => {
+    for (const key of ['branch.feat/S1-login.pushRemote', 'remote.pushDefault']) {
+      const fx = fixture();
+      const fork = path.join(fx.d, 'alice', 'web.git');
+      git(fx.d, 'clone', '-q', '--bare', path.join(fx.d, 'acme', 'web.git'), fork);
+      git(fx.r, 'remote', 'add', 'fork', 'https://example.invalid/alice/web.git');
+      git(fx.r, 'config', `url.${fork}.insteadOf`, 'https://example.invalid/alice/web.git');
+      git(fx.r, 'checkout', '-q', '--track', '-b', 'feat/S1-login', 'origin/main');
+      git(fx.r, 'config', key, 'fork');
+      fs.writeFileSync(path.join(fx.d, 'gh.prs'), '42\talice\tfeat/S1-login\tmain\tweb\thttps://example.invalid/acme/web/pull/42\n');
+      const s = state(sh, fx);
+      assert.doesNotMatch(s.out, /STOP/, s.out);
+      assert.equal(s.line('remote'), 'origin', `${key}: ${s.out}`);
+      assert.equal(s.line('head'), 'alice/web', `${key}: ${s.out}`);
+      assert.equal(s.line('open PR'), '#42', `${key}: ${s.out}`);
+    }
+  });
+
   // The standard fork layout: origin is the contributor's fork, upstream the parent gh resolves as
   // the base, and the open PR lives in the parent with its head in the fork.
   test(`${sh}: a fork branch finds its open PR in the parent repository`, () => {
