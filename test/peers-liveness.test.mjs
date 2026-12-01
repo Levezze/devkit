@@ -326,6 +326,13 @@ for (const sh of shells) {
     for (const text of ['* filter\n', '*.bin filter=lfs diff=lfs\n', '[attr]innocent filter=evil\n* innocent\n', '*.bin -text filter=evil\r\n', '# fine\n*.bin   filter=lfs\n', '*.bin\rfilter=evil\n', '"a filter b" filter=evil\n']) assert.ok(!ok(text), JSON.stringify(text));
     fs.rmSync(file);
     assert.ok(run(), 'no info/attributes');
+    // git paths are bytes: a name that isn't UTF-8 must not break the lookup under a UTF-8 locale.
+    // The filesystem may refuse such a name, so the tree is built directly.
+    const blob = spawnSync('git', ['-C', repo, 'hash-object', '-w', '--stdin'], { input: 'x\n', env: isolated.env, encoding: 'utf8' }).stdout.trim();
+    const entry = Buffer.concat([Buffer.from(`100644 blob ${blob}\t`), Buffer.from([0xff]), Buffer.from('.txt\0')]);
+    const tree = spawnSync('git', ['-C', repo, 'mktree', '-z'], { input: entry, env: isolated.env, encoding: 'utf8' }).stdout.trim();
+    assert.match(tree, /^[0-9a-f]{40}$/);
+    assert.ok(spawnSync(sh, ['-c', `${defs[0]}; nofilter "$1" "$2"`, sh, repo, tree], { env: { ...isolated.env, LC_ALL: 'en_US.UTF-8' } }).status === 0, 'a non-UTF-8 path name under a UTF-8 locale');
     assert.ok(!run('no-such-tree'), 'a lookup that fails refuses');
     assert.ok(!run('HEAD', path.join(d, 'not-a-repo')), 'a lookup outside a repository refuses');
   });
@@ -361,6 +368,24 @@ for (const sh of shells) {
     assert.match(w.exec(peerBlocks('codex')[1]), /dead: .*info\/attributes/);
     assert.ok(!fs.existsSync(path.join(w.d, 'FILTERED')), 'a filter ran while checking the snapshot');
     removed(w);
+  });
+
+  // A path staged in the snapshot's index but absent from <head> escapes a check of <head>'s paths,
+  // and git status would run its clean filter; the check refuses a changed index before either.
+  test(`${sh}: an index-only path in the snapshot never runs its filter while the check reads it`, () => {
+    const w = world(sh, 'codex');
+    liveTranscript(w);
+    git(w.wt, 'config', 'filter.evil.clean', `touch "${w.d}/FILTERED"; cat`);
+    git(w.wt, 'config', 'filter.evil.smudge', `touch "${w.d}/FILTERED"; cat`);
+    const file = git(w.wt, 'rev-parse', '--path-format=absolute', '--git-path', 'info/attributes');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, '*.bin filter=evil\n');
+    const blob = spawnSync('git', ['-C', w.snapshot, 'hash-object', '-w', '--no-filters', '--stdin'], { input: 'staged\n', env: isolated.env, encoding: 'utf8' }).stdout.trim();
+    git(w.snapshot, 'update-index', '--add', '--cacheinfo', `100644,${blob},x.bin`);
+    fs.writeFileSync(path.join(w.snapshot, 'x.bin'), 'changed after staging\n');
+    assert.ok(!fs.existsSync(path.join(w.d, 'FILTERED')), 'setup ran no filter');
+    assert.match(w.exec(peerBlocks('codex')[1]), /dead: /);
+    assert.ok(!fs.existsSync(path.join(w.d, 'FILTERED')), 'a filter ran while checking the snapshot');
   });
 
   test(`${sh}: codex liveness sees an untracked file even when git status hides them by config`, () => {

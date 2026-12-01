@@ -191,37 +191,38 @@ for (const sh of shells) {
   // Without a Slice: or Design: path, step 1 finds the plan through the closing issue or the body's
   // Questions file: line, so those are hashed too: pointing them elsewhere voids the review. An
   // issue is named by its URL, since a number alone is the same in every repository.
-  const APP = 'https://example.invalid/acme/app/issues/';
+  // The fixture PR is in acme/web, so WEB is its base repository and PLANS another one.
+  const WEB = 'https://example.invalid/acme/web/issues/';
   const PLANS = 'https://example.invalid/acme/plans/issues/';
   test(`${sh}: a PR body that closes another issue after the review is a hard stop`, () => {
-    const f = fixture((f) => setIssues(f, { [`${APP}5`]: 'Plan: docs/plans/auto' }));
-    setIssues(f, { [`${APP}6`]: 'Plan: docs/plans/auto' });
+    const f = fixture((f) => setIssues(f, { [`${WEB}5`]: 'Plan: docs/plans/auto' }));
+    setIssues(f, { [`${WEB}6`]: 'Plan: docs/plans/auto' });
     refused(gate(f, sh), /STOP: the base's review policy changed after the review/);
   });
 
   test(`${sh}: the same issue number in another repository after the review is a hard stop`, () => {
-    const f = fixture((f) => setIssues(f, { [`${APP}5`]: 'Plan: docs/plans/auto' }));
+    const f = fixture((f) => setIssues(f, { [`${WEB}5`]: 'Plan: docs/plans/auto' }));
     setIssues(f, { [`${PLANS}5`]: 'Plan: docs/plans/auto' });
     refused(gate(f, sh), /STOP: the base's review policy changed after the review/);
   });
 
   test(`${sh}: the same closing issues in another order keep the review`, () => {
-    const f = fixture((f) => setIssues(f, { [`${APP}5`]: 'five', [`${PLANS}12`]: 'twelve' }));
-    setIssues(f, { [`${PLANS}12`]: 'twelve', [`${APP}5`]: 'five' });
+    const f = fixture((f) => setIssues(f, { [`${WEB}5`]: 'five', [`${PLANS}12`]: 'twelve' }));
+    setIssues(f, { [`${PLANS}12`]: 'twelve', [`${WEB}5`]: 'five' });
     accepted(gate(f, sh), f);
   });
 
   // The issue's body can name the design, so editing it to point elsewhere voids the review too.
   test(`${sh}: a closing issue whose body changes after the review is a hard stop`, () => {
-    const f = fixture((f) => setIssues(f, { [`${APP}5`]: 'Design: docs/plans/auto/slices/S1/design.md' }));
-    setIssues(f, { [`${APP}5`]: 'Design: docs/plans/auto/slices/S2-other/design.md' });
+    const f = fixture((f) => setIssues(f, { [`${WEB}5`]: 'Design: docs/plans/auto/slices/S1/design.md' }));
+    setIssues(f, { [`${WEB}5`]: 'Design: docs/plans/auto/slices/S2-other/design.md' });
     refused(gate(f, sh), /STOP: the base's review policy changed after the review/);
   });
 
   test(`${sh}: a closing issue unreadable at merge time is a hard stop`, () => {
-    const f = fixture((f) => setIssues(f, { [`${APP}5`]: 'five' }));
-    fs.rmSync(path.join(f.d, `gh.issue.${`${APP}5`.replace(/[^A-Za-z0-9]/g, '_')}`));
-    refused(gate(f, sh), /STOP: cannot read issue https:\/\/example\.invalid\/acme\/app\/issues\/5/);
+    const f = fixture((f) => setIssues(f, { [`${WEB}5`]: 'five' }));
+    fs.rmSync(path.join(f.d, `gh.issue.${`${WEB}5`.replace(/[^A-Za-z0-9]/g, '_')}`));
+    refused(gate(f, sh), /STOP: cannot read issue https:\/\/example\.invalid\/acme\/web\/issues\/5/);
   });
 
   test(`${sh}: a PR body pointing its Questions file line at another plan after the review is a hard stop`, () => {
@@ -232,21 +233,46 @@ for (const sh of shells) {
 
   // An external plan is a marker, not a path: the closing issue still picks it.
   test(`${sh}: an external slice whose closing issue changes after the review is a hard stop`, () => {
-    const f = fixture((f) => { setGh(f, { body: 'Slice: external\nDesign: external\n' }); setIssues(f, { [`${APP}5`]: 'five' }); });
-    setIssues(f, { [`${APP}9`]: 'five' });
+    const f = fixture((f) => { setGh(f, { body: 'Slice: external\nDesign: external\n' }); setIssues(f, { [`${WEB}5`]: 'five' }); });
+    setIssues(f, { [`${WEB}9`]: 'five' });
     refused(gate(f, sh), /STOP: the base's review policy changed after the review/);
   });
 
   // A partial slice names its issue with `Part of`, which closes nothing, so it is a selector of its own.
   test(`${sh}: a partial external slice pointing its Part of line at another issue after the review is a hard stop`, () => {
-    const f = fixture((f) => { setGh(f, { body: 'Slice: external\nDesign: external\nPart of #12\n' }); setIssues(f, { '#12': 'twelve', '#13': 'thirteen' }, []); });
+    const f = fixture((f) => { setGh(f, { body: 'Slice: external\nDesign: external\nPart of #12\n' }); setIssues(f, { [`${WEB}12`]: 'twelve', [`${WEB}13`]: 'thirteen' }, []); });
     setGh(f, { body: 'Slice: external\nDesign: external\nPart of #13\n' });
     refused(gate(f, sh), /STOP: the base's review policy changed after the review/);
   });
 
   test(`${sh}: a Part of issue whose body changes after the review is a hard stop`, () => {
-    const f = fixture((f) => { setGh(f, { body: 'Slice: external\nDesign: external\nPart of #12\n' }); setIssues(f, { '#12': 'Design: S1' }, []); });
-    setIssues(f, { '#12': 'Design: S2' }, []);
+    const f = fixture((f) => { setGh(f, { body: 'Slice: external\nDesign: external\nPart of #12\n' }); setIssues(f, { [`${WEB}12`]: 'Design: S1' }, []); });
+    setIssues(f, { [`${WEB}12`]: 'Design: S2' }, []);
+    refused(gate(f, sh), /STOP: the base's review policy changed after the review/);
+  });
+
+  // An issue outside the PR's base repository is named by the PR's author but would be read with
+  // the reviewer's credentials, and a page outside GitHub isn't an issue at all: both are hashed
+  // as selector lines, never fetched. The gh stub has no body for them, so a fetch would stop.
+  test(`${sh}: a cross-repository closing issue is hashed but its body is never read`, () => {
+    const f = fixture((f) => setGh(f, { closingIssuesReferences: `${PLANS}5` }));
+    accepted(gate(f, sh), f);
+    setGh(f, { closingIssuesReferences: `${PLANS}6` });
+    refused(gate(f, sh), /STOP: the base's review policy changed after the review/);
+  });
+
+  test(`${sh}: a Part of link outside the base repository is hashed but never read`, () => {
+    for (const ref of [`${PLANS}3`, 'https://example.invalid/wiki/slice-1', 'https://example.invalid/acme/web/discussions/4']) {
+      const f = fixture((f) => setGh(f, { body: `Slice: external\nDesign: external\nPart of ${ref}\n` }));
+      accepted(gate(f, sh), f);
+      setGh(f, { body: `Slice: external\nDesign: external\nPart of ${ref}0\n` });
+      refused(gate(f, sh), /STOP: the base's review policy changed after the review/);
+    }
+  });
+
+  test(`${sh}: an unspaced bold Design path that loses its leading underscore after the review is a hard stop`, () => {
+    const f = fixture((f) => setGh(f, { body: '**Design:**_docs/plans/s1/design.md\n' }));
+    setGh(f, { body: '**Design:**docs/plans/s1/design.md\n' });
     refused(gate(f, sh), /STOP: the base's review policy changed after the review/);
   });
 
