@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isolatedGitEnv } from './helpers/git-env.mjs';
-import { prFixture, setGh, pushCommit, runScript, pwned, shells, stepBlock, upperSchemeRemote, installDevkitConfig, HOSTILE } from './helpers/pr-fixture.mjs';
+import { prFixture, setGh, setIssues, pushCommit, runScript, pwned, shells, stepBlock, upperSchemeRemote, installDevkitConfig, HOSTILE } from './helpers/pr-fixture.mjs';
 
 const skill = fs.readFileSync(process.env.MERGE_PR_SKILL || new URL('../skills/merge-pr/SKILL.md', import.meta.url), 'utf8');
 const review = fs.readFileSync(new URL('../skills/pr-review/SKILL.md', import.meta.url), 'utf8');
@@ -24,7 +24,7 @@ function reviewPolicy(f, sh = shells[0]) {
   assert.doesNotMatch(out, /STOP/, out);
   const policy = fs.readFileSync(path.join(run, 'pr/POLICY'), 'utf8').trim();
   assert.match(policy, /^[0-9a-f]{40,64}$/, policy);
-  return policy;
+  return { policy, run };
 }
 
 // A PR #7 fixture, its review policy taken before the test changes anything. `before` runs first,
@@ -33,13 +33,14 @@ function fixture(before = () => {}) {
   const f = prFixture(isolated.env);
   fixtures.push(f);
   before(f);
-  f.policy = reviewPolicy(f);
+  Object.assign(f, reviewPolicy(f));
   return f;
 }
 
-// The review file merge-pr reads. Each part can be overridden to model a stale or malformed review.
+// The review file merge-pr reads, in the review's run directory as pr-review writes it. Each part
+// can be overridden to model a stale or malformed review.
 function writeFinal(f, { verdict = 'Verdict: PASS', url = 'https://example.invalid/acme/web/pull/7', head = f.head, base = `Base: main @ ${f.mb}`, policy = `Policy: ${f.policy}`, questions = '## Questions for the human\n- none\n' } = {}) {
-  const finalMd = path.join(f.d, 'final.md');
+  const finalMd = path.join(f.run, 'final.md');
   fs.writeFileSync(finalMd, `PR #7 — Review\n\n${verdict}\n\nPR: ${url}\n\nReviewed head: ${head}\n\n${base}\n\n${policy}\n\nRe-review: REDUNDANT — x\n\nCritical (must fix before merge):\n\n${questions}\nNotes:\n- codex: 0 findings folded\n`);
   return finalMd;
 }
@@ -128,6 +129,176 @@ for (const sh of shells) {
     const f = fixture();
     setGh(f, { body: 'Fixes the thing, reworded.\n\n  - **Tier:** Standard.\n' });
     accepted(gate(f, sh), f);
+  });
+
+  // The body's Slice: and Design: lines pick the active slice, whose design doc sets a tier, so
+  // pointing them at another slice after the review voids it; reformatting them doesn't.
+  const sliced = (design) => `Slice: docs/plans/auto/slices/S1/slice.md\nDesign: ${design}\nTier: standard\n`;
+  test(`${sh}: a PR body pointing its Design line at another slice after the review is a hard stop`, () => {
+    const f = fixture((f) => setGh(f, { body: sliced('docs/plans/auto/slices/S1/design.md') }));
+    setGh(f, { body: sliced('docs/plans/auto/slice.md') });
+    refused(gate(f, sh), /STOP: the base's review policy changed after the review/);
+  });
+
+  test(`${sh}: a PR body pointing its Slice line at another slice after the review is a hard stop`, () => {
+    const f = fixture((f) => setGh(f, { body: sliced('docs/plans/auto/slices/S1/design.md') }));
+    setGh(f, { body: sliced('docs/plans/auto/slices/S1/design.md').replace('S1/slice.md', 'S2-other/slice.md') });
+    refused(gate(f, sh), /STOP: the base's review policy changed after the review/);
+  });
+
+  test(`${sh}: a PR body reformatting its Slice and Design lines keeps the review`, () => {
+    const f = fixture((f) => setGh(f, { body: sliced('docs/plans/auto/slices/S1/design.md') }));
+    setGh(f, { body: 'Reworded.\r\n\r\n- **Slice:** docs/plans/auto/slices/S1/slice.md\r\n- **design:**  docs/plans/auto/slices/S1/design.md  \r\nTier: standard\r\n' });
+    accepted(gate(f, sh), f);
+  });
+
+  // The local layers (workflow.local.md) are resolved where the review ran, so merging from
+  // another checkout of the repository reads the same local policy.
+  const localRules = (dir) => {
+    fs.mkdirSync(path.join(dir, '.devkit'), { recursive: true });
+    fs.writeFileSync(path.join(dir, '.devkit/workflow.local.md'), '## review-rules\nPaths under src/billing/ are always deep.\n');
+  };
+  test(`${sh}: the gate reads the local policy from the checkout the review ran in`, () => {
+    const f = fixture((f) => localRules(f.wt));
+    accepted(gate(f, sh), f);
+    assert.ok(!pwned(f));
+  });
+
+  test(`${sh}: with the reviewed checkout gone, a different local policy names both checkouts`, () => {
+    const f = fixture((f) => localRules(f.wt));
+    fs.writeFileSync(path.join(f.run, 'pr/WT'), `${path.join(f.d, 'gone')}\n`);
+    const out = gate(f, sh);
+    refused(out, /STOP: the review resolved its local policy in .*gone/);
+    assert.ok(out.includes(f.g), out);
+  });
+
+  // A directory that exists but belongs to another repository is not where the review ran.
+  test(`${sh}: a reviewed checkout path that now holds another repository is not read`, () => {
+    const f = fixture();
+    const other = path.join(f.d, 'other');
+    f.git(f.d, 'init', '-q', other);
+    localRules(other);
+    fs.writeFileSync(path.join(f.run, 'pr/WT'), `${other}\n`);
+    accepted(gate(f, sh), f);
+  });
+
+  test(`${sh}: with the reviewed checkout gone, the same local policy keeps the review`, () => {
+    const f = fixture();
+    fs.writeFileSync(path.join(f.run, 'pr/WT'), `${path.join(f.d, 'gone')}\n`);
+    accepted(gate(f, sh), f);
+  });
+
+  // Without a Slice: or Design: path, step 1 finds the plan through the closing issue or the body's
+  // Questions file: line, so those are hashed too: pointing them elsewhere voids the review. An
+  // issue is named by its URL, since a number alone is the same in every repository.
+  // The fixture PR is in acme/web, so WEB is its base repository and PLANS another one.
+  const WEB = 'https://example.invalid/acme/web/issues/';
+  const PLANS = 'https://example.invalid/acme/plans/issues/';
+  test(`${sh}: a PR body that closes another issue after the review is a hard stop`, () => {
+    const f = fixture((f) => setIssues(f, { [`${WEB}5`]: 'Plan: docs/plans/auto' }));
+    setIssues(f, { [`${WEB}6`]: 'Plan: docs/plans/auto' });
+    refused(gate(f, sh), /STOP: the base's review policy changed after the review/);
+  });
+
+  test(`${sh}: the same issue number in another repository after the review is a hard stop`, () => {
+    const f = fixture((f) => setIssues(f, { [`${WEB}5`]: 'Plan: docs/plans/auto' }));
+    setIssues(f, { [`${PLANS}5`]: 'Plan: docs/plans/auto' });
+    refused(gate(f, sh), /STOP: the base's review policy changed after the review/);
+  });
+
+  test(`${sh}: the same closing issues in another order keep the review`, () => {
+    const f = fixture((f) => setIssues(f, { [`${WEB}5`]: 'five', [`${PLANS}12`]: 'twelve' }));
+    setIssues(f, { [`${PLANS}12`]: 'twelve', [`${WEB}5`]: 'five' });
+    accepted(gate(f, sh), f);
+  });
+
+  // The issue's body can name the design, so editing it to point elsewhere voids the review too.
+  test(`${sh}: a closing issue whose body changes after the review is a hard stop`, () => {
+    const f = fixture((f) => setIssues(f, { [`${WEB}5`]: 'Design: docs/plans/auto/slices/S1/design.md' }));
+    setIssues(f, { [`${WEB}5`]: 'Design: docs/plans/auto/slices/S2-other/design.md' });
+    refused(gate(f, sh), /STOP: the base's review policy changed after the review/);
+  });
+
+  test(`${sh}: a closing issue unreadable at merge time is a hard stop`, () => {
+    const f = fixture((f) => setIssues(f, { [`${WEB}5`]: 'five' }));
+    fs.rmSync(path.join(f.d, `gh.issue.${`${WEB}5`.replace(/[^A-Za-z0-9]/g, '_')}`));
+    refused(gate(f, sh), /STOP: cannot read issue https:\/\/example\.invalid\/acme\/web\/issues\/5/);
+  });
+
+  test(`${sh}: a PR body pointing its Questions file line at another plan after the review is a hard stop`, () => {
+    const f = fixture((f) => setGh(f, { body: 'Fixes it.\n\nQuestions file: docs/plans/x/questions.md\n' }));
+    setGh(f, { body: 'Fixes it.\n\nQuestions file: docs/plans/auto/questions.md\n' });
+    refused(gate(f, sh), /STOP: the base's review policy changed after the review/);
+  });
+
+  // An external plan is a marker, not a path: the closing issue still picks it.
+  test(`${sh}: an external slice whose closing issue changes after the review is a hard stop`, () => {
+    const f = fixture((f) => { setGh(f, { body: 'Slice: external\nDesign: external\n' }); setIssues(f, { [`${WEB}5`]: 'five' }); });
+    setIssues(f, { [`${WEB}9`]: 'five' });
+    refused(gate(f, sh), /STOP: the base's review policy changed after the review/);
+  });
+
+  // A partial slice names its issue with `Part of`, which closes nothing, so it is a selector of its own.
+  test(`${sh}: a partial external slice pointing its Part of line at another issue after the review is a hard stop`, () => {
+    const f = fixture((f) => { setGh(f, { body: 'Slice: external\nDesign: external\nPart of #12\n' }); setIssues(f, { [`${WEB}12`]: 'twelve', [`${WEB}13`]: 'thirteen' }, []); });
+    setGh(f, { body: 'Slice: external\nDesign: external\nPart of #13\n' });
+    refused(gate(f, sh), /STOP: the base's review policy changed after the review/);
+  });
+
+  test(`${sh}: a Part of issue whose body changes after the review is a hard stop`, () => {
+    const f = fixture((f) => { setGh(f, { body: 'Slice: external\nDesign: external\nPart of #12\n' }); setIssues(f, { [`${WEB}12`]: 'Design: S1' }, []); });
+    setIssues(f, { [`${WEB}12`]: 'Design: S2' }, []);
+    refused(gate(f, sh), /STOP: the base's review policy changed after the review/);
+  });
+
+  // An issue outside the PR's base repository is named by the PR's author but would be read with
+  // the reviewer's credentials, and a page outside GitHub isn't an issue at all: both are hashed
+  // as selector lines, never fetched. The gh stub has no body for them, so a fetch would stop.
+  test(`${sh}: a cross-repository closing issue is hashed but its body is never read`, () => {
+    const f = fixture((f) => setGh(f, { closingIssuesReferences: `${PLANS}5` }));
+    accepted(gate(f, sh), f);
+    setGh(f, { closingIssuesReferences: `${PLANS}6` });
+    refused(gate(f, sh), /STOP: the base's review policy changed after the review/);
+  });
+
+  test(`${sh}: a Part of link outside the base repository is hashed but never read`, () => {
+    for (const ref of [`${PLANS}3`, 'https://example.invalid/wiki/slice-1', 'https://example.invalid/acme/web/discussions/4']) {
+      const f = fixture((f) => setGh(f, { body: `Slice: external\nDesign: external\nPart of ${ref}\n` }));
+      accepted(gate(f, sh), f);
+      setGh(f, { body: `Slice: external\nDesign: external\nPart of ${ref}0\n` });
+      refused(gate(f, sh), /STOP: the base's review policy changed after the review/);
+    }
+  });
+
+  test(`${sh}: an unspaced bold Design path that loses its leading underscore after the review is a hard stop`, () => {
+    const f = fixture((f) => setGh(f, { body: '**Design:**_docs/plans/s1/design.md\n' }));
+    setGh(f, { body: '**Design:**docs/plans/s1/design.md\n' });
+    refused(gate(f, sh), /STOP: the base's review policy changed after the review/);
+  });
+
+  // A leading underscore is part of the path, not Markdown around the key.
+  test(`${sh}: a Design path that loses its leading underscore after the review is a hard stop`, () => {
+    const f = fixture((f) => setGh(f, { body: '**Design:** _docs/plans/s1/design.md\n' }));
+    setGh(f, { body: '**Design:** docs/plans/s1/design.md\n' });
+    refused(gate(f, sh), /STOP: the base's review policy changed after the review/);
+  });
+
+  test(`${sh}: an unspaced Design path that loses its leading underscore after the review is a hard stop`, () => {
+    const f = fixture((f) => setGh(f, { body: 'Design:_docs/plans/s1/design.md\n' }));
+    setGh(f, { body: 'Design:docs/plans/s1/design.md\n' });
+    refused(gate(f, sh), /STOP: the base's review policy changed after the review/);
+  });
+
+  test(`${sh}: markup around the Design key, bold or underscored, keeps the review`, () => {
+    const f = fixture((f) => setGh(f, { body: '_Design:_docs/plans/s1/design.md\n' }));
+    setGh(f, { body: '**Design:** docs/plans/s1/design.md\n' });
+    accepted(gate(f, sh), f);
+  });
+
+  test(`${sh}: the closing issues unreadable at merge time is a hard stop`, () => {
+    const f = fixture();
+    fs.rmSync(path.join(f.d, 'gh.closingIssuesReferences'));
+    refused(gate(f, sh), /STOP: cannot read the PR's closing issues/);
   });
 
   // A merge queue merges later, against a base this gate never saw, so the policy can't be
