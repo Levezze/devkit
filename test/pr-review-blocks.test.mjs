@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isolatedGitEnv } from './helpers/git-env.mjs';
-import { prFixture, runScript, pwned, shells, stepBlock, setGh, upperSchemeRemote, installDevkitConfig, HOSTILE_FILE } from './helpers/pr-fixture.mjs';
+import { prFixture, runScript, pwned, shells, stepBlock, setGh, setIssues, upperSchemeRemote, installDevkitConfig, HOSTILE_FILE } from './helpers/pr-fixture.mjs';
 
 const review = fs.readFileSync(process.env.PR_REVIEW_SKILL || new URL('../skills/pr-review/SKILL.md', import.meta.url), 'utf8');
 
@@ -92,12 +92,14 @@ for (const sh of shells) {
   test(`${sh}: step 0 saves the policy inputs once and hashes them from any directory`, () => {
     const f = fixture();
     assert.doesNotMatch(setup(f, sh, f.wt), /STOP/);
-    setGh(f, { body: 'Fixes the thing.\n\n- **Tier:** Standard.\n> tier: deep\n+ Tier: light\n1. Tier: deep\n2) **Tier:** standard\n**Slice:** docs/plans/A/slices/S1/slice.md\r\n- design: docs/plans/A/slices/S1/Design.md \n**Design:** _x\nQuestions file: docs/plans/A/questions.md\n', closingIssuesReferences: '12\n5' });
+    setGh(f, { body: 'Fixes the thing.\n\n- **Tier:** Standard.\n> tier: deep\n+ Tier: light\n1. Tier: deep\n2) **Tier:** standard\n**Slice:** docs/plans/A/slices/S1/slice.md\r\n- design: docs/plans/A/slices/S1/Design.md \n**Design:** _x\nDesign:_y\n_Design:_z\nQuestions file: docs/plans/A/questions.md\nPart of #9\n- part of the change is a refactor\n' });
+    setIssues(f, { 'https://github.com/acme/plans/issues/5': 'five', 'https://github.com/acme/app/issues/5': 'five', '#9': 'nine' }, ['https://github.com/acme/plans/issues/5', 'https://github.com/acme/app/issues/5']);
+    const digest = (body) => spawnSync('git', ['hash-object', '--no-filters', '--stdin'], { input: `${body}\n`, env: { ...process.env, GIT_DIR: '/dev/null' }, encoding: 'utf8' }).stdout.trim();
     const capture = fill(stepBlock(review, '0. **Set up.**', '1. **Intent sources.**', 1), f);
     const out = runScript(f, sh, 'capture.sh', capture, f.d);
     assert.doesNotMatch(out, /STOP/, out);
     assert.equal(saved(f, 'tiers'), 'standard\ndeep\nlight\ndeep\nstandard\n');
-    assert.equal(saved(f, 'selectors'), 'slice: docs/plans/A/slices/S1/slice.md\ndesign: docs/plans/A/slices/S1/Design.md\ndesign: _x\nquestions file: docs/plans/A/questions.md\nissue: 5\nissue: 12\n', 'keys normalised, paths kept as written, issues sorted');
+    assert.equal(saved(f, 'selectors'), `slice: docs/plans/A/slices/S1/slice.md\ndesign: docs/plans/A/slices/S1/Design.md\ndesign: _x\ndesign: _y\ndesign: z\nquestions file: docs/plans/A/questions.md\npart of: #9\nissue: https://github.com/acme/app/issues/5\nissue: https://github.com/acme/plans/issues/5\nissue body: https://github.com/acme/app/issues/5 ${digest('five')}\nissue body: https://github.com/acme/plans/issues/5 ${digest('five')}\nissue body: #9 ${digest('nine')}\n`, 'keys normalised, values kept as written, issues by URL and sorted, each issue body digested');
     const policy = saved(f, 'POLICY');
     assert.match(policy, /^[0-9a-f]{40,64}\n$/);
     runScript(f, sh, 'capture.sh', capture, f.wt);
@@ -358,6 +360,8 @@ test('steps 1 to 3 read the saved policy inputs, never a fresh copy', () => {
   assert.doesNotMatch(steps, /--json [\w,]*body/);
   assert.match(steps, /<run>\/pr\/body/);
   assert.match(steps, /<run>\/pr\/tiers/);
+  assert.doesNotMatch(steps, /closingIssuesReferences/, 'the closing issues come from the hashed selectors');
+  assert.match(steps, /<run>\/pr\/selectors/);
 });
 
 test('a resumed review restarts when a capture never finished', () => {
@@ -381,8 +385,11 @@ test('pr-review and merge-pr extract Tier lines the same way', () => {
 test('pr-review and merge-pr hash the same policy inputs the same way', () => {
   const merge = fs.readFileSync(new URL('../skills/merge-pr/SKILL.md', import.meta.url), 'utf8');
   const selectors = (doc) => doc.match(/^\s*(\{ for k in slice design 'questions file'; do .*) > "\$\w+\/selectors"$/m)?.[1].replace(/\$[PT]\//g, '$X/');
-  assert.ok(selectors(review), 'pr-review extracts the Slice, Design and Questions file lines and the closing issues');
+  assert.ok(selectors(review), 'pr-review extracts the Slice, Design, Questions file and Part of lines and the closing issues');
   assert.equal(selectors(merge), selectors(review));
+  const bodies = (doc) => doc.match(/^\s*(\{ sed -n 's\/\^issue: .*"\$\w+\/selectors"; done < "\$\w+\/refs")$/m)?.[1].replace(/\$[PT]\//g, '$X/');
+  assert.ok(bodies(review), 'pr-review digests each issue body');
+  assert.equal(bodies(merge), bodies(review));
   const issues = (doc) => doc.match(/^\s*gh pr view "[^"]+" (--json closingIssuesReferences .*) > "\$\w+\/issues" \|\| stop .*$/m)?.[1];
   assert.ok(issues(review), 'pr-review reads the closing issues');
   assert.equal(issues(merge), issues(review));

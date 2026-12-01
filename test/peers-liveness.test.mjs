@@ -302,23 +302,32 @@ for (const sh of shells) {
     return file;
   };
 
-  // Only a line that sets a filter attribute counts; a comment, a path that merely says "filter",
-  // or a line that unsets the attribute leaves codex free to run.
-  const nofilterDefs = () => [...peers.matchAll(/nofilter\(\) \{.*?; \}; \}/g)].map((m) => m[0]);
-  test(`${sh}: info/attributes refuses codex only for a line that sets a filter`, () => {
+  // git's own attribute lookup decides, under the attribute sources the checkout uses: a path whose
+  // filter attribute is set or names a driver refuses codex. A comment, a path that merely says
+  // "filter", an unset or unspecified filter, or a quoted pattern leaves codex free to run.
+  const nofilterDefs = () => [...peers.matchAll(/nofilter\(\) \(.*?' \)/g)].map((m) => m[0]);
+  test(`${sh}: info/attributes refuses codex only when git finds a filter on a snapshot path`, () => {
     const defs = nofilterDefs();
     assert.equal(defs.length, 2, 'the launch line and the check define nofilter');
     assert.equal(new Set(defs).size, 1, 'both copies are the same');
     const d = fs.mkdtempSync(path.join(tmp, 'attrs-'));
-    const ok = (text) => {
-      const f = path.join(d, 'attributes');
-      fs.writeFileSync(f, text);
-      return spawnSync(sh, ['-c', `${defs[0]}; nofilter "$1"`, sh, f]).status === 0;
-    };
-    for (const text of ['# a filter would run here\n', 'src/filters/** linguist-generated\n', '* -filter\n', '* !filter\n', '*.txt text eol=lf\n', '\n']) assert.ok(ok(text), text);
-    for (const text of ['* filter\n', '*.bin filter=lfs diff=lfs\n', '[attr]innocent filter=evil\n', '*.x -text Filter=evil\r\n', '# fine\n*.bin   filter=lfs\n']) assert.ok(!ok(text), text);
-    assert.ok(spawnSync(sh, ['-c', `${defs[0]}; nofilter "$1"`, sh, path.join(d, 'missing')]).status === 0, 'no file');
-    assert.ok(spawnSync(sh, ['-c', `${defs[0]}; nofilter "$1"`, sh, d]).status !== 0, 'a directory where the file should be');
+    const repo = path.join(d, 'r');
+    git(d, 'init', '-q', repo);
+    for (const name of ['x.bin', 'a filter b', 'src/filters/y.js', 'c.txt']) {
+      fs.mkdirSync(path.dirname(path.join(repo, name)), { recursive: true });
+      fs.writeFileSync(path.join(repo, name), `${name}\n`);
+    }
+    git(repo, 'add', '-A'); git(repo, 'commit', '-qm', 'files');
+    const file = git(repo, 'rev-parse', '--path-format=absolute', '--git-path', 'info/attributes');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const run = (tree = 'HEAD', dir = repo) => spawnSync(sh, ['-c', `${defs[0]}; nofilter "$1" "$2"`, sh, dir, tree], { env: isolated.env }).status === 0;
+    const ok = (text) => { fs.writeFileSync(file, text); return run(); };
+    for (const text of ['# a filter would run here\n', 'src/filters/** linguist-generated\n', '* -filter\n', '* !filter\n', '*.txt text eol=lf\n', '\n', '"a filter b" text\n', '[attr]innocent filter=evil\n', '* Filter=evil\n']) assert.ok(ok(text), JSON.stringify(text));
+    for (const text of ['* filter\n', '*.bin filter=lfs diff=lfs\n', '[attr]innocent filter=evil\n* innocent\n', '*.bin -text filter=evil\r\n', '# fine\n*.bin   filter=lfs\n', '*.bin\rfilter=evil\n', '"a filter b" filter=evil\n']) assert.ok(!ok(text), JSON.stringify(text));
+    fs.rmSync(file);
+    assert.ok(run(), 'no info/attributes');
+    assert.ok(!run('no-such-tree'), 'a lookup that fails refuses');
+    assert.ok(!run('HEAD', path.join(d, 'not-a-repo')), 'a lookup outside a repository refuses');
   });
 
   test(`${sh}: info/attributes with no filter line leaves the codex launch alone`, () => {
