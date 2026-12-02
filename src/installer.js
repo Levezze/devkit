@@ -431,11 +431,21 @@ function printFailure(result, file, body, url) {
   console.log('');
 }
 
-// Every section of each file worked out in memory before any is written: a file where one is in
-// doubt gets none of them, so it is left whole. Keyed by the file's path.
+// The skills a workflow section routes to that are not linked from devkit, by name, or [] when
+// the section may go in. Read once this run's links are done.
+function unroutedSkills(file) {
+  if (file.section !== 'workflow') return [];
+  return missingRoutingSkills(getFilesForPackages(['skills'], file.environments), file, isLinkedFromDevkit)
+    .map(src => src.startsWith('skills/') ? `/${src.slice(7)}` : path.basename(src));
+}
+
+// Every section going into each file worked out in memory before any is written: a file where one
+// is in doubt gets none of them, so it is left whole. Keyed by the file's path. A section skipped
+// for its missing skills is not going in, so it puts no doubt on the file.
 function preflightSections(sectionFiles, url) {
   const byDest = new Map();
   for (const file of uniqueSections(sectionFiles)) {
+    if (unroutedSkills(file).length) continue;
     let body;
     try { body = sectionBody(file); } catch { continue; }
     const dest = expandPath(file.dest);
@@ -455,6 +465,11 @@ function preflightSections(sectionFiles, url) {
 // made them. A kept conflicting file or a failed link does not count.
 async function installSection(file, url, legacyReported, blocked = new Map()) {
   const dest = expandPath(file.dest);
+  const unrouted = unroutedSkills(file);
+  if (unrouted.length) {
+    console.log(chalk.gray(`  ○ Skipped the devkit workflow section in ${dest}: it routes to ${unrouted.join(', ')}, which are not linked from devkit. They come with the Skills package; install it, or replace whatever sits at their place, to add the section.`));
+    return { success: true, skipped: true, file };
+  }
   const held = blocked.get(dest);
   if (held) {
     if (held.id !== file.section) {
@@ -465,14 +480,6 @@ async function installSection(file, url, legacyReported, blocked = new Map()) {
     try { body = sectionBody(file); } catch { /* reported with the source below */ }
     printFailure(held, file, body, url);
     return { success: false, skipped: false, file };
-  }
-  if (file.section === 'workflow') {
-    const missing = missingRoutingSkills(getFilesForPackages(['skills'], file.environments), file, isLinkedFromDevkit);
-    if (missing.length) {
-      const names = missing.map(src => src.startsWith('skills/') ? `/${src.slice(7)}` : path.basename(src)).join(', ');
-      console.log(chalk.gray(`  ○ Skipped the devkit workflow section in ${dest}: it routes to ${names}, which are not linked from devkit. They come with the Skills package; install it, or replace whatever sits at their place, to add the section.`));
-      return { success: true, skipped: true, file };
-    }
   }
   let body;
   try {
@@ -630,14 +637,15 @@ export async function installFiles(files, { environments } = {}) {
   const sectionFiles = files.filter(file => file.mode === 'section');
   const repoUrl = sectionFiles.length ? repoUrlFor(ROOT_DIR) : null;
   const legacyReported = new Set();
-  const blocked = preflightSections(sectionFiles, repoUrl);
+  // Worked out when the first section is reached, once this run's links are done.
+  let blocked = null;
 
   // Sections never reach copyFile or linkFile: an instruction file is added to, never replaced.
   // They come last, so the workflow section can check the links it routes to are really there.
   const ordered = [...files.filter(file => file.mode !== 'section'), ...sectionFiles];
   for (const file of ordered) {
     const result = file.mode === 'section'
-      ? await installSection(file, repoUrl, legacyReported, blocked)
+      ? await installSection(file, repoUrl, legacyReported, blocked ??= preflightSections(sectionFiles, repoUrl))
       : file.mode === 'link'
         ? await linkFile(file)
         : await copyFile(file, envVars);

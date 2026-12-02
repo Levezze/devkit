@@ -10,7 +10,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
   upsertSection, removeSection, renderBody, normalizeRepoUrl, resolveRepoUrl,
-  applySectionToFile, removeSectionFromFile, inspectSection, MarkerError, ManualEditError,
+  applySectionToFile, removeSectionFromFile, inspectSection, previewSections, MarkerError, ManualEditError,
 } from '../src/managed-section.js';
 
 const URL = 'https://example.invalid/owner/devkit';
@@ -1342,4 +1342,24 @@ test('a file that turns doubtful while the user is asked stays a manual edit, wi
   assert.equal(removed.manual, true);
   assert.match(removed.message, /changed.*leave any example/s);
   assert.equal(fs.readFileSync(real, 'utf8'), `${installed}\`\`\`\n${EXAMPLE}\`\`\`\n`);
+});
+
+test('previewSections reads through a symlink, and names the first section in doubt while skipping a broken source', () => {
+  const d = tmp();
+  const real = path.join(d, 'real.md');
+  const link = path.join(d, 'AGENTS.md');
+  const doubtful = '# Mine\n\n    <!-- devkit:begin workflow -->\n';
+  fs.writeFileSync(real, doubtful);
+  fs.symlinkSync(real, link);
+  const sections = [
+    { id: 'personal', body: 'mine\n', url: URL },
+    { id: 'other', body: 'see devkit:end other below\n', url: URL },
+    { id: 'workflow', body: BODY, url: URL },
+  ];
+  const result = previewSections(link, sections);
+  assert.equal(result.id, 'workflow');
+  assert.equal(result.manual, true);
+  assert.match(result.message, new RegExp(`^${real.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}: line 3 mentions`));
+  assert.equal(fs.readFileSync(real, 'utf8'), doubtful);
+  assert.equal(previewSections(link, sections.slice(0, 2)), null, 'a broken source alone blocked the file');
 });

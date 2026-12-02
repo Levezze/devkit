@@ -586,3 +586,18 @@ test('a section source that mentions its own markers is reported, and the other 
   assert.doesNotMatch(out, /^\s+at /m, 'a stack trace was printed');
   for (const rel of TARGETS) assert.match(read(home, rel), /^<!-- devkit:begin personal /m, `${rel} did not get the personal section`);
 });
+
+test('a section skipped for its missing skills puts no doubt on the file, so the other section installs', () => {
+  const home = freshHome();
+  // A conflicting file where devkit links /implement for Codex: no workflow section there.
+  write(path.join(home, '.codex', 'skills', 'implement'), 'not devkit\'s\n');
+  // An indented copy of the workflow markers would be doubt, but only for workflow.
+  const mine = '# Mine\n\n    <!-- devkit:begin workflow -->\n';
+  write(path.join(home, '.codex', 'AGENTS.md'), mine);
+  const r = install(home, { env: { DEVKIT_PERSONAL: '1' } });
+  assert.match(r.out, /Skipped the devkit workflow section in .*\.codex\/AGENTS\.md.*\/implement/, r.out);
+  assert.doesNotMatch(r.out, /\.codex\/AGENTS\.md.*code fence|\.codex\/AGENTS\.md: .*mentions/, r.out);
+  const text = read(home, '.codex/AGENTS.md');
+  assert.ok(text.startsWith(mine), text);
+  assert.match(text, /^<!-- devkit:begin personal /m, 'the personal section was kept out by a section that was never going in');
+});
