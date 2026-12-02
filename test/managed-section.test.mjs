@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import {
   upsertSection, removeSection, renderBody, normalizeRepoUrl, resolveRepoUrl,
   applySectionToFile, removeSectionFromFile, inspectSection, MarkerError, ManualEditError,
@@ -1097,9 +1098,10 @@ test('an HTML comment block holds its lines as text until the line holding -->',
     ['after a paragraph', 'Text\n<!--\n- note\n-->\n'],
     ['closed after text', '<!-- start\n- note -->\n'],
   ]) keepsExample(`${lead}  ~~~\n${EXAMPLE}  ~~~\n`, name);
-  // A fence line inside the comment opens nothing, so the markers after it are real.
+  // A fence line inside the comment opens nothing for CommonMark, but would for a reader that took
+  // the comment as closed, so the markers after it are in doubt.
   const doc = `<!--\n~~~\n-->\n${EXAMPLE}`;
-  assert.equal(removeSection(doc, 'workflow').removed, true);
+  assert.throws(() => removeSection(doc, 'workflow'), ManualEditError);
 });
 
 test('a line of many quote and list markers scans in linear time', () => {
@@ -1209,7 +1211,7 @@ test('any other mention of the id\'s markers is refused: indented, quoted, in a 
 });
 
 test('devkit\'s own sections, from this repo, sit side by side in one file and update in place', () => {
-  const root = path.resolve(path.dirname(new globalThis.URL(import.meta.url).pathname), '..');
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
   const personal = fs.readFileSync(path.join(root, 'claude', 'CLAUDE.md'), 'utf8');
   const workflow = fs.readFileSync(path.join(root, 'claude', 'devkit-workflow.md'), 'utf8');
   for (const [first, second] of [[['personal', personal], ['workflow', workflow]], [['workflow', workflow], ['personal', personal]]]) {
@@ -1258,10 +1260,86 @@ test('a refused file is left byte-identical, and the result says what to do by h
   const removed = await removeSectionFromFile(file, opts());
   assert.equal(removed.status, 'failed');
   assert.equal(removed.manual, true);
-  assert.match(removed.message, /deleting the lines from devkit:begin workflow/);
+  // The pair may be an example: deleting it is no instruction to give.
+  assert.match(removed.message, /devkit:begin workflow.*leave any example/s);
+  assert.doesNotMatch(removed.message, /deleting the lines from/);
   const inspected = inspectSection(file, 'workflow');
   assert.equal(inspected.status, 'failed');
   assert.equal(inspected.manual, true);
   assert.equal(fs.readFileSync(file, 'utf8'), doc);
   assert.deepEqual(fs.readdirSync(d), ['AGENTS.md']);
+});
+
+// ── PR #59 review round 1 ────────────────────────────────────────────────────
+// The scan is never more certain than CommonMark.
+
+test('an HTML comment or PI that closes on its own opening line holds nothing after it', () => {
+  for (const [open, close] of [['<!-->', '-->'], ['<!--->', '-->'], ['<?>', '?>']]) {
+    for (const fence of ['```', '~~~']) {
+      keepsExample(`${open}\n${fence}\n${close}\n${EXAMPLE}${fence}\n`, `${open} ${fence}`);
+      assert.throws(() => upsertSection(`${open}\n${fence}\n${close}\n`, 'workflow', BODY, URL), ManualEditError, `${open} ${fence} append`);
+    }
+  }
+});
+
+test('a block opened on a first line behind a BOM may be paragraph text, so it is only maybe open', () => {
+  keepsExample(`${BOM}\`\`\`\n\`\`\`\n${EXAMPLE}\`\`\`\n`, 'BOM fence');
+  keepsExample(`${BOM}<!--\n\`\`\`\n-->\n${EXAMPLE}\`\`\`\n`, 'BOM comment');
+  assert.throws(() => upsertSection(`${BOM}\`\`\`\n\`\`\`\n`, 'workflow', BODY, URL), ManualEditError);
+});
+
+test('a fence line read as text inside an HTML comment or block puts the rest of the file in doubt', () => {
+  const real = upsertSection('', 'workflow', 'old\n', URL);
+  for (const holder of ['<!--\n```\n-->\n', '<!--\n  ~~~\n-->\n', '<pre>\n~~~\n</pre>\n', '<?\n```\n?>\n', '<![CDATA[\n```\n]]>\n']) {
+    keepsExample(`${holder}${EXAMPLE}`, holder);
+    assert.throws(() => upsertSection(`${holder}${real}`, 'workflow', BODY, URL), ManualEditError, holder);
+    assert.throws(() => upsertSection(holder, 'workflow', BODY, URL), ManualEditError, holder);
+  }
+  // A comment with no fence line in it is still read through.
+  const doc = '<!--\nnote\n-->\n';
+  const once = upsertSection(doc, 'workflow', BODY, URL);
+  assert.equal(removeSection(once, 'workflow').text, doc);
+});
+
+test('a marker inside a code block is named, even when it also breaks the pairing', () => {
+  const real = upsertSection('', 'workflow', 'old\n', URL);
+  for (const doc of [`${real}\n\`\`\`\n<!-- devkit:begin workflow -->\n\`\`\`\n`, `\`\`\`\n<!-- devkit:end workflow -->\n\`\`\`\n`]) {
+    assert.throws(() => removeSection(doc, 'workflow'), e => e instanceof ManualEditError && /line \d+ .*code fence/.test(e.message) && !/duplicate|has no/.test(e.message));
+  }
+});
+
+test('a block whose own text mentions its markers is a source error, not a manual edit', async () => {
+  const bad = 'see devkit:end workflow below\n';
+  assert.throws(() => upsertSection('', 'workflow', bad, URL), e => e instanceof MarkerError && !(e instanceof ManualEditError));
+  const d = tmp();
+  const file = path.join(d, 'AGENTS.md');
+  for (const doc of ['mine\n', `\`\`\`\n${EXAMPLE}\`\`\`\n`]) {
+    fs.writeFileSync(file, doc);
+    const r = await applySectionToFile(file, opts({ body: bad }));
+    assert.equal(r.status, 'failed');
+    assert.equal(r.manual, undefined, r.message);
+    assert.match(r.message, /devkit workflow section's own text/);
+    assert.equal(fs.readFileSync(file, 'utf8'), doc);
+  }
+});
+
+test('a file that turns doubtful while the user is asked stays a manual edit, with the instructions', async () => {
+  const d = tmp();
+  const real = path.join(d, 'real.md');
+  const link = path.join(d, 'AGENTS.md');
+  fs.writeFileSync(real, 'shared\n');
+  fs.symlinkSync(real, link);
+  const doubtful = `shared\n\`\`\`\n${EXAMPLE}\`\`\`\n`;
+  const applied = await applySectionToFile(link, opts({ confirmSymlink: async () => { fs.writeFileSync(real, doubtful); return true; } }));
+  assert.equal(applied.status, 'failed');
+  assert.equal(applied.manual, true);
+  assert.match(applied.message, /changed.*code fence.*pasting in the devkit block/s);
+  assert.equal(fs.readFileSync(real, 'utf8'), doubtful);
+  const installed = upsertSection('shared\n', 'workflow', BODY, URL);
+  fs.writeFileSync(real, installed);
+  const removed = await removeSectionFromFile(link, opts({ confirmSymlink: async () => { fs.appendFileSync(real, `\`\`\`\n${EXAMPLE}\`\`\`\n`); return true; } }));
+  assert.equal(removed.status, 'failed');
+  assert.equal(removed.manual, true);
+  assert.match(removed.message, /changed.*leave any example/s);
+  assert.equal(fs.readFileSync(real, 'utf8'), `${installed}\`\`\`\n${EXAMPLE}\`\`\`\n`);
 });

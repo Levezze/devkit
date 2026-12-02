@@ -19,9 +19,17 @@ import { spawnSync } from 'child_process';
 import crypto from 'crypto';
 import os from 'os';
 
+// The block devkit would write is itself invalid: a fault in devkit's source, not in the file.
 export class MarkerError extends Error {}
-// A file devkit will not replace, whose section the user can still paste in by hand.
-export class ManualEditError extends Error {}
+// A file devkit leaves for the user to edit by hand. `doubt`: devkit cannot be sure which lines,
+// if any, are its section, so it names none to delete or replace.
+export class ManualEditError extends Error {
+  constructor(message, { doubt = false } = {}) {
+    super(message);
+    this.doubt = doubt;
+  }
+}
+const doubt = message => new ManualEditError(message, { doubt: true });
 
 // A marker is a whole line holding only the comment, from column 0 as devkit writes it:
 // `<!-- devkit:begin <id> [url] -->` or `<!-- devkit:end <id> -->`. Only begin takes the URL,
@@ -47,7 +55,9 @@ function markerOf(line) {
 // item instead, and the block is only "maybe" open: lines indented at least as far stay in that
 // item, and every other line is read both ways. An HTML block that ends at a blank line (CommonMark
 // types 6 and 7) is always "maybe", since a tag line can be paragraph text. Two readings that open
-// different blocks cannot be followed, and every marker after that point is in doubt.
+// different blocks cannot be followed, and every marker after that point is in doubt. So is a fence
+// line read as text inside an HTML comment or block: a reader that took that block as closed
+// would open a fence there.
 const BOM = '\uFEFF';
 const BLANK = /^[ \t]*$/;
 const LEAD = /^[ \t]*/;
@@ -78,12 +88,13 @@ function opens(line, n) {
   const fence = FENCE_OPEN.exec(s);
   // A backtick fence's info string has no backticks; with one, the line is inline code.
   if (fence) return fence[1][0] === '`' && fence[2].includes('`') ? null : { ...at, kind: 'fence', key: fence[1], fence: fence[1] };
-  const ends = (kind, key, end, from) => (s.slice(from).includes(end) ? null : { ...at, kind, key, end });
-  if (s.startsWith('<!--')) return ends('comment', '-->', '-->', 4);
+  // CommonMark tests the end condition on the whole opening line, so `<!-->` and `<?>` close at once.
+  const ends = (kind, key, end) => (s.includes(end) ? null : { ...at, kind, key, end });
+  if (s.startsWith('<!--')) return ends('comment', '-->', '-->');
   if (RAW_HTML.test(s)) return RAW_HTML_END.test(s) ? null : { ...at, kind: 'html', key: 'raw', end: RAW_HTML_END };
-  if (s.startsWith('<?')) return ends('html', '?>', '?>', 2);
-  if (s.startsWith('<![CDATA[')) return ends('html', ']]>', ']]>', 9);
-  if (/^<![A-Za-z]/.test(s)) return ends('html', '>', '>', 2);
+  if (s.startsWith('<?')) return ends('html', '?>', '?>');
+  if (s.startsWith('<![CDATA[')) return ends('html', ']]>', ']]>');
+  if (/^<![A-Za-z]/.test(s)) return ends('html', '>', '>');
   if (/^<\/?[A-Za-z]/.test(s)) return { line: n, maybe: true, floor: Infinity, kind: 'html', key: 'blank', end: BLANK };
   return null;
 }
@@ -99,6 +110,7 @@ function closes(block, line) {
 function step(state, line, n) {
   if (state === null) return opens(line, n);
   if (state.lost) return state;
+  if (state.kind !== 'fence' && opens(line, n)?.kind === 'fence') return { lost: n, from: state.line };
   const open = closes(state, line) ? null : state;
   if (!state.maybe) return open;
   // The other reading: the block is not open, and lines indented to `floor` sit in a list item.
@@ -115,8 +127,9 @@ function step(state, line, n) {
 }
 
 // Every line's number and clean marker, with the state before it, and the state at the end. A
-// byte order mark is not part of the first line, and a marker on that line starts after it. A
-// lone CR ends a line for CommonMark, so a line is read in its CR-separated parts.
+// byte order mark is not part of the first line, and a marker on that line starts after it; but
+// CommonMark keeps the mark, so a block opened behind it may be paragraph text, and is only maybe
+// open. A lone CR ends a line for CommonMark, so a line is read in its CR-separated parts.
 function scan(text) {
   const markers = [];
   const lines = [];
@@ -134,7 +147,10 @@ function scan(text) {
     const m = markerOf(line.slice(0, cut));
     if (m) markers.push({ start: start + skip, end, kind: m[1], id: m[2], n: n + 1, inside: state });
     lines.push(line);
-    for (const part of line.replace(/\r$/, '').split('\r')) state = step(state, part, n + 1);
+    line.replace(/\r$/, '').split('\r').forEach((part, i) => {
+      state = step(state, part, n + 1);
+      if (skip && i === 0 && state) state = { ...state, maybe: true, floor: Infinity };
+    });
     start = end;
   }
   return { markers, lines, end: state };
@@ -151,34 +167,35 @@ function where(state) {
 // `append`, also when the file ends where an appended section would not read as one.
 function sectionOf(text, id, { append = false } = {}) {
   const { markers, lines, end } = scan(text);
+  // First, so a marker inside a code block is named rather than reported as a broken pair.
+  for (const m of markers) {
+    if (m.inside) throw doubt(`line ${m.n} ("devkit:${m.kind} ${m.id}") may sit inside ${where(m.inside)}, so devkit cannot tell whether it is the section or an example`);
+  }
   const spans = new Map();
   for (const key of new Set(markers.map(m => m.id))) {
     const begins = markers.filter(m => m.id === key && m.kind === 'begin');
     const ends = markers.filter(m => m.id === key && m.kind === 'end');
-    if (begins.length > 1) throw new ManualEditError(`duplicate "devkit:begin ${key}" markers`);
-    if (ends.length > 1) throw new ManualEditError(`duplicate "devkit:end ${key}" markers`);
-    if (ends.length === 0) throw new ManualEditError(`"devkit:begin ${key}" has no "devkit:end ${key}"`);
-    if (begins.length === 0) throw new ManualEditError(`"devkit:end ${key}" has no "devkit:begin ${key}"`);
+    if (begins.length > 1) throw doubt(`duplicate "devkit:begin ${key}" markers`);
+    if (ends.length > 1) throw doubt(`duplicate "devkit:end ${key}" markers`);
+    if (ends.length === 0) throw doubt(`"devkit:begin ${key}" has no "devkit:end ${key}"`);
+    if (begins.length === 0) throw doubt(`"devkit:end ${key}" has no "devkit:begin ${key}"`);
     const [begin] = begins;
     const [last] = ends;
-    if (last.start < begin.start) throw new ManualEditError(`"devkit:end ${key}" comes before "devkit:begin ${key}"`);
+    if (last.start < begin.start) throw doubt(`"devkit:end ${key}" comes before "devkit:begin ${key}"`);
     if (markers.some(m => m.start > begin.start && m.start < last.start)) {
-      throw new ManualEditError(`another devkit marker sits inside the "${key}" section`);
+      throw doubt(`another devkit marker sits inside the "${key}" section`);
     }
     spans.set(key, { begin, end: last });
   }
-  for (const m of markers) {
-    if (m.inside) throw new ManualEditError(`line ${m.n} ("devkit:${m.kind} ${m.id}") may sit inside ${where(m.inside)}, so devkit cannot tell whether it is the section or an example`);
-  }
   const span = spans.get(id) ?? null;
-  if (append && !span && end) throw new ManualEditError(`the file ends inside ${where(end)}, so an appended section would read as part of it`);
+  if (append && !span && end) throw doubt(`the file ends inside ${where(end)}, so an appended section would read as part of it`);
   // Any other line naming the id's markers: an indented, quoted or edited copy of them. Another
   // section's own text may name them, as devkit's personal section does.
   const mention = new RegExp(`devkit:(?:begin|end)[ \\t]+${id}(?![\\w-])`, 'i');
   const exempt = n => [...spans].some(([key, s]) => (key === id ? n === s.begin.n || n === s.end.n : n >= s.begin.n && n <= s.end.n));
   const at = lines.findIndex((l, i) => mention.test(l) && !exempt(i + 1));
   if (at !== -1) {
-    throw new ManualEditError(`line ${at + 1} mentions "${mention.exec(lines[at])[0]}" but is not a marker line devkit can use (the comment alone on its line, from column 0)`);
+    throw doubt(`line ${at + 1} mentions "${mention.exec(lines[at])[0]}" but is not a marker line devkit can use (the comment alone on its line, from column 0)`);
   }
   return span;
 }
@@ -219,20 +236,26 @@ export function renderBody(body, url) {
   return [ls[h], '', source, ...(rest ? ['', rest] : [])].join('\n');
 }
 
+// The block as written, checked to read as its own section in an otherwise empty file: one that
+// could not would be refused everywhere, so it is a fault in devkit's source (MarkerError).
 function block(id, body, url, eol) {
-  const rendered = renderBody(body, url);
-  if (rendered.split('\n').some(markerOf)) throw new MarkerError(`the "${id}" section's content carries a devkit marker line`);
   const begin = url ? `<!-- devkit:begin ${id} ${url} -->` : `<!-- devkit:begin ${id} -->`;
-  return `${begin}\n${rendered}\n<!-- devkit:end ${id} -->`.replace(/\n/g, eol);
+  const text = `${begin}\n${renderBody(body, url)}\n<!-- devkit:end ${id} -->`;
+  let span = null;
+  let reason = 'its markers are not found again';
+  try { span = sectionOf(`${text}\n`, id); } catch (error) { reason = error.message; }
+  if (!span) throw new MarkerError(`the devkit ${id} section's own text cannot be installed: ${reason}`);
+  return text.replace(/\n/g, eol);
 }
 
 // Insert the section at the end when absent; replace from the begin marker through the end
 // marker's text when present (the end line's own newline and everything after it are kept).
 // The block takes the file's line ending.
 export function upsertSection(text, id, body, url) {
-  const span = sectionOf(text, id, { append: true });
+  // The block first: a fault in it is devkit's, whatever the file holds.
   const eol = eolOf(text);
   const fresh = block(id, body, url, eol);
+  const span = sectionOf(text, id, { append: true });
   let out;
   if (!span) out = `${text}${separatorFor(text, eol)}${fresh}${eol}`;
   else {
@@ -241,7 +264,7 @@ export function upsertSection(text, id, body, url) {
     out = text.slice(0, span.begin.start) + fresh + text.slice(span.end.start + endText.length);
   }
   // Written only if the next run finds it again; otherwise every run would add another copy.
-  if (!sectionOf(out, id)) throw new ManualEditError(`the "${id}" section would not be found again once written`);
+  if (!sectionOf(out, id)) throw doubt(`the "${id}" section would not be found again once written`);
   return out;
 }
 
@@ -521,14 +544,22 @@ function createFile(file, text) {
   });
 }
 
-// A file left to the user (ManualEditError) is `manual`, and its message says what to do instead:
-// `byHand`, paste the block in or delete the marked lines.
+// A file left to the user (ManualEditError) is `manual`, and its message says what to do instead.
+// For a section devkit found but will not replace, that names its lines; for one in doubt, the
+// user finds the real block, if any, and leaves examples alone.
 const failed = (file, t, error, byHand) => (error instanceof ManualEditError
-  ? { status: 'failed', path: file, message: `${t.path ?? file}: ${error.message}; ${byHand}`, manual: true }
+  ? { status: 'failed', path: file, message: `${t.path ?? file}: ${error.message}; ${error.doubt ? byHand.unsure : byHand.sure}`, manual: true }
   : { status: 'failed', path: file, message: `${t.path ?? file}: ${error.message}` });
 
-const PASTE = 'edit it by hand, pasting in the devkit block';
-const deleteByHand = id => `edit it by hand, deleting the lines from devkit:begin ${id} through devkit:end ${id}`;
+const EXAMPLES = 'leave any example of the markers as it is';
+const paste = id => ({
+  sure: 'edit it by hand, pasting in the devkit block',
+  unsure: `edit it by hand, pasting in the devkit block in place of the real devkit:begin ${id} … devkit:end ${id} block if the file has one, or else outside any code fence or HTML block; ${EXAMPLES}`,
+});
+const deleteByHand = id => ({
+  sure: `edit it by hand, deleting the lines from devkit:begin ${id} through devkit:end ${id}`,
+  unsure: `edit it by hand: if it holds a devkit:begin ${id} … devkit:end ${id} block devkit installed, delete those lines; ${EXAMPLES}`,
+});
 
 // A write that would land somewhere other than the file the user approved: a link moved or
 // removed after the answer, or `approvedPath` (a path the user approved in an earlier run) no
@@ -558,6 +589,31 @@ export function approvalMoved(file, { roots, approvedPath }) {
   return !t.stop && t.path !== approvedPath ? retargeted(file, t.path, undefined) : null;
 }
 
+// Every section in `sections` ({ id, body, url }, in the order they will be written) worked out
+// on the file in memory, without writing or asking: the first failure, as applySectionToFile would
+// report it, or null. A caller writes none of them when one fails, so a file in doubt is left whole.
+export function previewSections(file, sections, roots) {
+  const t = resolveTarget(file, roots);
+  if (t.stop) return null;
+  let text;
+  try {
+    text = t.missing ? '' : readText(t.path);
+  } catch {
+    return null;
+  }
+  for (const { id, body, url } of sections) {
+    try {
+      text = upsertSection(text, id, body, url);
+    } catch (error) {
+      // A broken source is that section's own fault: the write of it reports it, and the
+      // file's other sections are still worked out.
+      if (error instanceof MarkerError) continue;
+      return { ...failed(file, t, error, paste(id)), id };
+    }
+  }
+  return null;
+}
+
 export async function applySectionToFile(file, { id, body, url, confirmSymlink, prefix = '', roots, approvedPath }) {
   const t = resolveTarget(file, roots);
   if (t.stop) return t.stop;
@@ -585,10 +641,11 @@ export async function applySectionToFile(file, { id, body, url, confirmSymlink, 
       return { status: 'created', path: t.path };
     }
     before = readText(t.path);
-    existing = findSection(before, id) !== null;
+    // The change first, so a fault in devkit's own block is reported as that.
     after = upsertSection(before, id, body, url);
+    existing = findSection(before, id) !== null;
   } catch (error) {
-    return failed(file, t, error, PASTE);
+    return failed(file, t, error, paste(id));
   }
   if (after === before) return { status: 'unchanged', path: t.path };
   if (t.link) {
@@ -606,13 +663,13 @@ export async function applySectionToFile(file, { id, body, url, confirmSymlink, 
         if (after === now) return { status: 'unchanged', path: t.path };
       }
     } catch (error) {
-      return failed(file, t, error, PASTE);
+      return failed(file, t, error, paste(id));
     }
   }
   try {
     replaceFile(t.path, after);
   } catch (error) {
-    return failed(file, t, error, PASTE);
+    return failed(file, t, error, paste(id));
   }
   return { status: 'updated', path: t.path };
 }
@@ -623,8 +680,8 @@ function recompute(file, text, change) {
   try {
     return change(text);
   } catch (error) {
-    const Kind = error instanceof ManualEditError ? ManualEditError : Error;
-    throw new Kind(`changed while waiting for the answer, and now ${error.message}`);
+    const message = `changed while waiting for the answer, and now ${error.message}`;
+    throw error instanceof ManualEditError ? new ManualEditError(message, { doubt: error.doubt }) : new Error(message);
   }
 }
 
