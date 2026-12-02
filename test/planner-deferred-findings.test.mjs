@@ -192,7 +192,7 @@ test('the all-done branch is gated, and its close keeps Next action: none', () =
   assert.match(done, /leave the plan open/);
   assert.match(done, /cancellation/, 'an outstanding cancellation runs before completion');
   assert.match(done, /even outside Now/);
-  assert.match(section(resume, '7. **Close**', null), /all-done branch[^.]*only[^.]*report/);
+  assert.match(section(resume, '7. **Close**', null), /`complete`[^.]*only[^.]*report/);
 });
 
 test('a retried publish matches a PRD by link and type, and needs S<n> only for slices', () => {
@@ -223,4 +223,31 @@ test('a revised Blocked by graph with a cycle is a question, not an accepted cha
 
 test('the workflow-setup links shape states the same-prefix tie-breaker', () => {
   assert.match(section(workflowSetup, '### links:', '### review-peers:'), /equal-length `share:`\/`private:` pair resolves to `private:`/);
+});
+
+// --- PR #62 review round 2 ---
+
+test('a planned slice resumes only after its new answers are applied, its walk covers the scope, and step 4 is signed off', () => {
+  const planned = continueStep.slice(continueStep.indexOf('A `planned` slice'), continueStep.indexOf('**A view is pending**'));
+  assert.match(planned, /step 3's \*Going back\*/, 'answers from step 5 are applied before step 3 counts');
+  assert.match(planned, /`pseudocode`'s \*Done when\*[^.]*\*Walk\* scope/, 'step 2 is checked by unit coverage');
+  assert.match(planned, /checkpoint reply[^.]*`transcript\.md`/, 'step 4 needs the recorded sign-off');
+  assert.match(planned, /checkpoint card again/, 'a delta without sign-off re-presents the checkpoint');
+});
+
+test('the all-done branch checks delivery, detects cancellations as prd-to-issues does, and updates tracking', () => {
+  const done = continueStep.slice(continueStep.indexOf('**Every slice is `done` or `dropped`**'), continueStep.indexOf('→ promote'));
+  assert.match(done, /unmerged branch[^.]*delivery[^.]*leave the plan open/, 'done only on an unmerged branch keeps the plan open');
+  assert.match(done, /default branch/);
+  assert.match(done, /`S<n>` key/, 'a link-library key marks a published slice');
+  assert.match(done, /step 5's search/, 'so does the interrupted-create search');
+  assert.match(done, /deferred, declined or failed[^.]*next action[^.]*leave the plan open/);
+  assert.match(done, /\*each checkpoint and close\*[^.]*pending view in §0\.1, keeping `none`/);
+  assert.match(section(resume, '7. **Close**', null), /left open[^.]*full close/);
+});
+
+test('docs: none never cites a missing prd.md as a parent', () => {
+  for (const [name, step] of [['plan-feature', section(planFeature, '## 5. Publish', '## 6. Tracking')], ['plan-implementation', section(planImpl, '## 5. Views', '## 6. Close')]]) {
+    assert.match(step, /Parent PRD: conversation-only/, name);
+  }
 });
