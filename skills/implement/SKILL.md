@@ -174,8 +174,9 @@ on_host() {
     *:*) case ${1%%:*} in */*) return 1 ;; esac; OS=1; OH=${1%%:*} ;;
     *) return 1 ;;
   esac
-  OD=${OH%%:*}; OH=${OD##*@}
-  case $OD in -*) return 1 ;; esac
+  OU=""; case $OH in *@*) OU=${OH%@*}; OU=${OU%%:*}; OH=${OH##*@} ;; esac
+  OH=${OH%%:*}; OD=${OU:+$OU@}$OH
+  case $OU in -*) return 1 ;; esac
   case $OH in ''|-*) return 1 ;; esac
   [ "$(canon "$OH")" != "$2" ] || return 0
   [ -n "$OS" ] && [ -n "$F" ] && sshx && [ -n "$BX" ] || return 1

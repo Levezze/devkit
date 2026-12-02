@@ -516,7 +516,7 @@ for (const sh of shells) {
   // The head is the push remote's owner and name, read from its URL in any hosted form; the API host
   // comes from gh's base, never from the transport. ssh.github.com is GitHub's SSH endpoint on port
   // 443, so it is the github.com host; a user and a port are not part of the host.
-  for (const [url, base] of [['git@example.invalid:acme/web.git'], ['ssh://git@ssh.github.com:443/acme/web.git', 'github.com'], ['git://example.invalid/acme/web.git'], ['HTTPS://EXAMPLE.INVALID/acme/web'], ['https://example.invalid/acme/web/'], ['https://u@example.invalid:8443/acme/web']]) {
+  for (const [url, base] of [['git@example.invalid:acme/web.git'], ['ssh://git@ssh.github.com:443/acme/web.git', 'github.com'], ['git://example.invalid/acme/web.git'], ['HTTPS://EXAMPLE.INVALID/acme/web'], ['https://example.invalid/acme/web/'], ['https://u@example.invalid:8443/acme/web'], ['https://x-access-token:secret@example.invalid/acme/web.git'], ['ssh://git:pw@example.invalid:2222/acme/web.git']]) {
     test(`${sh}: the head is read from ${url}`, () => {
       const fx = fixture();
       git(fx.r, 'checkout', '-qb', 'feat/S1-login');

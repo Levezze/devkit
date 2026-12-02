@@ -171,6 +171,13 @@ for (const sh of shells) {
       assert.equal(s.line('pr'), undefined, s.out);
     }
 
+    // No PR yet: the push repository doesn't matter until one is picked by branch name, so /pr
+    // still opens one.
+    fx = fixture();
+    git(fx.r, 'config', 'branch.feat/x.pushRemote', '.');
+    fx.setPrs();
+    assert.equal(p1(sh, fx).line('pr'), 'none');
+
     // With a URL the run is told which PR it is; the push repository isn't consulted.
     fx = fixture();
     git(fx.r, 'config', 'branch.feat/x.pushRemote', '.');

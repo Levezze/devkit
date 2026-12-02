@@ -167,13 +167,13 @@ p1() {
   BYHEAD=""; ME=""
   if [ -z "$U" ]; then
     BYHEAD=1
-    P=$(git config --get "branch.$B.pushRemote" 2>/dev/null) || P=$(git config --get remote.pushDefault 2>/dev/null) || P=$(git config --get "branch.$B.remote" 2>/dev/null) || P=origin
-    [ "$P" = . ] || ME=$(repo_of "$(git remote get-url --push "$P" 2>/dev/null)")
-    [ -n "$ME" ] || { echo "STOP: can't tell which repository this branch pushes to; rerun with the PR URL"; return; }
     L=$(gh pr list --head "$B" --state open --json url -q '.[].url' 2>/dev/null) || { echo "STOP: gh can't list this branch's open PRs"; return; }
     case $(printf '%s\n' "$L" | awk 'NF { n++ } END { print n + 0 }') in
       0) echo "pr: none"; return ;;
-      1) U=$(printf '%s\n' "$L" | awk 'NF { print; exit }') ;;
+      1) U=$(printf '%s\n' "$L" | awk 'NF { print; exit }')
+         P=$(git config --get "branch.$B.pushRemote" 2>/dev/null) || P=$(git config --get remote.pushDefault 2>/dev/null) || P=$(git config --get "branch.$B.remote" 2>/dev/null) || P=origin
+         [ "$P" = . ] || ME=$(repo_of "$(git remote get-url --push "$P" 2>/dev/null)")
+         [ -n "$ME" ] || { echo "STOP: can't tell which repository this branch pushes to; rerun with the PR URL"; return; } ;;
       *) printf 'STOP: more than one open PR from a branch of this name; rerun with the PR URL: %s\n' "$(printf '%s\n' "$L" | awk 'NF { printf "%s%s", (n++ ? " " : ""), $0 }')"; return ;;
     esac
   fi
