@@ -14,7 +14,10 @@
 // that path, the one exit 3 named and the user approved; bare --through-symlink accepts any.
 // Exit: 0 done, 2 error (nothing written), 3 the file is a symlink (re-run with the
 // --through-symlink=<resolved path> it prints once the user agrees), or it no longer resolves to
-// the approved path, 4 an old devkit symlink to claude/CLAUDE.md.
+// the approved path, 4 an old devkit symlink to claude/CLAUDE.md, 5 left for the user to edit by
+// hand (nothing written): devkit cannot be sure of the section (malformed or doubtful markers, a
+// file ending inside a code fence or HTML block) or will not replace the file (an ACL, a second
+// hard link). stderr says why and what to do; for apply, stdout carries the block to paste.
 
 import fs from 'fs';
 import path from 'path';
@@ -59,8 +62,17 @@ if (!Object.hasOwn(SOURCES, id)) die(`unknown section "${id}"; a repo takes only
 const body = fs.readFileSync(path.join(ROOT, SOURCES[id]), 'utf8');
 const url = repoUrlFor(ROOT);
 
+// The block devkit writes, or a clean exit 2 when devkit's own source for it is broken.
+function blockText() {
+  try {
+    return upsertSection('', id, body, url);
+  } catch (error) {
+    return die(error.message);
+  }
+}
+
 if (command === 'print') {
-  process.stdout.write(upsertSection('', id, body, url));
+  process.stdout.write(blockText());
   process.exit(0);
 }
 
@@ -115,7 +127,13 @@ switch (result.status) {
   case 'legacy-link':
     die(`${target} is a symlink to devkit's claude/CLAUDE.md from an older install; see devkit's README to migrate`, 4);
   default:
-    die(result.manual && command === 'apply' ? `${result.message} (devkit-section print ${id} shows the block)` : result.message);
+    if (!result.manual) die(result.message);
+    // When another section's markers are the trouble, this block is not what the file needs.
+    if (command === 'apply' && (result.id ?? id) === id) {
+      process.stdout.write(blockText());
+      die(`${result.message} (the block is on stdout; devkit-section print ${id} shows it again)`, 5);
+    }
+    die(result.message, 5);
 }
 
 function isLink(p) {

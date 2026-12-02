@@ -4,9 +4,9 @@
 //   ...devkit content...
 //   <!-- devkit:end <id> -->
 //
-// A marker is a line holding only that comment, from column 0 and outside any fenced code block, matched on
-// `devkit:begin <id>` / `devkit:end <id>` alone, so a changed or missing URL replaces the section
-// in place. Nothing outside the markers is ever changed, apart from the one line break that
+// A marker is a line holding only that comment, from column 0, matched on `devkit:begin <id>` /
+// `devkit:end <id>` alone, so a changed or missing URL replaces the section in place. A file whose
+// section is in doubt is never written (see sectionOf). Nothing outside the markers is ever changed, apart from the one line break that
 // separates an appended section from the text before it, which removal takes back, so install
 // then uninstall leaves the file byte-identical. The block takes the file's line ending, and a
 // changed file is replaced whole (temp file, fsync, rename), never truncated in place. A rename
@@ -19,374 +19,210 @@ import { spawnSync } from 'child_process';
 import crypto from 'crypto';
 import os from 'os';
 
+// The block devkit would write is itself invalid: a fault in devkit's source, not in the file.
 export class MarkerError extends Error {}
-// A file devkit will not replace, whose section the user can still paste in by hand.
-export class ManualEditError extends Error {}
+// A file devkit leaves for the user to edit by hand. `doubt`: devkit cannot be sure which lines,
+// if any, are its section, so it names none to delete or replace. `id`: the section whose markers
+// are in doubt, which may not be the one being written.
+export class ManualEditError extends Error {
+  constructor(message, { doubt = false, id } = {}) {
+    super(message);
+    this.doubt = doubt;
+    this.id = id;
+  }
+}
+const doubt = (message, id) => new ManualEditError(message, { doubt: true, id });
 
 // A marker is a whole line holding only the comment, from column 0 as devkit writes it:
-// `<!-- devkit:begin <id> [url] -->` or `<!-- devkit:end <id> -->`. An indented comment (an
-// example in a list item's code block), a line with anything else on it, or a comment left open
-// is the user's text. Only begin takes the URL, and the URL never holds `-->`.
+// `<!-- devkit:begin <id> [url] -->` or `<!-- devkit:end <id> -->`. Only begin takes the URL,
+// and the URL never holds `-->`.
 const MARKER = /^<!--[ \t]*devkit:(begin|end)[ \t]+([\w-]+)(?:[ \t]+(\S+?))?[ \t]*-->[ \t]*\r?$/;
 function markerOf(line) {
   const m = MARKER.exec(line);
   if (!m || (m[3] !== undefined && (m[1] !== 'begin' || m[3].includes('-->')))) return null;
   return m;
 }
-// A fenced code block opens with three or more backticks or tildes, indented at most three
-// spaces past its container, and closes on a line of the same character at least as long. Markers
-// inside are text. A fence inside a list item, or opened on the item's own line (`- ```sh`,
-// `10. ```sh`, `- 1) ~~~`), belongs to the item: its closing line sits at the item's content
-// column, so it may be indented (tabs included) up to that column plus three, and a non-blank line
-// indented less than that column ends the item, and the fence with it. So a column-0 marker is
-// never inside a list item's fence, and an appended section ends one left open. A blank line is
-// empty or holds only spaces and tabs; any other character, a nonbreaking space included, is
-// text. Trailing CRs are not part of a line: a lone CR kept before an appended CRLF leaves
-// `\r\r\n`, and the line before it must still read as a marker or a closing fence.
-const FENCE_LINE = /^([ \t]*)(`{3,}|~{3,})(.*)$/;
-const LIST_MARKER = /(?:[-+*]|(\d{1,9})[.)])/y;
-const ITEM_AT = /(?:[-+*]|(\d{1,9})[.)])(?=[ \t]|$)/y;
-const FENCE_RUN = /(`{3,}|~{3,})(.*)$/y;
-const FENCE_CLOSE = /^([ \t]*)(`{3,}|~{3,})[ \t]*$/;
-const HEADING = /^ {0,3}#{1,6}(?:[ \t]|$)/;
-const SETEXT = /^ {0,3}(?:=+|-+)[ \t]*$/;
-const QUOTE = /^ {0,3}> ?/;
-const HTML_COMMENT = /^ {0,3}<!--/;
+
+// Fail-closed: devkit edits a file only when its section is beyond doubt, and otherwise throws
+// ManualEditError with the file untouched, so the user edits it by hand. There is doubt when the
+// id's markers are not zero, or one clean begin line followed by one clean end line; when any other
+// line mentions them; or when a marker line, or the end of the file for an append, might sit
+// inside a code fence, an HTML comment or other raw HTML.
+//
+// That last check over-approximates CommonMark instead of following it: it may say "maybe inside"
+// where CommonMark says outside, never the reverse. A column-0 marker ends every list item and
+// quote, so only a top-level block can hold it, and only a line indented at most three columns
+// (tabs to the next multiple of four) with no `>` or list marker in front can open one. Such a
+// line indented zero or one column surely opens it. Indented two or three, it may sit in a list
+// item instead, and the block is only "maybe" open: lines indented at least as far stay in that
+// item, and every other line is read both ways. Two readings that open different blocks cannot be
+// followed, and every marker after that point is in doubt. So is a fence line read as text inside
+// an HTML comment: a reader that took the comment as closed would open a fence there.
+//
+// Comments are the only HTML followed. Readers and CommonMark versions end the other HTML blocks in
+// different places, so any line that starts like raw HTML (`<` and a letter, `/`, `?` or `!`, other
+// than `<!--`), at any indentation and behind any quote or list markers, puts every marker after
+// it in doubt. So does a closing fence followed by a tab, which closes it from CommonMark 0.31 on
+// and not before. Only LF, CRLF and CR end a line, so no pattern here may stop at U+2028 or
+// U+2029: none uses `.`.
+const BOM = '﻿';
 const BLANK = /^[ \t]*$/;
 const LEAD = /^[ \t]*/;
-// Stands for an HTML comment block left open in a quote, where a fence's characters would go.
-const COMMENT = '<!--';
-const TRAIL = /[ \t]*$/y;
-const BOM = '﻿';
+const FENCE_OPEN = /^(`{3,}|~{3,})([\s\S]*)$/;
+const FENCE_CLOSE = /^(`{3,}|~{3,})([ \t]*)$/;
+const RAW_HTML = /^(?:[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t]|$)))*[ \t]*<(?:[A-Za-z/?]|!(?!--))/;
 
-// A backtick fence's info string has no backticks; with one, the line is inline code.
-const fenceOf = (chars, info, indent) => (chars[0] === '`' && info.includes('`') ? null : { chars, indent });
-
-// Every line with its start offset and the offset just past its newline.
-function lines(text) {
-  const out = [];
-  let start = 0;
-  while (start < text.length) {
-    const nl = text.indexOf('\n', start);
-    const end = nl === -1 ? text.length : nl + 1;
-    out.push({ start, end, line: text.slice(start, nl === -1 ? text.length : nl) });
-    start = end;
-  }
-  return out;
-}
-
-// Leading whitespace in columns, starting at column `from`, a tab reaching the next multiple of four.
-function indentOf(line, from = 0) {
-  let col = from;
+// Leading whitespace in columns, a tab reaching the next multiple of four.
+function indentOf(line) {
+  let col = 0;
   for (const ch of line) {
     if (ch === ' ') col += 1;
     else if (ch === '\t') col += 4 - (col % 4);
     else break;
   }
-  return col - from;
+  return col;
 }
 
-// Three or more of one of - * _, alone on the line but for spaces and tabs.
-function isBreak(line) {
-  return indentOf(line) <= 3 && /^(?:-{3,}|\*{3,}|_{3,})$/.test(line.replace(/[ \t]/g, ''));
+// The block a line opens when no block is open, null, or { lost } for raw HTML. `key` names how
+// the block ends, so two readings that open blocks with the same key end together.
+function opens(line, n) {
+  if (RAW_HTML.test(line)) return { lost: n, from: n, html: true };
+  const indent = indentOf(line);
+  if (indent > 3) return null;
+  const s = line.replace(LEAD, '');
+  const maybe = indent >= 2;
+  const at = { line: n, maybe, floor: maybe ? indent : Infinity };
+  const fence = FENCE_OPEN.exec(s);
+  // A backtick fence's info string has no backticks; with one, the line is inline code.
+  if (fence) return fence[1][0] === '`' && fence[2].includes('`') ? null : { ...at, kind: 'fence', key: fence[1], fence: fence[1] };
+  // CommonMark tests the end condition on the whole opening line, so `<!-->` closes at once.
+  if (s.startsWith('<!--')) return s.includes('-->') ? null : { ...at, kind: 'comment', key: '-->', end: '-->' };
+  return null;
 }
 
-// The fence a line's own text opens, indented at most three, or null.
-function fenceAt(s) {
-  const f = FENCE_LINE.exec(s);
-  return f && indentOf(f[1]) <= 3 ? fenceOf(f[2], f[3], 0) : null;
+// Whether the line ends the block: true, false, or 'maybe' for a closing fence followed by a tab.
+function closes(block, line) {
+  if (block.kind !== 'fence') return line.includes(block.end);
+  const c = FENCE_CLOSE.exec(line.replace(LEAD, ''));
+  if (indentOf(line) > 3 || c === null || c[1][0] !== block.fence[0] || c[1].length < block.fence.length) return false;
+  return c[2].includes('\t') ? 'maybe' : true;
 }
 
-// The list item a line starts at column `indent` (its leading whitespace), or null: whether it is
-// ordered and not 1, whether it is empty, and the content columns of it and of any item nested on
-// the same line (`- 1. x`), each the marker's end plus the one to four columns after it, or plus
-// one when five or more follow, or nothing does. Read left to right, so linear in the line.
-function listItem(line, indent) {
-  let pos = LEAD.exec(line)[0].length;
-  let col = indent;
-  const cols = [];
-  let first = null;
-  let empty = false;
-  for (;;) {
-    ITEM_AT.lastIndex = pos;
-    const m = ITEM_AT.exec(line);
-    if (!m) break;
-    first ??= m;
-    pos += m[0].length;
-    const end = col + m[0].length;
-    TRAIL.lastIndex = pos;
-    empty = TRAIL.test(line);
-    let gap = 0;
-    for (; line[pos] === ' ' || line[pos] === '\t'; pos++) gap += line[pos] === ' ' ? 1 : 4 - ((end + gap) % 4);
-    col = end + (empty || gap > 4 ? 1 : gap);
-    cols.push(col);
-    if (empty || gap > 4) break;
+// The state after line `n`: null (no block open), the open block, or { lost } once two readings
+// open different blocks or raw HTML is met.
+function step(state, line, n) {
+  if (state === null) return opens(line, n);
+  if (state.lost) return state;
+  if (state.kind !== 'fence') {
+    const next = opens(line, n);
+    if (next?.lost || next?.kind === 'fence') return { lost: n, from: state.line };
   }
-  if (!first) return null;
-  return { notOne: first[1] !== undefined && Number(first[1]) !== 1, empty: cols.length === 1 && empty, innerEmpty: empty, cols };
-}
-
-// The fence a list item's line opens, or null. Read left to right, one list marker at a time, so
-// the time is linear in the line. Each marker is followed by one to four columns of spaces or
-// tabs (five or more start indented code); the fence's column is the item's content column.
-function itemFence(line, indent) {
-  let pos = LEAD.exec(line)[0].length;
-  let col = indent;
-  for (;;) {
-    LIST_MARKER.lastIndex = pos;
-    if (!LIST_MARKER.exec(line)) return null;
-    col += LIST_MARKER.lastIndex - pos;
-    pos = LIST_MARKER.lastIndex;
-    let gap = 0;
-    for (; line[pos] === ' ' || line[pos] === '\t'; pos++) gap += line[pos] === ' ' ? 1 : 4 - ((col + gap) % 4);
-    if (gap < 1 || gap > 4) return null;
-    col += gap;
-    FENCE_RUN.lastIndex = pos;
-    const run = FENCE_RUN.exec(line);
-    if (run) return fenceOf(run[1], run[2], col);
+  const closed = closes(state, line);
+  // Still open for one reader and closed for another: read both ways from here.
+  if (closed === 'maybe') return { ...state, maybe: true, floor: Infinity };
+  const open = closed ? null : state;
+  if (!state.maybe) return open;
+  // The other reading: the block is not open, and lines indented to `floor` sit in a list item.
+  let floor = state.floor;
+  let other = null;
+  if (floor === Infinity || (!BLANK.test(line) && indentOf(line) < floor)) {
+    floor = Infinity;
+    other = opens(line, n);
   }
+  if (other?.lost) return other;
+  if (!open) return other && { ...other, maybe: true, floor: Infinity };
+  if (!other) return { ...open, floor };
+  if (other.key === open.key) return { ...open, floor: Infinity };
+  return { lost: n, from: state.line };
 }
 
-// A quote line's text past every `>`, and how many it had.
-function quoteBody(line) {
-  let s = line;
-  let depth = 0;
-  for (; QUOTE.test(s); depth++) s = s.replace(QUOTE, '');
-  return { body: s, depth };
-}
-
-// Whether text (its leading whitespace removed) starts a block that ends an open paragraph: a
-// heading, break, fence, comment, quote, or a list item. In the paragraph's own container
-// (`inside`), only a bullet or 1. with text does; outside it, the paragraph continues only lazily,
-// and any item starts a list.
-function interrupts(s, inside) {
-  if (HEADING.test(s) || isBreak(s) || HTML_COMMENT.test(s) || fenceAt(s) || s.startsWith('>')) return true;
-  const item = listItem(s, 0);
-  return item !== null && (!inside || (!item.empty && !item.notOne));
-}
-
-// What a line that starts a block holds once its quote and list markers are read past: whether
-// it is paragraph text, how many quotes it sits in, the content column of the list item it sits in
-// inside the innermost quote (counted from that quote's text), and the fence it opens inside a
-// quote, if any (a heading, break, fence, comment, empty item or indented code is no paragraph text).
-function textOf(line) {
-  const text = line.replace(LEAD, '');
-  let s = text;
-  // A break holds only one of `-*_` besides spaces and tabs, so it can start no earlier than the
-  // run of those that ends the line, found once per character: checking each marker's rest whole
-  // would make a line of many markers quadratic.
-  const runs = {};
-  const breakAt = () => {
-    const c = s[0];
-    if (c !== '-' && c !== '*' && c !== '_') return false;
-    if (runs[c] === undefined) {
-      let i = text.length;
-      while (i > 0 && (text[i - 1] === c || text[i - 1] === ' ' || text[i - 1] === '\t')) i--;
-      runs[c] = i;
-    }
-    return text.length - s.length >= runs[c] && isBreak(s);
-  };
-  let depth = 0;
-  let col = 0;
-  let item = null;
-  const done = (text, fence = null, comment = false) => ({ text, depth, item, fence: depth > 0 ? fence : null, comment });
-  for (;;) {
-    const fence = fenceAt(s);
-    if (fence) return done(false, fence.chars);
-    // A comment block runs to the first line holding `-->`, which may be this one.
-    if (HTML_COMMENT.test(s)) return done(false, s.includes('-->') ? null : COMMENT, !s.includes('-->'));
-    if (BLANK.test(s) || HEADING.test(s) || breakAt()) return done(false);
-    const quote = s[0] === '>';
-    let width;
-    if (quote) {
-      width = s[1] === ' ' ? 2 : 1;
-      depth += 1;
-    } else {
-      ITEM_AT.lastIndex = 0;
-      const m = ITEM_AT.exec(s);
-      if (!m) return done(true);
-      width = m[0].length;
-    }
-    const rest = s.slice(width);
-    const gap = indentOf(rest, width);
-    if ((!quote && BLANK.test(rest)) || gap > (quote ? 3 : 4)) return done(false);
-    if (quote) {
-      col = gap;
-      item = null;
-    } else {
-      item = col + width + gap;
-      col = item;
-    }
-    s = rest.replace(LEAD, '');
-  }
-}
-
-// The marker lines outside code fences, and the top-level fence still open at the end of the
-// text, if any. A byte order mark is not part of the first line: it is skipped for matching, and
-// a marker on that line starts after it, so a change to the section keeps it.
-//
-// Lists and quotes are followed as far as fences need, after CommonMark: the content columns of
-// the open list items, and where the open paragraph sits: at the top level, in an item, or in a
-// quote. A line that would continue a paragraph (one at the top level, or in the item the line
-// stays in) cannot start an ordered item other than 1, or an empty item: it is that paragraph's
-// text. After a paragraph the line has left, such as one in a quote or an item it is dedented
-// from, it starts a new list. A line that starts no block continues the open paragraph, even
-// dedented (a lazy line), and keeps its items open; any other line indented less than an item's
-// content column closes that item. A line is read relative to the innermost item it is indented
-// into, so a heading or fence there counts as one.
+// Every line's number and clean marker, with the state before it, and the state at the end. A
+// byte order mark is not part of the first line, and a marker on that line starts after it; but
+// CommonMark keeps the mark, so a block opened behind it may be paragraph text, and is only maybe
+// open. A lone CR ends a line for CommonMark, so a line is read in its CR-separated parts, and a
+// marker in one of them is `split`: devkit edits whole lines, so it cannot edit that one.
 function scan(text) {
-  const found = [];
-  let fence = null;
-  let quoted = null;
-  let quoteAt = 0;
-  let quoteDepth = 0;
-  let quoteItem = null;
-  let comment = null;
-  let paragraph = null;
-  let emptyItem = false;
-  const items = [];
-  // The content column of the innermost open item a line indented `indent` sits in, or 0. The
-  // columns increase inward, so a binary search finds it.
-  const containerOf = indent => {
-    let lo = 0;
-    let hi = items.length - 1;
-    let col = 0;
-    while (lo <= hi) {
-      const mid = (lo + hi) >> 1;
-      if (items[mid] <= indent) { col = items[mid]; lo = mid + 1; } else hi = mid - 1;
-    }
-    return col;
-  };
-  for (const l of lines(text)) {
-    const skip = l.start === 0 && l.line.startsWith(BOM) ? BOM.length : 0;
-    const raw = l.line.slice(skip);
-    let end = raw.length;
-    while (end > 0 && raw.charCodeAt(end - 1) === 13) end--;
-    const line = raw.slice(0, end);
-    const blank = BLANK.test(line);
-    const indent = indentOf(line);
-    // An item may begin with one blank line, not two: an empty item's line then a blank ends it.
-    if (emptyItem && blank) items.pop();
-    emptyItem = false;
-    if (fence && fence.indent > 0 && !blank && indent < fence.indent) fence = null;
-    if (fence) {
-      const close = FENCE_CLOSE.exec(line);
-      if (close && indentOf(close[1]) <= fence.indent + 3 && close[2][0] === fence.chars[0] && close[2].length >= fence.chars.length) fence = null;
-      paragraph = null;
-      continue;
-    }
-    // An HTML comment block (CommonMark type 2) holds every line as text through the first one
-    // holding `-->`. Opened in a list item, it ends with the item, like a fence there.
-    if (comment) {
-      if (comment.indent > 0 && !blank && indent < comment.indent) comment = null;
-      else {
-        if (line.includes('-->')) comment = null;
-        continue;
+  const markers = [];
+  const lines = [];
+  let state = null;
+  let n = 0;
+  for (let start = 0; start < text.length; n++) {
+    const nl = text.indexOf('\n', start);
+    const end = nl === -1 ? text.length : nl + 1;
+    const skip = start === 0 && text.startsWith(BOM) ? BOM.length : 0;
+    const line = text.slice(start + skip, nl === -1 ? text.length : nl);
+    // Trailing CRs are not part of a marker line: a lone CR kept before an appended CRLF leaves
+    // `\r\r\n`. Trimmed by hand, since /\r+$/ backtracks quadratically over a run of CRs.
+    let cut = line.length;
+    while (cut > 0 && line.charCodeAt(cut - 1) === 13) cut--;
+    const body = line.slice(0, cut);
+    const at = { start: start + skip, end, n: n + 1, inside: state };
+    const m = markerOf(body);
+    if (m) markers.push({ ...at, kind: m[1], id: m[2] });
+    else if (body.includes('\r')) {
+      for (const part of body.split('\r')) {
+        const p = markerOf(part);
+        if (p) markers.push({ ...at, kind: p[1], id: p[2], split: true });
       }
     }
-    if (blank) {
-      paragraph = null;
-      quoted = null;
-      continue;
-    }
-    // Inside a quote: a fence opened there holds its lines until it closes, and a paragraph
-    // there takes every line that starts no block. A line continues the quote only from the
-    // container the quote opened in. A line outside the quote ends a fence in it, since code has
-    // no lazy lines.
-    if ((quoted !== null || paragraph === 'quote') && indent - quoteAt <= 3 && containerOf(indent) === quoteAt && line.replace(LEAD, '').startsWith('>')) {
-      const { body, depth } = quoteBody(line.replace(LEAD, ''));
-      if (quoted !== null) {
-        // A fence opened in a list item inside the quote ends with the item: on a line with text
-        // left of the item's content column. That line is then read like any other.
-        if (quoteItem === null || BLANK.test(body) || indentOf(body) >= quoteItem) {
-          if (quoted === COMMENT) {
-            if (body.includes('-->')) quoted = null;
-            continue;
-          }
-          const close = FENCE_CLOSE.exec(body);
-          if (close && indentOf(close[1]) <= 3 && close[2][0] === quoted[0] && close[2].length >= quoted.length) quoted = null;
-          continue;
-        }
-      } else {
-        // The paragraph's own container: its quote, and the list item in that quote, if any.
-        const inside = depth >= quoteDepth && (quoteItem === null || indentOf(body) >= quoteItem);
-        if (inside && SETEXT.test(body)) {
-          paragraph = null;
-          continue;
-        }
-        if (!BLANK.test(body) && (indentOf(body) >= 4 || !interrupts(body.replace(LEAD, ''), inside))) continue;
-      }
-    }
-    quoted = null;
-    const base = containerOf(indent);
-    const body = indent - base <= 3 ? line.replace(LEAD, '') : null;
-    const innermost = items.length ? items[items.length - 1] : 0;
-    const continues = paragraph === 'top' || (paragraph === 'item' && items.length > 0 && indent >= innermost);
-    if (continues && body !== null && SETEXT.test(body)) {
-      paragraph = null;
-      continue;
-    }
-    const brk = body !== null && isBreak(body);
-    const item = body === null || brk ? null : listItem(line, indent);
-    const starts = item !== null && (!continues || !(item.empty || item.notOne));
-    const own = body === null ? null : fenceAt(body);
-    const block = starts || brk || own || (body !== null && (HEADING.test(body) || body.startsWith('>') || HTML_COMMENT.test(body)));
-    if (paragraph !== null && !block) continue;
-    while (items.length && items[items.length - 1] > indent) items.pop();
-    // One at a time: spreading a line of thousands of nested items would overflow the stack.
-    if (starts) for (const col of item.cols) items.push(col);
-    const open = own ? { chars: own.chars, indent: base } : starts ? itemFence(line, indent) : null;
-    if (open) {
-      fence = open;
-      paragraph = null;
-      continue;
-    }
-    const m = markerOf(line);
-    if (m) found.push({ start: l.start + skip, end: l.end, kind: m[1], id: m[2] });
-    emptyItem = starts && item.innerEmpty;
-    const held = body === null ? null : textOf(line);
-    // A quote opened on an item's line sits in that item.
-    if (held && held.depth > 0) {
-      quoteAt = starts ? items[items.length - 1] : base;
-      quoteDepth = held.depth;
-      quoteItem = held.item;
-    }
-    quoted = held?.fence ?? null;
-    if (held?.comment && held.depth === 0) comment = { indent: starts ? items[items.length - 1] : base };
-    if (!held?.text) paragraph = null;
-    else paragraph = held.depth > 0 ? 'quote' : starts || items.length ? 'item' : 'top';
+    lines.push(line);
+    line.replace(/\r$/, '').split('\r').forEach((part, i) => {
+      state = step(state, part, n + 1);
+      if (skip && i === 0 && state && !state.lost) state = { ...state, maybe: true, floor: Infinity };
+    });
+    start = end;
   }
-  return { markers: found, openFence: fence && fence.indent === 0 ? fence.chars : null, openComment: comment !== null && comment.indent === 0 };
+  return { markers, lines, end: state };
 }
 
-// Every section in the text, by id. Throws MarkerError unless each id has one begin followed by
-// one end with no other devkit marker between them, so a file with any malformed section is
-// never written, whichever section is being changed.
-function sections(text) {
-  const all = scan(text).markers;
+function where(state) {
+  if (state.html) return `raw HTML opened on line ${state.from} (an HTML block, which Markdown readers end in different places)`;
+  if (state.lost) return `code or HTML that devkit cannot follow for certain from line ${state.from} on`;
+  if (state.kind === 'fence') return `a code fence (${state.fence}) opened on line ${state.line}`;
+  if (state.kind === 'comment') return `an unclosed HTML comment (\`<!--\` with no \`-->\`) opened on line ${state.line}`;
+}
+
+// The section's span, or null when it has no markers. Throws ManualEditError on any doubt; with
+// `append`, also when the file ends where an appended section would not read as one.
+function sectionOf(text, id, { append = false } = {}) {
+  const { markers, lines, end } = scan(text);
+  // First, so a marker inside a code block is named rather than reported as a broken pair.
+  for (const m of markers) {
+    if (m.split) throw doubt(`line ${m.n} holds "devkit:${m.kind} ${m.id}" after a lone carriage return, which ends a line for Markdown but not for devkit, so devkit cannot edit it as a line of its own`, m.id);
+    if (m.inside) throw doubt(`line ${m.n} ("devkit:${m.kind} ${m.id}") may sit inside ${where(m.inside)}, so devkit cannot tell whether it is the section or an example`, m.id);
+  }
   const spans = new Map();
-  for (const id of new Set(all.map(m => m.id))) {
-    const begins = all.filter(m => m.id === id && m.kind === 'begin');
-    const ends = all.filter(m => m.id === id && m.kind === 'end');
-    const fix = `Fix the devkit:begin ${id} / devkit:end ${id} markers by hand (one of each, begin first), then re-run.`;
-    if (begins.length > 1) throw new MarkerError(`duplicate "devkit:begin ${id}" markers. ${fix}`);
-    if (ends.length > 1) throw new MarkerError(`duplicate "devkit:end ${id}" markers. ${fix}`);
-    if (ends.length === 0) throw new MarkerError(`"devkit:begin ${id}" has no "devkit:end ${id}". ${fix}`);
-    if (begins.length === 0) throw new MarkerError(`"devkit:end ${id}" has no "devkit:begin ${id}". ${fix}`);
+  for (const key of new Set(markers.map(m => m.id))) {
+    const begins = markers.filter(m => m.id === key && m.kind === 'begin');
+    const ends = markers.filter(m => m.id === key && m.kind === 'end');
+    if (begins.length > 1) throw doubt(`duplicate "devkit:begin ${key}" markers`, key);
+    if (ends.length > 1) throw doubt(`duplicate "devkit:end ${key}" markers`, key);
+    if (ends.length === 0) throw doubt(`"devkit:begin ${key}" has no "devkit:end ${key}"`, key);
+    if (begins.length === 0) throw doubt(`"devkit:end ${key}" has no "devkit:begin ${key}"`, key);
     const [begin] = begins;
-    const [end] = ends;
-    if (end.start < begin.start) throw new MarkerError(`"devkit:end ${id}" comes before "devkit:begin ${id}". ${fix}`);
-    if (all.some(m => m.start > begin.start && m.start < end.start)) {
-      throw new MarkerError(`another devkit marker sits inside the "${id}" section. ${fix}`);
+    const [last] = ends;
+    if (last.start < begin.start) throw doubt(`"devkit:end ${key}" comes before "devkit:begin ${key}"`, key);
+    if (markers.some(m => m.start > begin.start && m.start < last.start)) {
+      throw doubt(`another devkit marker sits inside the "${key}" section`, key);
     }
-    spans.set(id, { begin, end });
+    spans.set(key, { begin, end: last });
   }
-  return spans;
+  const span = spans.get(id) ?? null;
+  if (append && !span && end) throw doubt(`the file ends inside ${where(end)}, so an appended section would read as part of it`, id);
+  // Any other line naming the id's markers: an indented, quoted or edited copy of them. Another
+  // section's own text may name them, as devkit's personal section does.
+  const mention = new RegExp(`devkit:(?:begin|end)[ \\t]+${id}(?![\\w-])`, 'i');
+  const exempt = n => [...spans].some(([key, s]) => (key === id ? n === s.begin.n || n === s.end.n : n >= s.begin.n && n <= s.end.n));
+  const at = lines.findIndex((l, i) => mention.test(l) && !exempt(i + 1));
+  if (at !== -1) {
+    throw doubt(`line ${at + 1} mentions "${mention.exec(lines[at])[0]}" but is not a marker line devkit can use (the comment alone on its line, from column 0)`, id);
+  }
+  return span;
 }
 
-// The section's span, or null when absent. Throws MarkerError when any section is malformed.
+// The section's span, or null when absent. Throws ManualEditError when the file is in doubt.
 export function findSection(text, id) {
-  return sections(text).get(id) ?? null;
+  return sectionOf(text, id);
 }
 
 // The file's line ending, read from its first line; LF when it has none. A file with no LF that
@@ -420,38 +256,35 @@ export function renderBody(body, url) {
   return [ls[h], '', source, ...(rest ? ['', rest] : [])].join('\n');
 }
 
+// The block as written, checked to read as its own section in an otherwise empty file: one that
+// could not would be refused everywhere, so it is a fault in devkit's source (MarkerError).
 function block(id, body, url, eol) {
-  const rendered = renderBody(body, url);
-  if (scan(rendered).markers.length) throw new MarkerError(`the "${id}" section's content carries a devkit marker line`);
   const begin = url ? `<!-- devkit:begin ${id} ${url} -->` : `<!-- devkit:begin ${id} -->`;
-  return `${begin}\n${rendered}\n<!-- devkit:end ${id} -->`.replace(/\n/g, eol);
+  const text = `${begin}\n${renderBody(body, url)}\n<!-- devkit:end ${id} -->`;
+  let span = null;
+  let reason = 'its markers are not found again';
+  try { span = sectionOf(`${text}\n`, id); } catch (error) { reason = error.message; }
+  if (!span) throw new MarkerError(`the devkit ${id} section's own text cannot be installed: ${reason}`);
+  return text.replace(/\n/g, eol);
 }
 
 // Insert the section at the end when absent; replace from the begin marker through the end
 // marker's text when present (the end line's own newline and everything after it are kept).
 // The block takes the file's line ending.
 export function upsertSection(text, id, body, url) {
-  const span = sections(text).get(id);
+  // The block first: a fault in it is devkit's, whatever the file holds.
   const eol = eolOf(text);
   const fresh = block(id, body, url, eol);
+  const span = sectionOf(text, id, { append: true });
   let out;
-  if (!span) {
-    const { openFence: fence, openComment } = scan(text);
-    if (fence) {
-      throw new MarkerError(`the file ends inside an unclosed ${fence} code fence, so an appended section would read as code. Close the fence, then re-run.`);
-    }
-    // The comment would run on to the begin marker's own `-->`, so that marker would be text.
-    if (openComment) {
-      throw new MarkerError('the file ends inside an unclosed HTML comment (`<!--` with no `-->`), so an appended section would read as part of it. Close the comment, then re-run.');
-    }
-    out = `${text}${separatorFor(text, eol)}${fresh}${eol}`;
-  } else {
+  if (!span) out = `${text}${separatorFor(text, eol)}${fresh}${eol}`;
+  else {
     // The end line's own break, and any lone CR kept before it, stay outside the section.
     const endText = text.slice(span.end.start, span.end.end).replace(/\r*\n?$/, '');
     out = text.slice(0, span.begin.start) + fresh + text.slice(span.end.start + endText.length);
   }
   // Written only if the next run finds it again; otherwise every run would add another copy.
-  if (!sections(out).get(id)) throw new MarkerError(`the "${id}" section would not be found again once written`);
+  if (!sectionOf(out, id)) throw doubt(`the "${id}" section would not be found again once written`, id);
   return out;
 }
 
@@ -459,14 +292,15 @@ export function upsertSection(text, id, body, url) {
 // unless taking that break would join the user's lines on either side. The break is the one the
 // text before the block ends with, so a CRLF pair is never split, whatever the block's own ending.
 export function removeSection(text, id) {
-  const span = sections(text).get(id);
+  const span = sectionOf(text, id);
   if (!span) return { text, removed: false };
   let before = text.slice(0, span.begin.start);
   const after = text.slice(span.end.end);
   const sep = /\r?\n$/.exec(before)?.[0];
   if (sep) {
     const stripped = before.slice(0, -sep.length);
-    if (after === '' || stripped === '' || stripped === BOM || stripped.endsWith('\n')) before = stripped;
+    // A lone CR the user left before devkit's break is a line break of its own.
+    if (after === '' || stripped === '' || stripped === BOM || /[\r\n]$/.test(stripped)) before = stripped;
   }
   return { text: before + after, removed: true };
 }
@@ -684,17 +518,15 @@ function hasAcl(file) {
 // write bit stays unwritten, as an in-place write would have left it, even for root, for whom
 // access() always says yes. A file with an ACL or a second hard link, or whose group cannot be
 // kept, is refused: the rename would drop the ACL, or leave the other name on the old text.
-// `byHand` says what the user does instead, for a file left to them: paste the block in, or
-// delete the marked lines.
-function replaceFile(file, text, byHand) {
+function replaceFile(file, text) {
   const st = fs.statSync(file);
   if ((st.mode & 0o200) === 0) throw new Error('read-only (its owner has no write permission), so it is left as it is');
   fs.accessSync(file, fs.constants.W_OK);
   if (st.nlink > 1) {
-    throw new ManualEditError(`has ${st.nlink} hard links, and replacing the file would leave the others on the old text; ${byHand}`);
+    throw new ManualEditError(`has ${st.nlink} hard links, and replacing the file would leave the others on the old text`);
   }
   if (hasAcl(file)) {
-    throw new ManualEditError(`has an ACL, which replacing the file would drop; ${byHand}`);
+    throw new ManualEditError(`has an ACL, which replacing the file would drop`);
   }
   staged(file, text, st.mode & 0o7777, tmp => fs.renameSync(tmp, file), { uid: st.uid, gid: st.gid });
 }
@@ -732,13 +564,29 @@ function createFile(file, text) {
   });
 }
 
-const failed = (file, t, error) => ({
-  status: 'failed', path: file, message: `${t.path ?? file}: ${error.message}`,
-  ...(error instanceof ManualEditError ? { manual: true } : {}),
-});
+// A file left to the user (ManualEditError) is `manual`, its `id` is the section to repair, and
+// its message says what to do instead. For a section devkit found but will not replace, that names
+// its lines; for one in doubt, the user finds the real block, if any, and leaves examples alone.
+// `kind` is 'paste' for a write and 'delete' for a removal of section `id`.
+function failed(file, t, error, kind, id) {
+  const where = t.path ?? file;
+  if (!(error instanceof ManualEditError)) return { status: 'failed', path: file, message: `${where}: ${error.message}` };
+  const culprit = error.id ?? id;
+  const byHand = (kind === 'paste' ? paste : deleteByHand)(id);
+  const hint = culprit !== id ? repair(culprit) : error.doubt ? byHand.unsure : byHand.sure;
+  return { status: 'failed', path: file, message: `${where}: ${error.message}; ${hint}`, manual: true, id: culprit };
+}
 
-const PASTE = 'edit it by hand, pasting in the devkit block';
-const deleteByHand = id => `edit it by hand, deleting the lines from devkit:begin ${id} through devkit:end ${id}`;
+const EXAMPLES = 'leave any example of the markers as it is';
+const repair = id => `edit it by hand so that its devkit ${id} section, if devkit installed one, is one devkit:begin ${id} line and one devkit:end ${id} line outside any code fence or HTML comment and above any other raw HTML; ${EXAMPLES}`;
+const paste = id => ({
+  sure: 'edit it by hand, pasting in the devkit block',
+  unsure: `edit it by hand, pasting in the devkit block in place of the real devkit:begin ${id} … devkit:end ${id} block if the file has one, or else outside any code fence or HTML comment and above any other raw HTML; ${EXAMPLES}`,
+});
+const deleteByHand = id => ({
+  sure: `edit it by hand, deleting the lines from devkit:begin ${id} through devkit:end ${id}`,
+  unsure: `edit it by hand: if it holds a devkit:begin ${id} … devkit:end ${id} block devkit installed, delete those lines; ${EXAMPLES}`,
+});
 
 // A write that would land somewhere other than the file the user approved: a link moved or
 // removed after the answer, or `approvedPath` (a path the user approved in an earlier run) no
@@ -768,7 +616,63 @@ export function approvalMoved(file, { roots, approvedPath }) {
   return !t.stop && t.path !== approvedPath ? retargeted(file, t.path, undefined) : null;
 }
 
-export async function applySectionToFile(file, { id, body, url, confirmSymlink, prefix = '', roots, approvedPath }) {
+// The path a file's bytes live at, every link followed, or null when it cannot be written (a dangling
+// link, an old devkit link, not a regular file). Two names with one target share it.
+export function targetOf(file, roots) {
+  const t = resolveTarget(file, roots);
+  if (t.stop) return null;
+  // Every link followed, a linked HOME or a system alias above it too, so two spellings of one
+  // file are one file.
+  try { return realLocation(t.path); } catch { return t.path; }
+}
+
+// Throws the first ManualEditError that writing `sections` ({ id, body, url }) into `text` meets.
+// Each is worked out on the text as it stands, so a line number is the file's own, then all of
+// them in turn. A section whose own text is broken is skipped: its write reports that.
+function checkSections(text, sections) {
+  const sound = sections.filter(({ id, body, url }) => {
+    try { block(id, body, url, '\n'); return true; } catch (error) {
+      if (error instanceof MarkerError) return false;
+      throw error;
+    }
+  });
+  for (const { id, body, url } of sound) upsertSection(text, id, body, url);
+  sound.reduce((out, { id, body, url }) => upsertSection(out, id, body, url), text);
+}
+
+// The same for removing the sections `ids`.
+function checkRemovals(text, ids) {
+  for (const id of ids) findSection(text, id);
+  ids.reduce((out, id) => removeSection(out, id).text, text);
+}
+
+// Every section in `sections` ({ id, body, url }, in the order they will be written) worked out
+// on the file in memory, without writing or asking: the first failure, as applySectionToFile would
+// report it, or null. A caller writes none of them when one fails, so a file in doubt is left whole.
+export function previewSections(file, sections, roots) {
+  const t = resolveTarget(file, roots);
+  if (t.stop || sections.length === 0) return null;
+  let text;
+  try {
+    text = t.missing ? '' : readText(t.path);
+  } catch {
+    return null;
+  }
+  try {
+    checkSections(text, sections);
+  } catch (error) {
+    const id = sections.some(s => s.id === error.id) ? error.id : sections[0].id;
+    return failed(file, t, error, 'paste', id);
+  }
+  return null;
+}
+
+// `alongside`: every section ({ id, body, url }) going into this file in the same run, this one
+// among them. None is written when any is in doubt, checked again after the symlink prompt.
+export async function applySectionToFile(file, { id, body, url, confirmSymlink, prefix = '', roots, approvedPath, alongside }) {
+  // A fault in devkit's own block is reported as that, whether or not the file is written.
+  try { block(id, body, url, '\n'); } catch (error) { return failed(file, {}, error, 'paste', id); }
+  const sections = [...(alongside ?? []).filter(s => s.id !== id), { id, body, url }];
   const t = resolveTarget(file, roots);
   if (t.stop) return t.stop;
   if (approvedPath !== undefined && t.path !== approvedPath) return retargeted(file, t.path, undefined);
@@ -780,6 +684,7 @@ export async function applySectionToFile(file, { id, body, url, confirmSymlink, 
   let existing;
   try {
     if (t.missing) {
+      checkSections(prefix, sections);
       const text = upsertSection(prefix, id, body, url);
       // Created at the path the user approved, not by following the link again.
       if (t.link) {
@@ -795,10 +700,11 @@ export async function applySectionToFile(file, { id, body, url, confirmSymlink, 
       return { status: 'created', path: t.path };
     }
     before = readText(t.path);
-    existing = findSection(before, id) !== null;
+    checkSections(before, sections);
     after = upsertSection(before, id, body, url);
+    existing = findSection(before, id) !== null;
   } catch (error) {
-    return failed(file, t, error);
+    return failed(file, t, error, 'paste', id);
   }
   if (after === before) return { status: 'unchanged', path: t.path };
   if (t.link) {
@@ -812,17 +718,20 @@ export async function applySectionToFile(file, { id, body, url, confirmSymlink, 
       if (elsewhere) return elsewhere;
       const now = readText(t.path);
       if (now !== before) {
-        after = recompute(t.path, now, current => upsertSection(current, id, body, url));
+        after = recompute(t.path, now, current => {
+          checkSections(current, sections);
+          return upsertSection(current, id, body, url);
+        });
         if (after === now) return { status: 'unchanged', path: t.path };
       }
     } catch (error) {
-      return failed(file, t, error);
+      return failed(file, t, error, 'paste', id);
     }
   }
   try {
-    replaceFile(t.path, after, PASTE);
+    replaceFile(t.path, after);
   } catch (error) {
-    return failed(file, t, error);
+    return failed(file, t, error, 'paste', id);
   }
   return { status: 'updated', path: t.path };
 }
@@ -833,12 +742,16 @@ function recompute(file, text, change) {
   try {
     return change(text);
   } catch (error) {
-    throw new Error(`changed while waiting for the answer, and now ${error.message}`);
+    const message = `changed while waiting for the answer, and now ${error.message}`;
+    throw error instanceof ManualEditError ? new ManualEditError(message, { doubt: error.doubt, id: error.id }) : new Error(message);
   }
 }
 
 // statuses: removed | absent | skipped-symlink | legacy-link | failed
-export async function removeSectionFromFile(file, { id, confirmSymlink, roots, approvedPath }) {
+// `alongside`: the ids of every section coming out of this file in the same run. None is removed
+// when any is in doubt, checked again after the symlink prompt.
+export async function removeSectionFromFile(file, { id, confirmSymlink, roots, approvedPath, alongside }) {
+  const ids = [...new Set([...(alongside ?? []), id])];
   const t = resolveTarget(file, roots);
   if (t.stop) return t.stop;
   if (approvedPath !== undefined && t.path !== approvedPath) return retargeted(file, t.path, undefined);
@@ -849,9 +762,10 @@ export async function removeSectionFromFile(file, { id, confirmSymlink, roots, a
     before = readText(t.path);
     const result = removeSection(before, id);
     if (!result.removed) return { status: 'absent', path: t.path };
+    checkRemovals(before, ids);
     text = result.text;
   } catch (error) {
-    return failed(file, t, error);
+    return failed(file, t, error, 'delete', id);
   }
   if (t.link) {
     if (!(await confirmSymlink(t.link, t.path))) {
@@ -862,18 +776,21 @@ export async function removeSectionFromFile(file, { id, confirmSymlink, roots, a
       if (elsewhere) return elsewhere;
       const now = readText(t.path);
       if (now !== before) {
-        const result = recompute(t.path, now, current => removeSection(current, id));
+        const result = recompute(t.path, now, current => {
+          checkRemovals(current, ids);
+          return removeSection(current, id);
+        });
         if (!result.removed) return { status: 'absent', path: t.path };
         text = result.text;
       }
     } catch (error) {
-      return failed(file, t, error);
+      return failed(file, t, error, 'delete', id);
     }
   }
   try {
-    replaceFile(t.path, text, deleteByHand(id));
+    replaceFile(t.path, text);
   } catch (error) {
-    return failed(file, t, error);
+    return failed(file, t, error, 'delete', id);
   }
   return { status: 'removed', path: t.path, empty: text === '' };
 }
@@ -892,6 +809,6 @@ export function inspectSection(file, id, roots) {
       ? { status: 'present', path: t.path, link: t.link, offset: span.begin.start }
       : { status: 'absent', path: t.path };
   } catch (error) {
-    return failed(file, t, error);
+    return failed(file, t, error, 'delete', id);
   }
 }
