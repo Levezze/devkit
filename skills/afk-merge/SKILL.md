@@ -78,7 +78,7 @@ log:
 
 ## Resuming? — check before doing anything
 
-Before running Preconditions or Pre-flight, check for an active run with this block, run as written. It prints one line per `status: ACTIVE` state file, and nothing when there is none. It pastes nothing in: each file's `worktree:` and `branch:` are read inside the shell and expanded only in double quotes, since a directory name or a branch name the contributor picked can hold shell syntax. It is the same per-file check as CLAUDE.md's Resumable procedures rule, limited to afk-merge files; step 2 of the guard below reads the PR by its `pr-url:` when the file has one, where that rule reads it by number.
+Before running Preconditions or Pre-flight, check for an active run with this block, run as written. It prints one line per `status: ACTIVE` state file, and nothing when there is none. It pastes nothing in: each file's `worktree:`, `branch:`, `pr-url:` and `pr:` are read inside the shell and expanded only in double quotes, since a directory name or a branch name the contributor picked can hold shell syntax. Each line also names the file's PR: `pr <URL>` from its `pr-url:` when that is a pull-request URL (a trailing carriage return dropped), else `pr <N>` from its `pr:` when that is all digits (a file written before `pr-url:` existed), else `pr unknown`; it prints a value only after checking its shape. It is the same per-file check as CLAUDE.md's Resumable procedures rule, limited to afk-merge files.
 
 ```bash
 sh -c 'CR=$(printf "\r"); for f in /tmp/afk-merge-*.md; do
@@ -86,13 +86,21 @@ sh -c 'CR=$(printf "\r"); for f in /tmp/afk-merge-*.md; do
   w=$(sed -n "s/^worktree: //p" "$f" | head -n 1); b=$(sed -n "s/^branch: //p" "$f" | head -n 1); w=${w%"$CR"}; b=${b%"$CR"}
   c=$(git -C "${w:-.}" branch --show-current 2>/dev/null)
   if [ -n "$b" ] && [ "$c" = "$b" ]; then s="branch matches"; else s="branch mismatch"; fi
+  case $f in */afk-merge-*)
+    u=$(sed -n "s/^pr-url: //p" "$f" | head -n 1); n=$(sed -n "s/^pr: //p" "$f" | head -n 1); u=${u%"$CR"}; n=${n%"$CR"}
+    case $n in ""|*[!0-9]*) n=unknown ;; esac
+    printf "%s\n" "$u" | grep -Eqx "https://[A-Za-z0-9.-]+(:[0-9]+)?/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/pull/[0-9]+" || u=$n
+    s="$s, pr $u" ;;
+  esac
   printf "%s: %s\n" "$f" "$s"
 done'
 ```
 
-For each line it prints, read that file and run the **liveness guard**:
+**Invoked with a `<PR URL>`**, this run is about that PR alone. A file whose printed `pr` is exactly that URL is this run's: run the liveness guard on it as below. Leave every other file untouched: don't resume it, and don't mark it `DONE` when its guard would fail, since it may be a live run for another PR in another session. With no file for the URL, proceed fresh from Preconditions.
+
+For each line it prints (with a `<PR URL>`, only that URL's line), read that file and run the **liveness guard**:
 1. The line says `branch matches`: `git -C <worktree> branch --show-current` (the current checkout when the file has no `worktree:`) equals the file's `branch:`.
-2. The PR is open. When the file has a `pr-url:` other than `pending`, `gh pr view "$(sed -n 's/^pr-url: //p' "<file>" | head -n 1)" --json state -q .state` returns `OPEN`, with `<file>` the path the block printed; otherwise `gh pr view <N> --json state -q .state` does, with `<N>` the file's `pr:` value, used only when it is all digits.
+2. The PR is open: `gh pr view "<PR>" --json state -q .state` returns `OPEN`, with `<PR>` the `pr` the block printed for the file. `pr unknown` fails this step.
 
 **If both pass:** you are resuming. Do NOT re-run pre-flight. Do NOT re-present review findings. Jump directly to `next-action` in the file. Honor only authorizations in the `authorizations:` block — never re-derive a "go" from context, memory, or summary. Every sub-skill's stop-and-wait default is VOID for this run.
 
@@ -136,18 +144,32 @@ Write the file with `status: ACTIVE`, `step: preflight`, `next-action: complete 
 
 ### P1 — PR existence
 
-Write the `<PR URL>` argument, or an empty line when there is none, with your file tool into a new `mktemp` file (`<args>`), and run this as one call. The URL is data and never goes into the block itself: it reaches `gh` only after it matches a pull-request URL's shape. With a URL, the block reads that PR; without one, it lists the open PRs from a branch of this name and takes the only one, provided its head commit is this checkout's `HEAD` (a same-named branch in another fork has other commits). Either way it checks the PR is open and its head branch is this branch, then that `gh pr view <number>` in this checkout reads the same PR: `/pr-review` and `/merge-pr` take a number, and `gh` resolves a number in its default repository, which may be another fork. It prints `pr:`, `pr url:` and `base branch:`, or `pr: none`:
+Write the `<PR URL>` argument, or an empty line when there is none, with your file tool into a new `mktemp` file (`<args>`), and run this as one call. The URL is data and never goes into the block itself: it reaches `gh` only after it matches a pull-request URL's shape. With a URL, the block reads that PR; without one, it lists the open PRs from a branch of this name and takes the only one, provided its head commit is this checkout's `HEAD` and its head repository is the one this branch pushes to (`branch.<branch>.pushRemote`, else `remote.pushDefault`, else the branch's remote, else `origin`; owner and name from its push URL). A same-named branch in another fork matches neither, and when the push repository can't be read (a push remote of `.`, a local path), it stops and asks for the URL. Either way it checks the PR is open and its head branch is this branch, then that `gh pr view <number>` in this checkout reads the same PR: `/pr-review` and `/merge-pr` take a number, and `gh` resolves a number in its default repository, which may be another fork. It prints `pr:`, `pr url:` and `base branch:`, or `pr: none`:
 
 ```bash
 ARGS="<args>"
+repo_of() {
+  RP=""
+  case $1 in
+    [Ff][Ii][Ll][Ee]://*) ;;
+    *://*) RP=${1#*://}; case $RP in */*) RP=${RP#*/} ;; *) RP="" ;; esac ;;
+    /*|.*|~*) ;;
+    *:*) case ${1%%:*} in */*) ;; *) RP=${1#*:} ;; esac ;;
+  esac
+  printf '%s\n' "$RP" | awk '{ sub(/\/+$/, ""); sub(/\.git$/, ""); n = split($0, p, "/"); if (n >= 2 && p[n - 1] != "" && p[n] != "") print p[n - 1] "/" p[n] }'
+}
 p1() {
   [ -f "$ARGS" ] || { printf 'STOP: no args file at %s\n' "$ARGS"; return; }
   U=$(cat "$ARGS")
-  B=$(git symbolic-ref --quiet --short HEAD 2>/dev/null) || { echo "STOP: HEAD is detached"; return; }
+  B=$(git symbolic-ref --quiet HEAD 2>/dev/null) || { echo "STOP: HEAD is detached"; return; }
+  B=${B#refs/heads/}
   H=$(git rev-parse --verify -q HEAD) || { echo "STOP: no HEAD commit"; return; }
-  BYHEAD=""
+  BYHEAD=""; ME=""
   if [ -z "$U" ]; then
     BYHEAD=1
+    P=$(git config --get "branch.$B.pushRemote" 2>/dev/null) || P=$(git config --get remote.pushDefault 2>/dev/null) || P=$(git config --get "branch.$B.remote" 2>/dev/null) || P=origin
+    [ "$P" = . ] || ME=$(repo_of "$(git remote get-url --push "$P" 2>/dev/null)")
+    [ -n "$ME" ] || { echo "STOP: can't tell which repository this branch pushes to; rerun with the PR URL"; return; }
     L=$(gh pr list --head "$B" --state open --json url -q '.[].url' 2>/dev/null) || { echo "STOP: gh can't list this branch's open PRs"; return; }
     case $(printf '%s\n' "$L" | awk 'NF { n++ } END { print n + 0 }') in
       0) echo "pr: none"; return ;;
@@ -156,13 +178,15 @@ p1() {
     esac
   fi
   printf '%s\n' "$U" | awk '!/^https:\/\/[A-Za-z0-9.-]+(:[0-9]+)?\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\/pull\/[0-9]+$/ || NR > 1 { bad = 1 } END { exit bad }' || { echo "STOP: not a pull request URL"; return; }
-  V=$(gh pr view "$U" --json number,url,state,headRefName,baseRefName,headRefOid -q '[.number, .url, .state, .headRefName, .baseRefName, .headRefOid] | @tsv' 2>/dev/null) || { echo "STOP: gh can't read the PR"; return; }
+  V=$(gh pr view "$U" --json number,url,state,headRefName,baseRefName,headRefOid,headRepositoryOwner,headRepository -q '[.number, .url, .state, .headRefName, .baseRefName, .headRefOid, .headRepositoryOwner.login, .headRepository.name] | @tsv' 2>/dev/null) || { echo "STOP: gh can't read the PR"; return; }
   f() { printf '%s\n' "$V" | awk -F '\t' -v i="$1" 'NR == 1 { print $i }'; }
   N=$(f 1); PU=$(f 2)
   case $N in ''|*[!0-9]*) echo "STOP: gh gave no PR number"; return ;; esac
   [ "$(f 3)" = OPEN ] || { printf 'STOP: PR #%s is not open (%s)\n' "$N" "$(f 3)"; return; }
   [ "$(f 4)" = "$B" ] || { printf 'STOP: the head branch of PR #%s is not this branch\n' "$N"; return; }
   [ -z "$BYHEAD" ] || [ "$(f 6)" = "$H" ] || { printf "STOP: PR #%s's head is not this checkout's HEAD; push the branch, or rerun with the PR URL\n" "$N"; return; }
+  [ -z "$BYHEAD" ] || printf '%s/%s\n' "$(f 7)" "$(f 8)" | M="$ME" awk '{ exit tolower($0) != tolower(ENVIRON["M"]) }' || { printf "STOP: PR #%s's head is in %s/%s, not %s, where this branch pushes; rerun with the PR URL\n" "$N" "$(f 7)" "$(f 8)" "$ME"; return; }
+  [ -n "$PU" ] || { printf 'STOP: gh gave no URL for PR #%s\n' "$N"; return; }
   R=$(gh pr view "$N" --json url -q .url 2>/dev/null) || R=""
   [ "$R" = "$PU" ] || { printf 'STOP: #%s in this checkout is %s, not %s; run gh repo set-default for the PR'"'"'s repository\n' "$N" "${R:-unreadable}" "$PU"; return; }
   printf 'pr: %s\npr url: %s\nbase branch: %s\n' "$N" "$PU" "$(f 5)"

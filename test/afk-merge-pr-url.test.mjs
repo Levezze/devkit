@@ -23,7 +23,8 @@ const URL7 = 'https://example.invalid/acme/web/pull/7';
 
 // A checkout on `branch` and a stub gh. `gh pr view <ref>` answers from prs.json, keyed by URL,
 // with a number resolved through gh's default repository (gh.default, else acme/web);
-// `gh pr list --head` prints the urls in gh.list. Every call is logged to gh.log.
+// `gh pr list --head` prints the urls in gh.list. Every call is logged to gh.log. The checkout's
+// origin is acme/web, and a PR's head repository is acme/web unless it says otherwise.
 function fixture(branch = 'feat/x') {
   const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'afk-p1-')));
   dirs.push(d);
@@ -31,6 +32,7 @@ function fixture(branch = 'feat/x') {
   git(d, 'init', '-q', '-b', 'main', r);
   git(r, 'commit', '-q', '--allow-empty', '-m', 'a');
   git(r, 'checkout', '-qb', branch);
+  git(r, 'remote', 'add', 'origin', 'https://example.invalid/acme/web.git');
   const head = git(r, 'rev-parse', 'HEAD');
   const bin = path.join(d, 'bin');
   fs.mkdirSync(bin);
@@ -46,7 +48,7 @@ const pr = prs[/^[0-9]+$/.test(ref) ? def + "/pull/" + ref : ref];
 if (!pr) process.exit(1);
 const q = process.argv[process.argv.indexOf("-q") + 1];
 if (q === ".url") console.log(pr.url);
-else console.log([pr.number, pr.url, pr.state, pr.headRefName, pr.baseRefName, pr.headRefOid].join("\\t"));
+else console.log([pr.number, pr.url, pr.state, pr.headRefName, pr.baseRefName, pr.headRefOid, pr.headOwner ?? "acme", pr.headRepo ?? "web"].join("\\t"));
 ' "$3" "${d}" "$@"
 `, { mode: 0o755 });
   const pr = (url, extra = {}) => ({ number: Number(url.split('/').pop()), url, state: 'OPEN', headRefName: branch, baseRefName: 'main', headRefOid: head, ...extra });
@@ -136,6 +138,65 @@ for (const sh of shells) {
     fs.writeFileSync(path.join(fx.d, 'gh.list'), `${URL7}\n`);
     s = p1(sh, fx);
     assert.match(s.out, /^STOP: .*HEAD/m, s.out);
+  });
+
+  // A bare lookup by branch name also finds a same-named branch pushed to another fork, with the
+  // same commit: the PR counts only when its head repository is where this branch pushes.
+  test(`${sh}: without a URL the PR's head repository must be the one this branch pushes to`, () => {
+    let fx = fixture();
+    fx.setPrs(fx.pr(URL7, { headOwner: 'mallory' }));
+    fs.writeFileSync(path.join(fx.d, 'gh.list'), `${URL7}\n`);
+    let s = p1(sh, fx);
+    assert.match(s.out, /^STOP: .*mallory\/web.*rerun with the PR URL/m, s.out);
+    assert.equal(s.line('pr'), undefined, s.out);
+
+    // The branch pushes to a fork with its own name and owner: that is the head repository.
+    fx = fixture();
+    git(fx.r, 'remote', 'add', 'fork', 'git@example.invalid:Alice/Web-Fork.git');
+    git(fx.r, 'config', 'branch.feat/x.pushRemote', 'fork');
+    fx.setPrs(fx.pr(URL7, { headOwner: 'alice', headRepo: 'web-fork' }));
+    fs.writeFileSync(path.join(fx.d, 'gh.list'), `${URL7}\n`);
+    s = p1(sh, fx);
+    assert.equal(s.line('pr'), '7', s.out);
+
+    // Nowhere to tell the push repository from (it pushes to `.`, or to a local path): it asks
+    // for the URL rather than trust the branch name.
+    for (const set of [['config', 'branch.feat/x.pushRemote', '.'], ['remote', 'set-url', 'origin', '/srv/acme/web.git']]) {
+      fx = fixture();
+      git(fx.r, ...set);
+      fx.setPrs(fx.pr(URL7));
+      fs.writeFileSync(path.join(fx.d, 'gh.list'), `${URL7}\n`);
+      s = p1(sh, fx);
+      assert.match(s.out, /^STOP: .*rerun with the PR URL/m, `${set}: ${s.out}`);
+      assert.equal(s.line('pr'), undefined, s.out);
+    }
+
+    // With a URL the run is told which PR it is; the push repository isn't consulted.
+    fx = fixture();
+    git(fx.r, 'config', 'branch.feat/x.pushRemote', '.');
+    fx.setPrs(fx.pr(URL7));
+    assert.equal(p1(sh, fx, URL7).line('pr'), '7');
+  });
+
+  // `git symbolic-ref --short` names the branch `heads/release` when a tag `release` exists too.
+  test(`${sh}: a branch with a tag of the same name is still this branch`, () => {
+    const fx = fixture('release');
+    git(fx.r, 'tag', 'release');
+    fx.setPrs(fx.pr(URL7));
+    let s = p1(sh, fx, URL7);
+    assert.equal(s.line('pr'), '7', s.out);
+    fs.writeFileSync(path.join(fx.d, 'gh.list'), `${URL7}\n`);
+    s = p1(sh, fx);
+    assert.equal(s.line('pr'), '7', s.out);
+  });
+
+  // gh answers without a URL: an empty one would equal an unreadable number's empty answer.
+  test(`${sh}: a PR gh gives no URL for stops it`, () => {
+    const fx = fixture();
+    fs.writeFileSync(path.join(fx.d, 'prs.json'), JSON.stringify({ [URL7]: { ...fx.pr(URL7), url: '' } }));
+    const s = p1(sh, fx, URL7);
+    assert.match(s.out, /^STOP: /m, s.out);
+    assert.equal(s.line('pr'), undefined, s.out);
   });
 
   test(`${sh}: a hostile branch name is compared as data, never run`, () => {

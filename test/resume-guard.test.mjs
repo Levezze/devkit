@@ -62,7 +62,7 @@ for (const sh of shells) {
     fs.writeFileSync(path.join(w.repo, '.cbc/worker-x.md'), `status: ACTIVE\nbranch: other\nworktree: ${w.wt}\n`);
     fs.writeFileSync(path.join(w.repo, '.cbc/orchestration-y.md'), `status: DONE\nbranch: ${HOSTILE}\n`);
     const out = w.run(sh);
-    assert.match(out, /afk-merge-7\.md: branch matches$/m, out);
+    assert.match(out, /afk-merge-7\.md: branch matches, pr 7$/m, out);
     assert.match(out, /worker-x\.md: branch mismatch$/m, out);
     assert.doesNotMatch(out, /orchestration-y/, out);
     assert.ok(!w.pwned(), 'a state-file value ran as shell');
@@ -79,7 +79,7 @@ for (const sh of shells) {
   test(`${sh}: the guard reads a CRLF state file`, () => {
     const w = world();
     fs.writeFileSync(path.join(w.tmp, 'afk-merge-8.md'), `status: ACTIVE\r\npr: 8\r\nbranch: ${HOSTILE}\r\nworktree: ${w.wt}\r\n`);
-    assert.match(w.run(sh), /afk-merge-8\.md: branch matches$/m);
+    assert.match(w.run(sh), /afk-merge-8\.md: branch matches, pr 8$/m);
   });
 
   test(`${sh}: afk-merge's resume block reads a hostile worktree and branch as data`, () => {
@@ -88,16 +88,68 @@ for (const sh of shells) {
     fs.writeFileSync(path.join(w.tmp, 'afk-merge-9.md'), `status: ACTIVE\r\npr: 9\r\nbranch: other\r\nworktree: ${w.wt}\r\n`);
     fs.writeFileSync(path.join(w.repo, '.cbc/worker-x.md'), `status: ACTIVE\nbranch: ${HOSTILE}\nworktree: ${w.wt}\n`);
     const out = w.run(sh, afkBlock());
-    assert.match(out, /afk-merge-7\.md: branch matches$/m, out);
-    assert.match(out, /afk-merge-9\.md: branch mismatch$/m, out);
+    assert.match(out, /afk-merge-7\.md: branch matches, pr 7$/m, out);
+    assert.match(out, /afk-merge-9\.md: branch mismatch, pr 9$/m, out);
     assert.doesNotMatch(out, /worker-x/, out);
     assert.ok(!w.pwned(), 'a state-file value ran as shell');
+  });
+
+  // The PR an afk-merge file names: its saved pr-url when that is a pull-request URL (CR dropped),
+  // else its pr number for a file written before pr-url existed, else unknown. Anything else in
+  // the field is never printed, so nothing the next step passes to gh came from the file unchecked.
+  test(`${sh}: the guard names the PR by its pr-url, falling back to the number`, () => {
+    const w = world();
+    const url = 'https://example.invalid/acme/web/pull/7';
+    const files = {
+      'afk-merge-a.md': [`pr: 7\npr-url: ${url}\n`, url],
+      'afk-merge-b.md': [`pr: 7\r\npr-url: ${url}\r\n`, url],
+      'afk-merge-c.md': ['pr: 7\npr-url: pending\n', '7'],
+      'afk-merge-d.md': ['pr: 7\n', '7'],
+      'afk-merge-e.md': ['pr: 7\npr-url: \n', '7'],
+      'afk-merge-f.md': [`pr: 7\npr-url: ${url}; touch PWNED\n`, '7'],
+      'afk-merge-g.md': ['pr: 7\npr-url: $(touch PWNED)\n', '7'],
+      'afk-merge-h.md': ['pr: <N>\npr-url: pending\n', 'unknown'],
+      'afk-merge-i.md': [`pr: $(touch PWNED)\npr-url: ${url}/files\n`, 'unknown'],
+      'afk-merge-j.md': ['pr: 7\npr-url: -https://example.invalid/acme/web/pull/7\n', '7'],
+    };
+    for (const [name, [body]] of Object.entries(files)) fs.writeFileSync(path.join(w.tmp, name), `status: ACTIVE\n${body}branch: main\n`);
+    for (const source of [guardBlock(), afkBlock()]) {
+      const out = w.run(sh, source);
+      for (const [name, [, pr]] of Object.entries(files)) {
+        assert.equal((out.match(new RegExp(`${name.replace('.', '\\.')}: branch matches, pr (.*)$`, 'm')) || [])[1], pr, `${name}: ${out}`);
+      }
+      assert.ok(!w.pwned(), 'a state-file value ran as shell');
+    }
+  });
+
+  test(`${sh}: a CBC file's line names no PR`, () => {
+    const w = world();
+    fs.writeFileSync(path.join(w.repo, '.cbc/worker-x.md'), 'status: ACTIVE\npr: 7\nbranch: main\n');
+    assert.match(w.run(sh), /worker-x\.md: branch matches$/m);
   });
 
   test(`${sh}: with no state files the guard prints nothing and fails nothing`, () => {
     assert.equal(world().run(sh), '');
   });
 }
+
+// Step 2 of both guards asks gh about the PR the block printed, never a value read from the file.
+test('both liveness guards read the PR the block names', () => {
+  const step2 = (text) => text.slice(text.indexOf('liveness guard'), text.indexOf('**If both pass:**'));
+  for (const text of [doc.slice(doc.indexOf('## Resumable procedures')), afk.slice(afk.indexOf('## Resuming?'))]) {
+    const s = step2(text);
+    assert.match(s, /gh pr view "<PR>" --json state -q \.state/, s);
+    assert.match(s, /`pr unknown`/, s);
+    assert.doesNotMatch(s, /gh pr view <N>|sed -n/, s);
+  }
+});
+
+// /afk-merge <URL> is about one PR: an active run for another PR is someone else's, and stays as is.
+test('afk-merge with a URL resumes only the run for that PR', () => {
+  const section = afk.slice(afk.indexOf('## Resuming?'), afk.indexOf('## Preconditions'));
+  assert.match(section, /\*\*Invoked with a `<PR URL>`\*\*/, section);
+  assert.match(section, /leave every other file untouched/i, section);
+});
 
 test('afk-merge and the global guard check each state file the same way', () => {
   assert.equal(loopBody(afkBlock()), loopBody(guardBlock()));
