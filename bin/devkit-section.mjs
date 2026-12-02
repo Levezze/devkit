@@ -128,8 +128,12 @@ switch (result.status) {
     die(`${target} is a symlink to devkit's claude/CLAUDE.md from an older install; see devkit's README to migrate`, 4);
   default:
     if (!result.manual) die(result.message);
-    if (command === 'apply') process.stdout.write(blockText());
-    die(command === 'apply' ? `${result.message} (the block is on stdout; devkit-section print ${id} shows it again)` : result.message, 5);
+    // When another section's markers are the trouble, this block is not what the file needs.
+    if (command === 'apply' && (result.id ?? id) === id) {
+      process.stdout.write(blockText());
+      die(`${result.message} (the block is on stdout; devkit-section print ${id} shows it again)`, 5);
+    }
+    die(result.message, 5);
 }
 
 function isLink(p) {

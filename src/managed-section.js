@@ -69,6 +69,11 @@ const FENCE_OPEN = /^(`{3,}|~{3,})([\s\S]*)$/;
 const FENCE_CLOSE = /^(`{3,}|~{3,})[ \t]*$/;
 const RAW_HTML = /^<(?:script|pre|style|textarea)(?=[ \t>]|$)/i;
 const RAW_HTML_END = /<\/(?:script|pre|style|textarea)>/i;
+// Readers differ on what may follow the tag name (CommonMark: a space, a tab, `>` or the end of the
+// line; commonmark.js: any whitespace), so any other character outside a tag name may open it too.
+const RAW_HTML_ODD = /^<(?:script|pre|style|textarea)(?![A-Za-z0-9-])/i;
+// The end tags before CommonMark 0.30, which had no textarea.
+const RAW_HTML_END_OLD = /<\/(?:script|pre|style)>/i;
 
 // Leading whitespace in columns, a tab reaching the next multiple of four.
 function indentOf(line) {
@@ -95,13 +100,15 @@ function opens(line, n) {
   // CommonMark tests the end condition on the whole opening line, so `<!-->` and `<?>` close at once.
   const ends = (kind, key, end) => (s.includes(end) ? null : { ...at, kind, key, end });
   if (s.startsWith('<!--')) return ends('comment', '-->', '-->');
-  if (RAW_HTML.test(s)) {
+  if (RAW_HTML_ODD.test(s)) {
     if (RAW_HTML_END.test(s)) return null;
     const raw = { ...at, kind: 'html', key: 'raw', end: RAW_HTML_END };
     // CommonMark 0.30 made textarea raw. Before, a textarea line was paragraph text, or a block
     // that ends at a blank line: open until a blank line after its end tag, if not before it.
-    if (!/^<textarea/i.test(s)) return raw;
-    return { ...raw, maybe: true, floor: Infinity, after: { line: n, maybe: true, floor: Infinity, kind: 'html', key: 'blank', end: BLANK } };
+    if (/^<textarea/i.test(s)) {
+      return { ...raw, maybe: true, floor: Infinity, after: { line: n, maybe: true, floor: Infinity, kind: 'html', key: 'blank', end: BLANK } };
+    }
+    return RAW_HTML.test(s) ? raw : { ...raw, maybe: true, floor: Infinity };
   }
   if (s.startsWith('<?')) return ends('html', '?>', '?>');
   if (s.startsWith('<![CDATA[')) return ends('html', ']]>', ']]>');
@@ -125,7 +132,13 @@ function step(state, line, n) {
   if (state === null) return opens(line, n);
   if (state.lost) return state;
   if (state.kind !== 'fence' && opens(line, n)?.kind === 'fence') return { lost: n, from: state.line };
-  const open = closes(state, line) ? (state.after ?? null) : state;
+  const closed = closes(state, line);
+  if (closed && state.key === 'raw' && !state.after && !RAW_HTML_END_OLD.test(line)) {
+    // Only a textarea end tag ends it, which readers before CommonMark 0.30 do not take for one.
+    if (state.maybe && opens(line, n)) return { lost: n, from: state.line };
+    return { ...state, maybe: true, floor: Infinity };
+  }
+  const open = closed ? (state.after ?? null) : state;
   if (!state.maybe) return open;
   // The other reading: the block is not open, and lines indented to `floor` sit in a list item.
   let floor = state.floor;

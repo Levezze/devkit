@@ -1455,3 +1455,21 @@ test('every section going into a file is checked again on the bytes read after t
   assert.equal(u.status, 'failed');
   assert.equal(fs.readFileSync(real, 'utf8'), broken, 'workflow was removed from a file that personal keeps whole');
 });
+
+test('a raw HTML tag followed by any character outside a tag name may open a raw block', () => {
+  for (const tag of ['pre', 'script', 'style', 'textarea']) {
+    for (const ch of ['\f', '\v', ' ', ' ', '/']) {
+      keepsExample(`<${tag}${ch}\n\n${EXAMPLE}`, `<${tag} ${ch.codePointAt(0).toString(16)}`);
+    }
+  }
+  // A longer tag name is another tag, which ends at a blank line.
+  assert.equal(removeSection(`<pre-x>\n\n${EXAMPLE}`, 'workflow').removed, true);
+});
+
+test('a textarea end tag may not end a pre, script or style block: before CommonMark 0.30 it did not', () => {
+  for (const tag of ['pre', 'script', 'style']) {
+    keepsExample(`<${tag}>\nx</textarea>\n${EXAMPLE}`, tag);
+    // Its own end tag ends it for every reader.
+    assert.equal(removeSection(`<${tag}>\nx</${tag}>\n${EXAMPLE}`, 'workflow').removed, true, tag);
+  }
+});

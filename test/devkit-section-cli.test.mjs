@@ -415,3 +415,16 @@ test('a section source that mentions its own markers exits 2 with a clean messag
   }
   assert.equal(fs.readFileSync(file, 'utf8'), doc);
 });
+
+test('a file whose other section needs repair exits 5 naming that section, with no block to paste', () => {
+  const d = tmp();
+  const file = path.join(d, 'AGENTS.md');
+  const doc = '# Mine\n\n<!-- devkit:begin personal -->\n';
+  fs.writeFileSync(file, doc);
+  const r = cli(['apply', 'workflow', file]);
+  assert.equal(r.status, 5, r.out);
+  assert.match(r.stderr, /devkit:begin personal/);
+  assert.doesNotMatch(r.stderr, /block is on stdout|pasting in the devkit block/);
+  assert.equal(r.stdout, '');
+  assert.equal(fs.readFileSync(file, 'utf8'), doc);
+});
