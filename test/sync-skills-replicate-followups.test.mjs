@@ -118,8 +118,12 @@ test('an environment skills dir shared with ~/.claude/skills through a symlink i
       environments: ['claude', 'codex'],
       replicateSkills: ['cbc'],
     });
+    // Every term of the CLI's gap count, which decides its exit status 2.
     assert.deepEqual(result.replicate.bigGaps, [], `apply=${apply}: replicate reported a gap`);
+    assert.deepEqual(result.replicate.errors, [], `apply=${apply}: replicate reported an error`);
     assert.deepEqual(result.links.bigGaps, [], `apply=${apply}: link pass reported a gap`);
+    assert.deepEqual(result.metadata.errors, [], `apply=${apply}: metadata reported an error`);
+    assert.deepEqual(result.imports.errors, [], `apply=${apply}: import reported an error`);
     assert.ok(
       result.replicate.current.some(item => item.environment === 'codex' && item.skill === 'cbc'),
       `apply=${apply}: the shared directory should count as current`,

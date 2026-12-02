@@ -411,7 +411,13 @@ test('a devkit skill that is a filesystem alias of a replicate name is a conflic
 });
 
 test('a replicate entry spelled differently from its owner dir does not produce an installed-skill gap', (t) => {
-  const { homeDir, rootDir } = sandbox(t);
+  const { base, homeDir, rootDir } = sandbox(t);
+  // Only on a volume where FOO names the owner's foo directory. On a case-sensitive one foo is a
+  // different, unlisted skill and must be reported (see sync-skills-replicate-followups.test.mjs).
+  if (!volumeAliases(base, 'foo', 'FOO')) {
+    t.skip('volume does not alias foo and FOO');
+    return;
+  }
   writeSkill(ownerDir(homeDir, 'foo'), 'foo');
 
   const result = syncAllSkills({

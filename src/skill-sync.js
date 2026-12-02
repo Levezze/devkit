@@ -747,6 +747,8 @@ function replaceSymlinkAtomically(target, destPath) {
 // Deliberately NARROW vs syncInstalledSkillLinks: the link target is the owner's env dir, never
 // devkit/skills. We never overwrite a real directory at the destination (only ever a stale
 // symlink) — a real dir there is someone else's data, so it's reported as a bigGap, not clobbered.
+// The one exception is the owner directory itself, reached through a symlinked env skills dir
+// (e.g. ~/.codex/skills -> ~/.claude/skills): that is already shared, so it counts as current.
 // If the owner copy is absent the whole entry is inert: this is what keeps devkit CBC-agnostic —
 // an empty replicate list, or a list naming skills the owning tool hasn't installed, does nothing.
 //
