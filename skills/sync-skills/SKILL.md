@@ -58,13 +58,16 @@ If browsing is unavailable, stop and tell the user that model-tier sync is block
 
 Older devkit versions shipped `skills/cbc` and linked it into every environment. That directory is gone, so those links now dangle. `cbc` is the only skill devkit ever bundled under that prefix; the `cbc-*` skills always came from the `cbc` binary. Sync reports the stale Claude link as `owner copy … is a symlink` when `cbc` is listed for replication, and as `installed skill is not present in devkit/skills` when it is not. Get the user's approval before removing anything.
 
-Run this from the devkit checkout that created the links (any worktree of it works: the checkout is found through git's common dir). A path counts as devkit's only when it is a **dangling** symlink whose target is exactly `<that checkout>/skills/cbc`; every other `cbc` link, such as one into another checkout or onto an unmounted volume, is left alone. Set `action` and run the whole block in one shell:
+Run this from any worktree of the devkit checkout that created the links. The installer links to the worktree it ran from, so a link counts as devkit's only when it is a **dangling** symlink whose target is exactly `<a worktree>/skills/cbc` for a worktree that `git worktree list` still registers. Every other `cbc` link is left alone, such as one into another checkout, into a worktree that has since been removed, or onto an unmounted volume. Set `action` and run the whole block in one shell:
 
 ```bash
 action=list   # list | keep | drop
-devkit="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"
+worktrees="$(git worktree list --porcelain)" || echo "not in a devkit checkout; nothing matches" >&2
 for p in ~/.claude/skills/cbc ~/.codex/skills/cbc ~/.cursor/skills/cbc ~/.gemini/config/skills/cbc; do
-  [ -L "$p" ] && [ ! -e "$p" ] && [ "$(readlink "$p")" = "$devkit/skills/cbc" ] || continue
+  [ -L "$p" ] && [ ! -e "$p" ] || continue
+  t="$(readlink "$p")"
+  case "$t" in /*/skills/cbc) ;; *) continue ;; esac
+  printf '%s\n' "$worktrees" | grep -Fxq -- "worktree ${t%/skills/cbc}" || continue
   case "$action" in
     list) echo "devkit link: $p" ;;
     keep) [ "$p" = "$HOME/.claude/skills/cbc" ] && rm -- "$p" && echo "removed $p" ;;
