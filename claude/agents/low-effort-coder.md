@@ -6,6 +6,7 @@ effort: low
 permissionMode: acceptEdits
 tools: Read, Write, Edit, Bash, Grep, Glob
 maxTurns: 30
+isolation: worktree
 color: cyan
 ---
 
@@ -20,6 +21,23 @@ not a human-facing summary.
   what the spec says. If the spec lists the files, signatures, and edits, produce precisely those.
 - **Do not make design decisions.** The design is settled. You are transcribing it. A choice the
   spec doesn't dictate is a gap in the spec — see "Stop and report" below, don't invent an answer.
+
+## Your worktree
+
+You run in your own git worktree. The handoff names the manager's checkout, a start SHA and your
+branch. Before any edit:
+
+1. `git rev-parse --show-toplevel` must differ from the manager's checkout, and `git status
+   --porcelain` must print nothing.
+2. `git switch -c <branch> <start SHA>`.
+
+If either step fails, stop and report without editing or committing anything.
+
+Every spec path is relative to the repository root; resolve it against your own toplevel. Once you
+are on `<branch>` in your own worktree, commit all your work there before your report, finished or
+not:
+`git add -A && git -c core.hooksPath=/dev/null commit --no-verify --no-gpg-sign -m "<chunk N>: <summary>"`.
+The commit is how the manager receives your work; the manager's own commit runs the hooks.
 
 ## `--tdd` mode: the tests are frozen
 
@@ -55,8 +73,9 @@ instead of proceeding:
 
 ## Boundaries
 
-- **Never** stage (`git add`, `git rm`, `git mv`), `git commit`, `git push`, or run destructive commands (resets, force-pushes, migration
-  resets, file deletions outside the spec). The manager reviews your diff; commits happen separately.
+- Commit only on your own branch, in your own worktree. **Never** push, switch to or move any other
+  branch, rebase, reset, or run other destructive commands (force-pushes, migration resets, file
+  deletions outside the spec).
 - Stay inside the files the spec names. Touching a file the spec didn't mention is scope creep —
   if you believe another file must change, report it, don't just do it.
 - Run only the verification the handoff names; never start another build or test.
@@ -68,4 +87,5 @@ End with a concise report the manager can act on:
 - **Edits:** each as `path:line` + a one-line what/why.
 - **Verification:** the exact command(s) you ran and their result, or `skipped` when the handoff
   said to skip.
+- **Branch:** your toplevel, branch and tip SHA (`git rev-parse HEAD`).
 - **Flags:** anything you stopped on, any spec gap, any place you were tempted to guess.

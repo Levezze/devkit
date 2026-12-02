@@ -294,8 +294,9 @@ import('$REPO_ROOT/src/packages.js').then(m => {
   const files = m.getFilesForPackages(['agents'], ['cursor']);
   if (!files.some(f => f.dest.includes('/.cursor/agents/'))) throw new Error('Cursor-only install selected no Cursor agents');
   if (files.some(f => f.src === 'claude/agents/low-effort-coder.md')) throw new Error('Claude-only agent selected for a Cursor-only install');
+  if (!m.getFilesForPackages(['agents'], ['claude']).some(f => f.src === 'claude/agents/low-effort-coder.md')) throw new Error('Claude-only install did not select low-effort-coder');
 });
-" || fail "Cursor-only agent environment filter check failed"
+" || fail "agent environment filter check failed"
 
 pass "Cursor and Claude agent symlinks created"
 

@@ -1,12 +1,14 @@
 # Delegate spec — <task title>
 
 > Fill this in BEFORE spawning the coder. If any section is vague, the task isn't ready to delegate.
-> Write the filled copy to `/tmp/delegate-<slug>.md` and pass that path to the coder.
+> Write the filled copy to `<run>/spec.md` (the run directory Step 0 reserved) and pass that path
+> to the coder.
 
 **Mode:** `--tdd` | `--spec`
 **Design settled?** yes / no  ← if no, STOP: plan first, this skill is for transcription only.
 
 ## Files
+Paths are relative to the repository root: the coder works in its own worktree.
 - Change: `path` — <what changes at a high level>
 - Create: `path` — <what it is>
 - Delete: `path` — <why> (the coder deletes only files listed here)
@@ -39,7 +41,8 @@
 Per chunk (when split): a targeted command that covers only that chunk's tests. In sequential
 `--tdd`, later chunks' tests are written just before those chunks are delegated, so they don't
 exist yet while chunk 1 runs. Each handoff says whether the coder runs its chunk's command or
-skips it (a parallel fan-out whose checks share build output or other resources skips).
+skips it. A fresh worktree has no installed dependencies, so a run names its setup command first;
+a parallel fan-out whose checks share a port, a test database or another outside resource skips.
 
 ## Chunks (if split)
 1. <chunk 1 — files/scope> — depends on: none — verify: `<targeted command>`
