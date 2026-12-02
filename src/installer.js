@@ -6,7 +6,7 @@ import { syncSkillMetadata } from './skill-sync.js';
 import { ask } from './prompt.js';
 import { OLD_INSTRUCTION_LINKS, missingRoutingSkills, getFilesForPackages } from './packages.js';
 import {
-  applySectionToFile, removeSectionFromFile, inspectSection, upsertSection, previewSections, isLegacyDevkitLink, repoUrlFor,
+  applySectionToFile, removeSectionFromFile, inspectSection, upsertSection, previewSections, targetOf, isLegacyDevkitLink, repoUrlFor,
 } from './managed-section.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -421,7 +421,8 @@ function blockFor(id, body, url) {
 
 function printFailure(result, file, body, url) {
   console.log(chalk.red(`  ✗ ${file.name}: ${result.message}`));
-  const block = result.manual ? blockFor(file.section, body, url) : null;
+  // When another section's markers are the trouble, this block is not what the file needs.
+  const block = result.manual && (result.id ?? file.section) === file.section ? blockFor(file.section, body, url) : null;
   if (!block) return;
   // Pasting a second block next to an older one would leave duplicate markers, and one pasted
   // inside a code fence or HTML block would read as part of it.
@@ -439,46 +440,54 @@ function unroutedSkills(file) {
     .map(src => src.startsWith('skills/') ? `/${src.slice(7)}` : path.basename(src));
 }
 
+// The file a destination's bytes live at, so two names linked to one file are one file.
+const realOf = dest => targetOf(dest) ?? dest;
+
 // Every section going into each file worked out in memory before any is written: a file where one
-// is in doubt gets none of them, so it is left whole. Keyed by the file's path. A section skipped
-// for its missing skills is not going in, so it puts no doubt on the file.
+// is in doubt gets none of them, so it is left whole. Keyed by the file the bytes live at, so every
+// name linked to it shares its sections and its doubt. A section skipped for its missing skills is
+// not going in, so it puts no doubt on the file. For a blocked file, `reporter` is the section
+// entry that prints the failure: the one whose markers need repair, when it is going in.
 function preflightSections(sectionFiles, url) {
-  const byDest = new Map();
+  const groups = new Map();
   for (const file of uniqueSections(sectionFiles)) {
     if (unroutedSkills(file).length) continue;
     let body;
     try { body = sectionBody(file); } catch { continue; }
-    const dest = expandPath(file.dest);
-    if (!byDest.has(dest)) byDest.set(dest, []);
-    byDest.get(dest).push({ id: file.section, body, url });
+    const real = realOf(expandPath(file.dest));
+    if (!groups.has(real)) groups.set(real, { dest: expandPath(file.dest), files: [], sections: [] });
+    const group = groups.get(real);
+    group.files.push(file);
+    if (!group.sections.some(s => s.id === file.section)) group.sections.push({ id: file.section, body, url });
   }
   const blocked = new Map();
-  for (const [dest, sections] of byDest) {
-    const result = previewSections(dest, sections);
-    if (result) blocked.set(dest, result);
+  for (const [real, group] of groups) {
+    const result = previewSections(group.dest, group.sections);
+    if (result) blocked.set(real, { result, reporter: group.files.find(f => f.section === result.id) ?? group.files[0] });
   }
-  return blocked;
+  return { blocked, sections: new Map([...groups].map(([real, group]) => [real, group.sections])) };
 }
 
 // The workflow section is written only where the skills it routes to are in place: linked from
 // devkit at their destinations once this run's links are done, whether this run or an earlier one
 // made them. A kept conflicting file or a failed link does not count.
-async function installSection(file, url, legacyReported, blocked = new Map()) {
+async function installSection(file, url, legacyReported, plan = { blocked: new Map(), sections: new Map() }) {
   const dest = expandPath(file.dest);
   const unrouted = unroutedSkills(file);
   if (unrouted.length) {
     console.log(chalk.gray(`  ○ Skipped the devkit workflow section in ${dest}: it routes to ${unrouted.join(', ')}, which are not linked from devkit. They come with the Skills package; install it, or replace whatever sits at their place, to add the section.`));
     return { success: true, skipped: true, file };
   }
-  const held = blocked.get(dest);
+  const real = realOf(dest);
+  const held = plan.blocked.get(real);
   if (held) {
-    if (held.id !== file.section) {
-      console.log(chalk.gray(`  ○ Skipped the devkit ${file.section} section in ${dest}: the file is left as it is while its ${held.id} section needs a hand edit.`));
+    if (held.reporter !== file) {
+      console.log(chalk.gray(`  ○ Skipped the devkit ${file.section} section in ${dest}: the file is left as it is while its ${held.result.id} section needs a hand edit.`));
       return { success: true, skipped: true, file };
     }
     let body = null;
     try { body = sectionBody(file); } catch { /* reported with the source below */ }
-    printFailure(held, file, body, url);
+    printFailure(held.result, file, body, url);
     return { success: false, skipped: false, file };
   }
   let body;
@@ -488,7 +497,9 @@ async function installSection(file, url, legacyReported, blocked = new Map()) {
     console.log(chalk.red(`  ✗ Source not found: ${file.src}`));
     return { success: false, skipped: false, file };
   }
-  const result = await applySectionToFile(dest, { id: file.section, body, url, confirmSymlink: confirmSymlink(file.section) });
+  const result = await applySectionToFile(dest, {
+    id: file.section, body, url, confirmSymlink: confirmSymlink(file.section), alongside: plan.sections.get(real),
+  });
   switch (result.status) {
     case 'created':
       console.log(chalk.green(`  ✓ Created ${result.path} with the devkit ${file.section} section`));
@@ -547,13 +558,14 @@ export function sectionsPresent(files) {
     const dest = expandPath(file.dest);
     const r = inspectSection(dest, file.section);
     if (r.status === 'present') found.push({ file, real: r.path, offset: r.offset });
-    else if (r.status === 'failed' && !failedPaths.has(dest)) {
-      failedPaths.add(dest);
+    else if (r.status === 'failed' && !failedPaths.has(realOf(dest))) {
+      failedPaths.add(realOf(dest));
       failed.push({ file, message: r.message });
     }
   }
-  // A file in doubt for one section is left whole: none of its sections is removed.
-  const clear = found.filter(({ file }) => !failedPaths.has(expandPath(file.dest)));
+  // A file in doubt for one section is left whole, under every name linked to it: none of its
+  // sections is removed.
+  const clear = found.filter(({ real }) => !failedPaths.has(real));
   found.length = 0;
   found.push(...clear);
   const firstSeen = new Map();
@@ -567,11 +579,18 @@ export async function uninstallSections(files) {
   const results = { removed: 0, skipped: 0, failed: 0 };
   // A file that failed once is not tried again for its next section, so it is reported once.
   const failedPaths = new Set();
+  // Every section coming out of each file, so none comes out when one is in doubt.
+  const ids = new Map();
+  for (const file of uniqueSections(files)) {
+    const real = realOf(expandPath(file.dest));
+    ids.set(real, [...new Set([...(ids.get(real) ?? []), file.section])]);
+  }
   console.log('');
   for (const file of uniqueSections(files)) {
     const dest = expandPath(file.dest);
-    if (failedPaths.has(dest)) continue;
-    const result = await removeSectionFromFile(dest, { id: file.section, confirmSymlink: confirmSymlink(file.section) });
+    const real = realOf(dest);
+    if (failedPaths.has(real)) continue;
+    const result = await removeSectionFromFile(dest, { id: file.section, confirmSymlink: confirmSymlink(file.section), alongside: ids.get(real) });
     switch (result.status) {
       case 'removed':
         results.removed++;
@@ -589,7 +608,7 @@ export async function uninstallSections(files) {
         break;
       default:
         results.failed++;
-        failedPaths.add(dest);
+        failedPaths.add(real);
         console.log(chalk.red(`  ✗ ${file.name}: ${result.message}`));
     }
   }

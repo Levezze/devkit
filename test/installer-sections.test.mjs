@@ -601,3 +601,19 @@ test('a section skipped for its missing skills puts no doubt on the file, so the
   assert.ok(text.startsWith(mine), text);
   assert.match(text, /^<!-- devkit:begin personal /m, 'the personal section was kept out by a section that was never going in');
 });
+
+test('two names linked to one file share its doubt: a section in doubt through one keeps the other out too', () => {
+  const home = freshHome();
+  // Cursor lacks /implement, so only Codex's path would carry the workflow section.
+  write(path.join(home, '.cursor', 'skills', 'implement'), 'not devkit\'s\n');
+  const mine = '    <!-- devkit:begin workflow -->\n';
+  write(path.join(home, '.cursor', 'AGENTS.md'), mine);
+  fs.mkdirSync(path.join(home, '.codex'), { recursive: true });
+  fs.symlinkSync(path.join(home, '.cursor', 'AGENTS.md'), path.join(home, '.codex', 'AGENTS.md'));
+  const r = install(home, { env: { DEVKIT_PERSONAL: '1' } });
+  assert.notEqual(r.status, 0, r.out);
+  assert.equal(read(home, '.cursor/AGENTS.md'), mine, 'personal went into a file its other name left whole');
+  assert.doesNotMatch(r.out, /Wrote the devkit personal section in .*\.cursor\/AGENTS\.md/, r.out);
+  assert.match(r.out, /line 1 mentions "devkit:begin workflow"/, r.out);
+  assert.match(read(home, '.gemini/AGENTS.md'), /^<!-- devkit:begin personal /m);
+});
