@@ -1,0 +1,169 @@
+// afk-merge's P1 block: which PR the run works on. /implement hands it the PR's URL; a bare
+// /afk-merge looks the PR up by branch. Either way the run settles on one URL and one number, and
+// stops when the number gh resolves in this checkout is a different PR, since /pr-review and
+// /merge-pr take a number.
+// Run: node --test test/afk-merge-pr-url.test.mjs
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { HOSTILE, gitIn, shells, stepBlock } from './helpers/pr-fixture.mjs';
+
+const skill = fs.readFileSync(new URL('../skills/afk-merge/SKILL.md', import.meta.url), 'utf8');
+const implement = fs.readFileSync(new URL('../skills/implement/SKILL.md', import.meta.url), 'utf8');
+const block = stepBlock(skill, '### P1 — PR existence', '### P2');
+const dirs = [];
+after(() => { for (const d of dirs) fs.rmSync(d, { recursive: true, force: true }); });
+
+const baseEnv = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid' };
+const git = gitIn(baseEnv);
+const URL7 = 'https://example.invalid/acme/web/pull/7';
+
+// A checkout on `branch` and a stub gh. `gh pr view <ref>` answers from prs.json, keyed by URL,
+// with a number resolved through gh's default repository (gh.default, else acme/web);
+// `gh pr list --head` prints the urls in gh.list. Every call is logged to gh.log.
+function fixture(branch = 'feat/x') {
+  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'afk-p1-')));
+  dirs.push(d);
+  const r = path.join(d, 'r');
+  git(d, 'init', '-q', '-b', 'main', r);
+  git(r, 'commit', '-q', '--allow-empty', '-m', 'a');
+  git(r, 'checkout', '-qb', branch);
+  const head = git(r, 'rev-parse', 'HEAD');
+  const bin = path.join(d, 'bin');
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, 'gh'), `#!/bin/sh
+printf '%s\\n' "$*" >> "${d}/gh.log"
+if [ "$1 $2" = "pr list" ]; then [ -f "${d}/gh.list" ] && cat "${d}/gh.list"; exit 0; fi
+[ "$1 $2" = "pr view" ] || exit 1
+exec node -e '
+const fs = require("fs"); const [ref, d] = process.argv.slice(1);
+const prs = JSON.parse(fs.readFileSync(d + "/prs.json", "utf8"));
+const def = fs.existsSync(d + "/gh.default") ? fs.readFileSync(d + "/gh.default", "utf8").trim() : "https://example.invalid/acme/web";
+const pr = prs[/^[0-9]+$/.test(ref) ? def + "/pull/" + ref : ref];
+if (!pr) process.exit(1);
+const q = process.argv[process.argv.indexOf("-q") + 1];
+if (q === ".url") console.log(pr.url);
+else console.log([pr.number, pr.url, pr.state, pr.headRefName, pr.baseRefName, pr.headRefOid].join("\\t"));
+' "$3" "${d}" "$@"
+`, { mode: 0o755 });
+  const pr = (url, extra = {}) => ({ number: Number(url.split('/').pop()), url, state: 'OPEN', headRefName: branch, baseRefName: 'main', headRefOid: head, ...extra });
+  const setPrs = (...list) => fs.writeFileSync(path.join(d, 'prs.json'), JSON.stringify(Object.fromEntries(list.map((p) => [p.url, p]))));
+  return { d, r, head, pr, setPrs, env: { ...baseEnv, PATH: `${bin}:${baseEnv.PATH}` }, log: () => (fs.existsSync(path.join(d, 'gh.log')) ? fs.readFileSync(path.join(d, 'gh.log'), 'utf8') : '') };
+}
+
+function p1(sh, fx, url = '') {
+  const args = path.join(fx.d, 'args');
+  fs.writeFileSync(args, `${url}\n`);
+  const script = path.join(fx.d, 'p1.sh');
+  fs.writeFileSync(script, block.replaceAll('<args>', args));
+  const res = spawnSync(sh, [script], { cwd: fx.r, env: fx.env, encoding: 'utf8' });
+  const out = `${res.stdout}${res.stderr}`;
+  return { out, line: (k) => (out.match(new RegExp(`^${k}: (.*)$`, 'm')) || [])[1] };
+}
+
+for (const sh of shells) {
+  test(`${sh}: a PR URL handed in is the run's PR, and never looked up by branch`, () => {
+    const fx = fixture();
+    fx.setPrs(fx.pr(URL7));
+    const s = p1(sh, fx, URL7);
+    assert.doesNotMatch(s.out, /STOP/, s.out);
+    assert.equal(s.line('pr'), '7', s.out);
+    assert.equal(s.line('pr url'), URL7, s.out);
+    assert.equal(s.line('base branch'), 'main', s.out);
+    assert.doesNotMatch(fx.log(), /pr list/, fx.log());
+  });
+
+  // gh's default repository is a sibling, where #7 is another PR: /pr-review 7 would review it.
+  test(`${sh}: it stops when the number resolves to another PR in this checkout`, () => {
+    const fx = fixture();
+    const other = 'https://example.invalid/acme/api/pull/7';
+    fx.setPrs(fx.pr(URL7), fx.pr(other));
+    fs.writeFileSync(path.join(fx.d, 'gh.default'), 'https://example.invalid/acme/api\n');
+    const s = p1(sh, fx, URL7);
+    assert.match(s.out, /^STOP: .*#7.*acme\/api\/pull\/7/m, s.out);
+    assert.equal(s.line('pr'), undefined, s.out);
+  });
+
+  test(`${sh}: a PR that is closed, or whose head is another branch, stops it`, () => {
+    let fx = fixture();
+    fx.setPrs(fx.pr(URL7, { state: 'MERGED' }));
+    assert.match(p1(sh, fx, URL7).out, /^STOP: .*not open/m);
+    fx = fixture();
+    fx.setPrs(fx.pr(URL7, { headRefName: 'feat/other' }));
+    assert.match(p1(sh, fx, URL7).out, /^STOP: .*head branch/m);
+  });
+
+  test(`${sh}: anything but a pull request URL is refused before gh runs`, () => {
+    for (const bad of ['7', 'https://example.invalid/acme/web/pull/7; touch PWNED', 'https://example.invalid/acme/web/issues/7', '$(touch PWNED)', 'https://example.invalid/acme/web/pull/7\nhttps://example.invalid/acme/web/pull/8']) {
+      const fx = fixture();
+      fx.setPrs(fx.pr(URL7));
+      const s = p1(sh, fx, bad);
+      assert.match(s.out, /^STOP: .*not a pull request URL/m, `${bad}: ${s.out}`);
+      assert.equal(fx.log(), '', `${bad}: gh ran`);
+      assert.ok(!fs.existsSync(path.join(fx.r, 'PWNED')));
+    }
+  });
+
+  // A bare /afk-merge: the branch's one open PR, when its head is this checkout's HEAD.
+  test(`${sh}: without a URL it takes the branch's one open PR whose head is HEAD`, () => {
+    let fx = fixture();
+    fx.setPrs(fx.pr(URL7));
+    fs.writeFileSync(path.join(fx.d, 'gh.list'), `${URL7}\n`);
+    let s = p1(sh, fx);
+    assert.equal(s.line('pr'), '7', s.out);
+    assert.equal(s.line('pr url'), URL7, s.out);
+
+    // No PR yet: /pr opens one.
+    fx = fixture();
+    fx.setPrs();
+    s = p1(sh, fx);
+    assert.equal(s.line('pr'), 'none', s.out);
+
+    // Two forks each with an open PR from a branch of this name: it can't tell which.
+    fx = fixture();
+    const fork = 'https://example.invalid/acme/web/pull/9';
+    fx.setPrs(fx.pr(URL7), fx.pr(fork));
+    fs.writeFileSync(path.join(fx.d, 'gh.list'), `${URL7}\n${fork}\n`);
+    s = p1(sh, fx);
+    assert.match(s.out, /^STOP: .*more than one open PR/m, s.out);
+
+    // One PR, but its head is another fork's commit, not this checkout's.
+    fx = fixture();
+    fx.setPrs(fx.pr(URL7, { headRefOid: '0'.repeat(40) }));
+    fs.writeFileSync(path.join(fx.d, 'gh.list'), `${URL7}\n`);
+    s = p1(sh, fx);
+    assert.match(s.out, /^STOP: .*HEAD/m, s.out);
+  });
+
+  test(`${sh}: a hostile branch name is compared as data, never run`, () => {
+    const fx = fixture(HOSTILE);
+    fx.setPrs(fx.pr(URL7));
+    const s = p1(sh, fx, URL7);
+    assert.equal(s.line('pr'), '7', s.out);
+    assert.ok(!fs.existsSync(path.join(fx.r, 'PWNED')) && !fs.existsSync(path.join(fx.d, 'PWNED')));
+  });
+}
+
+test('the run-state keeps the PR URL, and the run uses it for CI, the diff and merge', () => {
+  const state = skill.slice(skill.indexOf('<!-- afk-merge run-state -->'), skill.indexOf('log:'));
+  assert.match(state, /^pr-url: /m, state);
+  assert.match(skill, /`\/afk-merge <PR URL>`/);
+  const p2 = skill.slice(skill.indexOf('### P2'), skill.indexOf('### P3'));
+  assert.match(p2, /gh pr view "<PR URL>"|gh pr view <PR URL>/, p2);
+  assert.doesNotMatch(p2, /gh run list --branch/, p2);
+  const p3 = skill.slice(skill.indexOf('### P3'), skill.indexOf('### P4'));
+  assert.doesNotMatch(p3, /gh pr diff <N>/, p3);
+  const step4 = skill.slice(skill.indexOf('### Step 4'), skill.indexOf('### Step 5'));
+  assert.doesNotMatch(step4, /gh pr diff <N>/, step4);
+  // Every sub-skill that takes a number is called only after P1's block confirms that number.
+  assert.match(skill, /Before every `\/pr-review`, `\/fix-pr-review` and `\/merge-pr` call/);
+});
+
+test('implement hands /afk-merge the PR URL', () => {
+  const afk = implement.slice(implement.indexOf('**AFK.** Read'));
+  assert.match(afk, /`\/afk-merge <PR URL> --no-question-block`/);
+  assert.match(afk, /`\/afk-merge <PR URL>`/);
+});
