@@ -251,3 +251,31 @@ test('docs: none never cites a missing prd.md as a parent', () => {
     assert.match(step, /Parent PRD: conversation-only/, name);
   }
 });
+
+// --- PR #62 review round 3 ---
+
+const rounds = read('share/planner/rounds.md');
+
+test('a stored next action past a design checkpoint needs the recorded ✅ sign-off', () => {
+  assert.match(continueStep, /moves a slice past its step-4 checkpoint[^.]*`✅`[^.]*`transcript\.md`/);
+  assert.match(continueStep, /checkpoint card again instead/);
+  const planned = continueStep.slice(continueStep.indexOf('A `planned` slice'), continueStep.indexOf('**A view is pending**'));
+  assert.match(planned, /`✅` checkpoint reply[^)]*`❌ stop`/, 'a stop reply is not sign-off');
+  const checkpoint = section(rounds, '## Cold read and checkpoint', null);
+  assert.match(checkpoint, /record it in `transcript\.md`/);
+  assert.match(checkpoint, /`❌ stop` does not/);
+});
+
+test('a recovered issue for a dropped slice is adopted under S<n> before it is cancelled', () => {
+  const done = continueStep.slice(continueStep.indexOf('**Every slice is `done` or `dropped`**'), continueStep.indexOf('→ promote'));
+  assert.match(done, /search match[^.]*under `S<n>` in the link library, then run `prd-to-issues`/);
+  const mode = section(prdToIssues, '- **From a plan**', '\n\n');
+  assert.match(mode, /step 5's search/);
+  assert.match(mode, /never a new issue/);
+});
+
+test('a plan the all-done check leaves open keeps the next action that check chose', () => {
+  const done = continueStep.slice(continueStep.indexOf('**Every slice is `done` or `dropped`**'), continueStep.indexOf('→ promote'));
+  assert.match(done, /record its delivery[^.]*as the README's \*Next action\*/);
+  assert.match(section(resume, '7. **Close**', null), /keeping the next action[^.]*instead of recomputing/);
+});

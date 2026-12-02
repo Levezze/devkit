@@ -69,4 +69,4 @@ Revised    <earlier §s edited this step | none>
 Next       ✅ <next step>   ❌ stop (resume later)
 ```
 
-With estimates on, add the *Timeline* line from [`estimation.md`](estimation.md) above *Next*. The user's reply is the sign-off.
+With estimates on, add the *Timeline* line from [`estimation.md`](estimation.md) above *Next*. The user's reply is the sign-off: record it in `transcript.md` as a round; `✅` signs off, `❌ stop` does not.
