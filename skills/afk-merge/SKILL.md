@@ -78,7 +78,7 @@ log:
 
 ## Resuming? — check before doing anything
 
-Before running Preconditions or Pre-flight, check for an active run with this block, run as written. It prints one line per `status: ACTIVE` state file, and nothing when there is none. It pastes nothing in: each file's `worktree:` and `branch:` are read inside the shell and expanded only in double quotes, since a directory name or a branch name the contributor picked can hold shell syntax. It is the same per-file check as CLAUDE.md's Resumable procedures rule, limited to afk-merge files.
+Before running Preconditions or Pre-flight, check for an active run with this block, run as written. It prints one line per `status: ACTIVE` state file, and nothing when there is none. It pastes nothing in: each file's `worktree:` and `branch:` are read inside the shell and expanded only in double quotes, since a directory name or a branch name the contributor picked can hold shell syntax. It is the same per-file check as CLAUDE.md's Resumable procedures rule, limited to afk-merge files; step 2 of the guard below reads the PR by its `pr-url:` when the file has one, where that rule reads it by number.
 
 ```bash
 sh -c 'CR=$(printf "\r"); for f in /tmp/afk-merge-*.md; do

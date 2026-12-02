@@ -175,7 +175,7 @@ on_host() {
     *) return 1 ;;
   esac
   OH=${OH##*@}; OH=${OH%%:*}
-  [ -n "$OH" ] || return 1
+  case $OH in ''|-*) return 1 ;; esac
   [ "$(canon "$OH")" != "$2" ] || return 0
   [ -n "$OS" ] && [ -n "$F" ] && sshx && [ -n "$BX" ] || return 1
   bounded "$F" sh -c "$BX -G \"\$1\"" sh "$OH" < /dev/null || return 1
