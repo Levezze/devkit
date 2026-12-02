@@ -523,3 +523,66 @@ test('a link skipped on uninstall still says how to remove the section', async (
   assert.match(out, /resolves through a symlink to \/b\/AGENTS\.md/);
   assert.match(out, /delete the devkit:begin workflow … devkit:end workflow lines by hand/);
 });
+
+// ── PR #59 review round 1: a file in doubt is left whole ────────────────────
+
+const FENCED_EXAMPLE = 'notes\n\n```md\n<!-- devkit:begin workflow -->\nexample\n<!-- devkit:end workflow -->\n```\n';
+
+test('install leaves a file in doubt byte-identical, prints what to do by hand, and installs the rest', () => {
+  const home = freshHome();
+  write(path.join(home, '.cursor', 'AGENTS.md'), FENCED_EXAMPLE);
+  const r = install(home);
+  assert.notEqual(r.status, 0, r.out);
+  assert.equal(read(home, '.cursor/AGENTS.md'), FENCED_EXAMPLE);
+  assert.ok(r.out.includes(path.join(home, '.cursor', 'AGENTS.md')), r.out);
+  assert.match(r.out, /code fence.*line 3/, r.out);
+  assert.match(r.out, /leave any example/, r.out);
+  assert.match(r.out, /<!-- devkit:begin workflow https:/, 'the block to paste was not printed');
+  assert.match(read(home, '.codex/AGENTS.md'), /^<!-- devkit:begin workflow /m, 'one file in doubt stopped the others');
+});
+
+test('one section in doubt keeps every section out of that file, on install and on uninstall', () => {
+  const home = freshHome();
+  // An indented copy of the workflow markers: doubt for workflow, none for personal.
+  const mine = '# Mine\n\n    <!-- devkit:begin workflow -->\n';
+  write(path.join(home, '.codex', 'AGENTS.md'), mine);
+  const r = install(home, { env: { DEVKIT_PERSONAL: '1' } });
+  assert.notEqual(r.status, 0, r.out);
+  assert.equal(read(home, '.codex/AGENTS.md'), mine, 'the personal section was written into a file in doubt');
+  assert.match(read(home, '.cursor/AGENTS.md'), /^<!-- devkit:begin personal /m);
+
+  // A file with both sections that turns doubtful for one of them keeps both.
+  const both = read(home, '.cursor/AGENTS.md');
+  const doubtful = `    <!-- devkit:end workflow -->\n\n${both}`;
+  write(path.join(home, '.cursor', 'AGENTS.md'), doubtful);
+  const u = install(home, { args: ['--uninstall-sections', '--yes'] });
+  assert.notEqual(u.status, 0, u.out);
+  assert.equal(read(home, '.cursor/AGENTS.md'), doubtful, 'uninstall removed a section from a file in doubt');
+  assert.equal(read(home, '.gemini/AGENTS.md'), '', 'the other files were not processed');
+});
+
+test('a section source that mentions its own markers is reported, and the other files still install', () => {
+  const copy = freshHome();
+  const tracked = spawnSync('git', ['ls-files', '-z'], { cwd: ROOT, encoding: 'utf8' }).stdout.split('\0').filter(Boolean);
+  for (const rel of tracked) {
+    const from = path.join(ROOT, rel);
+    if (!fs.existsSync(from) || fs.lstatSync(from).isDirectory()) continue;
+    fs.mkdirSync(path.dirname(path.join(copy, rel)), { recursive: true });
+    fs.cpSync(from, path.join(copy, rel), { verbatimSymlinks: true });
+  }
+  fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(copy, 'node_modules'));
+  fs.appendFileSync(path.join(copy, 'claude', 'devkit-workflow.md'), '\nNever edit below devkit:end workflow.\n');
+  const home = freshHome();
+  const r = spawnSync(process.execPath, [path.join(copy, 'install.js'), '--yes'], {
+    cwd: copy,
+    env: { PATH: process.env.PATH, HOME: home, DEVKIT_ENV_FILE: path.join(home, 'devkit.env'), DEVKIT_REPO_URL: URL, DEVKIT_MODE: 'full', DEVKIT_PERSONAL: '1' },
+    stdio: ['ignore', 'pipe', 'pipe'],
+    encoding: 'utf8',
+    timeout: 60000,
+  });
+  const out = r.stdout + r.stderr;
+  assert.notEqual(r.status, 0, out);
+  assert.match(out, /devkit workflow section's own text/, out);
+  assert.doesNotMatch(out, /^\s+at /m, 'a stack trace was printed');
+  for (const rel of TARGETS) assert.match(read(home, rel), /^<!-- devkit:begin personal /m, `${rel} did not get the personal section`);
+});

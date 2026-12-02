@@ -62,8 +62,17 @@ if (!Object.hasOwn(SOURCES, id)) die(`unknown section "${id}"; a repo takes only
 const body = fs.readFileSync(path.join(ROOT, SOURCES[id]), 'utf8');
 const url = repoUrlFor(ROOT);
 
+// The block devkit writes, or a clean exit 2 when devkit's own source for it is broken.
+function blockText() {
+  try {
+    return upsertSection('', id, body, url);
+  } catch (error) {
+    return die(error.message);
+  }
+}
+
 if (command === 'print') {
-  process.stdout.write(upsertSection('', id, body, url));
+  process.stdout.write(blockText());
   process.exit(0);
 }
 
@@ -119,7 +128,7 @@ switch (result.status) {
     die(`${target} is a symlink to devkit's claude/CLAUDE.md from an older install; see devkit's README to migrate`, 4);
   default:
     if (!result.manual) die(result.message);
-    if (command === 'apply') process.stdout.write(upsertSection('', id, body, url));
+    if (command === 'apply') process.stdout.write(blockText());
     die(command === 'apply' ? `${result.message} (the block is on stdout; devkit-section print ${id} shows it again)` : result.message, 5);
 }
 

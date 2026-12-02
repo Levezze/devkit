@@ -383,8 +383,35 @@ test('a file in doubt exits 5 with the reason and the block to paste, and is lef
   assert.equal(r.stdout, cli(['print', 'workflow']).stdout);
   const removed = cli(['remove', 'workflow', file]);
   assert.equal(removed.status, 5, removed.out);
-  assert.match(removed.stderr, /deleting the lines from devkit:begin workflow/);
+  assert.match(removed.stderr, /devkit:begin workflow.*leave any example/s);
+  assert.doesNotMatch(removed.stderr, /deleting the lines from/);
   assert.equal(removed.stdout, '');
   assert.equal(fs.readFileSync(file, 'utf8'), doc);
   assert.deepEqual(fs.readdirSync(d), ['AGENTS.md']);
+});
+
+test('a section source that mentions its own markers exits 2 with a clean message on print and apply', () => {
+  const copy = tmp();
+  for (const rel of ['bin/devkit-section.mjs', 'src/managed-section.js', 'package.json', 'claude/devkit-workflow.md']) {
+    fs.mkdirSync(path.dirname(path.join(copy, rel)), { recursive: true });
+    fs.copyFileSync(path.join(ROOT, rel), path.join(copy, rel));
+  }
+  fs.appendFileSync(path.join(copy, 'claude', 'devkit-workflow.md'), '\nNever edit below devkit:end workflow.\n');
+  const run = args => {
+    const r = spawnSync(process.execPath, [path.join(copy, 'bin', 'devkit-section.mjs'), ...args], {
+      cwd: copy, env: { PATH: process.env.PATH, HOME: copy, DEVKIT_REPO_URL: URL }, encoding: 'utf8',
+    });
+    return { ...r, out: r.stdout + r.stderr };
+  };
+  const file = path.join(copy, 'AGENTS.md');
+  const doc = 'notes\n\n```md\n<!-- devkit:begin workflow -->\nexample\n<!-- devkit:end workflow -->\n```\n';
+  fs.writeFileSync(file, doc);
+  for (const args of [['print', 'workflow'], ['apply', 'workflow', file]]) {
+    const r = run(args);
+    assert.equal(r.status, 2, r.out);
+    assert.match(r.stderr, /^devkit-section: .*devkit workflow section's own text/, r.out);
+    assert.doesNotMatch(r.out, /^\s+at /m, 'a stack trace was printed');
+    assert.equal(r.stdout, '');
+  }
+  assert.equal(fs.readFileSync(file, 'utf8'), doc);
 });

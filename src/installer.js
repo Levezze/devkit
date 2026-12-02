@@ -6,7 +6,7 @@ import { syncSkillMetadata } from './skill-sync.js';
 import { ask } from './prompt.js';
 import { OLD_INSTRUCTION_LINKS, missingRoutingSkills, getFilesForPackages } from './packages.js';
 import {
-  applySectionToFile, removeSectionFromFile, inspectSection, upsertSection, isLegacyDevkitLink, repoUrlFor,
+  applySectionToFile, removeSectionFromFile, inspectSection, upsertSection, previewSections, isLegacyDevkitLink, repoUrlFor,
 } from './managed-section.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -409,11 +409,63 @@ function printLegacyLink(dest) {
   console.log(chalk.yellow(`    it carries no workflow section until you migrate: ${MIGRATION_POINTER}.`));
 }
 
+// The block to paste by hand, or null when devkit's own source for it is broken (that failure is
+// reported where the write is tried).
+function blockFor(id, body, url) {
+  try {
+    return upsertSection('', id, body, url).trimEnd();
+  } catch {
+    return null;
+  }
+}
+
+function printFailure(result, file, body, url) {
+  console.log(chalk.red(`  ✗ ${file.name}: ${result.message}`));
+  const block = result.manual ? blockFor(file.section, body, url) : null;
+  if (!block) return;
+  // Pasting a second block next to an older one would leave duplicate markers, and one pasted
+  // inside a code fence or HTML block would read as part of it.
+  console.log(chalk.gray(`    Replace its real devkit:begin ${file.section} … devkit:end ${file.section} block with this one, or, when it has none, paste it outside any code fence or HTML block. Leave any example of the markers as it is:`));
+  console.log('');
+  console.log(block);
+  console.log('');
+}
+
+// Every section of each file worked out in memory before any is written: a file where one is in
+// doubt gets none of them, so it is left whole. Keyed by the file's path.
+function preflightSections(sectionFiles, url) {
+  const byDest = new Map();
+  for (const file of uniqueSections(sectionFiles)) {
+    let body;
+    try { body = sectionBody(file); } catch { continue; }
+    const dest = expandPath(file.dest);
+    if (!byDest.has(dest)) byDest.set(dest, []);
+    byDest.get(dest).push({ id: file.section, body, url });
+  }
+  const blocked = new Map();
+  for (const [dest, sections] of byDest) {
+    const result = previewSections(dest, sections);
+    if (result) blocked.set(dest, result);
+  }
+  return blocked;
+}
+
 // The workflow section is written only where the skills it routes to are in place: linked from
 // devkit at their destinations once this run's links are done, whether this run or an earlier one
 // made them. A kept conflicting file or a failed link does not count.
-async function installSection(file, url, legacyReported) {
+async function installSection(file, url, legacyReported, blocked = new Map()) {
   const dest = expandPath(file.dest);
+  const held = blocked.get(dest);
+  if (held) {
+    if (held.id !== file.section) {
+      console.log(chalk.gray(`  ○ Skipped the devkit ${file.section} section in ${dest}: the file is left as it is while its ${held.id} section needs a hand edit.`));
+      return { success: true, skipped: true, file };
+    }
+    let body = null;
+    try { body = sectionBody(file); } catch { /* reported with the source below */ }
+    printFailure(held, file, body, url);
+    return { success: false, skipped: false, file };
+  }
   if (file.section === 'workflow') {
     const missing = missingRoutingSkills(getFilesForPackages(['skills'], file.environments), file, isLinkedFromDevkit);
     if (missing.length) {
@@ -440,7 +492,7 @@ async function installSection(file, url, legacyReported) {
     case 'unchanged':
       return { success: true, skipped: true, file };
     case 'skipped-symlink':
-      printSkippedSymlink(result, file, upsertSection('', file.section, body, url).trimEnd());
+      printSkippedSymlink(result, file, blockFor(file.section, body, url));
       return { success: true, skipped: true, file };
     case 'legacy-link':
       // Reported once per path, though the workflow and personal sections both reach it.
@@ -448,15 +500,7 @@ async function installSection(file, url, legacyReported) {
       legacyReported.add(result.path);
       return { success: true, skipped: true, file };
     default:
-      console.log(chalk.red(`  ✗ ${file.name}: ${result.message}`));
-      if (result.manual) {
-        // Pasting a second block next to an older one would leave duplicate markers, and one
-        // pasted inside a code fence or HTML block would read as part of it.
-        console.log(chalk.gray(`    Replace its devkit:begin ${file.section} … devkit:end ${file.section} lines with this block, or, when it has none, paste it outside any code fence or HTML block:`));
-        console.log('');
-        console.log(upsertSection('', file.section, body, url).trimEnd());
-        console.log('');
-      }
+      printFailure(result, file, body, url);
       return { success: false, skipped: false, file };
   }
 }
@@ -486,8 +530,8 @@ function uniqueSections(files) {
 
 // The sections uninstall would remove, read without writing or asking anything, each file's in
 // reverse order of where they sit, so removing one never changes the break the one before it
-// takes back. A file that cannot be read, is not a regular file or has malformed markers is in
-// `failed`, once, however many sections it could carry.
+// takes back. A file that cannot be read, is not a regular file or is in doubt for any section is in
+// `failed`, once, however many sections it could carry, and none of its sections is in `present`.
 export function sectionsPresent(files) {
   const found = [];
   const failed = [];
@@ -501,6 +545,10 @@ export function sectionsPresent(files) {
       failed.push({ file, message: r.message });
     }
   }
+  // A file in doubt for one section is left whole: none of its sections is removed.
+  const clear = found.filter(({ file }) => !failedPaths.has(expandPath(file.dest)));
+  found.length = 0;
+  found.push(...clear);
   const firstSeen = new Map();
   found.forEach(({ real }, i) => { if (!firstSeen.has(real)) firstSeen.set(real, i); });
   found.sort((a, b) => firstSeen.get(a.real) - firstSeen.get(b.real) || b.offset - a.offset);
@@ -582,13 +630,14 @@ export async function installFiles(files, { environments } = {}) {
   const sectionFiles = files.filter(file => file.mode === 'section');
   const repoUrl = sectionFiles.length ? repoUrlFor(ROOT_DIR) : null;
   const legacyReported = new Set();
+  const blocked = preflightSections(sectionFiles, repoUrl);
 
   // Sections never reach copyFile or linkFile: an instruction file is added to, never replaced.
   // They come last, so the workflow section can check the links it routes to are really there.
   const ordered = [...files.filter(file => file.mode !== 'section'), ...sectionFiles];
   for (const file of ordered) {
     const result = file.mode === 'section'
-      ? await installSection(file, repoUrl, legacyReported)
+      ? await installSection(file, repoUrl, legacyReported, blocked)
       : file.mode === 'link'
         ? await linkFile(file)
         : await copyFile(file, envVars);
