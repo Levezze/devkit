@@ -56,12 +56,27 @@ function foldSkillName(name) {
   return String(name).normalize('NFC').toLowerCase();
 }
 
+// Identity checks read dev and ino as BigInt: a Number cannot hold every 64-bit inode exactly,
+// so two distinct entries could otherwise compare equal.
 function lstatOrNull(filePath) {
   try {
-    return fs.lstatSync(filePath);
+    return fs.lstatSync(filePath, { bigint: true });
   } catch {
     return null;
   }
+}
+
+function statOrNull(filePath) {
+  try {
+    return fs.statSync(filePath, { bigint: true });
+  } catch {
+    return null;
+  }
+}
+
+// Whether two (BigInt) stats describe the same filesystem entry.
+function sameIdentity(statA, statB) {
+  return statA !== null && statB !== null && statA.dev === statB.dev && statA.ino === statB.ino;
 }
 
 // Whether two skill names denote the same skill. Folding alone cannot model a case-insensitive
@@ -70,12 +85,16 @@ function lstatOrNull(filePath) {
 // directory entry. Folding remains the fallback for names with no entry on disk yet.
 function namesAlias(a, b, dirs) {
   if (foldSkillName(a) === foldSkillName(b)) return true;
-  return dirs.some(dir => {
-    const statA = lstatOrNull(path.join(dir, a));
-    if (!statA) return false;
-    const statB = lstatOrNull(path.join(dir, b));
-    return statB !== null && statA.dev === statB.dev && statA.ino === statB.ino;
-  });
+  return dirs.some(dir => sameDirEntry(dir, a, b));
+}
+
+// Whether `a` and `b` name the same entry in `dir`: the same string, or (on a case- or
+// normalization-insensitive volume) two spellings the filesystem resolves to one dev+ino.
+// Unlike namesAlias there is no case-fold fallback, so on a case-sensitive volume `foo` and
+// `FOO` stay distinct.
+function sameDirEntry(dir, a, b) {
+  if (a === b) return true;
+  return sameIdentity(lstatOrNull(path.join(dir, a)), lstatOrNull(path.join(dir, b)));
 }
 
 // Every directory a skill name is resolved in: devkit/skills plus each environment's skills dir.
@@ -480,7 +499,8 @@ export function syncInstalledSkillLinks({
   // (syncAllSkills passes replicate/devkit ownership conflicts here).
   excludedSkills = [],
   // Replicate-list names: known externally-owned skills, so the installed-skill scan does not
-  // flag them. Matched by identity (see namesAlias), separately from `ignoredSkills`, whose
+  // flag them. Matched by directory-entry identity (see sameDirEntry), with no case-fold, so a
+  // listed name never hides an unrelated case variant; separately from `ignoredSkills`, whose
   // entries are deliberately exact strings.
   replicatedSkills = [],
 } = {}) {
@@ -492,7 +512,6 @@ export function syncInstalledSkillLinks({
   // Matched by identity (see namesAlias) so the exclusion also covers the repo's own spelling.
   const nameDirs = skillNameDirs(rootDir, homeDir);
   const isExcluded = skillName => excludedSkills.some(name => namesAlias(name, skillName, nameDirs));
-  const notOwned = [...excludedSkills, ...replicatedSkills];
   const repoSkills = new Set(discoverSkills(rootDir));
   for (const skillName of plannedRepoSkills) {
     repoSkills.add(skillName);
@@ -527,8 +546,8 @@ export function syncInstalledSkillLinks({
         if (target !== null) {
           if (apply) {
             try {
-              fs.rmSync(destPath, { force: true });
-              fs.symlinkSync(srcPath, destPath);
+              // Atomic: if creating the new link fails, the stale one is still there.
+              replaceSymlinkAtomically(srcPath, destPath);
             } catch (error) {
               result.bigGaps.push({
                 environment,
@@ -616,7 +635,11 @@ export function syncInstalledSkillLinks({
 
     for (const skillName of installed) {
       if (repoSkills.has(skillName)) continue;
-      if (notOwned.some(name => namesAlias(name, skillName, [envSkillsDir]))) continue;
+      // Conflicts keep the conservative case-fold: they were already reported. A replicate name
+      // only covers its own directory entry, so on a case-sensitive volume an unrelated `FOO`
+      // is still reported when `foo` is listed.
+      if (excludedSkills.some(name => namesAlias(name, skillName, [envSkillsDir]))) continue;
+      if (replicatedSkills.some(name => sameDirEntry(envSkillsDir, name, skillName))) continue;
       if (ignoredSet.has(skillName) || ignoredSet.has(`${environment}/${skillName}`)) continue;
       result.bigGaps.push({
         environment,
@@ -669,7 +692,7 @@ function partitionReplicateList(entries, nameDirs = []) {
 function inspectOwnerCopy(ownerPath) {
   let stat;
   try {
-    stat = fs.lstatSync(ownerPath);
+    stat = fs.lstatSync(ownerPath, { bigint: true }); // BigInt dev/ino for the identity check
   } catch (error) {
     if (error.code === 'ENOENT') return { state: 'absent' };
     return { state: 'invalid', reason: `cannot inspect owner copy ${ownerPath}: ${error.message}` };
@@ -698,7 +721,7 @@ function inspectOwnerCopy(ownerPath) {
       reason: `owner copy ${ownerPath} has a SKILL.md that is not a regular file (a symlinked manifest is never relinked)`,
     };
   }
-  return { state: 'ok' };
+  return { state: 'ok', stat };
 }
 
 // Replace the symlink at destPath with one pointing at target, without a window where destPath
@@ -728,6 +751,8 @@ function replaceSymlinkAtomically(target, destPath) {
 // Deliberately NARROW vs syncInstalledSkillLinks: the link target is the owner's env dir, never
 // devkit/skills. We never overwrite a real directory at the destination (only ever a stale
 // symlink) — a real dir there is someone else's data, so it's reported as a bigGap, not clobbered.
+// The one exception is the owner directory itself, reached through a symlinked env skills dir
+// (e.g. ~/.codex/skills -> ~/.claude/skills): that is already shared, so it counts as current.
 // If the owner copy is absent the whole entry is inert: this is what keeps devkit CBC-agnostic —
 // an empty replicate list, or a list naming skills the owning tool hasn't installed, does nothing.
 //
@@ -806,6 +831,12 @@ export function syncReplicatedSkills({
       if (exists(destPath)) {
         const target = readSymlinkTarget(destPath);
         if (target === null) {
+          // The env's skills dir (or a parent) may be a symlink to ~/.claude/skills, so this
+          // path IS the validated owner copy: already shared, nothing to link.
+          if (sameIdentity(statOrNull(destPath), owner.stat)) {
+            result.current.push({ environment, skill: skillName, reason: 'shares the owner directory' });
+            continue;
+          }
           // A real directory (or file) we did not create — never clobber it.
           result.bigGaps.push({
             environment,
