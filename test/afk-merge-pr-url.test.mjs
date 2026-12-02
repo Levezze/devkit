@@ -63,9 +63,11 @@ else console.log([pr.number, pr.url, pr.state, pr.headRefName, pr.baseRefName, p
 function p1(sh, fx, url = '', cur = '') {
   const args = path.join(fx.d, 'args');
   fs.writeFileSync(args, `${url}\n`);
+  const stateArgs = path.join(fx.d, 'state.args');
+  fs.writeFileSync(stateArgs, `${cur}\n`);
   fs.mkdirSync(path.join(fx.d, 'state'), { recursive: true });
   const script = path.join(fx.d, 'p1.sh');
-  fs.writeFileSync(script, block.replaceAll('<args>', args).replaceAll('<state file>', cur).replaceAll('/tmp/afk-merge-', `${fx.d}/state/afk-merge-`));
+  fs.writeFileSync(script, block.replaceAll('<args>', args).replaceAll('<state args>', stateArgs).replaceAll('/tmp/afk-merge-', `${fx.d}/state/afk-merge-`));
   const res = spawnSync(sh, [script], { cwd: fx.r, env: fx.env, encoding: 'utf8' });
   const out = `${res.stdout}${res.stderr}`;
   return { out, line: (k) => (out.match(new RegExp(`^${k}: (.*)$`, 'm')) || [])[1] };
@@ -157,6 +159,9 @@ for (const sh of shells) {
     assert.match(p1(sh, fx, URL7).out, /^STOP: .*active run/m);
     assert.match(p1(sh, fx, URL7, path.join(fx.d, 'state', 'afk-merge-web-pending.AbC123')).out, /^STOP: .*active run/m);
     assert.equal(p1(sh, fx, URL7, file).line('pr'), '7');
+    // The path is data, never run.
+    assert.match(p1(sh, fx, URL7, `${file}$(touch ${fx.d}/PWNED)`).out, /^STOP: .*active run/m);
+    assert.ok(!fs.existsSync(path.join(fx.d, 'PWNED')), 'the state path ran as shell');
     fs.writeFileSync(file, 'status: DONE\npr: 7\npr-url: https://example.invalid/acme/web/pull/8\n');
     assert.equal(p1(sh, fx, URL7).line('pr'), '7');
 
@@ -356,6 +361,11 @@ test('P0 writes pending PR fields, and P1 names the state file', () => {
   assert.match(p1s, /\*\*`pr: none`\*\*[^\n]*move the file to its `state file:` path/, p1s);
   const step1 = skill.slice(skill.indexOf('### Step 1'), skill.indexOf('### Step 2'));
   assert.match(step1, /move the run-state file to its `state file:` path/, step1);
+  // Every rerun of P1 names the run-state file, or the run would stop on its own file.
+  const steps = skill.slice(skill.indexOf('### Step 1'), skill.indexOf('### Step 4'));
+  const reruns = steps.match(/run P1's block with [^\n(]*/gi) || [];
+  assert.ok(reruns.length >= 4, reruns.join('\n'));
+  for (const r of reruns) assert.match(r, /run-state file's path/, r);
 });
 
 // A state file written before pr-url existed is named by number. Before it goes on, the run pins

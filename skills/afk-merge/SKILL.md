@@ -95,7 +95,7 @@ sh -c 'CR=$(printf "\r"); for f in /tmp/afk-merge-*.md; do
 done'
 ```
 
-**A file named by number** (its line says `pr <N>`: it was written before `pr-url:` existed). After its guard passes, and before `next-action`, pin the number to a URL: in the file's worktree, read `gh pr view <N> --json url -q .url`, then run P1's block with that URL and this file's path as `<state file>`. It must print `pr: <N>` and no `STOP`. Write its `pr url:` into the file as `pr-url:`, leave the file where it is, and go on. Anything else stops the run with `next-action: STOPPED — <the reason>`: never look the PR up by branch for it.
+**A file named by number** (its line says `pr <N>`: it was written before `pr-url:` existed). After its guard passes, and before `next-action`, pin the number to a URL: in the file's worktree, read `gh pr view <N> --json url -q .url`, then run P1's block with that URL and this file's path in `<state args>`. It must print `pr: <N>` and no `STOP`. Write its `pr url:` into the file as `pr-url:`, leave the file where it is, and go on. Anything else stops the run with `next-action: STOPPED — <the reason>`: never look the PR up by branch for it.
 
 **Invoked with a `<PR URL>`**, this run is about that PR alone. A file whose printed `pr` is that URL, ignoring case in its host, owner and repository and exactly in the rest, is this run's: run the liveness guard on it as below. Leave every other file untouched: don't resume it, and don't mark it `DONE` when its guard would fail, since it may be a live run for another PR in another session. With no file for the URL, proceed fresh from Preconditions.
 
@@ -146,11 +146,11 @@ Write the file with `status: ACTIVE`, `step: preflight`, `next-action: complete 
 
 ### P1 — PR existence
 
-Write the `<PR URL>` argument, or an empty line when there is none, with your file tool into a new `mktemp` file (`<args>`), put this run's run-state file path in `<state file>` (the one P0 created, or the one P1 named once the file moved; both are made of letters, digits, `.`, `_`, `-`, `~` and `/` only), and run this as one call. The URL is data and never goes into the block itself: it reaches `gh` only after it matches a pull-request URL's shape. With a URL, the block reads that PR; without one, it lists the open PRs from a branch of this name and takes the only one, provided its head commit is this checkout's `HEAD`. Either way it checks the PR is open and that this branch pushes to the PR's head, since fixes are pushed from here: the push remote (`branch.<branch>.pushRemote`, else `remote.pushDefault`, else the branch's remote, else the only remote, else `origin`) has the PR's host (lowercased, without a user or port, `ssh.github.com` read as `github.com`), owner and repository in every one of its push URLs, since git pushes to each, and the branch it pushes to (this one, or its upstream under `push.default=upstream`) is the PR's head branch. When that can't be established (a push remote of `.`, a local path, an SSH alias, a `remote.<name>.push` refspec, `push.default=matching`, a `remote.<name>.mirror` remote), it stops and says the push destination needs fixing. A same-named branch in another fork fails these checks. It then checks that `gh pr view <number>` in this checkout reads the same PR: `/pr-review` and `/merge-pr` take a number, and `gh` resolves a number in its default repository, which may be another fork. Last, it stops when the run-state path for this PR holds an `ACTIVE` file other than `<state file>`: another run's, even for this PR. It prints `pr:`, `pr url:`, `base branch:` and `state file:`, or `pr: none`:
+Write the `<PR URL>` argument, or an empty line when there is none, with your file tool into a new `mktemp` file (`<args>`), write this run's run-state file path (the one P0 created, or the one P1 named once the file moved) the same way into a second new `mktemp` file (`<state args>`), and run this as one call. That path is data too: on a resume it comes from a `/tmp` file name, which anyone can choose. The URL is data and never goes into the block itself: it reaches `gh` only after it matches a pull-request URL's shape. With a URL, the block reads that PR; without one, it lists the open PRs from a branch of this name and takes the only one, provided its head commit is this checkout's `HEAD`. Either way it checks the PR is open and that this branch pushes to the PR's head, since fixes are pushed from here: the push remote (`branch.<branch>.pushRemote`, else `remote.pushDefault`, else the branch's remote, else the only remote, else `origin`) has the PR's host (lowercased, without a user or port, `ssh.github.com` read as `github.com`), owner and repository in every one of its push URLs, since git pushes to each, and the branch it pushes to (this one, or its upstream under `push.default=upstream`) is the PR's head branch. When that can't be established (a push remote of `.`, a local path, an SSH alias, a `remote.<name>.push` refspec, `push.default=matching`, a `remote.<name>.mirror` remote), it stops and says the push destination needs fixing. A same-named branch in another fork fails these checks. It then checks that `gh pr view <number>` in this checkout reads the same PR: `/pr-review` and `/merge-pr` take a number, and `gh` resolves a number in its default repository, which may be another fork. Last, it stops when the run-state path for this PR holds an `ACTIVE` file other than the one in `<state args>`: another run's, even for this PR. It prints `pr:`, `pr url:`, `base branch:` and `state file:`, or `pr: none`:
 
 ```bash
 ARGS="<args>"
-CUR="<state file>"
+CURF="<state args>"
 CR=$(printf '\r')
 repo_of() {
   RP=""
@@ -177,6 +177,8 @@ is_pr_url() { printf '%s\n' "$1" | awk '!/^https:\/\/[A-Za-z0-9.-]+(:[0-9]+)?\/[
 p1() {
   [ -f "$ARGS" ] || { printf 'STOP: no args file at %s\n' "$ARGS"; return; }
   U=$(cat "$ARGS"); U=${U%"$CR"}
+  [ -f "$CURF" ] || { printf 'STOP: no state args file at %s\n' "$CURF"; return; }
+  CUR=$(cat "$CURF"); CUR=${CUR%"$CR"}
   B=$(git symbolic-ref --quiet HEAD 2>/dev/null) || { echo "STOP: HEAD is detached"; return; }
   B=${B#refs/heads/}
   H=$(git rev-parse --verify -q HEAD) || { echo "STOP: no HEAD commit"; return; }
@@ -221,7 +223,7 @@ p1() {
   [ "$R" = "$PU" ] || { printf 'STOP: #%s in this checkout is %s, not %s; run gh repo set-default for the PR'"'"'s repository\n' "$N" "${R:-unreadable}" "$PU"; return; }
   S=/tmp/afk-merge-$(printf '%s\n' "$PU" | awk -F / '{ h = tolower($3); gsub(/:/, "_", h); print h "~" tolower($4) "~" tolower($5) "-PR" $7 }').md
   if [ "$S" != "$CUR" ] && [ -f "$S" ] && grep -q '^status: ACTIVE' "$S"; then
-    printf 'STOP: %s is an active run this run is not updating; ask the user\n' "$S"; return
+    printf "STOP: %s is an active run this run is not updating; if it is this run's file, give its path exactly as printed; else ask the user\n" "$S"; return
   fi
   printf 'pr: %s\npr url: %s\nbase branch: %s\nstate file: %s\n' "$N" "$PU" "$(f 5)" "$S"
 }
@@ -232,7 +234,7 @@ p1
 - **`pr: none`** (no URL was given and the branch has no open PR): run `/pr` immediately to create one. (`/pr` commits nothing; it creates the PR description from existing commits.) Then run the block again with the URL from `/pr`'s `## PR Handoff` block, and handle its output as the `pr: <N>` case: move the file to its `state file:` path and record `pr:` and `pr-url:` there.
 - **`STOP`**: stop and show it. A run handed the wrong number would review and merge another PR. When the run-state file is still P0's pending one, write `status: DONE` into it first, so it blocks no other run.
 
-**Before every `/pr-review`, `/fix-pr-review` and `/merge-pr` call** in this run, run the block again with the run-state's `pr-url` as its argument and the run-state file's path as `<state file>`. It must print the run-state's `pr:`; pass that number explicitly to the sub-skill (`/pr-review <N>`, `/merge-pr <N>`), never let it resolve the PR from the branch. A `STOP` here is new information: stop the run, with `next-action: STOPPED — <the STOP line>`.
+**Before every `/pr-review`, `/fix-pr-review` and `/merge-pr` call** in this run, run the block again with the run-state's `pr-url` as its argument and the run-state file's path in `<state args>`. It must print the run-state's `pr:`; pass that number explicitly to the sub-skill (`/pr-review <N>`, `/merge-pr <N>`), never let it resolve the PR from the branch. A `STOP` here is new information: stop the run, with `next-action: STOPPED — <the STOP line>`.
 
 Then read the PR body (`gh pr view "<PR URL>" --json body -q .body`, with the run-state's `pr-url`) and set `questions-file:` in the run-state file from the `Questions file:` line of its `## Assumptions & Deviations` section (`/implement` writes it). The value is one of three: a repository-relative path ending in `README.md` or `questions.md`, `none`, or `external` (the plan lives outside this repository). No such line → `none`; any other value → `unreadable`. It is how the plan's questions reach the final report after a `/compact`.
 
@@ -356,7 +358,7 @@ No stops from here unless a situation arises that was **not present in the pre-f
 
 ### Step 1 — Create PR (if needed)
 
-If `/pr` was not yet run (no PR existed at P1): run it now. Capture the `## PR Handoff` block, run P1's block with its URL, and handle its output as P1's `pr: <N>` case: move the run-state file to its `state file:` path and record `pr:` and `pr-url:` there. If `/pr` was already run during P1, skip this step.
+If `/pr` was not yet run (no PR existed at P1): run it now. Capture the `## PR Handoff` block, run P1's block with its URL and the run-state file's path, and handle its output as P1's `pr: <N>` case: move the run-state file to its `state file:` path and record `pr:` and `pr-url:` there. If `/pr` was already run during P1, skip this step.
 
 ### Step 2 — Review↔fix loop
 
@@ -374,7 +376,7 @@ fresh_pass_attempted = false
 
 loop:
   Update run-state: step=step-2-cycle-<cycle+1>, review-verdict=pending, next-action=continue review loop — if resuming, run /fix-pr-review with standing auth if last verdict was FAIL (never FAIL (peer shortfall), never a FAIL with a blocker: true question lacking an assumed: line: both are hard stops)
-  run P1's block with pr-url (any STOP → stop the run), then /pr-review <N>, with --no-question-block when authorizations.question-block is overridden
+  run P1's block with pr-url and the run-state file's path (any STOP → stop the run), then /pr-review <N>, with --no-question-block when authorizations.question-block is overridden
   — read Verdict (PASS | FAIL | FAIL (peer shortfall)), Re-review (REDUNDANT|RECOMMENDED)
     and its ## Questions for the human section
   — this skill overrides /pr-review's stop-and-wait; do NOT pause for human input
@@ -409,7 +411,7 @@ loop:
 
   if actionable:
     Update run-state: next-action=run /fix-pr-review with standing auth "just go", then re-loop
-    run P1's block with pr-url (any STOP → stop the run), then /fix-pr-review <N> with standing "do the rest / just go"
+    run P1's block with pr-url and the run-state file's path (any STOP → stop the run), then /fix-pr-review <N> with standing "do the rest / just go"
     — this overrides /fix-pr-review's pushback gate; unaddressed pushbacks → skip (safe)
     cycle++
     Update run-state: cycle=<cycle>, next-action=re-run /pr-review (top of loop)
@@ -441,7 +443,7 @@ loop:
 
 Update run-state: `step: step-3`, `next-action: run /merge-pr with auth "go"`.
 
-Run P1's block with the run-state's `pr-url` (any `STOP` → stop the run), then `/merge-pr <N>` with that number and invocation authorization "go" (clears its step-5 confirmation). This skill never passes `--production`. Point it at the run-state's `review-findings-file`, so its review gate reads the latest review's `Verdict:`, `PR:`, `Reviewed head:`, `Base:` and `Policy:`. Every route here follows a PASS with no fix commit after it, so that gate holds. Non-blocking questions and overridden blockers ride along to the final report.
+Run P1's block with the run-state's `pr-url` and the run-state file's path in `<state args>` (any `STOP` → stop the run), then `/merge-pr <N>` with that number and invocation authorization "go" (clears its step-5 confirmation). This skill never passes `--production`. Point it at the run-state's `review-findings-file`, so its review gate reads the latest review's `Verdict:`, `PR:`, `Reviewed head:`, `Base:` and `Policy:`. Every route here follows a PASS with no fix commit after it, so that gate holds. Non-blocking questions and overridden blockers ride along to the final report.
 
 merge-pr's own hard gates apply without override:
 
