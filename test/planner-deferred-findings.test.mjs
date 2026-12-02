@@ -114,7 +114,9 @@ test('setup skills offer links only for the user or personal file (already on ma
 });
 
 test('resume picks up a planned Now slice whose design was never approved', () => {
-  assert.match(continueStep, /`planned`[^\n]*first[^\n]*Done when/);
+  const planned = continueStep.slice(continueStep.indexOf('A `planned` slice'), continueStep.indexOf('**A view is pending**'));
+  assert.match(planned, /first of `plan-implementation` steps 1–5/);
+  for (const check of ['walkthrough: none', '§3.n.10', '`designed`']) assert.ok(planned.includes(check), `step completion check: ${check}`);
   assert.match(section(planImpl, '## 1. Code plan', '## 2. Walkthrough'), /already there[^.]*revised in place/);
 });
 
@@ -177,4 +179,48 @@ test('plan-implementation views step handles docs: none before the from-plan fil
   const step = section(planImpl, '## 5. Views', '## 6. Close');
   assert.match(step, /`docs: none`/);
   assert.match(step, /where to save/);
+});
+
+// --- PR #62 review round 1 ---
+
+const workflowSetup = read('share/workflow-setup.md');
+
+test('the all-done branch is gated, and its close keeps Next action: none', () => {
+  const done = continueStep.slice(continueStep.indexOf('**Every slice is `done` or `dropped`**'), continueStep.indexOf('→ promote'));
+  assert.match(done, /at least one slice row/);
+  assert.match(done, /§2\.3[^.]*in-scope/, 'XL: open §2.3 work keeps the plan open');
+  assert.match(done, /leave the plan open/);
+  assert.match(done, /cancellation/, 'an outstanding cancellation runs before completion');
+  assert.match(done, /even outside Now/);
+  assert.match(section(resume, '7. **Close**', null), /all-done branch[^.]*only[^.]*report/);
+});
+
+test('a retried publish matches a PRD by link and type, and needs S<n> only for slices', () => {
+  const create = section(publishing, '5. **Create after approval**', '6. **Record each view.**');
+  assert.match(create, /canonical plan link/);
+  assert.match(create, /same kind of document/);
+  assert.match(create, /for a slice only/);
+});
+
+test('docs: none picks artifacts from the publish config before saving, and never cites a missing design', () => {
+  for (const [name, step] of [['plan-feature', section(planFeature, '## 5. Publish', '## 6. Tracking')], ['plan-implementation', section(planImpl, '## 5. Views', '## 6. Close')]]) {
+    assert.match(step, /before saving anything/, name);
+    assert.match(step, /only for saved `slice\.md` files/, name);
+    assert.match(step, /design: conversation-only/, name);
+  }
+  assert.match(section(planImpl, '## 5. Views', '## 6. Close'), /every Now slice step 4 changed/);
+});
+
+test('an outside PRD with no prd.md is cited by key or left out, never by a missing path', () => {
+  const tpl = section(prdToIssues, '## Parent PRD', '## What to build');
+  assert.match(tpl, /outside PRD with no `prd\.md`[^)]*never a path/);
+});
+
+test('a revised Blocked by graph with a cycle is a question, not an accepted change', () => {
+  const slices = section(planImpl, '2. **Slices.**', '3. **Owners.**');
+  assert.match(slices, /cycle[^.]*Q[^.]*never an accepted change/);
+});
+
+test('the workflow-setup links shape states the same-prefix tie-breaker', () => {
+  assert.match(section(workflowSetup, '### links:', '### review-peers:'), /equal-length `share:`\/`private:` pair resolves to `private:`/);
 });

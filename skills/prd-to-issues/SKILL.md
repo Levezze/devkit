@@ -69,7 +69,7 @@ Iterate until the user approves the breakdown.
 <issue-template>
 ## Parent PRD
 
-<`PRD` when the link library has a `PRD` key (a published PRD, or an outside one registered in step 1; a published body shows the link itself only on the same destination or when cleared for sharing, else the path), otherwise the path to prd.md>
+<`PRD` when the link library has a `PRD` key (a published PRD, or an outside one registered in step 1; a published body shows the link itself only on the same destination or when cleared for sharing, else the path; an outside PRD with no `prd.md` shows the key, or nothing with a note, per publishing.md step 5, never a path), otherwise the path to prd.md>
 
 ## What to build
 

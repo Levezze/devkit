@@ -48,7 +48,7 @@ Tracking is where work items are managed; it is separate from publishing.
 
 ### links: which view links may be committed
 
-Machine-only: write it to the user or personal file, never the committed one, which the resolver ignores for it. One rule per line, `share: <url prefix>` or `private: <url prefix>`, longest prefix wins, e.g. `share: https://docs.example/<team-wiki>/`. A link no rule matches stays in the plan's `links.local.md`, and the planner asks.
+Machine-only: write it to the user or personal file, never the committed one, which the resolver ignores for it. One rule per line, `share: <url prefix>` or `private: <url prefix>`, longest prefix wins, and an equal-length `share:`/`private:` pair resolves to `private:`, e.g. `share: https://docs.example/<team-wiki>/`. A link no rule matches stays in the plan's `links.local.md`, and the planner asks.
 
 ### review-peers: which external reviewer CLIs review a PR
 

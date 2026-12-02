@@ -65,7 +65,7 @@ Read and follow, each in **from-plan** mode, which skips its interview:
 
 Each runs `devkit-config publish`. With the default, nothing leaves the folder.
 
-With `docs: none` there are no files for those modes to check, so run `~/.config/devkit/bin/devkit-config publish` first. The default or `none` → skip this step and say so on the close. Exit 2 or any other failure → stop and show the error. A destination → ask the user where to save only what it publishes (the PRD and the Now slices, as approved in the conversation), per [`../write-a-prd/publishing.md`](../write-a-prd/publishing.md) *Where to*, then run both modes on those saved files; if the user declines, publish nothing.
+With `docs: none` there are no files for those modes to check, so run `~/.config/devkit/bin/devkit-config publish` first. The default or `none` → skip this step and say so on the close. Exit 2 or any other failure → stop and show the error. A destination → pick from what it publishes before saving anything: the PRD only if it publishes a PRD, the Now slices only if it publishes slices. Ask the user where to save only those, as approved in the conversation, per [`../write-a-prd/publishing.md`](../write-a-prd/publishing.md) *Where to*, then run `write-a-prd` for a saved PRD and `prd-to-issues` only for saved `slice.md` files; if the user declines, publish nothing. A saved slice's `Design:` link → ask whether to save `design.md` too, otherwise replace the link with `design: conversation-only`.
 
 ## 6. Tracking
 
