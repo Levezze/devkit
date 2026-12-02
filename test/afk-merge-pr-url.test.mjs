@@ -56,11 +56,13 @@ else console.log([pr.number, pr.url, pr.state, pr.headRefName, pr.baseRefName, p
   return { d, r, head, pr, setPrs, env: { ...baseEnv, PATH: `${bin}:${baseEnv.PATH}` }, log: () => (fs.existsSync(path.join(d, 'gh.log')) ? fs.readFileSync(path.join(d, 'gh.log'), 'utf8') : '') };
 }
 
+// Run-state files go to <d>/state instead of /tmp.
 function p1(sh, fx, url = '') {
   const args = path.join(fx.d, 'args');
   fs.writeFileSync(args, `${url}\n`);
+  fs.mkdirSync(path.join(fx.d, 'state'), { recursive: true });
   const script = path.join(fx.d, 'p1.sh');
-  fs.writeFileSync(script, block.replaceAll('<args>', args));
+  fs.writeFileSync(script, block.replaceAll('<args>', args).replaceAll('/tmp/afk-merge-', `${fx.d}/state/afk-merge-`));
   const res = spawnSync(sh, [script], { cwd: fx.r, env: fx.env, encoding: 'utf8' });
   const out = `${res.stdout}${res.stderr}`;
   return { out, line: (k) => (out.match(new RegExp(`^${k}: (.*)$`, 'm')) || [])[1] };
@@ -75,7 +77,72 @@ for (const sh of shells) {
     assert.equal(s.line('pr'), '7', s.out);
     assert.equal(s.line('pr url'), URL7, s.out);
     assert.equal(s.line('base branch'), 'main', s.out);
+    assert.equal(s.line('state file'), `${fx.d}/state/afk-merge-example.invalid~acme~web-PR7.md`, s.out);
     assert.doesNotMatch(fx.log(), /pr list/, fx.log());
+  });
+
+  test(`${sh}: a URL ending in a carriage return is still the URL`, () => {
+    const fx = fixture();
+    fx.setPrs(fx.pr(URL7));
+    const s = p1(sh, fx, `${URL7}\r`);
+    assert.equal(s.line('pr url'), URL7, s.out);
+  });
+
+  // The run pushes fixes to this branch, so the PR it was handed must be where they land: its head
+  // repository on its host, and its head branch. Anything it can't establish stops it.
+  test(`${sh}: with a URL, this branch must push to the PR's head`, () => {
+    const stops = (setup, why) => {
+      const fx = fixture();
+      setup(fx);
+      fx.setPrs(fx.pr(URL7));
+      const s = p1(sh, fx, URL7);
+      assert.match(s.out, /^STOP: /m, `${why}: ${s.out}`);
+      assert.equal(s.line('pr'), undefined, `${why}: ${s.out}`);
+    };
+    stops((fx) => git(fx.r, 'remote', 'set-url', 'origin', 'https://example.invalid/mallory/web.git'), 'another fork');
+    stops((fx) => git(fx.r, 'remote', 'set-url', 'origin', 'https://other.invalid/acme/web.git'), 'another host');
+    stops((fx) => git(fx.r, 'config', 'branch.feat/x.pushRemote', '.'), 'pushes to .');
+    stops((fx) => git(fx.r, 'remote', 'set-url', 'origin', '/srv/acme/web.git'), 'a local path');
+    stops((fx) => git(fx.r, 'remote', 'remove', 'origin'), 'no remote');
+    stops((fx) => git(fx.r, 'config', 'remote.origin.push', 'refs/heads/*:refs/heads/fixes/*'), 'a push refspec');
+    stops((fx) => { git(fx.r, 'config', 'push.default', 'upstream'); git(fx.r, 'config', 'branch.feat/x.remote', 'origin'); git(fx.r, 'config', 'branch.feat/x.merge', 'refs/heads/main'); }, 'pushes to main');
+
+    // The one remote is the push remote, whatever its name; ssh.github.com is github.com.
+    let fx = fixture();
+    git(fx.r, 'remote', 'rename', 'origin', 'fork');
+    fx.setPrs(fx.pr(URL7));
+    assert.equal(p1(sh, fx, URL7).line('pr'), '7');
+    fx = fixture();
+    const gh7 = 'https://github.com/acme/web/pull/7';
+    git(fx.r, 'remote', 'set-url', 'origin', 'ssh://git@ssh.github.com:443/Acme/web.git');
+    fs.writeFileSync(path.join(fx.d, 'gh.default'), 'https://github.com/acme/web\n');
+    fx.setPrs(fx.pr(gh7));
+    assert.equal(p1(sh, fx, gh7).line('pr'), '7');
+  });
+
+  // The run-state file is named for the PR's host, owner and repository as well as its number, so
+  // alice/web#7 and bob/web#7 don't share one, and an active run for another PR is never taken over.
+  test(`${sh}: the state file is named for the whole PR, and another PR's active one stops it`, () => {
+    const names = ['alice', 'bob'].map((o) => {
+      const fx = fixture();
+      const u = `https://example.invalid/${o}/web/pull/7`;
+      git(fx.r, 'remote', 'set-url', 'origin', `https://example.invalid/${o}/web.git`);
+      fs.writeFileSync(path.join(fx.d, 'gh.default'), `https://example.invalid/${o}/web\n`);
+      fx.setPrs(fx.pr(u, { headOwner: o }));
+      return path.basename(p1(sh, fx, u).line('state file') || '');
+    });
+    assert.deepEqual(names, ['afk-merge-example.invalid~alice~web-PR7.md', 'afk-merge-example.invalid~bob~web-PR7.md']);
+
+    const fx = fixture();
+    fx.setPrs(fx.pr(URL7));
+    const file = path.join(fx.d, 'state', 'afk-merge-example.invalid~acme~web-PR7.md');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, 'status: ACTIVE\npr: 7\npr-url: https://example.invalid/acme/web/pull/8\n');
+    assert.match(p1(sh, fx, URL7).out, /^STOP: .*another PR/m);
+    fs.writeFileSync(file, `status: ACTIVE\r\npr: 7\r\npr-url: ${URL7}\r\n`);
+    assert.equal(p1(sh, fx, URL7).line('pr'), '7');
+    fs.writeFileSync(file, 'status: DONE\npr: 7\npr-url: https://example.invalid/acme/web/pull/8\n');
+    assert.equal(p1(sh, fx, URL7).line('pr'), '7');
   });
 
   // gh's default repository is a sibling, where #7 is another PR: /pr-review 7 would review it.
@@ -178,11 +245,13 @@ for (const sh of shells) {
     fx.setPrs();
     assert.equal(p1(sh, fx).line('pr'), 'none');
 
-    // With a URL the run is told which PR it is; the push repository isn't consulted.
+    // The push URL is on another host than the PR.
     fx = fixture();
-    git(fx.r, 'config', 'branch.feat/x.pushRemote', '.');
+    git(fx.r, 'remote', 'set-url', 'origin', 'https://other.invalid/acme/web.git');
     fx.setPrs(fx.pr(URL7));
-    assert.equal(p1(sh, fx, URL7).line('pr'), '7');
+    fs.writeFileSync(path.join(fx.d, 'gh.list'), `${URL7}\n`);
+    s = p1(sh, fx);
+    assert.match(s.out, /^STOP: .*rerun with the PR URL/m, s.out);
   });
 
   // `git symbolic-ref --short` names the branch `heads/release` when a tag `release` exists too.
@@ -228,6 +297,26 @@ test('the run-state keeps the PR URL, and the run uses it for CI, the diff and m
   assert.doesNotMatch(step4, /gh pr diff <N>/, step4);
   // Every sub-skill that takes a number is called only after P1's block confirms that number.
   assert.match(skill, /Before every `\/pr-review`, `\/fix-pr-review` and `\/merge-pr` call/);
+});
+
+// P0 writes the file before P1 knows the PR; P1's `state file:` line is where it moves to.
+test('P0 writes pending PR fields, and P1 names the state file', () => {
+  const p0 = skill.slice(skill.indexOf('### P0'), skill.indexOf('### P1'));
+  assert.match(p0, /`pr: pending`/, p0);
+  assert.match(p0, /`pr-url: pending`/, p0);
+  const p1s = skill.slice(skill.indexOf('### P1'), skill.indexOf('### P2'));
+  assert.match(p1s, /`state file:`/, p1s);
+});
+
+// A state file written before pr-url existed is named by number. Before it goes on, the run pins
+// that number to a URL the way P1 checks one, and never falls back to finding the PR by branch.
+test('a resumed number-only state file is upgraded to a URL first, or stops', () => {
+  const resume = skill.slice(skill.indexOf('## Resuming?'), skill.indexOf('## Preconditions'));
+  assert.match(resume, /\*\*A file named by number\*\*/, resume);
+  assert.match(resume, /never look the PR up by branch/i, resume);
+  const global = fs.readFileSync(new URL('../claude/CLAUDE.md', import.meta.url), 'utf8');
+  const rule = global.slice(global.indexOf('## Resumable procedures'), global.indexOf('## CBC in plan mode'));
+  assert.match(rule, /named by number/, rule);
 });
 
 test('implement hands /afk-merge the PR URL', () => {

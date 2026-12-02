@@ -35,8 +35,7 @@ The sub-skills' remaining hard gates are **NOT overridden** because they cannot 
 
 This skill writes a run-state file so a fresh agent can resume after a `/compact` without losing position or re-asking for authorization.
 
-**Path:** `/tmp/afk-merge-<repo>-PR<N>.md`  
-where `<repo>` is the repository name P0 computes (letters, digits, `.`, `_` and `-` only) and `<N>` = PR number.
+**Path:** `/tmp/afk-merge-<host>~<owner>~<repo>-PR<N>.md`, the `state file:` line P1's block prints: the PR URL's host (a port's `:` written `_`), owner and repository, lowercased, and its number, so `alice/web#7` and `bob/web#7` never share a file. P0 writes the file at `/tmp/afk-merge-<repo>-pending.md` (`<repo>` the repository name P0 computes: letters, digits, `.`, `_` and `-` only) and P1 moves it. Runs started before this naming use `/tmp/afk-merge-<repo>-PR<N>.md`; the resume guards read every `/tmp/afk-merge-*.md`, so they still find those.
 
 **Written at:** P0 (before any mutation). Updated at each step. Marked `status: DONE` at Step 5.
 
@@ -96,6 +95,8 @@ sh -c 'CR=$(printf "\r"); for f in /tmp/afk-merge-*.md; do
 done'
 ```
 
+**A file named by number** (its line says `pr <N>`: it was written before `pr-url:` existed). After its guard passes, and before `next-action`, pin the number to a URL: in the file's worktree, read `gh pr view <N> --json url -q .url`, then run P1's block with that URL. It must print `pr: <N>` and no `STOP`. Write its `pr url:` into the file as `pr-url:`, leave the file where it is, and go on. Anything else stops the run with `next-action: STOPPED — <the reason>`: never look the PR up by branch for it.
+
 **Invoked with a `<PR URL>`**, this run is about that PR alone. A file whose printed `pr` is exactly that URL is this run's: run the liveness guard on it as below. Leave every other file untouched: don't resume it, and don't mark it `DONE` when its guard would fail, since it may be a live run for another PR in another session. With no file for the URL, proceed fresh from Preconditions.
 
 For each line it prints (with a `<PR URL>`, only that URL's line), read that file and run the **liveness guard**:
@@ -137,17 +138,18 @@ WORKTREE=$(git rev-parse --show-toplevel)
 # Use remote URL to get the canonical repo name (worktree basename would be the worktree dir name, not the repo)
 REPO=$(git remote get-url origin 2>/dev/null | sed 's|.*/||;s|\.git$||'); [ -n "$REPO" ] || REPO=$(basename "$WORKTREE")
 REPO=$(printf '%s' "$REPO" | tr -c 'A-Za-z0-9._-' '_')   # the state-file path is pasted into later commands
-# path: /tmp/afk-merge-${REPO}-PR<N>.md  (N from P1 — write placeholder, update after P1)
+# path: /tmp/afk-merge-${REPO}-pending.md until P1 prints the state file's path
 ```
 
-Write the file with `status: ACTIVE`, `step: preflight`, `next-action: complete pre-flight and reach risk gate`. Include `worktree: <WORKTREE>` if running inside a git worktree (i.e. `.git` is a file, not a directory: `test -f "$WORKTREE/.git"`). You don't have the PR number yet — write `pr: pending`, update it after P1 resolves. This file now exists; a crash anywhere from here forward leaves an ACTIVE file for resume.
+Write the file with `status: ACTIVE`, `step: preflight`, `next-action: complete pre-flight and reach risk gate`. Include `worktree: <WORKTREE>` if running inside a git worktree (i.e. `.git` is a file, not a directory: `test -f "$WORKTREE/.git"`). You don't have the PR yet: write `pr: pending` and `pr-url: pending`, and fill both in after P1 resolves. This file now exists; a crash anywhere from here forward leaves an ACTIVE file for resume.
 
 ### P1 — PR existence
 
-Write the `<PR URL>` argument, or an empty line when there is none, with your file tool into a new `mktemp` file (`<args>`), and run this as one call. The URL is data and never goes into the block itself: it reaches `gh` only after it matches a pull-request URL's shape. With a URL, the block reads that PR; without one, it lists the open PRs from a branch of this name and takes the only one, provided its head commit is this checkout's `HEAD` and its head repository is the one this branch pushes to (`branch.<branch>.pushRemote`, else `remote.pushDefault`, else the branch's remote, else `origin`; owner and name from its push URL). A same-named branch in another fork matches neither, and when the push repository can't be read (a push remote of `.`, a local path), it stops and asks for the URL. Either way it checks the PR is open and its head branch is this branch, then that `gh pr view <number>` in this checkout reads the same PR: `/pr-review` and `/merge-pr` take a number, and `gh` resolves a number in its default repository, which may be another fork. It prints `pr:`, `pr url:` and `base branch:`, or `pr: none`:
+Write the `<PR URL>` argument, or an empty line when there is none, with your file tool into a new `mktemp` file (`<args>`), and run this as one call. The URL is data and never goes into the block itself: it reaches `gh` only after it matches a pull-request URL's shape. With a URL, the block reads that PR; without one, it lists the open PRs from a branch of this name and takes the only one, provided its head commit is this checkout's `HEAD`. Either way it checks the PR is open and that this branch pushes to the PR's head, since fixes are pushed from here: the push remote (`branch.<branch>.pushRemote`, else `remote.pushDefault`, else the branch's remote, else the only remote, else `origin`) has the PR's host (lowercased, without a user or port, `ssh.github.com` read as `github.com`), owner and repository in its push URL, and the branch it pushes to (this one, or its upstream under `push.default=upstream`) is the PR's head branch. When that can't be established (a push remote of `.`, a local path, an SSH alias, a `remote.<name>.push` refspec), it stops: without a URL it asks for one, with one it asks the user. A same-named branch in another fork fails these checks. It then checks that `gh pr view <number>` in this checkout reads the same PR: `/pr-review` and `/merge-pr` take a number, and `gh` resolves a number in its default repository, which may be another fork. Last, it stops when the run-state path for this PR holds an `ACTIVE` file for another PR URL. It prints `pr:`, `pr url:`, `base branch:` and `state file:`, or `pr: none`:
 
 ```bash
 ARGS="<args>"
+CR=$(printf '\r')
 repo_of() {
   RP=""
   case $1 in
@@ -158,43 +160,66 @@ repo_of() {
   esac
   printf '%s\n' "$RP" | awk '{ sub(/\/+$/, ""); sub(/\.git$/, ""); n = split($0, p, "/"); if (n >= 2 && p[n - 1] != "" && p[n] != "") print p[n - 1] "/" p[n] }'
 }
+host_of() {
+  HO=""
+  case $1 in
+    [Ff][Ii][Ll][Ee]://*) ;;
+    *://*) HO=${1#*://}; HO=${HO%%/*} ;;
+    /*|.*|~*) ;;
+    *:*) case ${1%%:*} in */*) ;; *) HO=${1%%:*} ;; esac ;;
+  esac
+  HO=${HO##*@}; HO=${HO%%:*}
+  printf '%s\n' "$HO" | awk 'NF { h = tolower($0); if (h == "ssh.github.com") h = "github.com"; print h }'
+}
+is_pr_url() { printf '%s\n' "$1" | awk '!/^https:\/\/[A-Za-z0-9.-]+(:[0-9]+)?\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\/pull\/[0-9]+$/ || NR > 1 { bad = 1 } END { exit bad }'; }
 p1() {
   [ -f "$ARGS" ] || { printf 'STOP: no args file at %s\n' "$ARGS"; return; }
-  U=$(cat "$ARGS")
+  U=$(cat "$ARGS"); U=${U%"$CR"}
   B=$(git symbolic-ref --quiet HEAD 2>/dev/null) || { echo "STOP: HEAD is detached"; return; }
   B=${B#refs/heads/}
   H=$(git rev-parse --verify -q HEAD) || { echo "STOP: no HEAD commit"; return; }
-  BYHEAD=""; ME=""
+  BYHEAD=""; ASK="ask the user"
   if [ -z "$U" ]; then
-    BYHEAD=1
+    BYHEAD=1; ASK="rerun with the PR URL"
     L=$(gh pr list --head "$B" --state open --json url -q '.[].url' 2>/dev/null) || { echo "STOP: gh can't list this branch's open PRs"; return; }
     case $(printf '%s\n' "$L" | awk 'NF { n++ } END { print n + 0 }') in
       0) echo "pr: none"; return ;;
-      1) U=$(printf '%s\n' "$L" | awk 'NF { print; exit }')
-         P=$(git config --get "branch.$B.pushRemote" 2>/dev/null) || P=$(git config --get remote.pushDefault 2>/dev/null) || P=$(git config --get "branch.$B.remote" 2>/dev/null) || P=origin
-         [ "$P" = . ] || ME=$(repo_of "$(git remote get-url --push "$P" 2>/dev/null)")
-         [ -n "$ME" ] || { echo "STOP: can't tell which repository this branch pushes to; rerun with the PR URL"; return; } ;;
+      1) U=$(printf '%s\n' "$L" | awk 'NF { print; exit }') ;;
       *) printf 'STOP: more than one open PR from a branch of this name; rerun with the PR URL: %s\n' "$(printf '%s\n' "$L" | awk 'NF { printf "%s%s", (n++ ? " " : ""), $0 }')"; return ;;
     esac
   fi
-  printf '%s\n' "$U" | awk '!/^https:\/\/[A-Za-z0-9.-]+(:[0-9]+)?\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\/pull\/[0-9]+$/ || NR > 1 { bad = 1 } END { exit bad }' || { echo "STOP: not a pull request URL"; return; }
+  is_pr_url "$U" || { echo "STOP: not a pull request URL"; return; }
   V=$(gh pr view "$U" --json number,url,state,headRefName,baseRefName,headRefOid,headRepositoryOwner,headRepository -q '[.number, .url, .state, .headRefName, .baseRefName, .headRefOid, .headRepositoryOwner.login, .headRepository.name] | @tsv' 2>/dev/null) || { echo "STOP: gh can't read the PR"; return; }
   f() { printf '%s\n' "$V" | awk -F '\t' -v i="$1" 'NR == 1 { print $i }'; }
   N=$(f 1); PU=$(f 2)
   case $N in ''|*[!0-9]*) echo "STOP: gh gave no PR number"; return ;; esac
+  is_pr_url "$PU" || { printf 'STOP: gh gave no pull request URL for PR #%s\n' "$N"; return; }
   [ "$(f 3)" = OPEN ] || { printf 'STOP: PR #%s is not open (%s)\n' "$N" "$(f 3)"; return; }
-  [ "$(f 4)" = "$B" ] || { printf 'STOP: the head branch of PR #%s is not this branch\n' "$N"; return; }
   [ -z "$BYHEAD" ] || [ "$(f 6)" = "$H" ] || { printf "STOP: PR #%s's head is not this checkout's HEAD; push the branch, or rerun with the PR URL\n" "$N"; return; }
-  [ -z "$BYHEAD" ] || printf '%s/%s\n' "$(f 7)" "$(f 8)" | M="$ME" awk '{ exit tolower($0) != tolower(ENVIRON["M"]) }' || { printf "STOP: PR #%s's head is in %s/%s, not %s, where this branch pushes; rerun with the PR URL\n" "$N" "$(f 7)" "$(f 8)" "$ME"; return; }
-  [ -n "$PU" ] || { printf 'STOP: gh gave no URL for PR #%s\n' "$N"; return; }
+  P=$(git config --get "branch.$B.pushRemote" 2>/dev/null) || P=$(git config --get remote.pushDefault 2>/dev/null) || P=$(git config --get "branch.$B.remote" 2>/dev/null) || P=""
+  if [ -z "$P" ]; then P=$(git remote); [ "$(printf '%s\n' "$P" | awk 'NF { n++ } END { print n + 0 }')" = 1 ] || P=origin; fi
+  D=$B
+  case $(git config --get push.default 2>/dev/null) in upstream|tracking) D=$(git config --get "branch.$B.merge" 2>/dev/null) || D=""; D=${D#refs/heads/} ;; esac
+  PURL=""; [ "$P" = . ] || PURL=$(git remote get-url --push "$P" 2>/dev/null) || PURL=""
+  ME=$(repo_of "$PURL"); MH=$(host_of "$PURL")
+  if [ -z "$ME" ] || [ -z "$MH" ] || [ -z "$D" ] || git config --get-all "remote.$P.push" >/dev/null 2>&1; then
+    printf "STOP: can't tell where this branch pushes (push remote %s); %s\n" "$P" "$ASK"; return
+  fi
+  printf '%s/%s/%s\n' "$(host_of "$PU")" "$(f 7)" "$(f 8)" | M="$MH/$ME" awk '{ exit tolower($0) != tolower(ENVIRON["M"]) }' || { printf "STOP: PR #%s's head is %s/%s on %s, but this branch pushes to %s on %s; %s\n" "$N" "$(f 7)" "$(f 8)" "$(host_of "$PU")" "$ME" "$MH" "$ASK"; return; }
+  [ "$(f 4)" = "$D" ] || { printf 'STOP: the head branch of PR #%s is not where this branch pushes (%s); %s\n' "$N" "$D" "$ASK"; return; }
   R=$(gh pr view "$N" --json url -q .url 2>/dev/null) || R=""
   [ "$R" = "$PU" ] || { printf 'STOP: #%s in this checkout is %s, not %s; run gh repo set-default for the PR'"'"'s repository\n' "$N" "${R:-unreadable}" "$PU"; return; }
-  printf 'pr: %s\npr url: %s\nbase branch: %s\n' "$N" "$PU" "$(f 5)"
+  S=/tmp/afk-merge-$(printf '%s\n' "$PU" | awk -F / '{ h = tolower($3); gsub(/:/, "_", h); print h "~" tolower($4) "~" tolower($5) "-PR" $7 }').md
+  if [ -f "$S" ] && grep -q '^status: ACTIVE' "$S"; then
+    SU=$(sed -n 's/^pr-url: //p' "$S" | head -n 1); SU=${SU%"$CR"}
+    [ "$SU" = "$PU" ] || { printf 'STOP: %s is an active run for another PR (%s); ask the user\n' "$S" "${SU:-no pr-url}"; return; }
+  fi
+  printf 'pr: %s\npr url: %s\nbase branch: %s\nstate file: %s\n' "$N" "$PU" "$(f 5)" "$S"
 }
 p1
 ```
 
-- **`pr: <N>`**: record `pr: <N>` and `pr-url: <the pr url line>` in the run-state file. Verify the base branch is `main` (or repo default). Base is not `main` → stop; wrong target, PRs to non-default branches are forbidden.
+- **`pr: <N>`**: move the run-state file to the `state file:` path, unless it is already there, and record `pr: <N>` and `pr-url: <the pr url line>` in it. Verify the base branch is `main` (or repo default). Base is not `main` → stop; wrong target, PRs to non-default branches are forbidden.
 - **`pr: none`** (no URL was given and the branch has no open PR): run `/pr` immediately to create one. (`/pr` commits nothing; it creates the PR description from existing commits.) Then run the block again with the URL from `/pr`'s `## PR Handoff` block, and record its `pr:` and `pr-url:`.
 - **`STOP`**: stop and show it. A run handed the wrong number would review and merge another PR.
 
