@@ -162,12 +162,12 @@ not a formality. Skipping or skimming it defeats the entire point of the skill.
 For each returned chunk, work from its branch, never from the coder's report:
 
 1. **Find it.** `git rev-parse delegate/<slug>/c<N>-r<k>` is the tip; `git worktree list
-   --porcelain` gives the worktree that holds the branch. No branch means the coder stopped before
-   creating it: delegate the chunk again.
+   --porcelain` gives the worktree that holds the branch. No branch: the coder stopped before
+   creating it, so delegate the chunk again. A branch with no worktree (Claude Code may remove a
+   clean one when the agent ends): `git worktree add <path> <branch>` gives it one.
 2. **Commit leftovers.** If `git -C <worktree> status --porcelain -uall` prints anything, the coder
-   stopped before committing (turn cap, crash). Everything in that worktree is the coder's, so
-   commit it there on its branch: `git -C <worktree> add -A && git -C <worktree> commit
-   --no-verify -m "wip: leftover"`. Then re-read the tip.
+   stopped before committing (turn cap, crash). It is all the coder's: commit it there with
+   `git -C <worktree> add -A && git -C <worktree> commit --no-verify -m "wip: leftover"`.
 3. **Check ancestry.** `git merge-base --is-ancestor <base> <tip>` must succeed. If it fails, the
    branch was rebuilt off the base: discard the attempt.
 4. **Read the whole change.** `git diff --name-status <base> <tip>` lists every created (A),
@@ -214,13 +214,15 @@ Earlier attempts stay on their branches until cleanup.
    your checkout.
 3. **Apply it.** `git diff --binary HEAD <tip> | git apply` writes the chunk into your working
    tree unstaged (creations, deletions, modes and symlinks included); `git diff --name-only HEAD
-   <tip>` lists its paths. `git apply` refuses a file that differs from what it expects and then
-   changes nothing.
+   <tip>` lists its paths. Step 1's clean check is what keeps it off anyone else's edits.
 4. **Commit** exactly those paths through the `git-commit` skill / `git-master` (the coder's
-   commits are transport; this one runs the hooks). Then `git diff --quiet <tip> HEAD` must
-   succeed: the commit holds exactly the tree you reviewed. If it fails, stop and ask the user;
-   never rewrite the commit. Mark the ledger `integrated <commit>`. Fan-out siblings integrate one
-   at a time, each against the new `HEAD`.
+   commits are transport; this one runs the hooks). A hook that rejects it leaves the chunk
+   applied in your checkout: it is accepted work now, so fix forward and commit again. Then
+   `git diff --quiet <tip> HEAD` must succeed: the commit holds exactly the tree you reviewed.
+   If it fails, read `git diff <tip> HEAD`; a formatter hook's rewrite or your own fix is fine,
+   anything else means someone edited the files meanwhile, so stop and ask the user. Never
+   rewrite the commit. Mark the ledger `integrated <commit>`. Fan-out siblings integrate one at
+   a time, each against the new `HEAD`.
 
 ## Step 5 — Finish
 
