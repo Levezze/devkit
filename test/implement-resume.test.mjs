@@ -925,14 +925,29 @@ for (const sh of shells) {
   }
 
   // The ssh gate is for git's transport only: a wrapper ssh command stops the remote calls, never gh.
+  // An SSH push URL can't be resolved through a wrapper, so its head is unknown and no PR is looked
+  // up; an https push URL still is, and its PR is found.
   test(`${sh}: a wrapper ssh command doesn't stop the gh lookups`, () => {
-    const fx = fixture();
+    let fx = fixture();
     git(fx.r, 'checkout', '-qb', 'feat/S1-login');
-    const wrap = path.join(fx.d, 'wrap');
+    let wrap = path.join(fx.d, 'wrap');
     fs.writeFileSync(wrap, `#!/bin/sh\ntouch "${fx.d}/wrap.ran"\nexit 255\n`, { mode: 0o755 });
+    git(fx.r, 'config', 'remote.origin.pushurl', 'https://example.invalid/acme/web.git');
     fs.writeFileSync(path.join(fx.d, 'gh.prs'), row(7, 'acme', 'feat/S1-login'));
-    const s = state(sh, { ...fx, env: { ...fx.env, GIT_SSH_COMMAND: wrap } });
+    let s = state(sh, { ...fx, env: { ...fx.env, GIT_SSH_COMMAND: wrap } });
     assert.equal(s.line('open PR'), '#7', s.out);
+    assert.ok(!fs.existsSync(path.join(fx.d, 'wrap.ran')), 'the wrapper ran without batch mode');
+
+    fx = fixture();
+    git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+    wrap = path.join(fx.d, 'wrap');
+    fs.writeFileSync(wrap, `#!/bin/sh\ntouch "${fx.d}/wrap.ran"\nexit 255\n`, { mode: 0o755 });
+    git(fx.r, 'config', 'remote.origin.pushurl', 'git@example.invalid:acme/web.git');
+    fs.writeFileSync(path.join(fx.d, 'gh.prs'), row(7, 'acme', 'feat/S1-login'));
+    s = state(sh, { ...fx, env: { ...fx.env, GIT_SSH_COMMAND: wrap } });
+    assert.equal(s.line('base'), 'example.invalid/acme/web', s.out);
+    assert.equal(s.line('head'), 'unknown', s.out);
+    assert.equal(s.line('open PR'), 'unknown', s.out);
     assert.ok(!fs.existsSync(path.join(fx.d, 'wrap.ran')), 'the wrapper ran without batch mode');
   });
 
@@ -949,6 +964,17 @@ for (const sh of shells) {
     assert.equal(s.line('head'), 'acme/web', s.out);
     assert.match(fs.readFileSync(log, 'utf8'), /^git@work$/m);
 
+    // A password and a port are not part of what ssh is asked about.
+    fx = fixture();
+    fs.writeFileSync(path.join(fx.d, 'ssh.aliases'), 'work example.invalid\n');
+    git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+    git(fx.r, 'config', 'remote.origin.pushurl', 'ssh://git:pw@work:2222/acme/web.git');
+    const log2 = path.join(fx.d, 'ssh-g.log');
+    s = state(sh, { ...fx, env: { ...fx.env, SSH_ALIASES: path.join(fx.d, 'ssh.aliases'), SSH_G_LOG: log2 } });
+    assert.equal(s.line('head'), 'acme/web', s.out);
+    assert.match(fs.readFileSync(log2, 'utf8'), /^git@work$/m);
+    assert.doesNotMatch(fs.readFileSync(log2, 'utf8'), /pw|2222/);
+
     for (const url of ['git@-oProxyCommand=x:acme/web.git', '-oProxyCommand=x@host:acme/web.git', 'ssh://-oProxyCommand=x/acme/web.git']) {
       fx = fixture();
       git(fx.r, 'checkout', '-qb', 'feat/S1-login');
@@ -957,8 +983,27 @@ for (const sh of shells) {
       const glog = path.join(fx.d, 'ssh-g.log');
       s = state(sh, { ...fx, env: { ...fx.env, SSH_G_LOG: glog } });
       assert.equal(s.line('head'), 'unknown', `${url}: ${s.out}`);
-      assert.ok(!fs.existsSync(glog), `${url}: it reached ssh -G`);
+      assert.ok(!fs.existsSync(glog) || !/ProxyCommand/.test(fs.readFileSync(glog, 'utf8')), `${url}: it reached ssh -G`);
     }
+  });
+
+  // An SSH host is whatever ssh's configuration makes of it, even when it reads like the base's
+  // host: an alias can send `example.invalid` somewhere else. An https host is taken as written.
+  test(`${sh}: an SSH host is always resolved through ssh, an https host never is`, () => {
+    let fx = fixture();
+    const aliases = path.join(fx.d, 'ssh.aliases');
+    fs.writeFileSync(aliases, 'example.invalid elsewhere.invalid\n');
+    git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+    git(fx.r, 'config', 'remote.origin.pushurl', 'git@example.invalid:acme/web.git');
+    let s = state(sh, { ...fx, env: { ...fx.env, SSH_ALIASES: aliases } });
+    assert.equal(s.line('head'), 'unknown', s.out);
+
+    // The same alias is in place, and the https host still matches: ssh wasn't asked about it.
+    fx = fixture();
+    git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+    git(fx.r, 'config', 'remote.origin.pushurl', 'https://example.invalid/acme/web.git');
+    s = state(sh, { ...fx, env: { ...fx.env, SSH_ALIASES: aliases } });
+    assert.equal(s.line('head'), 'acme/web', s.out);
   });
 
   // gh's base URL can carry a port (an enterprise host): its host is compared without it.
