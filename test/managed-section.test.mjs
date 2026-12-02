@@ -10,7 +10,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
   upsertSection, removeSection, renderBody, normalizeRepoUrl, resolveRepoUrl,
-  applySectionToFile, removeSectionFromFile, inspectSection, previewSections, MarkerError, ManualEditError,
+  applySectionToFile, removeSectionFromFile, inspectSection, previewSections, targetOf, MarkerError, ManualEditError,
 } from '../src/managed-section.js';
 
 const URL = 'https://example.invalid/owner/devkit';
@@ -1179,8 +1179,14 @@ test('a file that ends inside an open fence or HTML block is not appended to', (
   }
 });
 
-test('a fence or HTML block closed before the end is appended after as before', () => {
-  for (const doc of ['```\ncode\n```\n', '<details>\n<summary>More</summary>\n\n</details>\n\n', '<pre>\n\n</pre>\n', '- Step:\n  ```sh\n  run\n  ```\n', '1. Step:\n\n    ```sh\n    run\n    ```\n']) {
+test('a closed HTML block is no longer appended after: raw HTML puts the rest of the file in doubt', () => {
+  for (const doc of ['<details>\n<summary>More</summary>\n\n</details>\n\n', '<pre>\n\n</pre>\n']) {
+    assert.throws(() => upsertSection(doc, 'workflow', BODY, URL), ManualEditError, JSON.stringify(doc));
+  }
+});
+
+test('a fence closed before the end is appended after as before', () => {
+  for (const doc of ['```\ncode\n```\n', '- Step:\n  ```sh\n  run\n  ```\n', '1. Step:\n\n    ```sh\n    run\n    ```\n']) {
     const once = upsertSection(doc, 'workflow', BODY, URL);
     assert.ok(once.startsWith(doc), JSON.stringify(doc));
     assert.equal(upsertSection(once, 'workflow', BODY, URL), once);
@@ -1367,7 +1373,7 @@ test('previewSections reads through a symlink, and names the first section in do
 // ── PR #59 review round 2 ────────────────────────────────────────────────────
 
 test('U+2028 and U+2029 are not line endings: a fence whose info string holds one still opens', () => {
-  for (const sep of [' ', ' ']) {
+  for (const sep of ['\u2028', '\u2029']) {
     for (const fence of ['```', '~~~']) {
       const label = `${fence} ${sep.codePointAt(0).toString(16)}`;
       keepsExample(`${fence}md${sep}\n${EXAMPLE}${fence}\n`, label);
@@ -1381,17 +1387,15 @@ test('a lowercase declaration may be paragraph text, so a comment after it may o
   for (const decl of ['<!doctype html', '<!doctype html>x', '<!x']) {
     keepsExample(`${decl}\n<!--\nplain >\n${EXAMPLE}`, decl);
   }
-  // Uppercase opens a declaration for every reader, which ends at its first `>`.
-  const doc = `<!DOCTYPE html\n<!--\nplain >\n${EXAMPLE}`;
-  assert.equal(removeSection(doc, 'workflow').removed, true);
+  // Uppercase is raw HTML too, so the rest of the file is in doubt.
+  keepsExample(`<!DOCTYPE html\n<!--\nplain >\n${EXAMPLE}`, '<!DOCTYPE');
 });
 
 test('a textarea may be raw HTML or a block that ends at a blank line, and is read both ways', () => {
   keepsExample(`<textarea>\n\n<!--\n</textarea>\n\n${EXAMPLE}`, 'blank inside');
   keepsExample(`<textarea>\nx</textarea>\n${EXAMPLE}`, 'no blank after');
-  // Closed, then a blank line: every reader is out of it.
-  const doc = `<textarea>\nx</textarea>\n\n${EXAMPLE}`;
-  assert.equal(removeSection(doc, 'workflow').removed, true);
+  // Closed, then a blank line: still raw HTML, so the rest of the file is in doubt.
+  keepsExample(`<textarea>\nx</textarea>\n\n${EXAMPLE}`, 'blank after');
 });
 
 test('a refusal names the section whose markers need repair, not the one being written', async () => {
@@ -1458,18 +1462,114 @@ test('every section going into a file is checked again on the bytes read after t
 
 test('a raw HTML tag followed by any character outside a tag name may open a raw block', () => {
   for (const tag of ['pre', 'script', 'style', 'textarea']) {
-    for (const ch of ['\f', '\v', ' ', ' ', '/']) {
+    for (const ch of ['\f', '\v', '\u2028', '\u00a0', '/']) {
       keepsExample(`<${tag}${ch}\n\n${EXAMPLE}`, `<${tag} ${ch.codePointAt(0).toString(16)}`);
     }
   }
-  // A longer tag name is another tag, which ends at a blank line.
-  assert.equal(removeSection(`<pre-x>\n\n${EXAMPLE}`, 'workflow').removed, true);
+  // A longer tag name is raw HTML too.
+  keepsExample(`<pre-x>\n\n${EXAMPLE}`, '<pre-x>');
 });
 
 test('a textarea end tag may not end a pre, script or style block: before CommonMark 0.30 it did not', () => {
   for (const tag of ['pre', 'script', 'style']) {
     keepsExample(`<${tag}>\nx</textarea>\n${EXAMPLE}`, tag);
-    // Its own end tag ends it for every reader.
-    assert.equal(removeSection(`<${tag}>\nx</${tag}>\n${EXAMPLE}`, 'workflow').removed, true, tag);
+    // Its own end tag too: any raw HTML puts the rest of the file in doubt.
+    keepsExample(`<${tag}>\nx</${tag}>\n${EXAMPLE}`, `${tag} closed`);
   }
+});
+
+// ── PR #59 review round 3 ────────────────────────────────────────────────────
+
+const RAW_HTML_LINES = [
+  '<pre/>\nx</pre>', '<pre></textarea>', '<textarea title="</pre>">', '<div>', '<div>\n</div>', '</x>', '<?x ?>',
+  '<!X>', '<![CDATA[x]]>', '<!doctype html>', '   <div>', '- <div>', '> <div>', '1. <div>', '2) <p>', '> - <p>',
+  '  > <span>', '-\t<br>',
+];
+
+test('any raw HTML line other than a comment puts the rest of the file in doubt, in a list or a quote too', () => {
+  for (const html of RAW_HTML_LINES) {
+    keepsExample(`${html}\n\n${EXAMPLE}`, html);
+    keepsExample(`${html}\n\nprose\n\n\`\`\`\ncode\n\`\`\`\n\n${EXAMPLE}`, `${html} far before`);
+    assert.throws(() => upsertSection(`${html}\n\nprose\n`, 'workflow', BODY, URL), ManualEditError, `${html} append`);
+  }
+});
+
+test('raw HTML after the section does not stop its update or removal', () => {
+  const installed = upsertSection('mine\n', 'workflow', 'old\n', URL);
+  for (const html of RAW_HTML_LINES) {
+    const doc = `${installed}\n${html}\n`;
+    assert.ok(upsertSection(doc, 'workflow', BODY, URL).endsWith(`<!-- devkit:end workflow -->\n\n${html}\n`), html);
+    assert.equal(removeSection(doc, 'workflow').text, `mine\n\n${html}\n`, html);
+  }
+});
+
+test('comments are still followed: a closed comment, `<!-->` and inline HTML in prose leave the file editable', () => {
+  for (const doc of ['<!-- note -->\n', '<!--\nnote\n-->\n', '<!-->\n', '<!---->\n', 'Press <kbd>Ctrl</kbd> here.\n']) {
+    const once = upsertSection(doc, 'workflow', BODY, URL);
+    assert.ok(once.startsWith(doc), JSON.stringify(doc));
+    assert.equal(removeSection(once, 'workflow').text, doc, JSON.stringify(doc));
+  }
+  // A fence or raw HTML line inside a comment: a reader that closed the comment would open it.
+  keepsExample(`<!--\n<div>\n-->\n${EXAMPLE}`, 'html in a comment');
+});
+
+test('a file with raw HTML before its section is left byte-identical on install and on uninstall', async () => {
+  const d = tmp();
+  const file = path.join(d, 'AGENTS.md');
+  const doc = `<details>\n<summary>More</summary>\n\n</details>\n\n${upsertSection('', 'workflow', 'old\n', URL)}`;
+  fs.writeFileSync(file, doc);
+  const w = await applySectionToFile(file, opts());
+  assert.equal(w.status, 'failed');
+  assert.equal(w.manual, true);
+  assert.match(w.message, /HTML/);
+  const r = await removeSectionFromFile(file, { id: 'workflow', confirmSymlink: async () => true });
+  assert.equal(r.status, 'failed');
+  assert.equal(fs.readFileSync(file, 'utf8'), doc);
+});
+
+test('a closing fence followed by a tab may not close it, so what follows is in doubt', () => {
+  for (const fence of ['```', '~~~']) {
+    for (const close of [`${fence}\t`, `${fence} \t`, `${fence}\t `]) {
+      const label = JSON.stringify(close);
+      // Before CommonMark 0.31 the fence is still open.
+      keepsExample(`${fence}\ncode\n${close}\n${EXAMPLE}${fence}\n`, `${label} open`);
+      // From 0.31 it closed, and the next fence line opens a new one.
+      keepsExample(`${fence}\ncode\n${close}\n${fence}\n${EXAMPLE}`, `${label} reopened`);
+      assert.throws(() => upsertSection(`${fence}\ncode\n${close}\n\nprose\n`, 'workflow', BODY, URL), ManualEditError, `${label} append`);
+    }
+  }
+  // Spaces alone close it for every reader.
+  const doc = '```\ncode\n```  \n';
+  assert.equal(removeSection(upsertSection(doc, 'workflow', BODY, URL), 'workflow').text, doc);
+});
+
+test('a marker a lone CR splits from the rest of its line is refused, whichever section is written', () => {
+  const doc = `<!-- devkit:begin workflow ${URL} -->\nnotes\r<!-- devkit:begin personal -->\rpersonal data\n<!-- devkit:end workflow -->\n`;
+  for (const id of ['workflow', 'personal']) {
+    assert.throws(() => removeSection(doc, id), ManualEditError, id);
+    assert.throws(() => upsertSection(doc, id, BODY, URL), ManualEditError, id);
+  }
+  // A file with no LF at all, its markers split off by CRs only.
+  const crOnly = `# Mine\r<!-- devkit:begin personal -->\rmine\r<!-- devkit:end personal -->\r`;
+  for (const id of ['workflow', 'personal']) {
+    assert.throws(() => removeSection(crOnly, id), ManualEditError, id);
+    assert.throws(() => upsertSection(crOnly, id, BODY, URL), ManualEditError, id);
+  }
+  // A lone CR kept before devkit's own CRLF is still fine.
+  const installed = `${upsertSection('foo\r', 'workflow', BODY, URL)}`;
+  assert.equal(removeSection(installed, 'workflow').text, 'foo\r');
+});
+
+test('a file reached through a linked directory and one beside it share one identity, links followed all the way', () => {
+  const d = tmp();
+  const home = path.join(d, 'home');
+  fs.mkdirSync(path.join(d, 'real', '.cursor'), { recursive: true });
+  fs.symlinkSync(path.join(d, 'real'), home);
+  fs.symlinkSync(path.join(home, '.cursor'), path.join(d, 'real', '.codex'));
+  fs.writeFileSync(path.join(home, '.cursor', 'AGENTS.md'), 'x\n');
+  const plain = targetOf(path.join(home, '.cursor', 'AGENTS.md'), [home]);
+  assert.equal(plain, path.join(d, 'real', '.cursor', 'AGENTS.md'));
+  assert.equal(targetOf(path.join(home, '.codex', 'AGENTS.md'), [home]), plain);
+  // A file not written yet resolves the same way.
+  assert.equal(targetOf(path.join(home, '.cursor', 'NEW.md'), [home]), path.join(d, 'real', '.cursor', 'NEW.md'));
 });

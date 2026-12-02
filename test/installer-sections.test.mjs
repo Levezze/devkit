@@ -617,3 +617,51 @@ test('two names linked to one file share its doubt: a section in doubt through o
   assert.match(r.out, /line 1 mentions "devkit:begin workflow"/, r.out);
   assert.match(read(home, '.gemini/AGENTS.md'), /^<!-- devkit:begin personal /m);
 });
+
+// HOME reached through a link: every name is grouped by the file its bytes live at.
+function linkedHome() {
+  const real = freshHome();
+  const home = path.join(freshHome(), 'home');
+  fs.symlinkSync(real, home);
+  return home;
+}
+
+test('two names linked to one file share its doubt under a linked HOME too', () => {
+  const home = linkedHome();
+  write(path.join(home, '.cursor', 'skills', 'implement'), 'not devkit\'s\n');
+  const mine = '    <!-- devkit:begin workflow -->\n';
+  write(path.join(home, '.cursor', 'AGENTS.md'), mine);
+  fs.mkdirSync(path.join(home, '.codex'), { recursive: true });
+  fs.symlinkSync(path.join(home, '.cursor', 'AGENTS.md'), path.join(home, '.codex', 'AGENTS.md'));
+  const r = install(home, { env: { DEVKIT_PERSONAL: '1' } });
+  assert.notEqual(r.status, 0, r.out);
+  assert.equal(read(home, '.cursor/AGENTS.md'), mine, 'personal went into a file its other name left whole');
+  assert.match(read(home, '.gemini/AGENTS.md'), /^<!-- devkit:begin personal /m);
+});
+
+test('uninstall through two names linked to one file: a section in doubt keeps both in, reported once', () => {
+  for (const home of [freshHome(), linkedHome()]) {
+    const both = upsertSection(upsertSection('# Mine\n', 'workflow', 'w\n', URL), 'personal', 'p\n', URL);
+    const doubtful = `    <!-- devkit:end workflow -->\n\n${both}`;
+    write(path.join(home, '.cursor', 'AGENTS.md'), doubtful);
+    fs.mkdirSync(path.join(home, '.codex'), { recursive: true });
+    fs.symlinkSync(path.join(home, '.cursor', 'AGENTS.md'), path.join(home, '.codex', 'AGENTS.md'));
+    const r = install(home, { args: ['--uninstall-sections', '--yes'] });
+    assert.notEqual(r.status, 0, r.out);
+    assert.equal(read(home, '.cursor/AGENTS.md'), doubtful, 'a section came out of a file in doubt');
+    assert.equal(r.out.match(/✗ .*AGENTS\.md: .*line 1 mentions/g)?.length, 1, r.out);
+  }
+});
+
+test('uninstall rechecks every section it looked for, present or not, before removing any', async () => {
+  const { uninstallSections } = await import('../src/installer.js');
+  const home = freshHome();
+  const file = path.join(home, 'AGENTS.md');
+  // Only personal was present when uninstall looked; a workflow marker in doubt appeared since.
+  const doubtful = `    <!-- devkit:begin workflow -->\n${upsertSection('# Mine\n', 'personal', 'p\n', URL)}`;
+  write(file, doubtful);
+  const entry = section => ({ mode: 'section', section, dest: file, src: 'claude/CLAUDE.md' });
+  const r = await uninstallSections([entry('personal')], [entry('workflow'), entry('personal')]);
+  assert.equal(r.failed, 1);
+  assert.equal(fs.readFileSync(file, 'utf8'), doubtful);
+});

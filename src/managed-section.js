@@ -47,7 +47,7 @@ function markerOf(line) {
 // ManualEditError with the file untouched, so the user edits it by hand. There is doubt when the
 // id's markers are not zero, or one clean begin line followed by one clean end line; when any other
 // line mentions them; or when a marker line, or the end of the file for an append, might sit
-// inside a code fence, an HTML comment or another HTML block.
+// inside a code fence, an HTML comment or other raw HTML.
 //
 // That last check over-approximates CommonMark instead of following it: it may say "maybe inside"
 // where CommonMark says outside, never the reverse. A column-0 marker ends every list item and
@@ -55,25 +55,22 @@ function markerOf(line) {
 // (tabs to the next multiple of four) with no `>` or list marker in front can open one. Such a
 // line indented zero or one column surely opens it. Indented two or three, it may sit in a list
 // item instead, and the block is only "maybe" open: lines indented at least as far stay in that
-// item, and every other line is read both ways. An HTML block that ends at a blank line (CommonMark
-// types 6 and 7) is always "maybe", since a tag line can be paragraph text. Two readings that open
-// different blocks cannot be followed, and every marker after that point is in doubt. So is a fence
-// line read as text inside an HTML comment or block: a reader that took that block as closed
-// would open a fence there. Where CommonMark and the readers built on its older versions part
-// (a lowercase declaration, a textarea), the block is only maybe open too. Only LF, CRLF and CR
-// end a line, so no pattern here may stop at U+2028 or U+2029: none uses `.`.
-const BOM = '\uFEFF';
+// item, and every other line is read both ways. Two readings that open different blocks cannot be
+// followed, and every marker after that point is in doubt. So is a fence line read as text inside
+// an HTML comment: a reader that took the comment as closed would open a fence there.
+//
+// Comments are the only HTML followed. Readers and CommonMark versions end the other HTML blocks in
+// different places, so any line that starts like raw HTML (`<` and a letter, `/`, `?` or `!`, other
+// than `<!--`), at any indentation and behind any quote or list markers, puts every marker after
+// it in doubt. So does a closing fence followed by a tab, which closes it from CommonMark 0.31 on
+// and not before. Only LF, CRLF and CR end a line, so no pattern here may stop at U+2028 or
+// U+2029: none uses `.`.
+const BOM = '﻿';
 const BLANK = /^[ \t]*$/;
 const LEAD = /^[ \t]*/;
 const FENCE_OPEN = /^(`{3,}|~{3,})([\s\S]*)$/;
-const FENCE_CLOSE = /^(`{3,}|~{3,})[ \t]*$/;
-const RAW_HTML = /^<(?:script|pre|style|textarea)(?=[ \t>]|$)/i;
-const RAW_HTML_END = /<\/(?:script|pre|style|textarea)>/i;
-// Readers differ on what may follow the tag name (CommonMark: a space, a tab, `>` or the end of the
-// line; commonmark.js: any whitespace), so any other character outside a tag name may open it too.
-const RAW_HTML_ODD = /^<(?:script|pre|style|textarea)(?![A-Za-z0-9-])/i;
-// The end tags before CommonMark 0.30, which had no textarea.
-const RAW_HTML_END_OLD = /<\/(?:script|pre|style)>/i;
+const FENCE_CLOSE = /^(`{3,}|~{3,})([ \t]*)$/;
+const RAW_HTML = /^(?:[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t]|$)))*[ \t]*<(?:[A-Za-z/?]|!(?!--))/;
 
 // Leading whitespace in columns, a tab reaching the next multiple of four.
 function indentOf(line) {
@@ -86,9 +83,10 @@ function indentOf(line) {
   return col;
 }
 
-// The block a line opens when no block is open, or null. `key` names how the block ends, so two
-// readings that open blocks with the same key end together.
+// The block a line opens when no block is open, null, or { lost } for raw HTML. `key` names how
+// the block ends, so two readings that open blocks with the same key end together.
 function opens(line, n) {
+  if (RAW_HTML.test(line)) return { lost: n, from: n, html: true };
   const indent = indentOf(line);
   if (indent > 3) return null;
   const s = line.replace(LEAD, '');
@@ -97,48 +95,32 @@ function opens(line, n) {
   const fence = FENCE_OPEN.exec(s);
   // A backtick fence's info string has no backticks; with one, the line is inline code.
   if (fence) return fence[1][0] === '`' && fence[2].includes('`') ? null : { ...at, kind: 'fence', key: fence[1], fence: fence[1] };
-  // CommonMark tests the end condition on the whole opening line, so `<!-->` and `<?>` close at once.
-  const ends = (kind, key, end) => (s.includes(end) ? null : { ...at, kind, key, end });
-  if (s.startsWith('<!--')) return ends('comment', '-->', '-->');
-  if (RAW_HTML_ODD.test(s)) {
-    if (RAW_HTML_END.test(s)) return null;
-    const raw = { ...at, kind: 'html', key: 'raw', end: RAW_HTML_END };
-    // CommonMark 0.30 made textarea raw. Before, a textarea line was paragraph text, or a block
-    // that ends at a blank line: open until a blank line after its end tag, if not before it.
-    if (/^<textarea/i.test(s)) {
-      return { ...raw, maybe: true, floor: Infinity, after: { line: n, maybe: true, floor: Infinity, kind: 'html', key: 'blank', end: BLANK } };
-    }
-    return RAW_HTML.test(s) ? raw : { ...raw, maybe: true, floor: Infinity };
-  }
-  if (s.startsWith('<?')) return ends('html', '?>', '?>');
-  if (s.startsWith('<![CDATA[')) return ends('html', ']]>', ']]>');
-  if (/^<![A-Z]/.test(s)) return ends('html', '>', '>');
-  // Before CommonMark 0.30 a declaration began with an uppercase letter, and a lowercase one was
-  // paragraph text.
-  if (/^<![a-z]/.test(s)) { const decl = ends('html', '>', '>'); return decl && { ...decl, maybe: true, floor: Infinity }; }
-  if (/^<\/?[A-Za-z]/.test(s)) return { line: n, maybe: true, floor: Infinity, kind: 'html', key: 'blank', end: BLANK };
+  // CommonMark tests the end condition on the whole opening line, so `<!-->` closes at once.
+  if (s.startsWith('<!--')) return s.includes('-->') ? null : { ...at, kind: 'comment', key: '-->', end: '-->' };
   return null;
 }
 
+// Whether the line ends the block: true, false, or 'maybe' for a closing fence followed by a tab.
 function closes(block, line) {
-  if (block.kind !== 'fence') return typeof block.end === 'string' ? line.includes(block.end) : block.end.test(line);
+  if (block.kind !== 'fence') return line.includes(block.end);
   const c = FENCE_CLOSE.exec(line.replace(LEAD, ''));
-  return indentOf(line) <= 3 && c !== null && c[1][0] === block.fence[0] && c[1].length >= block.fence.length;
+  if (indentOf(line) > 3 || c === null || c[1][0] !== block.fence[0] || c[1].length < block.fence.length) return false;
+  return c[2].includes('\t') ? 'maybe' : true;
 }
 
 // The state after line `n`: null (no block open), the open block, or { lost } once two readings
-// open different blocks.
+// open different blocks or raw HTML is met.
 function step(state, line, n) {
   if (state === null) return opens(line, n);
   if (state.lost) return state;
-  if (state.kind !== 'fence' && opens(line, n)?.kind === 'fence') return { lost: n, from: state.line };
-  const closed = closes(state, line);
-  if (closed && state.key === 'raw' && !state.after && !RAW_HTML_END_OLD.test(line)) {
-    // Only a textarea end tag ends it, which readers before CommonMark 0.30 do not take for one.
-    if (state.maybe && opens(line, n)) return { lost: n, from: state.line };
-    return { ...state, maybe: true, floor: Infinity };
+  if (state.kind !== 'fence') {
+    const next = opens(line, n);
+    if (next?.lost || next?.kind === 'fence') return { lost: n, from: state.line };
   }
-  const open = closed ? (state.after ?? null) : state;
+  const closed = closes(state, line);
+  // Still open for one reader and closed for another: read both ways from here.
+  if (closed === 'maybe') return { ...state, maybe: true, floor: Infinity };
+  const open = closed ? null : state;
   if (!state.maybe) return open;
   // The other reading: the block is not open, and lines indented to `floor` sit in a list item.
   let floor = state.floor;
@@ -147,6 +129,7 @@ function step(state, line, n) {
     floor = Infinity;
     other = opens(line, n);
   }
+  if (other?.lost) return other;
   if (!open) return other && { ...other, maybe: true, floor: Infinity };
   if (!other) return { ...open, floor };
   if (other.key === open.key) return { ...open, floor: Infinity };
@@ -156,7 +139,8 @@ function step(state, line, n) {
 // Every line's number and clean marker, with the state before it, and the state at the end. A
 // byte order mark is not part of the first line, and a marker on that line starts after it; but
 // CommonMark keeps the mark, so a block opened behind it may be paragraph text, and is only maybe
-// open. A lone CR ends a line for CommonMark, so a line is read in its CR-separated parts.
+// open. A lone CR ends a line for CommonMark, so a line is read in its CR-separated parts, and a
+// marker in one of them is `split`: devkit edits whole lines, so it cannot edit that one.
 function scan(text) {
   const markers = [];
   const lines = [];
@@ -171,12 +155,20 @@ function scan(text) {
     // `\r\r\n`. Trimmed by hand, since /\r+$/ backtracks quadratically over a run of CRs.
     let cut = line.length;
     while (cut > 0 && line.charCodeAt(cut - 1) === 13) cut--;
-    const m = markerOf(line.slice(0, cut));
-    if (m) markers.push({ start: start + skip, end, kind: m[1], id: m[2], n: n + 1, inside: state });
+    const body = line.slice(0, cut);
+    const at = { start: start + skip, end, n: n + 1, inside: state };
+    const m = markerOf(body);
+    if (m) markers.push({ ...at, kind: m[1], id: m[2] });
+    else if (body.includes('\r')) {
+      for (const part of body.split('\r')) {
+        const p = markerOf(part);
+        if (p) markers.push({ ...at, kind: p[1], id: p[2], split: true });
+      }
+    }
     lines.push(line);
     line.replace(/\r$/, '').split('\r').forEach((part, i) => {
       state = step(state, part, n + 1);
-      if (skip && i === 0 && state) state = { ...state, maybe: true, floor: Infinity };
+      if (skip && i === 0 && state && !state.lost) state = { ...state, maybe: true, floor: Infinity };
     });
     start = end;
   }
@@ -184,10 +176,10 @@ function scan(text) {
 }
 
 function where(state) {
+  if (state.html) return `raw HTML opened on line ${state.from} (an HTML block, which Markdown readers end in different places)`;
   if (state.lost) return `code or HTML that devkit cannot follow for certain from line ${state.from} on`;
   if (state.kind === 'fence') return `a code fence (${state.fence}) opened on line ${state.line}`;
   if (state.kind === 'comment') return `an unclosed HTML comment (\`<!--\` with no \`-->\`) opened on line ${state.line}`;
-  return `an HTML block opened on line ${state.line}`;
 }
 
 // The section's span, or null when it has no markers. Throws ManualEditError on any doubt; with
@@ -196,6 +188,7 @@ function sectionOf(text, id, { append = false } = {}) {
   const { markers, lines, end } = scan(text);
   // First, so a marker inside a code block is named rather than reported as a broken pair.
   for (const m of markers) {
+    if (m.split) throw doubt(`line ${m.n} holds "devkit:${m.kind} ${m.id}" after a lone carriage return, which ends a line for Markdown but not for devkit, so devkit cannot edit it as a line of its own`, m.id);
     if (m.inside) throw doubt(`line ${m.n} ("devkit:${m.kind} ${m.id}") may sit inside ${where(m.inside)}, so devkit cannot tell whether it is the section or an example`, m.id);
   }
   const spans = new Map();
@@ -585,10 +578,10 @@ function failed(file, t, error, kind, id) {
 }
 
 const EXAMPLES = 'leave any example of the markers as it is';
-const repair = id => `edit it by hand so that its devkit ${id} section, if devkit installed one, is one devkit:begin ${id} line and one devkit:end ${id} line outside any code fence or HTML block; ${EXAMPLES}`;
+const repair = id => `edit it by hand so that its devkit ${id} section, if devkit installed one, is one devkit:begin ${id} line and one devkit:end ${id} line outside any code fence or HTML comment and above any other raw HTML; ${EXAMPLES}`;
 const paste = id => ({
   sure: 'edit it by hand, pasting in the devkit block',
-  unsure: `edit it by hand, pasting in the devkit block in place of the real devkit:begin ${id} … devkit:end ${id} block if the file has one, or else outside any code fence or HTML block; ${EXAMPLES}`,
+  unsure: `edit it by hand, pasting in the devkit block in place of the real devkit:begin ${id} … devkit:end ${id} block if the file has one, or else outside any code fence or HTML comment and above any other raw HTML; ${EXAMPLES}`,
 });
 const deleteByHand = id => ({
   sure: `edit it by hand, deleting the lines from devkit:begin ${id} through devkit:end ${id}`,
@@ -623,11 +616,14 @@ export function approvalMoved(file, { roots, approvedPath }) {
   return !t.stop && t.path !== approvedPath ? retargeted(file, t.path, undefined) : null;
 }
 
-// The path a file's bytes live at, links followed, or null when it cannot be written (a dangling
+// The path a file's bytes live at, every link followed, or null when it cannot be written (a dangling
 // link, an old devkit link, not a regular file). Two names with one target share it.
 export function targetOf(file, roots) {
   const t = resolveTarget(file, roots);
-  return t.stop ? null : t.path;
+  if (t.stop) return null;
+  // Every link followed, a linked HOME or a system alias above it too, so two spellings of one
+  // file are one file.
+  try { return realLocation(t.path); } catch { return t.path; }
 }
 
 // Throws the first ManualEditError that writing `sections` ({ id, body, url }) into `text` meets.

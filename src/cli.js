@@ -198,7 +198,8 @@ async function runUninstallSections(assumeYes) {
     }
   }
   const selectedEnvironments = await selectEnvironments();
-  const { present, failed } = sectionsPresent(instructionSections(selectedEnvironments));
+  const inspected = instructionSections(selectedEnvironments);
+  const { present, failed } = sectionsPresent(inspected);
   for (const { file, message } of failed) console.log(chalk.red(`  ✗ ${file.dest}: ${message}`));
   if (failed.length) process.exitCode = 1;
   if (present.length === 0) {
@@ -220,7 +221,7 @@ async function runUninstallSections(assumeYes) {
     console.log(chalk.yellow('\nCancelled.'));
     return;
   }
-  const results = await uninstallSections(present);
+  const results = await uninstallSections(present, inspected);
   if (results.failed > 0) process.exitCode = 1;
 }
 

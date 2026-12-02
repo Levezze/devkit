@@ -426,7 +426,7 @@ function printFailure(result, file, body, url) {
   if (!block) return;
   // Pasting a second block next to an older one would leave duplicate markers, and one pasted
   // inside a code fence or HTML block would read as part of it.
-  console.log(chalk.gray(`    Replace its real devkit:begin ${file.section} … devkit:end ${file.section} block with this one, or, when it has none, paste it outside any code fence or HTML block. Leave any example of the markers as it is:`));
+  console.log(chalk.gray(`    Replace its real devkit:begin ${file.section} … devkit:end ${file.section} block with this one, or, when it has none, paste it outside any code fence or HTML comment and above any other raw HTML. Leave any example of the markers as it is:`));
   console.log('');
   console.log(block);
   console.log('');
@@ -557,7 +557,7 @@ export function sectionsPresent(files) {
   for (const file of uniqueSections(files)) {
     const dest = expandPath(file.dest);
     const r = inspectSection(dest, file.section);
-    if (r.status === 'present') found.push({ file, real: r.path, offset: r.offset });
+    if (r.status === 'present') found.push({ file, real: realOf(dest), offset: r.offset });
     else if (r.status === 'failed' && !failedPaths.has(realOf(dest))) {
       failedPaths.add(realOf(dest));
       failed.push({ file, message: r.message });
@@ -574,14 +574,16 @@ export function sectionsPresent(files) {
   return { present: found.map(({ file }) => file), failed };
 }
 
-// Remove devkit's sections and nothing else. A file left empty is kept and reported.
-export async function uninstallSections(files) {
+// Remove devkit's sections and nothing else. A file left empty is kept and reported. `inspected`
+// is every section uninstall looked for, present or not: each is checked again on the file as it is
+// now, so a file that turned doubtful for any of them since keeps every section.
+export async function uninstallSections(files, inspected = files) {
   const results = { removed: 0, skipped: 0, failed: 0 };
   // A file that failed once is not tried again for its next section, so it is reported once.
   const failedPaths = new Set();
   // Every section coming out of each file, so none comes out when one is in doubt.
   const ids = new Map();
-  for (const file of uniqueSections(files)) {
+  for (const file of uniqueSections(inspected)) {
     const real = realOf(expandPath(file.dest));
     ids.set(real, [...new Set([...(ids.get(real) ?? []), file.section])]);
   }
