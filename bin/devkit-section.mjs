@@ -14,7 +14,10 @@
 // that path, the one exit 3 named and the user approved; bare --through-symlink accepts any.
 // Exit: 0 done, 2 error (nothing written), 3 the file is a symlink (re-run with the
 // --through-symlink=<resolved path> it prints once the user agrees), or it no longer resolves to
-// the approved path, 4 an old devkit symlink to claude/CLAUDE.md.
+// the approved path, 4 an old devkit symlink to claude/CLAUDE.md, 5 left for the user to edit by
+// hand (nothing written): devkit cannot be sure of the section (malformed or doubtful markers, a
+// file ending inside a code fence or HTML block) or will not replace the file (an ACL, a second
+// hard link). stderr says why and what to do; for apply, stdout carries the block to paste.
 
 import fs from 'fs';
 import path from 'path';
@@ -115,7 +118,9 @@ switch (result.status) {
   case 'legacy-link':
     die(`${target} is a symlink to devkit's claude/CLAUDE.md from an older install; see devkit's README to migrate`, 4);
   default:
-    die(result.manual && command === 'apply' ? `${result.message} (devkit-section print ${id} shows the block)` : result.message);
+    if (!result.manual) die(result.message);
+    if (command === 'apply') process.stdout.write(upsertSection('', id, body, url));
+    die(command === 'apply' ? `${result.message} (the block is on stdout; devkit-section print ${id} shows it again)` : result.message, 5);
 }
 
 function isLink(p) {

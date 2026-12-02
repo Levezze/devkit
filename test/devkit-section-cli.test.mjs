@@ -88,13 +88,13 @@ test('a symlink exits 3 naming its target, and --through-symlink writes through'
   assert.match(fs.readFileSync(real, 'utf8'), /^shared\n\n<!-- devkit:begin workflow /);
 });
 
-test('malformed markers exit 2 and change nothing', () => {
+test('malformed markers exit 5, left to edit by hand, and change nothing', () => {
   const d = tmp();
   const file = path.join(d, 'AGENTS.md');
   const bad = '<!-- devkit:begin workflow -->\n<!-- devkit:begin workflow -->\n<!-- devkit:end workflow -->\n';
   fs.writeFileSync(file, bad);
   const r = cli(['apply', 'workflow', file]);
-  assert.equal(r.status, 2, r.out);
+  assert.equal(r.status, 5, r.out);
   assert.match(r.out, /duplicate/);
   assert.equal(fs.readFileSync(file, 'utf8'), bad);
 });
@@ -272,13 +272,13 @@ test('an empty --through-symlink= is a usage error', () => {
   assert.match(r.out, /usage:/);
 });
 
-test('a hard-linked file exits 2 pointing at print, and is left alone', () => {
+test('a hard-linked file exits 5 pointing at print, and is left alone', () => {
   const d = tmp();
   const file = path.join(d, 'AGENTS.md');
   fs.writeFileSync(file, 'mine\n');
   fs.linkSync(file, path.join(d, 'twin.md'));
   const r = cli(['apply', 'workflow', file]);
-  assert.equal(r.status, 2, r.out);
+  assert.equal(r.status, 5, r.out);
   assert.match(r.out, /hard link.*devkit-section print workflow/s, r.out);
   assert.equal(fs.readFileSync(file, 'utf8'), 'mine\n');
 });
@@ -330,7 +330,7 @@ test('remove of a hard-linked file says to delete the marked lines, with no poin
   assert.equal(cli(['apply', 'workflow', file]).status, 0);
   fs.linkSync(file, path.join(d, 'twin.md'));
   const r = cli(['remove', 'workflow', file]);
-  assert.equal(r.status, 2, r.out);
+  assert.equal(r.status, 5, r.out);
   assert.match(r.out, /deleting the lines/);
   assert.doesNotMatch(r.out, /print workflow|past/);
 });
@@ -368,4 +368,23 @@ test('apply --local checks the approved target before refusing an existing file'
   assert.equal(fs.readFileSync(theirs, 'utf8'), 'theirs\n');
   assert.equal(fs.readFileSync(path.join(docs, 'CLAUDE.md'), 'utf8'), 'mine\n');
   assert.equal(fs.existsSync(path.join(first, 'CLAUDE.md')), false);
+});
+
+// ── fail-closed (#53) ────────────────────────────────────────────────────────
+
+test('a file in doubt exits 5 with the reason and the block to paste, and is left byte-identical', () => {
+  const d = tmp();
+  const file = path.join(d, 'AGENTS.md');
+  const doc = 'notes\n\n```md\n<!-- devkit:begin workflow -->\nexample\n<!-- devkit:end workflow -->\n```\n';
+  fs.writeFileSync(file, doc);
+  const r = cli(['apply', 'workflow', file]);
+  assert.equal(r.status, 5, r.out);
+  assert.match(r.stderr, /AGENTS\.md.*code fence.*line 3.*pasting in the devkit block/s);
+  assert.equal(r.stdout, cli(['print', 'workflow']).stdout);
+  const removed = cli(['remove', 'workflow', file]);
+  assert.equal(removed.status, 5, removed.out);
+  assert.match(removed.stderr, /deleting the lines from devkit:begin workflow/);
+  assert.equal(removed.stdout, '');
+  assert.equal(fs.readFileSync(file, 'utf8'), doc);
+  assert.deepEqual(fs.readdirSync(d), ['AGENTS.md']);
 });
