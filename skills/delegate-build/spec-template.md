@@ -1,7 +1,8 @@
 # Delegate spec — <task title>
 
 > Fill this in BEFORE spawning the coder. If any section is vague, the task isn't ready to delegate.
-> Write the filled copy to `/tmp/delegate-<slug>.md` and pass that path to the coder.
+> Write the filled copy to `<run>/spec.md` (the run directory Step 0 reserved) and pass that path
+> to the coder.
 
 **Mode:** `--tdd` | `--spec`
 **Design settled?** yes / no  ← if no, STOP: plan first, this skill is for transcription only.
@@ -47,6 +48,3 @@ a parallel fan-out whose checks share a port, a test database or another outside
 1. <chunk 1 — files/scope> — depends on: none — verify: `<targeted command>`
 2. <chunk 2> — depends on: chunk 1   ← dependent ⇒ sequential review
    (all independent ⇒ parallel fan-out)
-
-## Run ledger
-<!-- one line per attempt: delegate/<slug>/c<N>-r<k> base=<sha> <delegated | accepted <tip> | integrated <commit> | discarded> -->

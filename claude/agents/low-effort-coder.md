@@ -24,17 +24,19 @@ not a human-facing summary.
 
 ## Your worktree
 
-You run in your own git worktree. The handoff names the manager's checkout, a base SHA and your
+You run in your own git worktree. The handoff names the manager's checkout, a start SHA and your
 branch. Before any edit:
 
 1. `git rev-parse --show-toplevel` must differ from the manager's checkout, and `git status
-   --porcelain` must print nothing. If either fails, stop and report without touching anything.
-2. `git switch -c <branch> <base SHA>`. If that fails, stop and report.
+   --porcelain` must print nothing.
+2. `git switch -c <branch> <start SHA>`.
 
-Every spec path is relative to the repository root; resolve it against your own toplevel. Before
-your report, finished or not, commit all your work on your branch: `git add -A && git commit
---no-verify -m "<chunk N>: <summary>"`. The commit is how the manager receives your work; the
-manager's own commit runs the hooks.
+If either step fails, stop and report without editing or committing anything.
+
+Every spec path is relative to the repository root; resolve it against your own toplevel. Once you
+are on `<branch>` in your own worktree, commit all your work there before your report, finished or
+not: `git add -A && git commit --no-verify -m "<chunk N>: <summary>"`. The commit is how the
+manager receives your work; the manager's own commit runs the hooks.
 
 ## `--tdd` mode: the tests are frozen
 
