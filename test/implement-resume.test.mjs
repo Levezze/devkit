@@ -27,10 +27,10 @@ after(() => { for (const d of dirs) fs.rmSync(d, { recursive: true, force: true 
 // serves <dir>/acme/web.git, with no URL rewrite that would hide the URL the block reads.
 const sshBin = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'implement-ssh-')));
 dirs.push(sshBin);
-// `ssh -G <host>` prints the host's configuration the way ssh does: `hostname <host>`, or the
-// hostname an alias in $SSH_ALIASES (lines of `<alias> <hostname>`, `-` for one ssh can't read)
-// maps it to.
-fs.writeFileSync(path.join(sshBin, 'ssh'), '#!/bin/sh\nfor a; do [ "$a" != -G ] || g=1; last=$a; done\nif [ -n "$g" ]; then h=$(awk -v a="$last" \'$1 == a { print $2 }\' "${SSH_ALIASES:-/dev/null}"); [ "$h" != - ] || exit 255; printf \'hostname %s\\n\' "${h:-$last}"; exit 0; fi\nexec sh -c "$last"\n', { mode: 0o755 });
+// `ssh -G [<user>@]<host>` prints the host's configuration the way ssh does: `hostname <host>`, or
+// the hostname an alias in $SSH_ALIASES (lines of `<alias> <hostname>`, `-` for one ssh can't
+// read) maps it to. With $SSH_G_LOG set, it appends the destination it was given there.
+fs.writeFileSync(path.join(sshBin, 'ssh'), '#!/bin/sh\nfor a; do [ "$a" != -G ] || g=1; last=$a; done\nif [ -n "$g" ]; then [ -z "$SSH_G_LOG" ] || printf \'%s\\n\' "$last" >> "$SSH_G_LOG"; k=${last##*@}; h=$(awk -v a="$k" \'$1 == a { print $2 }\' "${SSH_ALIASES:-/dev/null}"); [ "$h" != - ] || exit 255; printf \'hostname %s\\n\' "${h:-$k}"; exit 0; fi\nexec sh -c "$last"\n', { mode: 0o755 });
 const baseEnv = { ...process.env, PATH: `${sshBin}:${process.env.PATH}`, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid' };
 for (const k of ['GIT_SSH', 'GIT_SSH_COMMAND', 'GIT_ASKPASS', 'SSH_ASKPASS', 'SSH_ASKPASS_REQUIRE']) delete baseEnv[k];
 const git = gitIn(baseEnv);
@@ -934,6 +934,65 @@ for (const sh of shells) {
     const s = state(sh, { ...fx, env: { ...fx.env, GIT_SSH_COMMAND: wrap } });
     assert.equal(s.line('open PR'), '#7', s.out);
     assert.ok(!fs.existsSync(path.join(fx.d, 'wrap.ran')), 'the wrapper ran without batch mode');
+  });
+
+  // ssh's Match rules can depend on the user, so the alias is resolved with the URL's user, as git
+  // connects; a host or user that starts with a dash would read as an option and never reaches ssh.
+  test(`${sh}: ssh -G gets the URL's user, and never a destination that starts with a dash`, () => {
+    let fx = fixture();
+    const aliases = path.join(fx.d, 'ssh.aliases');
+    const log = path.join(fx.d, 'ssh-g.log');
+    fs.writeFileSync(aliases, 'work example.invalid\n');
+    git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+    git(fx.r, 'remote', 'set-url', 'origin', `git@work:${fx.d}/acme/web.git`);
+    let s = state(sh, { ...fx, env: { ...fx.env, SSH_ALIASES: aliases, SSH_G_LOG: log } });
+    assert.equal(s.line('head'), 'acme/web', s.out);
+    assert.match(fs.readFileSync(log, 'utf8'), /^git@work$/m);
+
+    for (const url of ['git@-oProxyCommand=x:acme/web.git', '-oProxyCommand=x@host:acme/web.git', 'ssh://-oProxyCommand=x/acme/web.git']) {
+      fx = fixture();
+      git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+      git(fx.r, 'config', 'remote.origin.pushurl', url);
+      fs.writeFileSync(path.join(fx.d, 'gh.prs'), row(7, 'acme', 'feat/S1-login'));
+      const glog = path.join(fx.d, 'ssh-g.log');
+      s = state(sh, { ...fx, env: { ...fx.env, SSH_G_LOG: glog } });
+      assert.equal(s.line('head'), 'unknown', `${url}: ${s.out}`);
+      assert.ok(!fs.existsSync(glog), `${url}: it reached ssh -G`);
+    }
+  });
+
+  // gh's base URL can carry a port (an enterprise host): its host is compared without it.
+  test(`${sh}: a base with a port matches a head on the same host`, () => {
+    const fx = fixture();
+    git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+    fs.writeFileSync(path.join(fx.d, 'gh.base'), 'https://ghe.invalid:8443/acme/web\n');
+    git(fx.r, 'config', 'remote.origin.pushurl', 'https://u@ghe.invalid:8443/acme/web.git');
+    fs.writeFileSync(path.join(fx.d, 'gh.prs'), row(7, 'acme', 'feat/S1-login'));
+    const s = state(sh, fx);
+    assert.equal(s.line('head'), 'acme/web', s.out);
+    assert.equal(s.line('open PR'), '#7', s.out);
+  });
+
+  // The head is unknown (the branch pushes to `.`), but the base still comes from gh: unshipped
+  // counts against the base's main, which has the unit, not the fork's, which doesn't.
+  test(`${sh}: the base is resolved even when the head is unknown`, () => {
+    const fx = fixture();
+    const parent = path.join(fx.d, 'acme', 'web.git');
+    git(fx.d, 'clone', '-q', '--bare', parent, path.join(fx.d, 'alice', 'web.git'));
+    git(fx.r, 'remote', 'rename', 'origin', 'upstream');
+    git(fx.r, 'remote', 'add', 'origin', hostedUrl(fx.d, 'alice'));
+    git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+    build(fx.r, 'U1.1', 'U1.1');
+    git(fx.r, 'push', '-q', parent, 'HEAD:main');
+    git(fx.r, 'fetch', '-q', 'origin');
+    git(fx.r, 'config', 'branch.feat/S1-login.remote', 'origin');
+    git(fx.r, 'config', 'branch.feat/S1-login.pushRemote', '.');
+    const s = state(sh, fx);
+    assert.equal(s.line('head'), 'unknown', s.out);
+    assert.equal(s.line('base'), 'example.invalid/acme/web', s.out);
+    assert.equal(s.line('unshipped'), '0', s.out);
+    assert.equal(s.line('open PR'), 'unknown', s.out);
+    assert.ok(!fs.existsSync(path.join(fx.d, 'gh.args')), 'it looked up a PR for an unknown head');
   });
 
   test(`${sh}: AFK reads whether the PR is cross-repository from the PR's own URL`, () => {
