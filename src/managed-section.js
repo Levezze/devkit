@@ -22,14 +22,16 @@ import os from 'os';
 // The block devkit would write is itself invalid: a fault in devkit's source, not in the file.
 export class MarkerError extends Error {}
 // A file devkit leaves for the user to edit by hand. `doubt`: devkit cannot be sure which lines,
-// if any, are its section, so it names none to delete or replace.
+// if any, are its section, so it names none to delete or replace. `id`: the section whose markers
+// are in doubt, which may not be the one being written.
 export class ManualEditError extends Error {
-  constructor(message, { doubt = false } = {}) {
+  constructor(message, { doubt = false, id } = {}) {
     super(message);
     this.doubt = doubt;
+    this.id = id;
   }
 }
-const doubt = message => new ManualEditError(message, { doubt: true });
+const doubt = (message, id) => new ManualEditError(message, { doubt: true, id });
 
 // A marker is a whole line holding only the comment, from column 0 as devkit writes it:
 // `<!-- devkit:begin <id> [url] -->` or `<!-- devkit:end <id> -->`. Only begin takes the URL,
@@ -57,11 +59,13 @@ function markerOf(line) {
 // types 6 and 7) is always "maybe", since a tag line can be paragraph text. Two readings that open
 // different blocks cannot be followed, and every marker after that point is in doubt. So is a fence
 // line read as text inside an HTML comment or block: a reader that took that block as closed
-// would open a fence there.
+// would open a fence there. Where CommonMark and the readers built on its older versions part
+// (a lowercase declaration, a textarea), the block is only maybe open too. Only LF, CRLF and CR
+// end a line, so no pattern here may stop at U+2028 or U+2029: none uses `.`.
 const BOM = '\uFEFF';
 const BLANK = /^[ \t]*$/;
 const LEAD = /^[ \t]*/;
-const FENCE_OPEN = /^(`{3,}|~{3,})(.*)$/;
+const FENCE_OPEN = /^(`{3,}|~{3,})([\s\S]*)$/;
 const FENCE_CLOSE = /^(`{3,}|~{3,})[ \t]*$/;
 const RAW_HTML = /^<(?:script|pre|style|textarea)(?=[ \t>]|$)/i;
 const RAW_HTML_END = /<\/(?:script|pre|style|textarea)>/i;
@@ -91,10 +95,20 @@ function opens(line, n) {
   // CommonMark tests the end condition on the whole opening line, so `<!-->` and `<?>` close at once.
   const ends = (kind, key, end) => (s.includes(end) ? null : { ...at, kind, key, end });
   if (s.startsWith('<!--')) return ends('comment', '-->', '-->');
-  if (RAW_HTML.test(s)) return RAW_HTML_END.test(s) ? null : { ...at, kind: 'html', key: 'raw', end: RAW_HTML_END };
+  if (RAW_HTML.test(s)) {
+    if (RAW_HTML_END.test(s)) return null;
+    const raw = { ...at, kind: 'html', key: 'raw', end: RAW_HTML_END };
+    // CommonMark 0.30 made textarea raw. Before, a textarea line was paragraph text, or a block
+    // that ends at a blank line: open until a blank line after its end tag, if not before it.
+    if (!/^<textarea/i.test(s)) return raw;
+    return { ...raw, maybe: true, floor: Infinity, after: { line: n, maybe: true, floor: Infinity, kind: 'html', key: 'blank', end: BLANK } };
+  }
   if (s.startsWith('<?')) return ends('html', '?>', '?>');
   if (s.startsWith('<![CDATA[')) return ends('html', ']]>', ']]>');
-  if (/^<![A-Za-z]/.test(s)) return ends('html', '>', '>');
+  if (/^<![A-Z]/.test(s)) return ends('html', '>', '>');
+  // Before CommonMark 0.30 a declaration began with an uppercase letter, and a lowercase one was
+  // paragraph text.
+  if (/^<![a-z]/.test(s)) { const decl = ends('html', '>', '>'); return decl && { ...decl, maybe: true, floor: Infinity }; }
   if (/^<\/?[A-Za-z]/.test(s)) return { line: n, maybe: true, floor: Infinity, kind: 'html', key: 'blank', end: BLANK };
   return null;
 }
@@ -111,7 +125,7 @@ function step(state, line, n) {
   if (state === null) return opens(line, n);
   if (state.lost) return state;
   if (state.kind !== 'fence' && opens(line, n)?.kind === 'fence') return { lost: n, from: state.line };
-  const open = closes(state, line) ? null : state;
+  const open = closes(state, line) ? (state.after ?? null) : state;
   if (!state.maybe) return open;
   // The other reading: the block is not open, and lines indented to `floor` sit in a list item.
   let floor = state.floor;
@@ -121,8 +135,8 @@ function step(state, line, n) {
     other = opens(line, n);
   }
   if (!open) return other && { ...other, maybe: true, floor: Infinity };
-  if (!other) return { ...state, floor };
-  if (other.key === state.key) return { ...state, floor: Infinity };
+  if (!other) return { ...open, floor };
+  if (other.key === open.key) return { ...open, floor: Infinity };
   return { lost: n, from: state.line };
 }
 
@@ -169,33 +183,33 @@ function sectionOf(text, id, { append = false } = {}) {
   const { markers, lines, end } = scan(text);
   // First, so a marker inside a code block is named rather than reported as a broken pair.
   for (const m of markers) {
-    if (m.inside) throw doubt(`line ${m.n} ("devkit:${m.kind} ${m.id}") may sit inside ${where(m.inside)}, so devkit cannot tell whether it is the section or an example`);
+    if (m.inside) throw doubt(`line ${m.n} ("devkit:${m.kind} ${m.id}") may sit inside ${where(m.inside)}, so devkit cannot tell whether it is the section or an example`, m.id);
   }
   const spans = new Map();
   for (const key of new Set(markers.map(m => m.id))) {
     const begins = markers.filter(m => m.id === key && m.kind === 'begin');
     const ends = markers.filter(m => m.id === key && m.kind === 'end');
-    if (begins.length > 1) throw doubt(`duplicate "devkit:begin ${key}" markers`);
-    if (ends.length > 1) throw doubt(`duplicate "devkit:end ${key}" markers`);
-    if (ends.length === 0) throw doubt(`"devkit:begin ${key}" has no "devkit:end ${key}"`);
-    if (begins.length === 0) throw doubt(`"devkit:end ${key}" has no "devkit:begin ${key}"`);
+    if (begins.length > 1) throw doubt(`duplicate "devkit:begin ${key}" markers`, key);
+    if (ends.length > 1) throw doubt(`duplicate "devkit:end ${key}" markers`, key);
+    if (ends.length === 0) throw doubt(`"devkit:begin ${key}" has no "devkit:end ${key}"`, key);
+    if (begins.length === 0) throw doubt(`"devkit:end ${key}" has no "devkit:begin ${key}"`, key);
     const [begin] = begins;
     const [last] = ends;
-    if (last.start < begin.start) throw doubt(`"devkit:end ${key}" comes before "devkit:begin ${key}"`);
+    if (last.start < begin.start) throw doubt(`"devkit:end ${key}" comes before "devkit:begin ${key}"`, key);
     if (markers.some(m => m.start > begin.start && m.start < last.start)) {
-      throw doubt(`another devkit marker sits inside the "${key}" section`);
+      throw doubt(`another devkit marker sits inside the "${key}" section`, key);
     }
     spans.set(key, { begin, end: last });
   }
   const span = spans.get(id) ?? null;
-  if (append && !span && end) throw doubt(`the file ends inside ${where(end)}, so an appended section would read as part of it`);
+  if (append && !span && end) throw doubt(`the file ends inside ${where(end)}, so an appended section would read as part of it`, id);
   // Any other line naming the id's markers: an indented, quoted or edited copy of them. Another
   // section's own text may name them, as devkit's personal section does.
   const mention = new RegExp(`devkit:(?:begin|end)[ \\t]+${id}(?![\\w-])`, 'i');
   const exempt = n => [...spans].some(([key, s]) => (key === id ? n === s.begin.n || n === s.end.n : n >= s.begin.n && n <= s.end.n));
   const at = lines.findIndex((l, i) => mention.test(l) && !exempt(i + 1));
   if (at !== -1) {
-    throw doubt(`line ${at + 1} mentions "${mention.exec(lines[at])[0]}" but is not a marker line devkit can use (the comment alone on its line, from column 0)`);
+    throw doubt(`line ${at + 1} mentions "${mention.exec(lines[at])[0]}" but is not a marker line devkit can use (the comment alone on its line, from column 0)`, id);
   }
   return span;
 }
@@ -264,7 +278,7 @@ export function upsertSection(text, id, body, url) {
     out = text.slice(0, span.begin.start) + fresh + text.slice(span.end.start + endText.length);
   }
   // Written only if the next run finds it again; otherwise every run would add another copy.
-  if (!sectionOf(out, id)) throw doubt(`the "${id}" section would not be found again once written`);
+  if (!sectionOf(out, id)) throw doubt(`the "${id}" section would not be found again once written`, id);
   return out;
 }
 
@@ -544,14 +558,21 @@ function createFile(file, text) {
   });
 }
 
-// A file left to the user (ManualEditError) is `manual`, and its message says what to do instead.
-// For a section devkit found but will not replace, that names its lines; for one in doubt, the
-// user finds the real block, if any, and leaves examples alone.
-const failed = (file, t, error, byHand) => (error instanceof ManualEditError
-  ? { status: 'failed', path: file, message: `${t.path ?? file}: ${error.message}; ${error.doubt ? byHand.unsure : byHand.sure}`, manual: true }
-  : { status: 'failed', path: file, message: `${t.path ?? file}: ${error.message}` });
+// A file left to the user (ManualEditError) is `manual`, its `id` is the section to repair, and
+// its message says what to do instead. For a section devkit found but will not replace, that names
+// its lines; for one in doubt, the user finds the real block, if any, and leaves examples alone.
+// `kind` is 'paste' for a write and 'delete' for a removal of section `id`.
+function failed(file, t, error, kind, id) {
+  const where = t.path ?? file;
+  if (!(error instanceof ManualEditError)) return { status: 'failed', path: file, message: `${where}: ${error.message}` };
+  const culprit = error.id ?? id;
+  const byHand = (kind === 'paste' ? paste : deleteByHand)(id);
+  const hint = culprit !== id ? repair(culprit) : error.doubt ? byHand.unsure : byHand.sure;
+  return { status: 'failed', path: file, message: `${where}: ${error.message}; ${hint}`, manual: true, id: culprit };
+}
 
 const EXAMPLES = 'leave any example of the markers as it is';
+const repair = id => `edit it by hand so that its devkit ${id} section, if devkit installed one, is one devkit:begin ${id} line and one devkit:end ${id} line outside any code fence or HTML block; ${EXAMPLES}`;
 const paste = id => ({
   sure: 'edit it by hand, pasting in the devkit block',
   unsure: `edit it by hand, pasting in the devkit block in place of the real devkit:begin ${id} … devkit:end ${id} block if the file has one, or else outside any code fence or HTML block; ${EXAMPLES}`,
@@ -589,32 +610,60 @@ export function approvalMoved(file, { roots, approvedPath }) {
   return !t.stop && t.path !== approvedPath ? retargeted(file, t.path, undefined) : null;
 }
 
+// The path a file's bytes live at, links followed, or null when it cannot be written (a dangling
+// link, an old devkit link, not a regular file). Two names with one target share it.
+export function targetOf(file, roots) {
+  const t = resolveTarget(file, roots);
+  return t.stop ? null : t.path;
+}
+
+// Throws the first ManualEditError that writing `sections` ({ id, body, url }) into `text` meets.
+// Each is worked out on the text as it stands, so a line number is the file's own, then all of
+// them in turn. A section whose own text is broken is skipped: its write reports that.
+function checkSections(text, sections) {
+  const sound = sections.filter(({ id, body, url }) => {
+    try { block(id, body, url, '\n'); return true; } catch (error) {
+      if (error instanceof MarkerError) return false;
+      throw error;
+    }
+  });
+  for (const { id, body, url } of sound) upsertSection(text, id, body, url);
+  sound.reduce((out, { id, body, url }) => upsertSection(out, id, body, url), text);
+}
+
+// The same for removing the sections `ids`.
+function checkRemovals(text, ids) {
+  for (const id of ids) findSection(text, id);
+  ids.reduce((out, id) => removeSection(out, id).text, text);
+}
+
 // Every section in `sections` ({ id, body, url }, in the order they will be written) worked out
 // on the file in memory, without writing or asking: the first failure, as applySectionToFile would
 // report it, or null. A caller writes none of them when one fails, so a file in doubt is left whole.
 export function previewSections(file, sections, roots) {
   const t = resolveTarget(file, roots);
-  if (t.stop) return null;
+  if (t.stop || sections.length === 0) return null;
   let text;
   try {
     text = t.missing ? '' : readText(t.path);
   } catch {
     return null;
   }
-  for (const { id, body, url } of sections) {
-    try {
-      text = upsertSection(text, id, body, url);
-    } catch (error) {
-      // A broken source is that section's own fault: the write of it reports it, and the
-      // file's other sections are still worked out.
-      if (error instanceof MarkerError) continue;
-      return { ...failed(file, t, error, paste(id)), id };
-    }
+  try {
+    checkSections(text, sections);
+  } catch (error) {
+    const id = sections.some(s => s.id === error.id) ? error.id : sections[0].id;
+    return failed(file, t, error, 'paste', id);
   }
   return null;
 }
 
-export async function applySectionToFile(file, { id, body, url, confirmSymlink, prefix = '', roots, approvedPath }) {
+// `alongside`: every section ({ id, body, url }) going into this file in the same run, this one
+// among them. None is written when any is in doubt, checked again after the symlink prompt.
+export async function applySectionToFile(file, { id, body, url, confirmSymlink, prefix = '', roots, approvedPath, alongside }) {
+  // A fault in devkit's own block is reported as that, whether or not the file is written.
+  try { block(id, body, url, '\n'); } catch (error) { return failed(file, {}, error, 'paste', id); }
+  const sections = [...(alongside ?? []).filter(s => s.id !== id), { id, body, url }];
   const t = resolveTarget(file, roots);
   if (t.stop) return t.stop;
   if (approvedPath !== undefined && t.path !== approvedPath) return retargeted(file, t.path, undefined);
@@ -626,6 +675,7 @@ export async function applySectionToFile(file, { id, body, url, confirmSymlink, 
   let existing;
   try {
     if (t.missing) {
+      checkSections(prefix, sections);
       const text = upsertSection(prefix, id, body, url);
       // Created at the path the user approved, not by following the link again.
       if (t.link) {
@@ -641,11 +691,11 @@ export async function applySectionToFile(file, { id, body, url, confirmSymlink, 
       return { status: 'created', path: t.path };
     }
     before = readText(t.path);
-    // The change first, so a fault in devkit's own block is reported as that.
+    checkSections(before, sections);
     after = upsertSection(before, id, body, url);
     existing = findSection(before, id) !== null;
   } catch (error) {
-    return failed(file, t, error, paste(id));
+    return failed(file, t, error, 'paste', id);
   }
   if (after === before) return { status: 'unchanged', path: t.path };
   if (t.link) {
@@ -659,17 +709,20 @@ export async function applySectionToFile(file, { id, body, url, confirmSymlink, 
       if (elsewhere) return elsewhere;
       const now = readText(t.path);
       if (now !== before) {
-        after = recompute(t.path, now, current => upsertSection(current, id, body, url));
+        after = recompute(t.path, now, current => {
+          checkSections(current, sections);
+          return upsertSection(current, id, body, url);
+        });
         if (after === now) return { status: 'unchanged', path: t.path };
       }
     } catch (error) {
-      return failed(file, t, error, paste(id));
+      return failed(file, t, error, 'paste', id);
     }
   }
   try {
     replaceFile(t.path, after);
   } catch (error) {
-    return failed(file, t, error, paste(id));
+    return failed(file, t, error, 'paste', id);
   }
   return { status: 'updated', path: t.path };
 }
@@ -681,12 +734,15 @@ function recompute(file, text, change) {
     return change(text);
   } catch (error) {
     const message = `changed while waiting for the answer, and now ${error.message}`;
-    throw error instanceof ManualEditError ? new ManualEditError(message, { doubt: error.doubt }) : new Error(message);
+    throw error instanceof ManualEditError ? new ManualEditError(message, { doubt: error.doubt, id: error.id }) : new Error(message);
   }
 }
 
 // statuses: removed | absent | skipped-symlink | legacy-link | failed
-export async function removeSectionFromFile(file, { id, confirmSymlink, roots, approvedPath }) {
+// `alongside`: the ids of every section coming out of this file in the same run. None is removed
+// when any is in doubt, checked again after the symlink prompt.
+export async function removeSectionFromFile(file, { id, confirmSymlink, roots, approvedPath, alongside }) {
+  const ids = [...new Set([...(alongside ?? []), id])];
   const t = resolveTarget(file, roots);
   if (t.stop) return t.stop;
   if (approvedPath !== undefined && t.path !== approvedPath) return retargeted(file, t.path, undefined);
@@ -697,9 +753,10 @@ export async function removeSectionFromFile(file, { id, confirmSymlink, roots, a
     before = readText(t.path);
     const result = removeSection(before, id);
     if (!result.removed) return { status: 'absent', path: t.path };
+    checkRemovals(before, ids);
     text = result.text;
   } catch (error) {
-    return failed(file, t, error, deleteByHand(id));
+    return failed(file, t, error, 'delete', id);
   }
   if (t.link) {
     if (!(await confirmSymlink(t.link, t.path))) {
@@ -710,18 +767,21 @@ export async function removeSectionFromFile(file, { id, confirmSymlink, roots, a
       if (elsewhere) return elsewhere;
       const now = readText(t.path);
       if (now !== before) {
-        const result = recompute(t.path, now, current => removeSection(current, id));
+        const result = recompute(t.path, now, current => {
+          checkRemovals(current, ids);
+          return removeSection(current, id);
+        });
         if (!result.removed) return { status: 'absent', path: t.path };
         text = result.text;
       }
     } catch (error) {
-      return failed(file, t, error, deleteByHand(id));
+      return failed(file, t, error, 'delete', id);
     }
   }
   try {
     replaceFile(t.path, text);
   } catch (error) {
-    return failed(file, t, error, deleteByHand(id));
+    return failed(file, t, error, 'delete', id);
   }
   return { status: 'removed', path: t.path, empty: text === '' };
 }
@@ -740,6 +800,6 @@ export function inspectSection(file, id, roots) {
       ? { status: 'present', path: t.path, link: t.link, offset: span.begin.start }
       : { status: 'absent', path: t.path };
   } catch (error) {
-    return failed(file, t, error, deleteByHand(id));
+    return failed(file, t, error, 'delete', id);
   }
 }

@@ -1363,3 +1363,95 @@ test('previewSections reads through a symlink, and names the first section in do
   assert.equal(fs.readFileSync(real, 'utf8'), doubtful);
   assert.equal(previewSections(link, sections.slice(0, 2)), null, 'a broken source alone blocked the file');
 });
+
+// ── PR #59 review round 2 ────────────────────────────────────────────────────
+
+test('U+2028 and U+2029 are not line endings: a fence whose info string holds one still opens', () => {
+  for (const sep of [' ', ' ']) {
+    for (const fence of ['```', '~~~']) {
+      const label = `${fence} ${sep.codePointAt(0).toString(16)}`;
+      keepsExample(`${fence}md${sep}\n${EXAMPLE}${fence}\n`, label);
+      assert.throws(() => upsertSection(`${fence}md${sep}\ncode\n`, 'workflow', BODY, URL), ManualEditError, label);
+      keepsExample(`<!--\n${fence}${sep}\n-->\n${EXAMPLE}`, `comment ${label}`);
+    }
+  }
+});
+
+test('a lowercase declaration may be paragraph text, so a comment after it may open', () => {
+  for (const decl of ['<!doctype html', '<!doctype html>x', '<!x']) {
+    keepsExample(`${decl}\n<!--\nplain >\n${EXAMPLE}`, decl);
+  }
+  // Uppercase opens a declaration for every reader, which ends at its first `>`.
+  const doc = `<!DOCTYPE html\n<!--\nplain >\n${EXAMPLE}`;
+  assert.equal(removeSection(doc, 'workflow').removed, true);
+});
+
+test('a textarea may be raw HTML or a block that ends at a blank line, and is read both ways', () => {
+  keepsExample(`<textarea>\n\n<!--\n</textarea>\n\n${EXAMPLE}`, 'blank inside');
+  keepsExample(`<textarea>\nx</textarea>\n${EXAMPLE}`, 'no blank after');
+  // Closed, then a blank line: every reader is out of it.
+  const doc = `<textarea>\nx</textarea>\n\n${EXAMPLE}`;
+  assert.equal(removeSection(doc, 'workflow').removed, true);
+});
+
+test('a refusal names the section whose markers need repair, not the one being written', async () => {
+  const d = tmp();
+  const file = path.join(d, 'AGENTS.md');
+  const text = '# Mine\n\n<!-- devkit:begin personal -->\n';
+  fs.writeFileSync(file, text);
+  const sections = [{ id: 'workflow', body: BODY, url: URL }, { id: 'personal', body: 'mine\n', url: URL }];
+  const preview = previewSections(file, sections);
+  assert.equal(preview.id, 'personal');
+  assert.match(preview.message, /devkit:begin personal/);
+  assert.doesNotMatch(preview.message, /devkit:begin workflow/);
+  const r = await applySectionToFile(file, opts());
+  assert.equal(r.status, 'failed');
+  assert.equal(r.id, 'personal');
+  assert.match(r.message, /devkit:begin personal/);
+  assert.doesNotMatch(r.message, /pasting in the devkit block|devkit:begin workflow/);
+  assert.equal(fs.readFileSync(file, 'utf8'), text);
+});
+
+test('previewSections reports line numbers of the file on disk, not of a file with earlier sections applied', () => {
+  const d = tmp();
+  const file = path.join(d, 'AGENTS.md');
+  const personal = upsertSection('', 'personal', 'short\n', URL);
+  fs.writeFileSync(file, `${personal}\n    <!-- devkit:begin workflow -->\n`);
+  const lineOf = fs.readFileSync(file, 'utf8').split('\n').findIndex(l => l.includes('    <!-- devkit:begin workflow')) + 1;
+  const long = Array.from({ length: 40 }, (_, i) => `line ${i}`).join('\n');
+  const r = previewSections(file, [{ id: 'personal', body: long, url: URL }, { id: 'workflow', body: BODY, url: URL }]);
+  assert.equal(r.id, 'workflow');
+  assert.match(r.message, new RegExp(`line ${lineOf} mentions`));
+});
+
+test('a section source that names its own markers is reported even when the symlink write is declined', async () => {
+  const d = tmp();
+  const { dir } = linkedDir(d);
+  const r = await applySectionToFile(path.join(dir, 'AGENTS.md'),
+    opts({ body: 'See devkit:end workflow below\n', roots: [d], confirmSymlink: async () => false }));
+  assert.equal(r.status, 'failed');
+  assert.equal(r.manual, undefined);
+  assert.match(r.message, /devkit workflow section's own text/);
+});
+
+test('every section going into a file is checked again on the bytes read after the symlink prompt', async () => {
+  const d = tmp();
+  const real = path.join(d, 'real.md');
+  const link = path.join(d, 'AGENTS.md');
+  fs.writeFileSync(real, '# Mine\n');
+  fs.symlinkSync(real, link);
+  const edited = '# Mine\n\n    <!-- devkit:begin personal -->\n';
+  const alongside = [{ id: 'workflow', body: BODY, url: URL }, { id: 'personal', body: 'mine\n', url: URL }];
+  const r = await applySectionToFile(link, opts({ alongside, confirmSymlink: async () => { fs.writeFileSync(real, edited); return true; } }));
+  assert.equal(r.status, 'failed');
+  assert.equal(r.manual, true);
+  assert.equal(r.id, 'personal');
+  assert.equal(fs.readFileSync(real, 'utf8'), edited, 'workflow was written into a file that personal keeps whole');
+
+  const both = upsertSection(upsertSection('# Mine\n', 'workflow', BODY, URL), 'personal', 'mine\n', URL);
+  fs.writeFileSync(real, both);
+  const broken = `    <!-- devkit:end personal -->\n${both}`;
+  const u = await removeSectionFromFile(link, { id: 'workflow', alongside: ['workflow', 'personal'], confirmSymlink: async () => { fs.writeFileSync(real, broken); return true; } });
+  assert.equal(u.status, 'failed');
+  assert.equal(fs.readFileSync(real, 'utf8'), broken, 'workflow was removed from a file that personal keeps whole');
+});
