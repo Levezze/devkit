@@ -82,7 +82,7 @@ The block below reads that state. Run it from the repository root: first with no
 2. the skipped unit IDs, space-separated, or an empty line;
 3. with no plan files here, the run-local `Built:` record: the units this run built that the hosted plan doesn't record (§3 step 3); otherwise an empty line. Make the `<args>` file once per run and rewrite only lines 1 and 2 between runs of the block, so line 3 carries the record for the whole run.
 
-It works against the branch's own remote (else the only remote, else `origin`) and its default branch: the one the remote advertises now, else the cached `refs/remotes/<remote>/HEAD` when the remote doesn't answer, the same resolution `/git-commit` uses. When `gh` names the base repository and one of your remotes points at it, it fetches that remote's copy of the base's default branch instead, since that is where the PR merges. Remote calls run without prompts or askpass and end after about 10 seconds, the ssh or credential process they started included (SSH `BatchMode` and `ConnectTimeout` put ahead of your own `core.sshCommand` or `GIT_SSH_COMMAND` options, an HTTP low-speed limit, a watchdog that ends the call's process group), the same way `/git-commit` asks; when the remote doesn't answer, it isn't asked a second time, though a different remote holding the base branch still is. It prints that `remote`; the `push remote` the branch pushes to (`branch.<branch>.pushRemote`, else `remote.pushDefault`, else that same remote); the `base` repository PRs merge into (`gh`'s resolved default, the one `gh repo set-default` names, so the parent in a fork layout) and its default branch (`base branch`); the `head` repository this branch lives in (`owner/name`, read from the URL git pushes to, `pushurl` and URL rewrites applied; `unknown` for a filesystem remote); the commits not yet on the base branch (`unshipped`, counted against the remote whose URL names the base repository, else against that remote's own default branch); and the `open PR`, with its `PR URL` when there is one. When it can't make its scratch file, it stops. With a design doc, it then also prints the table's `units`, the `built` ones, the `skipped` ones, those left `to build` in table order, the `next` step, and whether the `slice` is `complete` (every unit built) or `partial`. The `open PR` is looked up in the `base` repository, and is the one whose head is this branch in the `head` repository (owner and name, so a same-named branch in a sibling repository or another fork never matches), into the `base branch`: `#<n>`, `none`, or `unknown` when `gh` can't say, HEAD is detached or the remote's URL names no repository. The next unit to build is the first, in table order, whose `Depends on` units are all built; when units are left and none is ready, `next` says which unit waits on which:
+It works against the branch's own remote (else the only remote, else `origin`) and its default branch: the one the remote advertises now, else the cached `refs/remotes/<remote>/HEAD` when the remote doesn't answer, the same resolution `/git-commit` uses. When `gh` names the base repository and one of your remotes points at it (the same host, owner and name), it fetches that remote's copy of the base's default branch instead, since that is where the PR merges. Remote calls run without prompts or askpass and end after about 10 seconds, the ssh or credential process they started included (SSH `BatchMode` and `ConnectTimeout` put ahead of your own `core.sshCommand` or `GIT_SSH_COMMAND` options, an HTTP low-speed limit, a watchdog that ends the call's process group), the same way `/git-commit` asks; when the remote doesn't answer, it isn't asked a second time, though a different remote holding the base branch still is. Its two `gh` calls are bounded the same way: one that doesn't answer leaves the base or the open PR `unknown`, and the rest of the state still prints. It prints that `remote`; the `push remote` the branch pushes to (`branch.<branch>.pushRemote`, else `remote.pushDefault`, else that same remote; `.` when the setting that applies is `.`, git's name for this repository, which is never replaced by a hosted remote); the `base` repository PRs merge into (`gh`'s resolved default, the one `gh repo set-default` names, so the parent in a fork layout) and its default branch (`base branch`); the `head` repository this branch lives in (`owner/name`, read from the URL git pushes to, `pushurl` and URL rewrites applied; `unknown` for a filesystem remote, a push remote of `.`, or a repository on another host than the base); the commits not yet on the base branch (`unshipped`, counted against the remote whose URL names the base repository, else against that remote's own default branch); and the `open PR`, with its `PR URL` when there is one. Hosts are compared lowercased, without a user or a port, with `ssh.github.com` read as `github.com`. An SSH host that differs from the base's is resolved through your ssh configuration (`ssh -G`, bounded like the remote calls), so an alias for the base's host matches it; one ssh can't resolve to a single host matches nothing. When it can't make its scratch file, it stops. With a design doc, it then also prints the table's `units`, the `built` ones, the `skipped` ones, those left `to build` in table order, the `next` step, and whether the `slice` is `complete` (every unit built) or `partial`. The `open PR` is looked up in the `base` repository, and is the one whose head is this branch in the `head` repository (owner and name, so a same-named branch in a sibling repository or another fork never matches), into the `base branch`: `#<n>`, `none`, or `unknown` when `gh` can't say, HEAD is detached, or the `head` is `unknown`. The next unit to build is the first, in table order, whose `Depends on` units are all built; when units are left and none is ready, `next` says which unit waits on which:
 
 ```bash
 ARGS="<args>"
@@ -96,17 +96,20 @@ if [ -z "$REMOTE" ]; then
   elif git remote get-url origin >/dev/null 2>&1; then REMOTE=origin
   fi
 fi
-bounded() {
-  BO=$1; shift
+sshx() {
   BS=${GIT_SSH_COMMAND:-$(git config --get core.sshCommand 2>/dev/null)}
   BX=""
-  if [ -n "$BS" ] || [ -z "${GIT_SSH:-}" ]; then
-    BS=${BS:-ssh}; BW=${BS%%[[:space:]]*}
-    case ${BW##*/} in
-      ssh) BX="$BW -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=5 -o ServerAliveCountMax=2${BS#"$BW"}" ;;
-      *) : > "$BO"; return 1 ;;
-    esac
-  fi
+  [ -n "$BS" ] || [ -z "${GIT_SSH:-}" ] || return 0
+  BS=${BS:-ssh}; BW=${BS%%[[:space:]]*}
+  case ${BW##*/} in
+    ssh) BX="$BW -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=5 -o ServerAliveCountMax=2${BS#"$BW"}" ;;
+    *) return 1 ;;
+  esac
+}
+bounded() {
+  BO=$1; shift
+  BX=""
+  [ "$1" != git ] || sshx || { : > "$BO"; return 1; }
   BG=""
   if command -v setsid > /dev/null 2>&1; then BG=setsid
   elif command -v perl > /dev/null 2>&1; then BG=perl
@@ -149,7 +152,7 @@ fi
 PUSH=""
 [ -z "$BRANCH" ] || PUSH=$(git config --get "branch.$BRANCH.pushRemote" 2>/dev/null) || PUSH=""
 [ -n "$PUSH" ] || PUSH=$(git config --get remote.pushDefault 2>/dev/null) || PUSH=""
-[ -n "$PUSH" ] && [ "$PUSH" != . ] || PUSH=$REMOTE
+[ -n "$PUSH" ] || PUSH=$REMOTE
 repo_of() {
   RP=""
   case $1 in
@@ -160,18 +163,41 @@ repo_of() {
   esac
   printf '%s\n' "$RP" | awk '{ sub(/\/+$/, ""); sub(/\.git$/, ""); n = split($0, p, "/"); if (n >= 2 && p[n - 1] != "" && p[n] != "") print p[n - 1] "/" p[n] }'
 }
-URL=$(git remote get-url --push "$PUSH" 2>/dev/null) || URL=""
+canon() { printf '%s\n' "$1" | awk '{ h = tolower($0); if (h == "ssh.github.com") h = "github.com"; print h }'; }
+on_host() {
+  OH=""; OS=""
+  case $1 in
+    [Ff][Ii][Ll][Ee]://*) return 1 ;;
+    [Ss][Ss][Hh]://*|[Gg][Ii][Tt]+[Ss][Ss][Hh]://*|[Ss][Ss][Hh]+[Gg][Ii][Tt]://*) OS=1; OH=${1#*://}; OH=${OH%%/*} ;;
+    *://*) OH=${1#*://}; OH=${OH%%/*} ;;
+    /*|.*|~*) return 1 ;;
+    *:*) case ${1%%:*} in */*) return 1 ;; esac; OS=1; OH=${1%%:*} ;;
+    *) return 1 ;;
+  esac
+  OH=${OH##*@}; OH=${OH%%:*}
+  [ -n "$OH" ] || return 1
+  [ "$(canon "$OH")" != "$2" ] || return 0
+  [ -n "$OS" ] && [ -n "$F" ] && sshx && [ -n "$BX" ] || return 1
+  bounded "$F" sh -c "$BX -G \"\$1\"" sh "$OH" < /dev/null || return 1
+  OH=$(awk '$1 == "hostname" { n++; h = $2 } END { if (n == 1) print h }' "$F")
+  [ -n "$OH" ] && [ "$(canon "$OH")" = "$2" ]
+}
+URL=""; [ "$PUSH" = . ] || URL=$(git remote get-url --push "$PUSH" 2>/dev/null) || URL=""
 HEADREPO=$(repo_of "$URL")
-OWNER=${HEADREPO%/*}; NAME=${HEADREPO#*/}
-BASEREPO=""; BASEDEF=""; CMP=$REMOTE
-if [ -n "$F" ] && [ -n "$BRANCH" ] && [ -n "$HEADREPO" ]; then
-  BASEREPO=$(gh repo view --json url,defaultBranchRef -q '[.url, .defaultBranchRef.name] | @tsv' 2>/dev/null) || BASEREPO=""
+BASEREPO=""; BASEDEF=""; BASEHOST=""; CMP=$REMOTE
+if [ -n "$F" ] && [ -n "$BRANCH" ] && [ -n "$HEADREPO" ] && bounded "$F" gh repo view --json url,defaultBranchRef -q '[.url, .defaultBranchRef.name] | @tsv'; then
+  BASEREPO=$(cat "$F")
   BASEDEF=$(printf '%s\n' "$BASEREPO" | awk -F '\t' 'NR == 1 { print $2 }')
   BASEREPO=$(printf '%s\n' "$BASEREPO" | awk -F '\t' 'NR == 1 { sub(/^[^:\/]*:\/\//, "", $1); sub(/\/+$/, "", $1); print $1 }')
+  BASEHOST=$(canon "${BASEREPO%%/*}")
+  on_host "$URL" "$BASEHOST" || HEADREPO=""
 fi
+OWNER=${HEADREPO%/*}; NAME=${HEADREPO#*/}
 if [ -n "$BASEDEF" ]; then
   BR=$({ printf '%s\n' "$REMOTE"; git remote; } | while IFS= read -r r; do
-    if [ -n "$r" ] && repo_of "$(git remote get-url "$r" 2>/dev/null)" | B="${BASEREPO#*/}" awk '{ m = tolower($0) == tolower(ENVIRON["B"]) } END { exit !m }'; then printf '%s\n' "$r"; break; fi
+    [ -n "$r" ] || continue
+    U=$(git remote get-url "$r" 2>/dev/null) || continue
+    if repo_of "$U" | B="${BASEREPO#*/}" awk '{ m = tolower($0) == tolower(ENVIRON["B"]) } END { exit !m }' && on_host "$U" "$BASEHOST"; then printf '%s\n' "$r"; break; fi
   done)
   [ -z "$BR" ] || { CMP=$BR; DEFAULT=$BASEDEF; }
 fi
@@ -189,7 +215,8 @@ else
   if ! UNSHIPPED=$(git rev-list --count "$BASE..HEAD" 2>/dev/null); then printf 'STOP: cannot compare HEAD with %s/%s\n' "$CMP" "$DEFAULT"
   else
     PR=unknown; PRURL=""
-    if [ -n "$BASEREPO" ] && PRS=$(gh pr list --repo "$BASEREPO" --head "$BRANCH" --base "$PRBASE" --state open --json number,headRepositoryOwner,headRefName,baseRefName,headRepository,url -q '.[] | [.number, .headRepositoryOwner.login, .headRefName, .baseRefName, .headRepository.name, .url] | @tsv' 2>/dev/null); then
+    if [ -n "$BASEREPO" ] && [ -n "$HEADREPO" ] && bounded "$F" gh pr list --repo "$BASEREPO" --head "$BRANCH" --base "$PRBASE" --state open --json number,headRepositoryOwner,headRefName,baseRefName,headRepository,url -q '.[] | [.number, .headRepositoryOwner.login, .headRefName, .baseRefName, .headRepository.name, .url] | @tsv'; then
+      PRS=$(cat "$F")
       MATCH=$(printf '%s\n' "$PRS" | O="$OWNER" N="$NAME" B="$BRANCH" D="$PRBASE" awk -F '\t' 'tolower($2) == tolower(ENVIRON["O"]) && tolower($5) == tolower(ENVIRON["N"]) && $3 == ENVIRON["B"] && $4 == ENVIRON["D"] { print "#" $1 "\t" $6 }')
       PR=$(printf '%s\n' "$MATCH" | awk -F '\t' 'NF { printf "%s%s", (n++ ? " " : ""), $1 }')
       PRURL=$(printf '%s\n' "$MATCH" | awk -F '\t' 'NF { print $2; exit }')
@@ -306,11 +333,14 @@ One closing commit, then the PR:
    ARGS="<args>"
    REMOTE=$(sed -n 1p "$ARGS"); PUSH=$(sed -n 2p "$ARGS"); BASEBRANCH=$(sed -n 3p "$ARGS")
    if [ "$BASEBRANCH" = production ]; then echo "STOP: the PR would merge into production; ask the user to confirm this PR first"
+   elif [ "$PUSH" = . ]; then echo "STOP: the branch pushes to this repository (push remote .); ask the user which hosted remote to push to"
    elif [ -z "$PUSH" ]; then echo "STOP: no remote to push to"
    elif [ "$PUSH" = "$REMOTE" ]; then git push -u "$PUSH" HEAD
    else git push "$PUSH" HEAD
    fi
    ```
+
+   `STOP: the branch pushes to this repository` means `branch.<branch>.pushRemote` or `remote.pushDefault` is `.`: someone set the branch to push nowhere hosted, so it is never pushed to the fetch remote in its place. In every mode, push, open or update nothing: ask the user which hosted remote to push to (an AFK run stops here, as it does for `production`). Then push there yourself, and in step 3 take the head from that remote's push URL instead of the block's `head: unknown`.
 
 3. **Open it yourself.** If an open PR already exists for this head and base (the block's `open PR: #<n>` and `PR URL:`; on `unknown`, ask `gh pr list --repo <base> --head <branch> --base <base branch> --state open --json number,url,headRepositoryOwner,headRepository` yourself, with the block's `base:`, and keep only a PR whose head owner and repository name are the block's `head:`; when either is `unknown`, ask the user which repositories), update its body with `gh pr edit <PR URL> --body-file <file>`, by URL so it can't land on a same-numbered PR in another repository, and hand off that URL. Otherwise open it through `/pr` against the block's `base branch` in its `base` repository, never through `/afk-merge`'s bare `/pr`, with the body [`pr-body.md`](pr-body.md) describes. A partial slice with a published issue references it as `Part of`, which `/pr` keeps; one with none says `No slice issue` ([`pr-body.md`](pr-body.md) *Slice issue*).
 
@@ -318,6 +348,6 @@ One closing commit, then the PR:
 
 **Interactive.** Stop at the open PR. Show its URL, the body's `## Assumptions & Deviations` and `## Not built` sections, and the plan's open questions, blockers first. Suggest `/pr-review`.
 
-**AFK.** Read `gh pr view <PR URL> --json isCrossRepository -q .isCrossRepository`, with the URL §5 step 3 handed off, so it reads this PR and not a same-named branch's PR in `gh`'s default repository. Run `/afk-merge --no-question-block` when the plan line can't reach the review: no plan folder, a plan outside the PR's repository, or a fork PR (`true`, or no answer). Otherwise run `/afk-merge`. It records the questions file from the PR body in its run-state and prints it in its final report.
+**AFK.** Read `gh pr view <PR URL> --json isCrossRepository -q .isCrossRepository`, with the URL §5 step 3 handed off, so it reads this PR and not a same-named branch's PR in `gh`'s default repository. Run `/afk-merge <PR URL> --no-question-block` when the plan line can't reach the review: no plan folder, a plan outside the PR's repository, or a fork PR (`true`, or no answer). Otherwise run `/afk-merge <PR URL>`. Always pass the URL: `/afk-merge` then works on exactly this PR, and never looks it up again by branch name, which a same-named branch in another fork also matches. It records the questions file from the PR body in its run-state and prints it in its final report.
 
 **Close.** Report the PR URL, the units built and not built, every question with its id and status, the docs line, any link kept local, and README §0.1's next action (or, for a plan without a planner README, the plan edits it still needs).

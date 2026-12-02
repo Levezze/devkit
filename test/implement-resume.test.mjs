@@ -27,7 +27,10 @@ after(() => { for (const d of dirs) fs.rmSync(d, { recursive: true, force: true 
 // serves <dir>/acme/web.git, with no URL rewrite that would hide the URL the block reads.
 const sshBin = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'implement-ssh-')));
 dirs.push(sshBin);
-fs.writeFileSync(path.join(sshBin, 'ssh'), '#!/bin/sh\nfor a; do last=$a; done\nexec sh -c "$last"\n', { mode: 0o755 });
+// `ssh -G <host>` prints the host's configuration the way ssh does: `hostname <host>`, or the
+// hostname an alias in $SSH_ALIASES (lines of `<alias> <hostname>`, `-` for one ssh can't read)
+// maps it to.
+fs.writeFileSync(path.join(sshBin, 'ssh'), '#!/bin/sh\nfor a; do [ "$a" != -G ] || g=1; last=$a; done\nif [ -n "$g" ]; then h=$(awk -v a="$last" \'$1 == a { print $2 }\' "${SSH_ALIASES:-/dev/null}"); [ "$h" != - ] || exit 255; printf \'hostname %s\\n\' "${h:-$last}"; exit 0; fi\nexec sh -c "$last"\n', { mode: 0o755 });
 const baseEnv = { ...process.env, PATH: `${sshBin}:${process.env.PATH}`, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid' };
 for (const k of ['GIT_SSH', 'GIT_SSH_COMMAND', 'GIT_ASKPASS', 'SSH_ASKPASS', 'SSH_ASKPASS_REQUIRE']) delete baseEnv[k];
 const git = gitIn(baseEnv);
@@ -37,7 +40,8 @@ const DESIGN = 'docs/plans/acme/slices/S1-login/design.md';
 const design = (built) => `# S1 login — Design\n\nTier: standard\n\n## §3.1.8 Tests\n\nBuilt: U9.9 is quoted here, not a record.\n\n## §3.1.9 Units\n\n| Unit | Goal | Stories | Depends on | Tier | HITL/AFK |\n|---|---|---|---|---|---|\n| U1.1 | form | US-1 | — | standard | AFK |\n| U1.2 | session | US-1 | U1.1 | standard | AFK |\n| U1.3 | partner SSO | US-2 | U1.2 | standard | AFK |\n${built === undefined ? '' : `\nBuilt: ${built}\n`}\n## §3.1.10 PRD and slice delta\n\nnone\n`;
 
 // A repository with an origin (owner `acme`, repository `web`) whose default branch is main, and a
-// stub gh. `gh repo view` answers the base repository gh resolves and its default branch (gh.base
+// stub gh. A file gh.stall.<subcommand> (view, list) makes that call hang past the timeout, then
+// write gh.late. `gh repo view` answers the base repository gh resolves and its default branch (gh.base
 // and gh.basedef, else acme/web and main);
 // `gh pr list` answers from a file of tab-separated number, head owner, head branch, base, head
 // repository name and URL. The origin's URL is a hosted one (hostedUrl), since a filesystem
@@ -58,7 +62,7 @@ function fixture() {
   git(r, 'remote', 'set-head', 'origin', 'main');
   const bin = path.join(d, 'bin');
   fs.mkdirSync(bin);
-  fs.writeFileSync(path.join(bin, 'gh'), `#!/bin/sh\n[ ! -f "${d}/gh.fail" ] || exit 1\nif [ "$1 $2" = "repo view" ]; then U=$(cat "${d}/gh.base" 2>/dev/null || echo https://example.invalid/acme/web); B=$(cat "${d}/gh.basedef" 2>/dev/null || echo main); printf '%s\\t%s\\n' "$U" "$B"; exit 0; fi\n[ "$1 $2" = "pr list" ] || exit 1\nprintf '%s\\n' "$*" > "${d}/gh.args"\n[ ! -f "${d}/gh.prs" ] || cat "${d}/gh.prs"\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'gh'), `#!/bin/sh\n[ ! -f "${d}/gh.fail" ] || exit 1\n[ ! -f "${d}/gh.stall.$2" ] || { sleep 12; touch "${d}/gh.late"; }\nif [ "$1 $2" = "repo view" ]; then U=$(cat "${d}/gh.base" 2>/dev/null || echo https://example.invalid/acme/web); B=$(cat "${d}/gh.basedef" 2>/dev/null || echo main); printf '%s\\t%s\\n' "$U" "$B"; exit 0; fi\n[ "$1 $2" = "pr list" ] || exit 1\nprintf '%s\\n' "$*" > "${d}/gh.args"\n[ ! -f "${d}/gh.prs" ] || cat "${d}/gh.prs"\n`, { mode: 0o755 });
   return { d, r, env: { ...baseEnv, PATH: `${bin}:${baseEnv.PATH}` } };
 }
 
@@ -510,16 +514,18 @@ for (const sh of shells) {
   });
 
   // The head is the push remote's owner and name, read from its URL in any hosted form; the API host
-  // comes from gh's base, never from the transport (an SSH endpoint like ssh.github.com is not one).
-  for (const url of ['git@example.invalid:acme/web.git', 'ssh://git@ssh.github.com:443/acme/web.git', 'git://example.invalid/acme/web.git', 'HTTPS://EXAMPLE.INVALID/acme/web', 'https://example.invalid/acme/web/']) {
+  // comes from gh's base, never from the transport. ssh.github.com is GitHub's SSH endpoint on port
+  // 443, so it is the github.com host; a user and a port are not part of the host.
+  for (const [url, base] of [['git@example.invalid:acme/web.git'], ['ssh://git@ssh.github.com:443/acme/web.git', 'github.com'], ['git://example.invalid/acme/web.git'], ['HTTPS://EXAMPLE.INVALID/acme/web'], ['https://example.invalid/acme/web/'], ['https://u@example.invalid:8443/acme/web']]) {
     test(`${sh}: the head is read from ${url}`, () => {
       const fx = fixture();
       git(fx.r, 'checkout', '-qb', 'feat/S1-login');
       git(fx.r, 'remote', 'set-url', 'origin', url);
+      if (base) fs.writeFileSync(path.join(fx.d, 'gh.base'), `https://${base}/acme/web\n`);
       fs.writeFileSync(path.join(fx.d, 'gh.prs'), row(7, 'acme', 'feat/S1-login'));
       const s = state(sh, fx);
       assert.equal(s.line('head'), 'acme/web', s.out);
-      assert.equal(s.line('base'), 'example.invalid/acme/web', s.out);
+      assert.equal(s.line('base'), `${base || 'example.invalid'}/acme/web`, s.out);
       assert.equal(s.line('open PR'), '#7', s.out);
     });
   }
@@ -805,6 +811,129 @@ for (const sh of shells) {
     assert.doesNotMatch(push, /push -u origin/, push);
     assert.match(push, /values of the block's `remote:`, `push remote:` and `base branch:` lines/, push);
     assert.match(push, /line 1 empty when `remote:` is empty/, push);
+  });
+
+  // The same owner/name on two hosts: a public host and an enterprise one. Only the remote on the
+  // base's host holds the base branch, so unshipped counts against it, even when the other is the
+  // branch's own remote and is asked first.
+  test(`${sh}: the base remote is matched by host as well as owner and name`, () => {
+    const fx = fixture();
+    const ghe = path.join(fx.d, 'ghe', 'acme', 'web.git');
+    git(fx.d, 'clone', '-q', '--bare', path.join(fx.d, 'acme', 'web.git'), ghe);
+    git(fx.r, 'remote', 'rename', 'origin', 'upstream');
+    git(fx.r, 'remote', 'add', 'origin', `git@ghe.invalid:${fx.d}/ghe/acme/web.git`);
+    git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+    build(fx.r, 'U1.1', 'U1.1');
+    // The enterprise copy already has the unit on its main; the base (example.invalid) doesn't.
+    git(fx.r, 'push', '-q', 'origin', 'HEAD:main');
+    git(fx.r, 'fetch', '-q', 'origin');
+    git(fx.r, 'config', 'branch.feat/S1-login.remote', 'origin');
+    const s = state(sh, fx);
+    assert.doesNotMatch(s.out, /STOP/, s.out);
+    assert.equal(s.line('base'), 'example.invalid/acme/web', s.out);
+    assert.equal(s.line('unshipped'), '1', s.out);
+  });
+
+  // The push remote is on another host than the base: its PRs can't be the base's, so the head and
+  // the open PR are unknown, and gh is never asked about a guessed repository.
+  test(`${sh}: a head on another host than the base is unknown`, () => {
+    const fx = fixture();
+    git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+    git(fx.r, 'config', 'remote.origin.pushurl', 'https://ghe.invalid/acme/web.git');
+    fs.writeFileSync(path.join(fx.d, 'gh.prs'), row(7, 'acme', 'feat/S1-login'));
+    const s = state(sh, fx);
+    assert.equal(s.line('head'), 'unknown', s.out);
+    assert.equal(s.line('open PR'), 'unknown', s.out);
+    assert.ok(!fs.existsSync(path.join(fx.d, 'gh.args')), 'it asked gh about a PR on another host');
+  });
+
+  // An SSH alias (a Host entry in the ssh config) is resolved with ssh -G: one that names the base's
+  // host matches it, one ssh can't read leaves the head unknown.
+  test(`${sh}: an SSH alias is resolved to its host, and one that can't be is unknown`, () => {
+    for (const [alias, to, head, pr] of [['work', 'example.invalid', 'acme/web', '#7'], ['broken', '-', 'unknown', 'unknown'], ['elsewhere', 'ghe.invalid', 'unknown', 'unknown']]) {
+      const fx = fixture();
+      const aliases = path.join(fx.d, 'ssh.aliases');
+      fs.writeFileSync(aliases, `${alias} ${to}\n`);
+      git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+      git(fx.r, 'remote', 'set-url', 'origin', `git@${alias}:${fx.d}/acme/web.git`);
+      fs.writeFileSync(path.join(fx.d, 'gh.prs'), row(7, 'acme', 'feat/S1-login'));
+      const s = state(sh, { ...fx, env: { ...fx.env, SSH_ALIASES: aliases } });
+      assert.equal(s.line('head'), head, `${alias}: ${s.out}`);
+      assert.equal(s.line('open PR'), pr, `${alias}: ${s.out}`);
+      if (pr === 'unknown') assert.ok(!fs.existsSync(path.join(fx.d, 'gh.args')), `${alias}: it asked gh`);
+    }
+  });
+
+  // An alias for the base's host also makes that remote the base's: it is fetched for unshipped.
+  test(`${sh}: a base remote reached through an SSH alias is still the base's`, () => {
+    const fx = fixture();
+    const aliases = path.join(fx.d, 'ssh.aliases');
+    fs.writeFileSync(aliases, 'work example.invalid\n');
+    git(fx.d, 'clone', '-q', '--bare', path.join(fx.d, 'acme', 'web.git'), path.join(fx.d, 'alice', 'web.git'));
+    git(fx.r, 'remote', 'rename', 'origin', 'upstream');
+    git(fx.r, 'remote', 'set-url', 'upstream', `git@work:${fx.d}/acme/web.git`);
+    git(fx.r, 'remote', 'add', 'origin', hostedUrl(fx.d, 'alice'));
+    git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+    build(fx.r, 'U1.1', 'U1.1');
+    // The parent merged the unit; the fork's main and the stale upstream/main haven't.
+    git(fx.r, 'push', '-q', path.join(fx.d, 'acme', 'web.git'), 'HEAD:main');
+    git(fx.r, 'config', 'branch.feat/S1-login.remote', 'origin');
+    const s = state(sh, { ...fx, env: { ...fx.env, SSH_ALIASES: aliases } });
+    assert.doesNotMatch(s.out, /STOP|warning/, s.out);
+    assert.equal(s.line('unshipped'), '0', s.out);
+  });
+
+  // `.` as the push destination means "this repository": git would push nowhere hosted. It is kept,
+  // never replaced by the fetch remote, and §5 stops before pushing to ask for a hosted one.
+  test(`${sh}: a push destination of . is kept, and §5 stops instead of pushing to origin`, () => {
+    for (const cfg of [{ 'branch.feat/S1-login.pushRemote': '.' }, { 'remote.pushDefault': '.' }, { 'branch.feat/S1-login.pushRemote': '.', 'remote.pushDefault': 'origin' }]) {
+      const fx = fixture();
+      const bare = path.join(fx.d, 'acme', 'web.git');
+      git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+      for (const [k, v] of Object.entries(cfg)) git(fx.r, 'config', k, v);
+      build(fx.r, 'U1.1', 'U1.1');
+      fs.writeFileSync(path.join(fx.d, 'gh.prs'), row(7, 'acme', 'feat/S1-login'));
+      const s = state(sh, fx);
+      const label = JSON.stringify(cfg);
+      assert.equal(s.line('remote'), 'origin', `${label}: ${s.out}`);
+      assert.equal(s.line('push remote'), '.', `${label}: ${s.out}`);
+      assert.equal(s.line('head'), 'unknown', `${label}: ${s.out}`);
+      assert.equal(s.line('open PR'), 'unknown', `${label}: ${s.out}`);
+      const out = push(sh, fx, s);
+      assert.match(out, /^STOP: .*this repository/m, `${label}: ${out}`);
+      assert.equal(tip(bare, 'refs/heads/feat/S1-login'), '', `${label}: it pushed to origin`);
+    }
+  });
+
+  // A stalled GitHub API is given up on like a stalled remote: the open PR is unknown and the rest
+  // of the state still prints, whichever gh call hangs.
+  for (const call of ['view', 'list']) {
+    test(`${sh}: a gh ${call === 'view' ? 'repo view' : 'pr list'} that never answers leaves the open PR unknown`, { timeout: 30000 }, () => {
+      const fx = fixture();
+      git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+      fs.writeFileSync(path.join(fx.d, 'gh.prs'), row(7, 'acme', 'feat/S1-login'));
+      fs.writeFileSync(path.join(fx.d, `gh.stall.${call}`), '');
+      const started = Date.now();
+      const s = state(sh, fx);
+      assert.doesNotMatch(s.out, /STOP|Terminated/, s.out);
+      assert.equal(s.line('open PR'), 'unknown', s.out);
+      assert.equal(s.line('next'), 'build U1.1', s.out);
+      assert.ok(Date.now() - started < 15000, `it waited ${Date.now() - started}ms`);
+      waitUntil(Date.now(), 3000);
+      assert.ok(!fs.existsSync(path.join(fx.d, 'gh.late')), 'the stalled gh outlived the timeout');
+    });
+  }
+
+  // The ssh gate is for git's transport only: a wrapper ssh command stops the remote calls, never gh.
+  test(`${sh}: a wrapper ssh command doesn't stop the gh lookups`, () => {
+    const fx = fixture();
+    git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+    const wrap = path.join(fx.d, 'wrap');
+    fs.writeFileSync(wrap, `#!/bin/sh\ntouch "${fx.d}/wrap.ran"\nexit 255\n`, { mode: 0o755 });
+    fs.writeFileSync(path.join(fx.d, 'gh.prs'), row(7, 'acme', 'feat/S1-login'));
+    const s = state(sh, { ...fx, env: { ...fx.env, GIT_SSH_COMMAND: wrap } });
+    assert.equal(s.line('open PR'), '#7', s.out);
+    assert.ok(!fs.existsSync(path.join(fx.d, 'wrap.ran')), 'the wrapper ran without batch mode');
   });
 
   test(`${sh}: AFK reads whether the PR is cross-repository from the PR's own URL`, () => {
