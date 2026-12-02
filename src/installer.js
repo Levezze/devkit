@@ -450,8 +450,9 @@ async function installSection(file, url, legacyReported) {
     default:
       console.log(chalk.red(`  ✗ ${file.name}: ${result.message}`));
       if (result.manual) {
-        // Pasting a second block next to an older one would leave duplicate markers.
-        console.log(chalk.gray(`    Replace its devkit:begin ${file.section} … devkit:end ${file.section} lines with this block, or paste it at the end when it has none:`));
+        // Pasting a second block next to an older one would leave duplicate markers, and one
+        // pasted inside a code fence or HTML block would read as part of it.
+        console.log(chalk.gray(`    Replace its devkit:begin ${file.section} … devkit:end ${file.section} lines with this block, or, when it has none, paste it outside any code fence or HTML block:`));
         console.log('');
         console.log(upsertSection('', file.section, body, url).trimEnd());
         console.log('');
