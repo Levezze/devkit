@@ -35,7 +35,7 @@ If either step fails, stop and report without editing or committing anything.
 
 Every spec path is relative to the repository root; resolve it against your own toplevel. Once you
 are on `<branch>` in your own worktree, commit all your work there before your report, finished or
-not: `git add -A && git commit --no-verify -m "<chunk N>: <summary>"`. The commit is how the
+not: `git add -A && git commit --no-verify --no-gpg-sign -m "<chunk N>: <summary>"`. The commit is how the
 manager receives your work; the manager's own commit runs the hooks.
 
 ## `--tdd` mode: the tests are frozen

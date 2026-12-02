@@ -23,6 +23,7 @@ const B = {
   post: stepBlock(skill, '### Integrate', '## Step 5', 1),
   cleanup: stepBlock(skill, '### Integrate', '## Step 5', 2),
   frozen: stepBlock(skill, '## Step 5', '## Anti-patterns'),
+  get rebaseline() { return stepBlock(skill, '### Each coder gets its own worktree', '## Step 4', 1); },
   commit: stepBlock(read('skills/git-commit/SKILL.md'), '## Without git-master', 'Additional details:'),
 };
 
@@ -234,7 +235,7 @@ for (const sh of shells) {
     git(f.r, 'worktree', 'unlock', wt); git(f.r, 'worktree', 'remove', '--force', wt);
     const res = land(f, br);
     const re = /^worktree: (.+)$/m.exec(res.review)[1];
-    assert.ok(!re.startsWith(`${f.r}/`), re);
+    assert.ok(re.startsWith(`${f.run}/`), `re-attached outside the run directory: ${re}`);
     assert.match(res.post, /INTEGRATED/, JSON.stringify(res));
   });
 
@@ -252,5 +253,161 @@ for (const sh of shells) {
     git(f.r, 'branch', `delegate/${other}/c1-r1`);
     assert.match(run(f, B.reserve, { '<slug>': other }), /^STOP: branches under/m);
     assert.ok(!fs.existsSync(`/tmp/delegate-${other}`), 'a refused reservation left its directory');
+  });
+  test(`${sh}: integration stops when HEAD is not the onto the review saw, even as an ancestor`, () => {
+    const f = setup(sh);
+    const p = coder(f, { n: 1, edit: (wt) => fs.writeFileSync(path.join(wt, 'p.txt'), 'p\n') });
+    const q = coder(f, { n: 2, edit: (wt) => fs.writeFileSync(path.join(wt, 'q.txt'), 'q\n') });
+    land(f, p.br);
+    const { tip } = review(f, q.br);
+    git(f.r, 'reset', '-q', '--hard', f.base);
+    assert.match(run(f, B.integrate, { '<branch>': q.br, '<tip>': tip }), /^STOP: .*review block again/m);
+    assert.equal(git(f.r, 'rev-parse', 'HEAD'), f.base);
+    assert.equal(git(f.r, 'status', '--porcelain', '--untracked-files=no'), '');
+    assert.ok(!fs.existsSync(path.join(f.r, 'q.txt')), 'the sibling was applied');
+  });
+
+  test(`${sh}: the review writes nothing when the manager is on another branch`, () => {
+    const f = setup(sh);
+    const { br, wt } = coder(f, { commit: false, edit: (w) => fs.writeFileSync(path.join(w, 'left.txt'), 'left\n') });
+    const before = git(f.r, 'rev-parse', br);
+    git(f.r, 'checkout', '-qb', 'feat/other');
+    assert.match(review(f, br).out, /^STOP: this is feat\/other/m);
+    assert.equal(git(f.r, 'rev-parse', br), before, 'the review committed in the coder worktree');
+    assert.notEqual(git(wt, 'status', '--porcelain'), '');
+  });
+
+  test(`${sh}: a registered worktree whose directory is gone is re-attached under the run`, () => {
+    const f = setup(sh);
+    const { br, wt } = coder(f, { edit: (w) => fs.writeFileSync(path.join(w, 'a.txt'), 'x\n') });
+    fs.rmSync(wt, { recursive: true, force: true });
+    const res = land(f, br);
+    assert.match(res.post, /INTEGRATED/, JSON.stringify(res));
+    assert.ok(/^worktree: (.+)$/m.exec(res.review)[1].startsWith(`${f.run}/`), res.review);
+  });
+
+  test(`${sh}: a coder directory that lost its .git never sends a write to the manager repo`, () => {
+    const f = setup(sh);
+    const { br, wt } = coder(f, { commit: false, edit: (w) => fs.writeFileSync(path.join(w, 'left.txt'), 'left\n') });
+    fs.rmSync(path.join(wt, '.git'));
+    const { out } = review(f, br);
+    assert.match(out, /^STOP: /m, out);
+    assert.doesNotMatch(out, /^tip: /m);
+    assert.equal(git(f.r, 'rev-parse', 'HEAD'), f.base, 'the leftover commit landed on the manager branch');
+  });
+
+  test(`${sh}: a failed leftover capture stops before a tip is published`, () => {
+    const f = setup(sh);
+    const { br, wt } = coder(f, { commit: false, edit: (w) => fs.writeFileSync(path.join(w, 'left.txt'), 'left\n') });
+    fs.writeFileSync(path.join(git(wt, 'rev-parse', '--absolute-git-dir'), 'index.lock'), '');
+    const { out } = review(f, br);
+    assert.match(out, /^STOP: /m, out);
+    assert.doesNotMatch(out, /^tip: /m, out);
+  });
+
+  test(`${sh}: both frozen checks read a last line with no newline`, () => {
+    const f = setup(sh);
+    fs.writeFileSync(path.join(f.run, 'frozen'), `${f.base} test.txt`);
+    const { br } = coder(f, { edit: (wt) => fs.writeFileSync(path.join(wt, 'test.txt'), 'gamed\n') });
+    assert.match(review(f, br).out, /^FROZEN CHANGED: test\.txt$/m);
+    fs.writeFileSync(path.join(f.r, 'test.txt'), 'gate fix\n');
+    git(f.r, 'commit', '-qam', 'gate fix');
+    assert.match(run(f, B.frozen, {}), /^FROZEN CHANGED: test\.txt$/m);
+  });
+
+  test(`${sh}: the final frozen check stops on another branch than the ledger's`, () => {
+    const f = setup(sh);
+    git(f.r, 'checkout', '-qb', 'feat/other');
+    const out = run(f, B.frozen, {});
+    assert.match(out, /^STOP: /m, out);
+    assert.doesNotMatch(out, /frozen check done/);
+  });
+
+  test(`${sh}: transport commits and merges work under commit signing and merge.ff=only`, () => {
+    const f = setup(sh);
+    const p = coder(f, { n: 1, edit: (wt) => fs.writeFileSync(path.join(wt, 'p.txt'), 'p\n') });
+    const q = coder(f, { n: 2, commit: false, edit: (wt) => fs.writeFileSync(path.join(wt, 'q.txt'), 'q\n') });
+    land(f, p.br);
+    git(f.r, 'config', 'commit.gpgsign', 'true');
+    git(f.r, 'config', 'gpg.program', 'false');
+    git(f.r, 'config', 'merge.ff', 'only');
+    const { out, tip } = review(f, q.br);
+    assert.ok(tip, out);
+    assert.equal(show(f.r, `${tip}:q.txt`), 'q');
+    assert.equal(show(f.r, `${tip}:p.txt`), 'p');
+  });
+
+  test(`${sh}: a merge that cannot start is not reported as a conflict`, () => {
+    const f = setup(sh);
+    const p = coder(f, { n: 1, edit: (wt) => fs.writeFileSync(path.join(wt, 'p.txt'), 'p\n') });
+    const q = coder(f, { n: 2, edit: (wt) => fs.writeFileSync(path.join(wt, 'q.txt'), 'q\n') });
+    land(f, p.br);
+    fs.writeFileSync(path.join(git(q.wt, 'rev-parse', '--absolute-git-dir'), 'index.lock'), '');
+    const { out } = review(f, q.br);
+    assert.match(out, /^STOP: /m, out);
+    assert.doesNotMatch(out, /conflict/, out);
+  });
+
+  test(`${sh}: a submodule change is caught when diff config ignores submodules`, () => {
+    const f = setup(sh);
+    git(f.r, 'config', 'diff.ignoreSubmodules', 'all');
+    const { br } = coder(f, { edit: (wt) => { fs.mkdirSync(path.join(wt, 'sub')); git(wt, 'update-index', '--add', '--cacheinfo', `160000,${f.base},sub`); git(wt, 'commit', '-qm', 'sub', '--no-verify'); } });
+    const { out, tip } = review(f, br);
+    assert.match(out, /^SUBMODULE: /m, out);
+    assert.match(run(f, B.integrate, { '<branch>': br, '<tip>': tip }), /^STOP: .*submodule/m);
+  });
+
+  test(`${sh}: the post-commit check compares trees, whatever diff config hides`, () => {
+    const f = setup(sh);
+    git(f.r, 'config', 'diff.ignoreSubmodules', 'all');
+    const { br, wt } = coder(f, { edit: (w) => { fs.mkdirSync(path.join(w, 'sub')); git(w, 'update-index', '--add', '--cacheinfo', `160000,${f.base},sub`); git(w, 'commit', '-qm', 'sub', '--no-verify'); } });
+    const tip = git(wt, 'rev-parse', 'HEAD');
+    assert.match(run(f, B.post, { '<branch>': br, '<tip>': tip }), /DIFFERS/);
+  });
+
+  test(`${sh}: a path with a newline stops integration before anything is applied`, () => {
+    const f = setup(sh);
+    const { br } = coder(f, { edit: (wt) => fs.writeFileSync(path.join(wt, 'a\nb'), 'n\n') });
+    const { out, tip } = review(f, br);
+    assert.ok(tip, out);
+    assert.match(run(f, B.integrate, { '<branch>': br, '<tip>': tip }), /^STOP: .*newline/m);
+    assert.equal(git(f.r, 'status', '--porcelain', '--untracked-files=no'), '');
+    assert.ok(!fs.existsSync(path.join(f.r, 'a\nb')), 'the patch was applied');
+  });
+
+  test(`${sh}: cleanup leaves another worker's offline worktree registered`, () => {
+    const f = setup(sh);
+    coder(f, { edit: (wt) => fs.writeFileSync(path.join(wt, 'x'), '1\n') });
+    const other = path.join(f.d, 'other-wt');
+    git(f.r, 'worktree', 'add', '-q', '-b', 'feat/other', other);
+    fs.rmSync(other, { recursive: true, force: true });
+    run(f, B.cleanup, { '<refs>': `refs/heads/delegate/${f.slug}/*` });
+    assert.ok(git(f.r, 'worktree', 'list', '--porcelain').includes(`worktree ${other}`), 'cleanup pruned an unrelated worktree');
+  });
+
+  test(`${sh}: a frozen baseline moves only past the manager's own extension`, () => {
+    const f = setup(sh);
+    fs.writeFileSync(path.join(f.r, 'test.txt'), 'extended\n');
+    git(f.r, 'commit', '-qam', 'test: extend');
+    const ext = git(f.r, 'rev-parse', 'HEAD');
+    const out = run(f, B.rebaseline, { '<path>': 'test.txt', '<commit>': ext, '<base>': ext });
+    assert.doesNotMatch(out, /STOP/, out);
+    assert.equal(fs.readFileSync(path.join(f.run, 'frozen'), 'utf8'), `${ext} test.txt\n`);
+    fs.writeFileSync(path.join(f.r, 'test.txt'), 'rewritten by a hook\n');
+    git(f.r, 'commit', '-qam', 'chore: hook');
+    fs.writeFileSync(path.join(f.r, 'test.txt'), 'extended again\n');
+    git(f.r, 'commit', '-qam', 'test: extend again');
+    const ext2 = git(f.r, 'rev-parse', 'HEAD');
+    assert.match(run(f, B.rebaseline, { '<path>': 'test.txt', '<commit>': ext2, '<base>': ext2 }), /^STOP: /m);
+    assert.equal(fs.readFileSync(path.join(f.run, 'frozen'), 'utf8'), `${ext} test.txt\n`);
+  });
+
+  test(`${sh}: the run directory is private and an exact delegate/<slug> branch blocks the slug`, () => {
+    const f = setup(sh);
+    assert.equal(fs.statSync(f.run).mode & 0o777, 0o700);
+    const other = `t${crypto.randomBytes(5).toString('hex')}`;
+    git(f.r, 'branch', `delegate/${other}`);
+    assert.match(run(f, B.reserve, { '<slug>': other }), /^STOP: /m);
+    assert.ok(!fs.existsSync(`/tmp/delegate-${other}`));
   });
 }

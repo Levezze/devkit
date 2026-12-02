@@ -47,7 +47,7 @@ test('the chunk base is fixed per chunk, and what the chunk needs is committed b
 
 test('every commit that advances a coder branch is transport, and refreshes the tip', () => {
   const review = section(skill, '## Step 4', '### Integrate');
-  assert.match(review, /commit --no-verify`: the coder's branch is\s+transport/);
+  assert.match(review, /commit --no-verify --no-gpg-sign`: the coder's\s+branch is transport/);
   assert.match(review, /Every commit that advances the branch[\s\S]*run the review block again and use the\s+`tip` it prints/);
 });
 
