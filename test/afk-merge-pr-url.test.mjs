@@ -10,14 +10,16 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { HOSTILE, gitIn, shells, stepBlock } from './helpers/pr-fixture.mjs';
+import { isolatedGitEnv } from './helpers/git-env.mjs';
 
 const skill = fs.readFileSync(new URL('../skills/afk-merge/SKILL.md', import.meta.url), 'utf8');
 const implement = fs.readFileSync(new URL('../skills/implement/SKILL.md', import.meta.url), 'utf8');
 const block = stepBlock(skill, '### P1 — PR existence', '### P2');
 const dirs = [];
-after(() => { for (const d of dirs) fs.rmSync(d, { recursive: true, force: true }); });
+const isolated = isolatedGitEnv('afk-p1-home-');
+after(() => { for (const d of dirs) fs.rmSync(d, { recursive: true, force: true }); isolated.cleanup(); });
 
-const baseEnv = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid' };
+const baseEnv = isolated.env;
 const git = gitIn(baseEnv);
 const URL7 = 'https://example.invalid/acme/web/pull/7';
 
@@ -56,13 +58,14 @@ else console.log([pr.number, pr.url, pr.state, pr.headRefName, pr.baseRefName, p
   return { d, r, head, pr, setPrs, env: { ...baseEnv, PATH: `${bin}:${baseEnv.PATH}` }, log: () => (fs.existsSync(path.join(d, 'gh.log')) ? fs.readFileSync(path.join(d, 'gh.log'), 'utf8') : '') };
 }
 
-// Run-state files go to <d>/state instead of /tmp.
-function p1(sh, fx, url = '') {
+// Run-state files go to <d>/state instead of /tmp. `cur` is the run-state file this run is
+// already updating, if any.
+function p1(sh, fx, url = '', cur = '') {
   const args = path.join(fx.d, 'args');
   fs.writeFileSync(args, `${url}\n`);
   fs.mkdirSync(path.join(fx.d, 'state'), { recursive: true });
   const script = path.join(fx.d, 'p1.sh');
-  fs.writeFileSync(script, block.replaceAll('<args>', args).replaceAll('/tmp/afk-merge-', `${fx.d}/state/afk-merge-`));
+  fs.writeFileSync(script, block.replaceAll('<args>', args).replaceAll('<state file>', cur).replaceAll('/tmp/afk-merge-', `${fx.d}/state/afk-merge-`));
   const res = spawnSync(sh, [script], { cwd: fx.r, env: fx.env, encoding: 'utf8' });
   const out = `${res.stdout}${res.stderr}`;
   return { out, line: (k) => (out.match(new RegExp(`^${k}: (.*)$`, 'm')) || [])[1] };
@@ -105,10 +108,20 @@ for (const sh of shells) {
     stops((fx) => git(fx.r, 'remote', 'set-url', 'origin', '/srv/acme/web.git'), 'a local path');
     stops((fx) => git(fx.r, 'remote', 'remove', 'origin'), 'no remote');
     stops((fx) => git(fx.r, 'config', 'remote.origin.push', 'refs/heads/*:refs/heads/fixes/*'), 'a push refspec');
+    stops((fx) => git(fx.r, 'config', 'push.default', 'matching'), 'push.default=matching');
+    stops((fx) => git(fx.r, 'config', 'remote.origin.mirror', 'true'), 'a mirror remote');
+    stops((fx) => { git(fx.r, 'config', '--add', 'remote.origin.pushurl', 'https://example.invalid/acme/web.git'); git(fx.r, 'config', '--add', 'remote.origin.pushurl', 'https://example.invalid/mallory/web.git'); }, 'a second push URL elsewhere');
     stops((fx) => { git(fx.r, 'config', 'push.default', 'upstream'); git(fx.r, 'config', 'branch.feat/x.remote', 'origin'); git(fx.r, 'config', 'branch.feat/x.merge', 'refs/heads/main'); }, 'pushes to main');
 
-    // The one remote is the push remote, whatever its name; ssh.github.com is github.com.
+    // Two push URLs, both the PR's head repository: git pushes to both, and both are right.
     let fx = fixture();
+    git(fx.r, 'config', '--add', 'remote.origin.pushurl', 'https://example.invalid/acme/web.git');
+    git(fx.r, 'config', '--add', 'remote.origin.pushurl', 'git@example.invalid:acme/web.git');
+    fx.setPrs(fx.pr(URL7));
+    assert.equal(p1(sh, fx, URL7).line('pr'), '7');
+
+    // The one remote is the push remote, whatever its name; ssh.github.com is github.com.
+    fx = fixture();
     git(fx.r, 'remote', 'rename', 'origin', 'fork');
     fx.setPrs(fx.pr(URL7));
     assert.equal(p1(sh, fx, URL7).line('pr'), '7');
@@ -138,11 +151,21 @@ for (const sh of shells) {
     const file = path.join(fx.d, 'state', 'afk-merge-example.invalid~acme~web-PR7.md');
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, 'status: ACTIVE\npr: 7\npr-url: https://example.invalid/acme/web/pull/8\n');
-    assert.match(p1(sh, fx, URL7).out, /^STOP: .*another PR/m);
+    assert.match(p1(sh, fx, URL7).out, /^STOP: .*active run/m);
+    // An active file for this very PR is still another run's, unless it is the one this run updates.
     fs.writeFileSync(file, `status: ACTIVE\r\npr: 7\r\npr-url: ${URL7}\r\n`);
-    assert.equal(p1(sh, fx, URL7).line('pr'), '7');
+    assert.match(p1(sh, fx, URL7).out, /^STOP: .*active run/m);
+    assert.match(p1(sh, fx, URL7, path.join(fx.d, 'state', 'afk-merge-web-pending.AbC123')).out, /^STOP: .*active run/m);
+    assert.equal(p1(sh, fx, URL7, file).line('pr'), '7');
     fs.writeFileSync(file, 'status: DONE\npr: 7\npr-url: https://example.invalid/acme/web/pull/8\n');
     assert.equal(p1(sh, fx, URL7).line('pr'), '7');
+
+    // The host, owner and repository are compared without case: one PR, one file.
+    const upper = fixture();
+    const U7 = 'https://EXAMPLE.invalid/Acme/Web/pull/7';
+    fs.writeFileSync(path.join(upper.d, 'gh.default'), 'https://EXAMPLE.invalid/Acme/Web\n');
+    upper.setPrs(upper.pr(U7));
+    assert.equal(path.basename(p1(sh, upper, U7).line('state file') || ''), 'afk-merge-example.invalid~acme~web-PR7.md');
   });
 
   // gh's default repository is a sibling, where #7 is another PR: /pr-review 7 would review it.
@@ -214,7 +237,8 @@ for (const sh of shells) {
     fx.setPrs(fx.pr(URL7, { headOwner: 'mallory' }));
     fs.writeFileSync(path.join(fx.d, 'gh.list'), `${URL7}\n`);
     let s = p1(sh, fx);
-    assert.match(s.out, /^STOP: .*mallory\/web.*rerun with the PR URL/m, s.out);
+    assert.match(s.out, /^STOP: .*mallory\/web.*fix this branch's push destination/m, s.out);
+    assert.doesNotMatch(s.out, /rerun with the PR URL/, s.out);
     assert.equal(s.line('pr'), undefined, s.out);
 
     // The branch pushes to a fork with its own name and owner: that is the head repository.
@@ -234,7 +258,8 @@ for (const sh of shells) {
       fx.setPrs(fx.pr(URL7));
       fs.writeFileSync(path.join(fx.d, 'gh.list'), `${URL7}\n`);
       s = p1(sh, fx);
-      assert.match(s.out, /^STOP: .*rerun with the PR URL/m, `${set}: ${s.out}`);
+      assert.match(s.out, /^STOP: .*fix this branch's push destination/m, `${set}: ${s.out}`);
+      assert.doesNotMatch(s.out, /rerun with the PR URL/, `${set}: ${s.out}`);
       assert.equal(s.line('pr'), undefined, s.out);
     }
 
@@ -251,7 +276,7 @@ for (const sh of shells) {
     fx.setPrs(fx.pr(URL7));
     fs.writeFileSync(path.join(fx.d, 'gh.list'), `${URL7}\n`);
     s = p1(sh, fx);
-    assert.match(s.out, /^STOP: .*rerun with the PR URL/m, s.out);
+    assert.match(s.out, /^STOP: .*fix this branch's push destination/m, s.out);
   });
 
   // `git symbolic-ref --short` names the branch `heads/release` when a tag `release` exists too.
@@ -300,14 +325,33 @@ test('the run-state keeps the PR URL, and the run uses it for CI, the diff and m
 });
 
 // P0 writes the file before P1 knows the PR; P1's `state file:` line is where it moves to.
+// Two runs in one repository at once each get a pending file of their own, created exclusively.
+for (const sh of shells) {
+  test(`${sh}: P0 makes a new pending state file for each run`, () => {
+    const fx = fixture();
+    fs.mkdirSync(path.join(fx.d, 'state'));
+    const p0 = stepBlock(skill, '### P0', '### P1').replaceAll('/tmp/afk-merge-', `${fx.d}/state/afk-merge-`);
+    const run = () => {
+      const res = spawnSync(sh, ['-c', p0], { cwd: fx.r, env: fx.env, encoding: 'utf8' });
+      return (`${res.stdout}`.match(/^state file: (.*)$/m) || [])[1];
+    };
+    const [a, b] = [run(), run()];
+    assert.ok(a && b && a !== b, `${a} ${b}`);
+    for (const f of [a, b]) {
+      assert.ok(fs.existsSync(f), f);
+      assert.match(path.basename(f), /^afk-merge-web-pending\.[A-Za-z0-9]+$/);
+    }
+  });
+}
+
 test('P0 writes pending PR fields, and P1 names the state file', () => {
   const p0 = skill.slice(skill.indexOf('### P0'), skill.indexOf('### P1'));
   assert.match(p0, /`pr: pending`/, p0);
   assert.match(p0, /`pr-url: pending`/, p0);
   const p1s = skill.slice(skill.indexOf('### P1'), skill.indexOf('### P2'));
   assert.match(p1s, /`state file:`/, p1s);
-  // P0 never writes over another run's pending file.
-  assert.match(p0, /`status: ACTIVE` file whose `worktree:` or `branch:` differs[^.]*stop and ask the user/, p0);
+  // A run that stops at P1 releases its pending file, so it never blocks another worktree.
+  assert.match(p1s, /\*\*`STOP`\*\*[^\n]*`status: DONE`/, p1s);
   // However the PR is found, the file ends up at P1's state file path.
   assert.match(p1s, /\*\*`pr: none`\*\*[^\n]*move the file to its `state file:` path/, p1s);
   const step1 = skill.slice(skill.indexOf('### Step 1'), skill.indexOf('### Step 2'));
@@ -316,6 +360,14 @@ test('P0 writes pending PR fields, and P1 names the state file', () => {
 
 // A state file written before pr-url existed is named by number. Before it goes on, the run pins
 // that number to a URL the way P1 checks one, and never falls back to finding the PR by branch.
+// A PR URL names the same PR whatever the case of its host, owner and repository.
+test('resume matches a PR URL without case in its host, owner and repository', () => {
+  const resume = skill.slice(skill.indexOf('## Resuming?'), skill.indexOf('## Preconditions'));
+  assert.match(resume, /ignoring case in its host, owner and repository/, resume);
+  const global = fs.readFileSync(new URL('../claude/CLAUDE.md', import.meta.url), 'utf8');
+  assert.match(global, /ignoring case in its host, owner and repository/);
+});
+
 test('a resumed number-only state file is upgraded to a URL first, or stops', () => {
   const resume = skill.slice(skill.indexOf('## Resuming?'), skill.indexOf('## Preconditions'));
   assert.match(resume, /\*\*A file named by number\*\*/, resume);

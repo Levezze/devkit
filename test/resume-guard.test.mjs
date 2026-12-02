@@ -94,8 +94,9 @@ for (const sh of shells) {
     assert.ok(!w.pwned(), 'a state-file value ran as shell');
   });
 
-  // The PR an afk-merge file names: its saved pr-url when that is a pull-request URL (CR dropped),
-  // else its pr number for a file written before pr-url existed, else unknown. Anything else in
+  // The PR an afk-merge file names: its saved pr-url when that is a pull-request URL (CR dropped).
+  // A pr-url that is there but isn't one is corrupt state: unknown, which fails the guard. Only a
+  // file with no pr-url (written before it existed) falls back to its pr number. Anything else in
   // the field is never printed, so nothing the next step passes to gh came from the file unchecked.
   test(`${sh}: the guard names the PR by its pr-url, falling back to the number`, () => {
     const w = world();
@@ -103,14 +104,15 @@ for (const sh of shells) {
     const files = {
       'afk-merge-a.md': [`pr: 7\npr-url: ${url}\n`, url],
       'afk-merge-b.md': [`pr: 7\r\npr-url: ${url}\r\n`, url],
-      'afk-merge-c.md': ['pr: 7\npr-url: pending\n', '7'],
+      'afk-merge-c.md': ['pr: 7\npr-url: pending\n', 'unknown'],
       'afk-merge-d.md': ['pr: 7\n', '7'],
-      'afk-merge-e.md': ['pr: 7\npr-url: \n', '7'],
-      'afk-merge-f.md': [`pr: 7\npr-url: ${url}; touch PWNED\n`, '7'],
-      'afk-merge-g.md': ['pr: 7\npr-url: $(touch PWNED)\n', '7'],
+      'afk-merge-e.md': ['pr: 7\npr-url: \n', 'unknown'],
+      'afk-merge-f.md': [`pr: 7\npr-url: ${url}; touch PWNED\n`, 'unknown'],
+      'afk-merge-g.md': ['pr: 7\npr-url: $(touch PWNED)\n', 'unknown'],
       'afk-merge-h.md': ['pr: <N>\npr-url: pending\n', 'unknown'],
       'afk-merge-i.md': [`pr: $(touch PWNED)\npr-url: ${url}/files\n`, 'unknown'],
-      'afk-merge-j.md': ['pr: 7\npr-url: -https://example.invalid/acme/web/pull/7\n', '7'],
+      'afk-merge-j.md': ['pr: 7\npr-url: -https://example.invalid/acme/web/pull/7\n', 'unknown'],
+      'afk-merge-k.md': ['pr: 7\npr-url:\n', 'unknown'],
     };
     for (const [name, [body]] of Object.entries(files)) fs.writeFileSync(path.join(w.tmp, name), `status: ACTIVE\n${body}branch: main\n`);
     for (const source of [guardBlock(), afkBlock()]) {
