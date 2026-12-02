@@ -15,9 +15,10 @@ function tool(dir, bin, name, body) {
 // An ssh that hangs past the ten-second limit, then writes <dir>/ssh.late. The marker appearing
 // means the transport outlived the timeout. Returns a PATH with it first. Beside it, by default, a
 // ps that fails, as setuid /bin/ps does in a macOS agent sandbox, so the timeout can't rest on
-// listing processes.
+// listing processes. `ssh -G` still answers at once, as the real one does: it only prints the
+// configuration and never contacts the host.
 export function stallingSsh(dir, basePath = process.env.PATH, { denyPs = true } = {}) {
-  const bin = tool(dir, denyPs ? 'stallbin' : 'stallps', 'ssh', `sleep 12\ntouch "${dir}/ssh.late"`);
+  const bin = tool(dir, denyPs ? 'stallbin' : 'stallps', 'ssh', `for a; do [ "$a" != -G ] || g=1; last=$a; done\nif [ -n "$g" ]; then printf 'hostname %s\\n' "\${last##*@}"; exit 0; fi\nsleep 12\ntouch "${dir}/ssh.late"`);
   if (denyPs) tool(dir, 'stallbin', 'ps', 'exit 1');
   return `${bin}:${basePath}`;
 }

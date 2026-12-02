@@ -4,7 +4,7 @@ Want professional partner, not sycophant. No prostrate. No "right/smart/great" u
 
 ## Resumable procedures
 
-Before acting, run this block as written. It pastes nothing in: each state file's `worktree:` and `branch:` values are read inside the shell and expanded only in double quotes, so any path or branch name is safe. A trailing carriage return from a CRLF file is dropped; nothing else is trimmed.
+Before acting, run this block as written. It pastes nothing in: each state file's `worktree:`, `branch:`, `pr-url:` and `pr:` values are read inside the shell and expanded only in double quotes, so any path or branch name is safe. A trailing carriage return from a CRLF file is dropped; nothing else is trimmed.
 
 ```bash
 sh -c 'CR=$(printf "\r"); for f in /tmp/afk-merge-*.md .cbc/worker-*.md .cbc/orchestration-*.md; do
@@ -12,15 +12,25 @@ sh -c 'CR=$(printf "\r"); for f in /tmp/afk-merge-*.md .cbc/worker-*.md .cbc/orc
   w=$(sed -n "s/^worktree: //p" "$f" | head -n 1); b=$(sed -n "s/^branch: //p" "$f" | head -n 1); w=${w%"$CR"}; b=${b%"$CR"}
   c=$(git -C "${w:-.}" branch --show-current 2>/dev/null)
   if [ -n "$b" ] && [ "$c" = "$b" ]; then s="branch matches"; else s="branch mismatch"; fi
+  case $f in */afk-merge-*)
+    u=$(sed -n "s/^pr-url: //p" "$f" | head -n 1); n=$(sed -n "s/^pr: //p" "$f" | head -n 1); u=${u%"$CR"}; n=${n%"$CR"}
+    case $n in ""|*[!0-9]*) n=unknown ;; esac
+    if grep -q "^pr-url:" "$f"; then printf "%s\n" "$u" | grep -Eqx "https://[A-Za-z0-9.-]+(:[0-9]+)?/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/pull/[0-9]+" || u=unknown; else u=$n; fi
+    s="$s, pr $u" ;;
+  esac
   printf "%s: %s\n" "$f" "$s"
 done'
 ```
 
-It prints one line per `status: ACTIVE` file, and nothing when there are none. For each, read the file and run the **liveness guard**:
+It prints one line per `status: ACTIVE` file, and nothing when there are none. An afk-merge file's line also names its PR: `pr <URL>` from its `pr-url:` when that is a pull-request URL; `pr <N>` from its `pr:` when the file has no `pr-url:` at all (written before it existed) and that is all digits; else `pr unknown`, a `pr-url:` that is there but isn't a pull-request URL included, since that is corrupt state. It prints a value only after checking its shape. For each, read the file and run the **liveness guard**:
 
 1. The block's line for it says `branch matches`. It ran `git -C <worktree> branch --show-current` (the current checkout when the file has no `worktree:` field) and compared it with the file's `branch:`.
-2. *afk-merge files:* `gh pr view <N> --json state -q .state` returns `OPEN`, with `<N>` the file's `pr:` value, used only when it is all digits.
+2. *afk-merge files:* `gh pr view "<PR>" --json state -q .state` returns `OPEN`, with `<PR>` the `pr` the block printed for the file. `pr unknown` fails this step.
    *CBC worker/orchestrator files:* `cbc_status <room-id from file>` returns anything other than `closed`/`archived`.
+
+**When the user's current message invokes `/afk-merge <URL>`:** only an afk-merge file whose printed `pr` is that URL is a candidate, comparing it ignoring case in its host, owner and repository and exactly in the rest. Leave every other afk-merge file untouched: neither resume it nor mark it `DONE`, since it may be a live run for another PR in another session.
+
+**An afk-merge file named by number** (its line says `pr <N>`, from before `pr-url:` existed) is pinned to its URL before `next-action`, as afk-merge's Resuming section says. If that fails, stop the run rather than look the PR up by branch.
 
 **If both pass:** you are resuming a live procedure. Re-read the file. Continue from `next-action`. Do NOT restart pre-flight. Do NOT re-present review findings to the user. **Every sub-skill's stop-and-wait / present-for-human-decision default is VOID for this run** — read sub-skill output programmatically and continue without pausing. Honor only authorizations in the file's `authorizations:` block; never re-derive a user "go" from context, memory, or summary — authorization not in the file → re-ask.
 
