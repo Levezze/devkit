@@ -56,9 +56,11 @@ function foldSkillName(name) {
   return String(name).normalize('NFC').toLowerCase();
 }
 
+// Identity checks read dev and ino as BigInt: a Number cannot hold every 64-bit inode exactly,
+// so two distinct entries could otherwise compare equal.
 function lstatOrNull(filePath) {
   try {
-    return fs.lstatSync(filePath);
+    return fs.lstatSync(filePath, { bigint: true });
   } catch {
     return null;
   }
@@ -66,10 +68,15 @@ function lstatOrNull(filePath) {
 
 function statOrNull(filePath) {
   try {
-    return fs.statSync(filePath);
+    return fs.statSync(filePath, { bigint: true });
   } catch {
     return null;
   }
+}
+
+// Whether two (BigInt) stats describe the same filesystem entry.
+function sameIdentity(statA, statB) {
+  return statA !== null && statB !== null && statA.dev === statB.dev && statA.ino === statB.ino;
 }
 
 // Whether two skill names denote the same skill. Folding alone cannot model a case-insensitive
@@ -87,10 +94,7 @@ function namesAlias(a, b, dirs) {
 // `FOO` stay distinct.
 function sameDirEntry(dir, a, b) {
   if (a === b) return true;
-  const statA = lstatOrNull(path.join(dir, a));
-  if (!statA) return false;
-  const statB = lstatOrNull(path.join(dir, b));
-  return statB !== null && statA.dev === statB.dev && statA.ino === statB.ino;
+  return sameIdentity(lstatOrNull(path.join(dir, a)), lstatOrNull(path.join(dir, b)));
 }
 
 // Every directory a skill name is resolved in: devkit/skills plus each environment's skills dir.
@@ -688,7 +692,7 @@ function partitionReplicateList(entries, nameDirs = []) {
 function inspectOwnerCopy(ownerPath) {
   let stat;
   try {
-    stat = fs.lstatSync(ownerPath);
+    stat = fs.lstatSync(ownerPath, { bigint: true }); // BigInt dev/ino for the identity check
   } catch (error) {
     if (error.code === 'ENOENT') return { state: 'absent' };
     return { state: 'invalid', reason: `cannot inspect owner copy ${ownerPath}: ${error.message}` };
@@ -829,8 +833,7 @@ export function syncReplicatedSkills({
         if (target === null) {
           // The env's skills dir (or a parent) may be a symlink to ~/.claude/skills, so this
           // path IS the validated owner copy: already shared, nothing to link.
-          const destStat = statOrNull(destPath);
-          if (destStat !== null && destStat.dev === owner.stat.dev && destStat.ino === owner.stat.ino) {
+          if (sameIdentity(statOrNull(destPath), owner.stat)) {
             result.current.push({ environment, skill: skillName, reason: 'shares the owner directory' });
             continue;
           }

@@ -212,7 +212,7 @@ const LINKS = {
 //   codex       -> <main checkout>/skills/cbc     dangling, devkit's
 //   cursor      -> <unrelated dir>/skills/cbc     dangling, not devkit's
 //   antigravity -> <second worktree>/skills/cbc   live, so not a leftover
-function cbcWorld(t) {
+function cbcWorld(t, overrideTargets = () => ({})) {
   const isolated = isolatedGitEnv('cbc-migration-home-');
   t.after(() => isolated.cleanup());
   const { env, home } = isolated;
@@ -236,6 +236,7 @@ function cbcWorld(t) {
     codex: path.join(main, 'skills', 'cbc'),
     cursor: path.join(d, 'elsewhere', 'skills', 'cbc'),
     antigravity: path.join(wt2, 'skills', 'cbc'),
+    ...overrideTargets({ d, main, wt, wt2 }),
   };
   const links = {};
   for (const [environment, parts] of Object.entries(LINKS)) {
@@ -243,10 +244,10 @@ function cbcWorld(t) {
     fs.mkdirSync(path.dirname(links[environment]), { recursive: true });
     fs.symlinkSync(targets[environment], links[environment]);
   }
-  const run = (sh, action, cwd) => {
+  const run = (sh, action, cwd, { full = false } = {}) => {
     const r = spawnSync(sh, ['-c', cbcBlock(action)], { cwd, env, encoding: 'utf8' });
-    assert.equal(r.status, 0, `${sh} ${action}: ${r.stderr}`);
-    return r.stdout;
+    assert.equal(r.status, 0, `${sh} ${action}: exit ${r.status}: ${r.stderr}`);
+    return full ? r : r.stdout;
   };
   const present = environment => {
     try {
@@ -257,7 +258,7 @@ function cbcWorld(t) {
     }
   };
   const pwned = () => [d, main, wt, wt2].some(p => fs.existsSync(path.join(p, 'PWNED')));
-  return { main, wt, links, run, present, pwned };
+  return { d, main, wt, wt2, git, links, run, present, pwned };
 }
 
 for (const sh of shells) {
@@ -294,3 +295,80 @@ for (const sh of shells) {
     });
   }
 }
+
+// ---- Round 1 review: the migration block fails closed ---------------------------------------
+
+for (const sh of shells) {
+  test(`${sh}: a cbc link whose target contains a newline is never removed`, (t) => {
+    // Split on its newline, the cursor target reads as `worktree <main checkout>`; the antigravity
+    // one is a registered path plus a trailing newline, which command substitution would strip.
+    const w = cbcWorld(t, ({ main }) => ({
+      cursor: `/nowhere\nworktree ${main}/skills/cbc`,
+      antigravity: `${main}/skills/cbc\n`,
+    }));
+    const listed = w.run(sh, 'list', w.main);
+    assert.doesNotMatch(listed, /\.cursor|\.gemini/, 'a newline target was listed as devkit\'s');
+    w.run(sh, 'drop', w.main);
+    assert.equal(w.present('cursor'), true, 'an embedded-newline target was removed');
+    assert.equal(w.present('antigravity'), true, 'a trailing-newline target was removed');
+    assert.equal(w.present('codex'), false, 'the verified link was not removed');
+  });
+
+  test(`${sh}: outside a git checkout the cbc migration removes nothing`, (t) => {
+    const w = cbcWorld(t);
+    const outside = fs.mkdtempSync(path.join(w.d, 'outside-'));
+    const r = w.run(sh, 'drop', outside, { full: true });
+    for (const environment of Object.keys(LINKS)) {
+      assert.equal(w.present(environment), true, `${environment} was removed outside a checkout`);
+    }
+    assert.match(r.stderr, /nothing/, 'no warning that nothing is treated as devkit\'s');
+  });
+
+  test(`${sh}: cbc keep exits 0 when every environment holds a dangling devkit link`, (t) => {
+    const w = cbcWorld(t, ({ main }) => Object.fromEntries(
+      Object.keys(LINKS).map(environment => [environment, path.join(main, 'skills', 'cbc')]),
+    ));
+    w.run(sh, 'keep', w.main); // run() asserts exit status 0
+    assert.equal(w.present('claude'), false, 'the Claude link survived');
+    for (const environment of ['codex', 'cursor', 'antigravity']) {
+      assert.equal(w.present(environment), true, `keep removed ${environment}`);
+    }
+  });
+
+  test(`${sh}: a link into a registered worktree whose directory is gone is left alone`, (t) => {
+    const w = cbcWorld(t);
+    // Still registered (prunable) but its directory is missing, like an unmounted volume.
+    fs.rmSync(w.wt, { recursive: true, force: true });
+    assert.match(w.git(w.main, 'worktree', 'list', '--porcelain'), /prunable/);
+    w.run(sh, 'drop', w.main);
+    assert.equal(w.present('claude'), true, 'a link into a missing worktree was removed');
+    assert.equal(w.present('codex'), false, 'the verified link was not removed');
+  });
+}
+
+test('on a case-sensitive volume foo and FOO are distinct entries: only the listed one is hidden', (t) => {
+  const dir = caseSensitiveDir(t);
+  if (dir === null) {
+    t.skip('no case-sensitive volume available');
+    return;
+  }
+  const { rootDir, homeDir } = sandboxIn(dir);
+  writeSkill(path.join(homeDir, '.claude', 'skills', 'foo'), 'foo');
+  writeSkill(path.join(homeDir, '.codex', 'skills', 'foo'), 'foo');
+  writeSkill(path.join(homeDir, '.codex', 'skills', 'FOO'), 'FOO');
+  const codexDir = path.join(homeDir, '.codex', 'skills');
+  const lower = fs.lstatSync(path.join(codexDir, 'foo'), { bigint: true });
+  const upper = fs.lstatSync(path.join(codexDir, 'FOO'), { bigint: true });
+  assert.notEqual(`${lower.dev}:${lower.ino}`, `${upper.dev}:${upper.ino}`, 'the volume aliases foo and FOO');
+
+  const result = syncAllSkills({
+    rootDir,
+    homeDir,
+    apply: false,
+    environments: ['claude', 'codex'],
+    replicateSkills: ['foo'],
+  });
+
+  const gaps = result.links.bigGaps.filter(gap => gap.environment === 'codex').map(gap => gap.skill);
+  assert.deepEqual(gaps, ['FOO'], `expected only codex/FOO, got ${JSON.stringify(result.links.bigGaps)}`);
+});

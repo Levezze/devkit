@@ -43,34 +43,53 @@ If browsing is unavailable, stop and tell the user that model-tier sync is block
 
 `sync-skills.replicate` at the repo root lists skills that **another tool owns** — installed into the Claude Code user scope (`~/.claude/skills/<name>`) by, e.g., the `cbc` binary — that you want devkit to **fan out** to every other environment without importing or owning them. For each listed name with an installed owner copy, sync symlinks `~/.codex/skills/<name>`, `~/.cursor/skills/<name>`, and `~/.gemini/config/skills/<name>` (Antigravity, including T3 Code) to the owner copy. `--envs` / `DEVKIT_AI_ENVS` narrows this to the selected non-Claude environments.
 
-- devkit does **not** import or manage these skills — the owning tool installs and updates them. Listing a skill here also suppresses the "installed but not in devkit" gap for it (no need to also add it to the ignore list).
+- devkit does **not** import or manage these skills — the owning tool installs and updates them. Listing a skill here also suppresses the "installed but not in devkit" gap for it (no need to also add it to the ignore list). That suppression covers only the listed spelling, or an entry the filesystem resolves to the same directory (same device and inode): on a case-sensitive volume, listing `foo` does not hide an unrelated `FOO`.
 - The file is **gitignored**; entries are per-user. Only `sync-skills.replicate.example` is committed (copy it to start).
 - Format: one bare skill name per line; blank lines and `#` comments (whole-line or trailing) skipped. An entry that is not a single name (contains `/` or `\`, or starts with `.`) is reported as an error and never touches the filesystem. Duplicates are collapsed.
 - If the owner copy isn't installed, the entry is **inert** — nothing happens. An empty or absent list is a complete no-op, so devkit has zero dependency on the owning tool.
 - A `sync-skills.replicate` that exists but can't be read (a directory, a dangling symlink, no permission) stops the whole run with exit 2 before anything changes, because the list is what protects owner directories from `--force-import`.
-- A **real** (non-symlink) directory already at a target path is reported as a big gap, never clobbered.
+- A **real** (non-symlink) directory already at a target path is reported as a big gap, never clobbered. The exception is the owner directory itself: when an environment's skills dir (or a parent) is a symlink to `~/.claude/skills`, the target path *is* the owner copy, so it counts as current and nothing is linked.
 - The owner copy must be a **real directory** (not a symlink) whose `SKILL.md` is a **regular file** (not a symlink). Anything else is reported as a big gap and skipped, never repaired, so a replicate link can never close a symlink cycle.
 - A stale target symlink is replaced atomically: if the new link can't be created, the old one stays.
-- A name that is also a devkit skill (present in `devkit/skills`, or passed to `--force-import` in the same run) is an **ownership conflict**: reported as a big gap, not force-imported, and linked in no environment by either pass until the user removes it from one side. Names are compared by **filesystem identity**: two names that resolve to the same directory entry (on a default macOS volume `foo`/`FOO`, and also `straße`/`STRASSE`) are the same skill. Where neither name exists on disk yet, they are compared case-insensitively. Two list entries naming the same skill keep the first and report the other as an error. `sync-skills.ignore` entries, by contrast, stay exact strings.
+- A name that is also a devkit skill (present in `devkit/skills`, or passed to `--force-import` in the same run) is an **ownership conflict**: reported as a big gap, not force-imported, and linked in no environment by either pass until the user removes it from one side. For ownership conflicts, names are compared by **filesystem identity** with a case-insensitive fallback: two names that resolve to the same directory entry (on a default macOS volume `foo`/`FOO`, and also `straße`/`STRASSE`) are the same skill, and so are two names that differ only by case on any volume. Conflicts err toward reporting, so on a case-sensitive volume `foo` and `FOO` still conflict. Gap suppression (above) is deliberately narrower and never case-folds. Two list entries naming the same skill keep the first and report the other as an error. `sync-skills.ignore` entries, by contrast, stay exact strings.
 - **Caveat:** replicated skills get the symlink only — no generated Codex `agents/openai.yaml`. Codex still loads the skill; it just lacks the generated `interface:` metadata that devkit-owned skills carry.
 
 ### Upgrading from the formerly bundled `cbc` skill
 
 Older devkit versions shipped `skills/cbc` and linked it into every environment. That directory is gone, so those links now dangle. `cbc` is the only skill devkit ever bundled under that prefix; the `cbc-*` skills always came from the `cbc` binary. Sync reports the stale Claude link as `owner copy … is a symlink` when `cbc` is listed for replication, and as `installed skill is not present in devkit/skills` when it is not. Get the user's approval before removing anything.
 
-Run this from any worktree of the devkit checkout that created the links. The installer links to the worktree it ran from, so a link counts as devkit's only when it is a **dangling** symlink whose target is exactly `<a worktree>/skills/cbc` for a worktree that `git worktree list` still registers. Every other `cbc` link is left alone, such as one into another checkout, into a worktree that has since been removed, or onto an unmounted volume. Set `action` and run the whole block in one shell:
+Run this from any worktree of the devkit checkout that created the links. The installer links to the worktree it ran from, so a link counts as devkit's only when all of these hold:
+
+- it is a **dangling** symlink;
+- its target has no newline and is exactly `<w>/skills/cbc`;
+- `<w>` equals, as a whole string, a `worktree` path that `git worktree list --porcelain -z` reports;
+- the directory `<w>` exists and can be entered.
+
+Every other `cbc` link is left alone, such as one into another checkout, into a worktree that has since been removed, or onto an unmounted volume. If git cannot list the worktrees, the block warns and treats nothing as devkit's. That covers running outside a checkout, a git too old for `-z`, and a registered path that contains a newline.
+
+The block parses git's output portably in POSIX sh, bash and zsh. With `-z`, every field of `git worktree list` ends in NUL, so a newline in that output can only come from inside a path. Once the block has refused any output with one, it turns each NUL into a newline, which gives exactly one path per line, and matches the target against those lines as whole strings. A link target with a newline anywhere in it is rejected through `find -lname` before `readlink` runs. Command substitution would strip a trailing newline from the `readlink` output, and BSD and GNU `readlink` print that newline differently. Set `action` and run the whole block in one shell:
 
 ```bash
 action=list   # list | keep | drop
-worktrees="$(git worktree list --porcelain)" || echo "not in a devkit checkout; nothing matches" >&2
+nl='
+'
+worktrees=""
+if git worktree list --porcelain -z >/dev/null 2>&1 \
+  && [ "$(git worktree list --porcelain -z | tr -cd '\n' | wc -c | tr -d ' ')" = 0 ]; then
+  worktrees="$(git worktree list --porcelain -z | tr '\0' '\n' | sed -n 's/^worktree //p')"
+fi
+[ -n "$worktrees" ] || echo "no usable git worktree list here; nothing is treated as devkit's" >&2
 for p in ~/.claude/skills/cbc ~/.codex/skills/cbc ~/.cursor/skills/cbc ~/.gemini/config/skills/cbc; do
-  [ -L "$p" ] && [ ! -e "$p" ] || continue
+  [ -n "$worktrees" ] && [ -L "$p" ] && [ ! -e "$p" ] || continue
+  [ -z "$(find "$p" -prune -lname "*$nl*")" ] || continue
   t="$(readlink "$p")"
-  case "$t" in /*/skills/cbc) ;; *) continue ;; esac
-  printf '%s\n' "$worktrees" | grep -Fxq -- "worktree ${t%/skills/cbc}" || continue
+  case "$t" in *"$nl"*) continue ;; /*/skills/cbc) ;; *) continue ;; esac
+  wt="${t%/skills/cbc}"
+  case "$nl$worktrees$nl" in *"$nl$wt$nl"*) ;; *) continue ;; esac
+  [ -d "$wt" ] && [ -x "$wt" ] || continue
   case "$action" in
     list) echo "devkit link: $p" ;;
-    keep) [ "$p" = "$HOME/.claude/skills/cbc" ] && rm -- "$p" && echo "removed $p" ;;
+    keep) if [ "$p" = "$HOME/.claude/skills/cbc" ]; then rm -- "$p" && echo "removed $p"; fi ;;
     drop) rm -- "$p" && echo "removed $p" ;;
   esac
 done
