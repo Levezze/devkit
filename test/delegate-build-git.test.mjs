@@ -35,13 +35,28 @@ after(() => { for (const d of dirs) fs.rmSync(d, { recursive: true, force: true 
 const ok = (cwd, ...args) => spawnSync('git', args, { cwd, env }).status === 0;
 const tree = (r, rev = 'HEAD') => git(r, 'ls-tree', '-r', '--name-only', '-z', rev).split('\0').filter(Boolean);
 const show = (r, spec) => git(r, 'show', spec);
+const raw = (cwd, args, input) => { const res = spawnSync('git', args, { cwd, env, input }); assert.equal(res.status, 0, String(res.stderr)); return String(res.stdout).trim(); };
+// A manager commit that adds files, frozen at the new HEAD: returns that chunk base.
+function freeze(f, files) {
+  for (const [name, body] of Object.entries(files)) fs.writeFileSync(path.join(f.r, name), body);
+  git(f.r, 'add', '-A'); git(f.r, 'commit', '-qm', 'test: frozen');
+  const base = git(f.r, 'rev-parse', 'HEAD');
+  fs.writeFileSync(path.join(f.run, 'frozen'), Object.keys(files).map((n) => `${base} ${n}\n`).join(''));
+  return base;
+}
+function hook(f, name, body) {
+  const dir = path.join(f.d, 'hooks');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  git(f.r, 'config', 'core.hooksPath', dir);
+}
 
-function run(f, block, vars, cwd = f.r) {
+function run(f, block, vars, cwd = f.r, extra = {}) {
   let text = block;
   for (const [k, v] of Object.entries({ '<run>': f.run, ...vars })) text = text.replaceAll(k, v);
   const script = path.join(f.d, `block-${crypto.randomBytes(4).toString('hex')}.sh`);
   fs.writeFileSync(script, text);
-  const res = spawnSync(f.sh, [script], { cwd, env, encoding: 'utf8' });
+  const res = spawnSync(f.sh, [script], { cwd, env: { ...env, ...extra }, encoding: 'utf8' });
   return `${res.stdout}${res.stderr}`;
 }
 
@@ -390,7 +405,8 @@ for (const sh of shells) {
     fs.writeFileSync(path.join(f.r, 'test.txt'), 'extended\n');
     git(f.r, 'commit', '-qam', 'test: extend');
     const ext = git(f.r, 'rev-parse', 'HEAD');
-    const out = run(f, B.rebaseline, { '<path>': 'test.txt', '<commit>': ext, '<base>': ext });
+    fs.writeFileSync(path.join(f.run, 'rebaseline-path'), 'test.txt\n');
+    const out = run(f, B.rebaseline, { '<commit>': ext, '<base>': ext });
     assert.doesNotMatch(out, /STOP/, out);
     assert.equal(fs.readFileSync(path.join(f.run, 'frozen'), 'utf8'), `${ext} test.txt\n`);
     fs.writeFileSync(path.join(f.r, 'test.txt'), 'rewritten by a hook\n');
@@ -398,7 +414,7 @@ for (const sh of shells) {
     fs.writeFileSync(path.join(f.r, 'test.txt'), 'extended again\n');
     git(f.r, 'commit', '-qam', 'test: extend again');
     const ext2 = git(f.r, 'rev-parse', 'HEAD');
-    assert.match(run(f, B.rebaseline, { '<path>': 'test.txt', '<commit>': ext2, '<base>': ext2 }), /^STOP: /m);
+    assert.match(run(f, B.rebaseline, { '<commit>': ext2, '<base>': ext2 }), /^STOP: /m);
     assert.equal(fs.readFileSync(path.join(f.run, 'frozen'), 'utf8'), `${ext} test.txt\n`);
   });
 
@@ -409,5 +425,106 @@ for (const sh of shells) {
     git(f.r, 'branch', `delegate/${other}`);
     assert.match(run(f, B.reserve, { '<slug>': other }), /^STOP: /m);
     assert.ok(!fs.existsSync(`/tmp/delegate-${other}`));
+  });
+  test(`${sh}: the post-commit check runs only on the manager's branch`, () => {
+    const f = setup(sh);
+    const { br } = coder(f, { edit: (wt) => fs.writeFileSync(path.join(wt, 'a.txt'), 'x\n') });
+    const { tip } = review(f, br);
+    git(f.r, 'checkout', '-q', '--detach', tip);
+    assert.match(run(f, B.post, { '<branch>': br, '<tip>': tip }), /^STOP: /m);
+    git(f.r, 'checkout', '-qb', 'feat/other');
+    assert.match(run(f, B.post, { '<branch>': br, '<tip>': tip }), /^STOP: this is feat\/other/m);
+    assert.doesNotMatch(fs.readFileSync(path.join(f.run, 'ledger'), 'utf8'), /integrated/);
+  });
+
+  test(`${sh}: the frozen rebaseline reads its path as data, matches it literally, and checks the branch`, () => {
+    const f = setup(sh);
+    const name = 'q"$HOME"[1].txt';
+    const base = freeze(f, { [name]: 'v1\n' });
+    fs.writeFileSync(path.join(f.run, 'rebaseline-path'), `${name}\n`);
+    fs.writeFileSync(path.join(f.r, name), 'v2\n');
+    git(f.r, 'commit', '-qam', 'test: extend');
+    const ext = git(f.r, 'rev-parse', 'HEAD');
+    git(f.r, 'checkout', '-qb', 'feat/other');
+    assert.match(run(f, B.rebaseline, { '<commit>': ext, '<base>': ext }), /^STOP: this is feat\/other/m);
+    git(f.r, 'checkout', '-q', 'feat/x');
+    const out = run(f, B.rebaseline, { '<commit>': ext, '<base>': ext });
+    assert.doesNotMatch(out, /STOP/, out);
+    assert.equal(fs.readFileSync(path.join(f.run, 'frozen'), 'utf8'), `${ext} ${name}\n`);
+    fs.writeFileSync(path.join(f.r, name), 'hook\n'); git(f.r, 'commit', '-qam', 'chore: hook');
+    fs.writeFileSync(path.join(f.r, name), 'v3\n'); git(f.r, 'commit', '-qam', 'test: extend again');
+    const ext2 = git(f.r, 'rev-parse', 'HEAD');
+    assert.match(run(f, B.rebaseline, { '<commit>': ext2, '<base>': ext2 }), /^STOP: .*changed after its baseline/m);
+    assert.ok(base);
+  });
+
+  test(`${sh}: frozen checks match a glob-like path literally`, () => {
+    const f = setup(sh);
+    const base = freeze(f, { 't*.txt': 'v1\n' });
+    const { br } = coder(f, { base, edit: (wt) => fs.writeFileSync(path.join(wt, 'test.txt'), 'not frozen now\n') });
+    const { out } = review(f, br);
+    assert.match(out, /^tip: /m, out);
+    assert.doesNotMatch(out, /FROZEN CHANGED/, 'the frozen path matched another file as a glob');
+    fs.writeFileSync(path.join(f.r, 'test.txt'), 'gate fix\n'); git(f.r, 'commit', '-qam', 'gate fix');
+    assert.doesNotMatch(run(f, B.frozen, {}), /FROZEN CHANGED/);
+  });
+
+  test(`${sh}: frozen paths keep their leading and trailing spaces`, () => {
+    const f = setup(sh);
+    const base = freeze(f, { ' sp ': 'v1\n' });
+    const { br } = coder(f, { base, edit: (wt) => fs.writeFileSync(path.join(wt, ' sp '), 'gamed\n') });
+    assert.match(review(f, br).out, /^FROZEN CHANGED: {2}sp $/m);
+    fs.writeFileSync(path.join(f.r, ' sp '), 'gate fix\n'); git(f.r, 'commit', '-qam', 'gate fix');
+    assert.match(run(f, B.frozen, {}), /^FROZEN CHANGED: {2}sp $/m);
+  });
+
+  test(`${sh}: a git status failure stops reservation and integration`, () => {
+    const f = setup(sh);
+    const { br } = coder(f, { edit: (wt) => fs.writeFileSync(path.join(wt, 'a.txt'), 'x\n') });
+    const { tip } = review(f, br);
+    fs.writeFileSync(path.join(f.r, '.git', 'index'), 'corrupt');
+    const integ = run(f, B.integrate, { '<branch>': br, '<tip>': tip });
+    assert.match(integ, /^STOP: /m, integ);
+    assert.doesNotMatch(integ, /APPLIED/);
+    const other = `t${crypto.randomBytes(5).toString('hex')}`;
+    dirs.push(`/tmp/delegate-${other}`);
+    assert.match(run(f, B.reserve, { '<slug>': other }), /^STOP: /m);
+    assert.ok(!fs.existsSync(`/tmp/delegate-${other}`), 'reserved over a failed status');
+  });
+
+  test(`${sh}: diff.context=0 does not break the patch`, () => {
+    const f = setup(sh);
+    git(f.r, 'config', 'diff.context', '0');
+    const { br } = coder(f, { edit: (wt) => fs.writeFileSync(path.join(wt, 'shared'), 'line1\nTWO\nline3\n') });
+    const res = land(f, br);
+    assert.match(res.post, /INTEGRATED/, JSON.stringify(res));
+    assert.equal(show(f.r, 'HEAD:shared'), 'line1\nTWO\nline3');
+  });
+
+  test(`${sh}: the newline scan is byte-safe in a UTF-8 locale`, () => {
+    const f = setup(sh);
+    const name = Buffer.from([0xff, 0x0a, 0x62]);
+    const { br } = coder(f, { edit: (wt) => {
+      const blob = raw(wt, ['hash-object', '-w', '--stdin'], 'n\n');
+      raw(wt, ['update-index', '-z', '--index-info'], Buffer.concat([Buffer.from(`100644 ${blob} 0\t`), name, Buffer.from([0])]));
+      raw(wt, ['update-index', '-z', '--skip-worktree', '--stdin'], Buffer.concat([name, Buffer.from([0])]));
+      git(wt, 'commit', '-qm', 'odd', '--no-verify');
+    } });
+    const { out, tip } = review(f, br);
+    assert.ok(tip, out);
+    const integ = run(f, B.integrate, { '<branch>': br, '<tip>': tip }, f.r, { LC_ALL: 'en_US.UTF-8' });
+    assert.match(integ, /^STOP: .*newline/m, integ);
+  });
+
+  test(`${sh}: transport commits and merges skip every hook`, () => {
+    const f = setup(sh);
+    const p = coder(f, { n: 1, edit: (wt) => fs.writeFileSync(path.join(wt, 'p.txt'), 'p\n') });
+    const q = coder(f, { n: 2, commit: false, edit: (wt) => fs.writeFileSync(path.join(wt, 'q.txt'), 'q\n') });
+    land(f, p.br);
+    hook(f, 'prepare-commit-msg', 'exit 1');
+    const { out, tip } = review(f, q.br);
+    assert.ok(tip, out);
+    assert.equal(show(f.r, `${tip}:q.txt`), 'q');
+    assert.equal(show(f.r, `${tip}:p.txt`), 'p');
   });
 }

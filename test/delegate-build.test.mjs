@@ -28,6 +28,7 @@ test('the handoff names the checkout, the attempt start and the branch, and the 
   assert.ok(guard >= 0 && sw > guard, 'the toplevel guard runs before the switch');
   assert.match(setup, /If either step fails, stop and report without editing or committing anything/);
   assert.match(setup, /Once you\s+are on `<branch>` in your own worktree, commit all your work there/);
+  assert.match(setup, /git -c core\.hooksPath=\/dev\/null commit --no-verify --no-gpg-sign/);
 });
 
 test('the coder commits only on its own branch and never pushes or moves another', () => {
@@ -47,7 +48,7 @@ test('the chunk base is fixed per chunk, and what the chunk needs is committed b
 
 test('every commit that advances a coder branch is transport, and refreshes the tip', () => {
   const review = section(skill, '## Step 4', '### Integrate');
-  assert.match(review, /commit --no-verify --no-gpg-sign`: the coder's\s+branch is transport/);
+  assert.match(review, /core\.hooksPath=\/dev\/null\s+commit --no-verify --no-gpg-sign`: the coder's branch is transport/);
   assert.match(review, /Every commit that advances the branch[\s\S]*run the review block again and use the\s+`tip` it prints/);
 });
 

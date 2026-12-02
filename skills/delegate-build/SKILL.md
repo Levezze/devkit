@@ -51,7 +51,7 @@ The test: **if writing the spec costs as much as writing the code, don't delegat
   a feature branch (never `main`, `production` or a release branch), with a slug of lowercase
   letters, digits and hyphens.
 
-The block checks the tree is clean. It ignores registered worktrees, which git lists as untracked
+The block checks the tree is clean, and stops if `git status` fails. It ignores registered worktrees, which git lists as untracked
 when they sit inside the checkout. Then it reserves the run: `mkdir` of `/tmp/delegate-<slug>`
 either succeeds or fails, so two runs never share a run directory or the `delegate/<slug>/` branch
 namespace. On `STOP`, ask the user about a dirty tree (never stage, stash or commit it for them),
@@ -67,7 +67,8 @@ case $SLUG in ""|*[!a-z0-9-]*) SLUG="" ;; esac
 if [ -z "$SLUG" ]; then echo "STOP: the slug must be lowercase letters, digits and hyphens"
 elif [ -z "$TOP" ] || [ -z "$BR" ] || ! cd "$TOP"; then echo "STOP: not on a branch in a git checkout"
 else
-  DIRTY=$(git diff --cached --name-only; git status --porcelain=v1 -z -uall --no-renames | tr '\0' '\n' | while IFS= read -r l; do
+  ST=$(git diff --cached --name-only && git -c core.quotePath=false status --porcelain=v1 -uall --no-renames) || ST="git status failed"
+  DIRTY=$(printf '%s\n' "$ST" | while IFS= read -r l; do [ -n "$l" ] || continue
     p=${l#???}; case $l in ("?? "*/) git worktree list --porcelain | grep -Fxq "worktree $TOP/${p%/}" && continue ;; esac; printf '%s\n' "$l"; done)
   if [ -n "$DIRTY" ]; then printf 'STOP: the checkout is not clean:\n%s\n' "$DIRTY"
   elif ! mkdir -m 700 "$RUN" 2>/dev/null; then echo "STOP: $RUN exists: another run holds this slug"
@@ -196,20 +197,25 @@ Claude Code may place a coder's worktree inside your checkout, under `.claude/wo
 hook or linter that walks the whole tree may then scan it; if the user's does, tell them. A
 worktree this skill re-attaches goes under `<run>`, outside the checkout.
 
-To move a frozen test's baseline, pass the test's path, your commit that extended it, and the new
-chunk base. The block stops unless the file was unchanged from its old baseline up to your commit
+To move a frozen test's baseline, write the test's path alone on one line to
+`<run>/rebaseline-path` with your file tool, never through the shell. Then pass your commit that
+extended it and the new chunk base. The block stops unless the file was unchanged from its old baseline up to your commit
 and unchanged after it, so nothing but your extension moves the baseline.
 
 ```bash
-RUN="<run>"; P="<path>"
+RUN="<run>"; P=""; IFS= read -r P < "$RUN/rebaseline-path"
+MB=$(sed -n 's/^manager-branch //p' "$RUN/ledger"); TOP=$(sed -n 's/^manager-toplevel //p' "$RUN/ledger")
+CUR=$(git symbolic-ref --quiet --short HEAD 2>/dev/null) || CUR=""
+NOW=$(git rev-parse --show-toplevel 2>/dev/null) || NOW=""
 EXT=$(git rev-parse --verify --quiet "<commit>^{commit}") || EXT=""
 NEW=$(git rev-parse --verify --quiet "<base>^{commit}") || NEW=""
-OLD=$(awk -v p="$P" '{ i = index($0, " "); if (substr($0, i + 1) == p) print substr($0, 1, i - 1) }' "$RUN/frozen")
-if [ -z "$EXT" ] || [ -z "$NEW" ] || [ -z "$OLD" ] || [ "$OLD" != "${OLD%%[!0-9a-f]*}" ]; then echo "STOP: $P has no single baseline, or a commit is missing"
+OLD=$(P="$P" awk '{ i = index($0, " "); if (substr($0, i + 1) == ENVIRON["P"]) print substr($0, 1, i - 1) }' "$RUN/frozen")
+if [ -z "$TOP" ] || [ "$NOW" != "$TOP" ] || [ "$CUR" != "$MB" ] || ! cd "$TOP"; then echo "STOP: this is $CUR in $NOW; the ledger says $MB in $TOP: ask the user"
+elif [ -z "$P" ] || [ -z "$EXT" ] || [ -z "$NEW" ] || [ -z "$OLD" ] || [ "$OLD" != "${OLD%%[!0-9a-f]*}" ]; then echo "STOP: $P has no single baseline, or a commit is missing"
 elif ! git merge-base --is-ancestor "$OLD" "$EXT" || ! git merge-base --is-ancestor "$EXT" "$NEW"; then echo "STOP: the extension is not between the old baseline and the new chunk base"
-elif ! git diff --quiet "$OLD" "$EXT^" -- "$P"; then echo "STOP: $P changed after its baseline and before your extension: show the user git diff $OLD $EXT^ -- $P"
-elif ! git diff --quiet "$EXT" "$NEW" -- "$P"; then echo "STOP: $P changed after your extension"
-else awk -v p="$P" -v n="$NEW" '{ i = index($0, " "); if (substr($0, i + 1) == p) print n " " p; else print }' "$RUN/frozen" > "$RUN/frozen.new" && mv "$RUN/frozen.new" "$RUN/frozen" && echo "baseline of $P is $NEW"; fi
+elif ! git diff --quiet "$OLD" "$EXT^" -- ":(literal)$P"; then echo "STOP: $P changed after its baseline and before your extension: show the user git diff $OLD $EXT^ -- $P"
+elif ! git diff --quiet "$EXT" "$NEW" -- ":(literal)$P"; then echo "STOP: $P changed after your extension"
+else P="$P" N="$NEW" awk '{ i = index($0, " "); if (substr($0, i + 1) == ENVIRON["P"]) print ENVIRON["N"] " " ENVIRON["P"]; else print }' "$RUN/frozen" > "$RUN/frozen.new" && mv "$RUN/frozen.new" "$RUN/frozen" && echo "baseline of $P is $NEW"; fi
 ```
 
 ## Step 4 — Review gate (you, at high effort; NON-optional)
@@ -246,14 +252,14 @@ else
   WREAL=$(cd "$WT" 2>/dev/null && pwd -P) || WREAL=""
   ONTO=$(git rev-parse HEAD)
   if [ -z "$WT" ] || [ -z "$WREAL" ] || [ "$WTOP" != "$WREAL" ] || [ "$(git -C "$WT" branch --show-current)" != "$BR" ]; then echo "STOP: no worktree of its own holds $BR (${WT:-none}): ask the user"
-  elif git -C "$WT" rev-parse --verify --quiet MERGE_HEAD >/dev/null; then echo "STOP: a merge is in progress in $WT: resolve it, commit with --no-verify --no-gpg-sign, run this again"
+  elif git -C "$WT" rev-parse --verify --quiet MERGE_HEAD >/dev/null; then echo "STOP: a merge is in progress in $WT: resolve it, make a transport commit, run this again"
   elif ! LEFT=$(git -C "$WT" status --porcelain -uall); then echo "STOP: git status failed in $WT: ask the user"
-  elif [ -n "$LEFT" ] && ! { git -C "$WT" add -A && git -C "$WT" commit -q --no-verify --no-gpg-sign -m "wip: leftover"; }; then echo "STOP: could not commit the leftovers in $WT: ask the user"
+  elif [ -n "$LEFT" ] && ! { git -C "$WT" add -A && git -C "$WT" -c core.hooksPath=/dev/null commit -q --no-verify --no-gpg-sign -m "wip: leftover"; }; then echo "STOP: could not commit the leftovers in $WT: ask the user"
   elif [ -n "$(git -C "$WT" status --porcelain -uall 2>&1)" ]; then echo "STOP: $WT still has uncommitted changes: ask the user"
   elif ! git merge-base --is-ancestor "$BASE" "$(git -C "$WT" rev-parse HEAD)"; then echo "STOP: $BR does not descend from its chunk base: discard the attempt"
   elif ! git merge-base --is-ancestor "$BASE" "$ONTO"; then echo "STOP: your branch no longer contains the chunk base: ask the user"
-  elif ! git merge-base --is-ancestor "$ONTO" "$(git -C "$WT" rev-parse HEAD)" && ! git -C "$WT" merge -q --no-ff --no-verify --no-gpg-sign --no-edit "$ONTO"; then
-    if git -C "$WT" rev-parse --verify --quiet MERGE_HEAD >/dev/null; then echo "STOP: merging your branch into $BR conflicts: resolve it in $WT, commit with --no-verify --no-gpg-sign, run this again"
+  elif ! git merge-base --is-ancestor "$ONTO" "$(git -C "$WT" rev-parse HEAD)" && ! git -C "$WT" -c core.hooksPath=/dev/null merge -q --no-ff --no-verify --no-gpg-sign --no-edit "$ONTO"; then
+    if git -C "$WT" rev-parse --verify --quiet MERGE_HEAD >/dev/null; then echo "STOP: merging your branch into $BR conflicts: resolve it in $WT, make a transport commit, run this again"
     else echo "STOP: the merge into $BR did not start: fix the error above, run this again"; fi
   else
     TIP=$(git -C "$WT" rev-parse HEAD)
@@ -261,7 +267,7 @@ else
     printf 'worktree: %s\nbase: %s\nonto: %s\ntip: %s\n' "$WT" "$BASE" "$ONTO" "$TIP"
     git -c core.quotePath=false diff --no-renames --ignore-submodules=none --name-status "$ONTO" "$TIP"
     git diff --no-color --no-renames --ignore-submodules=none --raw "$ONTO" "$TIP" | grep -E '^:[0-7]+ 160000 |^:160000 ' | sed 's/^/SUBMODULE: /'
-    while read -r SHA P || [ -n "$P" ]; do [ -z "$P" ] || git diff --quiet "$SHA" "$TIP" -- "$P" || echo "FROZEN CHANGED: $P"; done < "$RUN/frozen"
+    while IFS= read -r L || [ -n "$L" ]; do P=${L#* }; [ "$P" = "$L" ] || git diff --quiet "${L%% *}" "$TIP" -- ":(literal)$P" || echo "FROZEN CHANGED: $P"; done < "$RUN/frozen"
   fi
 fi
 ```
@@ -283,8 +289,9 @@ reviews like any other.
 **Shape the branch.** Every change on it is the coder's, so attribution is never in doubt. In its
 worktree, revert each path outside the chunk's list with `git -C <worktree> restore
 --source=<onto> --staged --worktree -- <path>`, which also removes a file the coder created. Make
-any small fix by hand, then `git -C <worktree> commit --no-verify --no-gpg-sign`: the coder's
-branch is transport, and the hooks run on your own commit. Every commit that advances the branch (shaping, a
+any small fix by hand, then make a transport commit, `git -C <worktree> -c core.hooksPath=/dev/null
+commit --no-verify --no-gpg-sign`: the coder's branch is transport, and the hooks run on your own
+commit. Every commit that advances the branch (shaping, a
 fix, a conflict resolution, a takeover) moves the tip, so run the review block again and use the
 `tip` it prints from then on.
 
@@ -324,7 +331,8 @@ CUR=$(git symbolic-ref --quiet --short HEAD 2>/dev/null) || CUR=""
 NOW=$(git rev-parse --show-toplevel 2>/dev/null) || NOW=""
 if [ -z "$TOP" ] || [ "$NOW" != "$TOP" ] || [ "$CUR" != "$MB" ] || ! cd "$TOP"; then echo "STOP: this is $CUR in $NOW; the ledger says $MB in $TOP: ask the user"
 else
-  DIRTY=$(git diff --cached --name-only; git status --porcelain=v1 -z -uall --no-renames | tr '\0' '\n' | while IFS= read -r l; do
+  ST=$(git diff --cached --name-only && git -c core.quotePath=false status --porcelain=v1 -uall --no-renames) || ST="git status failed"
+  DIRTY=$(printf '%s\n' "$ST" | while IFS= read -r l; do [ -n "$l" ] || continue
     p=${l#???}; case $l in ("?? "*/) git worktree list --porcelain | grep -Fxq "worktree $TOP/${p%/}" && continue ;; esac; printf '%s\n' "$l"; done)
   if [ "$LAST" != "onto=$(git rev-parse HEAD) tip=$TIP" ]; then echo "STOP: your HEAD or the tip is not what the last review of $BR saw: run the review block again"
   elif [ "$(git rev-parse --verify --quiet "refs/heads/$BR")" != "$TIP" ]; then echo "STOP: $BR is not at the reviewed tip: run the review block again"
@@ -332,9 +340,10 @@ else
   elif git diff --no-color --no-renames --ignore-submodules=none --raw HEAD "$TIP" | grep -Eq '^:[0-7]+ 160000 |^:160000 '; then echo "STOP: the chunk changes a submodule: ask the user"
   elif git diff --quiet --ignore-submodules=none HEAD "$TIP"; then printf 'status %s empty\n' "$BR" >> "$RUN/ledger"; echo "EMPTY: nothing to integrate"
   elif ! git diff -z --no-renames --ignore-submodules=none --name-only HEAD "$TIP" > "$RUN/paths.z"; then echo "STOP: could not list the changed paths: ask the user"
-  elif [ -n "$(tr -cd '\n' < "$RUN/paths.z" | tr '\n' x)" ]; then echo "STOP: a changed path has a newline in its name: ask the user"
-  elif ! git diff --no-ext-diff --no-textconv --no-color --ignore-submodules=none --src-prefix=a/ --dst-prefix=b/ --binary HEAD "$TIP" | git apply --whitespace=nowarn; then echo "STOP: git apply failed and changed nothing: ask the user"
-  else tr '\0' '\n' < "$RUN/paths.z" > "$RUN/paths" && echo "APPLIED: commit the paths in $RUN/paths"; fi
+  elif ! LC_ALL=C tr -d '\n' < "$RUN/paths.z" | cmp -s - "$RUN/paths.z"; then echo "STOP: a changed path has a newline in its name, or the scan failed: ask the user"
+  elif ! LC_ALL=C tr '\0' '\n' < "$RUN/paths.z" > "$RUN/paths"; then echo "STOP: could not write $RUN/paths: ask the user"
+  elif ! git diff --no-ext-diff --no-textconv --no-color --ignore-submodules=none -U3 --src-prefix=a/ --dst-prefix=b/ --binary HEAD "$TIP" | git apply --whitespace=nowarn; then echo "STOP: git apply failed and changed nothing: ask the user"
+  else echo "APPLIED: commit the paths in $RUN/paths"; fi
 fi
 ```
 
@@ -345,8 +354,17 @@ check the commit holds exactly the tree you reviewed:
 
 ```bash
 RUN="<run>"; BR="<branch>"; TIP="<tip>"
-if [ "$(git rev-parse "HEAD^{tree}")" = "$(git rev-parse "$TIP^{tree}")" ]; then printf 'status %s integrated %s\n' "$BR" "$(git rev-parse HEAD)" >> "$RUN/ledger"; echo "INTEGRATED"
-else echo "DIFFERS from the reviewed tip:"; git -c core.quotePath=false diff --no-renames --ignore-submodules=none --name-status "$TIP" HEAD; fi
+MB=$(sed -n 's/^manager-branch //p' "$RUN/ledger"); TOP=$(sed -n 's/^manager-toplevel //p' "$RUN/ledger")
+CUR=$(git symbolic-ref --quiet --short HEAD 2>/dev/null) || CUR=""
+NOW=$(git rev-parse --show-toplevel 2>/dev/null) || NOW=""
+if [ -z "$TOP" ] || [ "$NOW" != "$TOP" ] || [ "$CUR" != "$MB" ] || ! cd "$TOP"; then echo "STOP: this is $CUR in $NOW; the ledger says $MB in $TOP: ask the user"
+else
+  HT=$(git rev-parse --verify --quiet "refs/heads/$MB^{tree}") || HT=""
+  TT=$(git rev-parse --verify --quiet "$TIP^{tree}") || TT=""
+  if [ -z "$HT" ] || [ -z "$TT" ]; then echo "STOP: cannot read the tree of $MB or of $TIP: ask the user"
+  elif [ "$HT" = "$TT" ]; then printf 'status %s integrated %s\n' "$BR" "$(git rev-parse "refs/heads/$MB")" >> "$RUN/ledger"; echo "INTEGRATED"
+  else echo "DIFFERS from the reviewed tip:"; git -c core.quotePath=false diff --no-renames --ignore-submodules=none --name-status "$TIP" "refs/heads/$MB"; fi
+fi
 ```
 
 On `DIFFERS`, read `git diff <tip> HEAD`. A formatter hook's rewrite or your own fix is fine:
@@ -391,7 +409,7 @@ MB=$(sed -n 's/^manager-branch //p' "$RUN/ledger"); TOP=$(sed -n 's/^manager-top
 CUR=$(git symbolic-ref --quiet --short HEAD 2>/dev/null) || CUR=""
 NOW=$(git rev-parse --show-toplevel 2>/dev/null) || NOW=""
 if [ -z "$TOP" ] || [ "$NOW" != "$TOP" ] || [ "$CUR" != "$MB" ] || ! cd "$TOP"; then echo "STOP: this is $CUR in $NOW; the ledger says $MB in $TOP: ask the user"
-else while read -r SHA P || [ -n "$P" ]; do [ -z "$P" ] || git diff --quiet "$SHA" HEAD -- "$P" || echo "FROZEN CHANGED: $P"; done < "$RUN/frozen"; echo "frozen check done"; fi
+else while IFS= read -r L || [ -n "$L" ]; do P=${L#* }; [ "$P" = "$L" ] || git diff --quiet "${L%% *}" HEAD -- ":(literal)$P" || echo "FROZEN CHANGED: $P"; done < "$RUN/frozen"; echo "frozen check done"; fi
 ```
 
 A `FROZEN CHANGED:` line is allowed only for an extension you made on purpose; name it to the
