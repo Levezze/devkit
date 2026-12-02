@@ -886,7 +886,7 @@ for (const sh of shells) {
   // `.` as the push destination means "this repository": git would push nowhere hosted. It is kept,
   // never replaced by the fetch remote, and §5 stops before pushing to ask for a hosted one.
   test(`${sh}: a push destination of . is kept, and §5 stops instead of pushing to origin`, () => {
-    for (const cfg of [{ 'branch.feat/S1-login.pushRemote': '.' }, { 'remote.pushDefault': '.' }, { 'branch.feat/S1-login.pushRemote': '.', 'remote.pushDefault': 'origin' }]) {
+    for (const cfg of [{ 'branch.feat/S1-login.pushRemote': '.' }, { 'remote.pushDefault': '.' }, { 'branch.feat/S1-login.pushRemote': '.', 'remote.pushDefault': 'origin' }, { 'branch.feat/S1-login.remote': '.' }]) {
       const fx = fixture();
       const bare = path.join(fx.d, 'acme', 'web.git');
       git(fx.r, 'checkout', '-qb', 'feat/S1-login');
@@ -903,6 +903,22 @@ for (const sh of shells) {
       assert.match(out, /^STOP: .*this repository/m, `${label}: ${out}`);
       assert.equal(tip(bare, 'refs/heads/feat/S1-login'), '', `${label}: it pushed to origin`);
     }
+  });
+
+  // git pushes to every push URL a remote has; the head is read from the first. §5 won't push
+  // through a remote with several, since the others may be anywhere.
+  test(`${sh}: §5 stops when the push remote has several push URLs`, () => {
+    const fx = fixture();
+    const bare = path.join(fx.d, 'acme', 'web.git');
+    git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+    const url = git(fx.r, 'remote', 'get-url', 'origin');
+    git(fx.r, 'config', '--add', 'remote.origin.pushurl', url);
+    git(fx.r, 'config', '--add', 'remote.origin.pushurl', path.join(fx.d, 'elsewhere.git'));
+    build(fx.r, 'U1.1', 'U1.1');
+    const s = state(sh, fx);
+    const out = push(sh, fx, s);
+    assert.match(out, /^STOP: .*several push URLs/m, out);
+    assert.equal(tip(bare, 'refs/heads/feat/S1-login'), '', 'it pushed');
   });
 
   // A stalled GitHub API is given up on like a stalled remote: the open PR is unknown and the rest
