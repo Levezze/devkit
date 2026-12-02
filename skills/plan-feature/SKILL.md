@@ -65,6 +65,8 @@ Read and follow, each in **from-plan** mode, which skips its interview:
 
 Each runs `devkit-config publish`. With the default, nothing leaves the folder.
 
+With `docs: none` there are no files for those modes to check, so run `~/.config/devkit/bin/devkit-config publish` first. The default or `none` → skip this step and say so on the close. Exit 2 → stop and show the error. A destination → ask the user where to save only what it publishes (the PRD and the Now slices, as approved in the conversation), per [`../write-a-prd/publishing.md`](../write-a-prd/publishing.md) *Where to*, then run both modes on those saved files; if the user declines, publish nothing.
+
 ## 6. Tracking
 
 Run `~/.config/devkit/bin/devkit-config tracking` and follow [`../../share/planner/views.md`](../../share/planner/views.md), which sets per-plan or per-slice items: per slice, run its *a slice is drafted* row for each slice; per plan, its *each checkpoint and close* row. Update the item the cell or the library names, and create one only when neither has it.

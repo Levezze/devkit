@@ -10,7 +10,7 @@ Break a PRD into independently-grabbable issues using vertical slices (tracer bu
 Two modes:
 
 - **Standalone** (the default): steps 1–6.
-- **From a plan**: the slices are already approved as `slice.md` files (all of them, or the ones the caller names). Skip the interview: steps 5–6 only. `plan-feature` and `plan-implementation` call this mode. When the folder has a README, only slices in its §0.3 **Now** bucket that are not `dropped` are published; name any others as skipped.
+- **From a plan**: the slices are already approved as `slice.md` files (all of them, or the ones the caller names). Skip the interview: steps 5–6 only. `plan-feature` and `plan-implementation` call this mode. When the folder has a README, only slices in its §0.3 **Now** bucket that are not `dropped` are published; name any others as skipped. A `dropped` slice in any bucket that already has an issue (a `Published:` line, or an `S<n>` key in the link library) gets a cancellation update instead: update that issue in place ([`publishing.md`](../write-a-prd/publishing.md) *Updating*) to say the slice was dropped, citing its D, and close it where the destination allows.
 
 Each `../` path is relative to this skill's real directory: resolve it with `realpath` first (an installed skill is a symlink into the devkit checkout).
 
@@ -20,7 +20,7 @@ Each `../` path is relative to this skill's real directory: resolve it with `rea
 
 Ask the user where the PRD is: a `prd.md` path or plan folder, a link to a published PRD, or a PRD already in the conversation or pasted (as with `docs: none` and no publishing). A published PRD made by `write-a-prd` is a short view linking to its `prd.md`: follow the link and use that file and its plan folder. Only a published PRD with no such link is the PRD itself; read it with the tool the link belongs to, including its comments.
 
-The slices go in the PRD's plan folder. A PRD outside any plan folder gets one, found as [`../write-a-prd/SKILL.md`](../write-a-prd/SKILL.md) step 5 does. A PRD link the user gave stays in the conversation with `docs: none`; otherwise it goes in that folder's `links.local.md` under `PRD` ([`../../share/planner/plan-folder.md`](../../share/planner/plan-folder.md) *Link library*) before step 5 writes any `slice.md`.
+The slices go in the PRD's plan folder. A PRD outside any plan folder gets one, found as [`../write-a-prd/SKILL.md`](../write-a-prd/SKILL.md) step 5 does. A PRD link the user gave stays in the conversation with `docs: none`; otherwise it goes in that folder's `links.local.md` under `PRD` ([`../../share/planner/plan-folder.md`](../../share/planner/plan-folder.md) *Link library*) before step 5 writes any `slice.md`. A pasted or in-conversation PRD needs a parent too, unless `docs` is `none`: once the user approves its text, save it as that folder's `prd.md` under [`plan-folder.md`](../../share/planner/plan-folder.md) *Never in a plan file*, or record a durable link the user gives under `PRD`, before step 5 writes any `slice.md`.
 
 ### 2. Explore the codebase (optional)
 
