@@ -665,3 +665,16 @@ test('uninstall rechecks every section it looked for, present or not, before rem
   assert.equal(r.failed, 1);
   assert.equal(fs.readFileSync(file, 'utf8'), doubtful);
 });
+
+test('uninstall through two names linked to one file removes both sections once, leaving the file as it was', () => {
+  for (const home of [freshHome(), linkedHome()]) {
+    const mine = '# Mine\n\nkeep\n';
+    const both = upsertSection(upsertSection(mine, 'workflow', 'w\n', URL), 'personal', 'p\n', URL);
+    write(path.join(home, '.cursor', 'AGENTS.md'), both);
+    fs.mkdirSync(path.join(home, '.codex'), { recursive: true });
+    fs.symlinkSync(path.join(home, '.cursor', 'AGENTS.md'), path.join(home, '.codex', 'AGENTS.md'));
+    const r = install(home, { args: ['--uninstall-sections', '--yes'] });
+    assert.equal(r.status, 0, r.out);
+    assert.equal(read(home, '.cursor/AGENTS.md'), mine, r.out);
+  }
+});

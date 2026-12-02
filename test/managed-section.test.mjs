@@ -1383,7 +1383,7 @@ test('U+2028 and U+2029 are not line endings: a fence whose info string holds on
   }
 });
 
-test('a lowercase declaration may be paragraph text, so a comment after it may open', () => {
+test('a declaration, lowercase or uppercase, is raw HTML: every marker after it is in doubt', () => {
   for (const decl of ['<!doctype html', '<!doctype html>x', '<!x']) {
     keepsExample(`${decl}\n<!--\nplain >\n${EXAMPLE}`, decl);
   }
@@ -1391,7 +1391,7 @@ test('a lowercase declaration may be paragraph text, so a comment after it may o
   keepsExample(`<!DOCTYPE html\n<!--\nplain >\n${EXAMPLE}`, '<!DOCTYPE');
 });
 
-test('a textarea may be raw HTML or a block that ends at a blank line, and is read both ways', () => {
+test('a textarea is raw HTML: every marker after it is in doubt, closed or not', () => {
   keepsExample(`<textarea>\n\n<!--\n</textarea>\n\n${EXAMPLE}`, 'blank inside');
   keepsExample(`<textarea>\nx</textarea>\n${EXAMPLE}`, 'no blank after');
   // Closed, then a blank line: still raw HTML, so the rest of the file is in doubt.
@@ -1460,7 +1460,7 @@ test('every section going into a file is checked again on the bytes read after t
   assert.equal(fs.readFileSync(real, 'utf8'), broken, 'workflow was removed from a file that personal keeps whole');
 });
 
-test('a raw HTML tag followed by any character outside a tag name may open a raw block', () => {
+test('a raw HTML tag followed by any character, or a longer tag name, puts every marker after it in doubt', () => {
   for (const tag of ['pre', 'script', 'style', 'textarea']) {
     for (const ch of ['\f', '\v', '\u2028', '\u00a0', '/']) {
       keepsExample(`<${tag}${ch}\n\n${EXAMPLE}`, `<${tag} ${ch.codePointAt(0).toString(16)}`);
@@ -1470,7 +1470,7 @@ test('a raw HTML tag followed by any character outside a tag name may open a raw
   keepsExample(`<pre-x>\n\n${EXAMPLE}`, '<pre-x>');
 });
 
-test('a textarea end tag may not end a pre, script or style block: before CommonMark 0.30 it did not', () => {
+test('a pre, script or style block puts every marker after it in doubt, whichever end tag follows', () => {
   for (const tag of ['pre', 'script', 'style']) {
     keepsExample(`<${tag}>\nx</textarea>\n${EXAMPLE}`, tag);
     // Its own end tag too: any raw HTML puts the rest of the file in doubt.
