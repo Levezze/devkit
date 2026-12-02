@@ -18,7 +18,7 @@ Each `../` path is relative to this skill's real directory: resolve it with `rea
 
 ### 1. Locate the PRD
 
-Ask the user where the PRD is: a `prd.md` path or plan folder, a link to a published PRD, or a PRD already in the conversation or pasted (as with `docs: none` and no publishing). A published PRD made by `write-a-prd` is a short view linking to its `prd.md`: follow the link and use that file and its plan folder. Only a published PRD with no such link is the PRD itself; read it with the tool the link belongs to, including its comments.
+Ask the user where the PRD is: a `prd.md` path or plan folder, a link to a published PRD, or a PRD already in the conversation or pasted (as with `docs: none` and no publishing). A published PRD made by `write-a-prd` is a short view linking to its `prd.md`: follow the link and use that file and its plan folder. Only a published PRD with no such link is the PRD itself; read it with the tool the link belongs to, including its comments. A PRD with no `US-n` ids or § numbers (an older `write-a-prd` PRD, or one from elsewhere) keeps its own labels: cite its own story labels and headings wherever this skill says US-n or §1.n, and count them as the story IDs.
 
 The slices go in the PRD's plan folder. A PRD outside any plan folder gets one, found as [`../write-a-prd/SKILL.md`](../write-a-prd/SKILL.md) step 5 does. A PRD link the user gave stays in the conversation with `docs: none`; otherwise it goes in that folder's `links.local.md` under `PRD` ([`../../share/planner/plan-folder.md`](../../share/planner/plan-folder.md) *Link library*) before step 5 writes any `slice.md`. A pasted or in-conversation PRD needs a parent too, unless `docs` is `none`: once the user approves its text, save it as that folder's `prd.md` under [`plan-folder.md`](../../share/planner/plan-folder.md) *Never in a plan file*, or record a durable link the user gives under `PRD`, before step 5 writes any `slice.md`.
 
@@ -63,13 +63,13 @@ Iterate until the user approves the breakdown.
 
 ### 5. Write the slice files
 
-- Standalone: run `~/.config/devkit/bin/devkit-config docs` first; this and every later lookup run from the repo that owns the work, as [`../../share/planner/opening.md`](../../share/planner/opening.md) §2 says, asking the user if that is ambiguous; exit 2 → stop and show the error. Only exit 0 with a body of `none` means no files: show each slice in the conversation instead of writing files. Otherwise create `slices/S<n>-<name>/slice.md` per approved slice, under [`../../share/planner/plan-folder.md`](../../share/planner/plan-folder.md) *Never in a plan file*, numbered in dependency order: a `# S<n> <title>` line (the issue's title), then the body template below.
+- Standalone: run `~/.config/devkit/bin/devkit-config docs` first; this and every later lookup run from the repo that owns the work, as [`../../share/planner/opening.md`](../../share/planner/opening.md) §2 says, asking the user if that is ambiguous; exit 2 or any other failure → stop and show the error. Only exit 0 with a body of `none` means no files: show each slice in the conversation instead of writing files. Otherwise create `slices/S<n>-<name>/slice.md` per approved slice, under [`../../share/planner/plan-folder.md`](../../share/planner/plan-folder.md) *Never in a plan file*, numbered in dependency order: a `# S<n> <title>` line (the issue's title), then the body template below.
 - From a plan: the files exist. Check each against the template; report a missing part, and never invent one. When `prd.md` now has a `Published:` line, put that key under *Parent PRD*.
 
 <issue-template>
 ## Parent PRD
 
-<`PRD` when the PRD is published (its link is in the link library; a published body shows the link itself only on the same destination or when cleared for sharing, else the path), otherwise the path to prd.md>
+<`PRD` when the link library has a `PRD` key (a published PRD, or an outside one registered in step 1; a published body shows the link itself only on the same destination or when cleared for sharing, else the path), otherwise the path to prd.md>
 
 ## What to build
 

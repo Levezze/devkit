@@ -25,11 +25,12 @@ With estimates on, add the *Timeline* line above *Next*.
 5. **Answer open Qs** in a round, in every case. A question never waits a session for a branch that doesn't ask it.
 6. **Continue.** README §0.1's *Next action* comes first: if it is still possible, do it, unless it is a build step (`build U<n>.<m>`), which resume only reports, after first retrying any pending view below, as the handoff to the `implement` skill (`/implement <plan> S<n>`) before stopping, never building. Only when it is done, stale or missing, take the first of these that applies (a `dropped` row is final and is never picked as work):
    - **An approved document is unwritten** (the user stopped at a checkpoint) → that step.
-   - **A Now slice has no design doc, or is `needs redesign`** → `plan-implementation` for that slice; its step 5 publishes it.
+   - **A Now slice has no design doc, is still `planned`, or is `needs redesign`** → `plan-implementation` for that slice; its step 5 publishes it. A `planned` slice that has a `design.md` stopped before its design was approved: pick up at its first step whose *Done when* does not hold.
    - **A view is pending**, checked per view ([`views.md`](views.md)), reading links through [`plan-folder.md`](plan-folder.md) *Link library*:
      - tracking configured per slice and a slice that is not `dropped` has an empty *Tracker* cell, or per plan and §0.1 has no tracker key → tracking;
-     - publish configured and `prd.md` has no `Published:` line, or a Now slice that is not `dropped` has an empty *Published* cell → publishing;
+     - publish configured and `prd.md` has no `Published:` line, or a Now slice that is not `dropped` has an empty *Published* cell, counting only what the config produces (one that publishes only the PRD leaves every *Published* cell empty) → publishing;
      - README §0.1 lists a pending view → that one.
+   - **Every slice is `done` or `dropped`** → the plan is finished: set README §0.1's *Step* to `complete` with today's date and its next action to `none`, then close. Schedule no design, build or promotion.
    - **Every Now slice is `done` or `dropped`, and Next or Later has slices** → promote. Ask which Next slices (Later ones when Next is empty, or defer them) move to Now and the new due date, in a round; a promoted slice's unfinished blockers move with it, or it stays. Record a D, update the roadmap's buckets and mermaid and the card's *Due*, then publish the promoted slices (`prd-to-issues` from-plan) and update tracking. Their `plan-implementation` runs come next.
    - **Build in progress** → nothing more; §0.1 names the next unit.
    - **Otherwise** (a wait that may have expired) → check the `designed` Now slices for eligibility (blockers done, not-before date passed), refresh §0.1's wait, and report the first eligible slice's next unfinished unit as the `implement` handoff, or the wait that still holds.

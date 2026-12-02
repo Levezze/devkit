@@ -60,3 +60,121 @@ test('a planner switch after the card rechecks size, walk scope and the estimate
   assert.match(first, /buffer/, 'rechecks the estimate buffer');
   assert.match(first, /user (set|edited|chose)/, 'keeps explicit user overrides');
 });
+
+// --- Items deferred in the #40 comments (review rounds 9–12 of #25) ---
+
+const resume = read('share/planner/resume.md');
+const views = read('share/planner/views.md');
+const planFolder = read('share/planner/plan-folder.md');
+const publishing = read('skills/write-a-prd/publishing.md');
+const writePrd = read('skills/write-a-prd/SKILL.md');
+const roadmap = read('skills/plan-feature/roadmap.md');
+const readmeTemplate = read('skills/plan-implementation/templates/README.md');
+const setupDevkit = read('skills/setup-devkit/SKILL.md');
+const setupProject = read('skills/setup-project/SKILL.md');
+const continueStep = section(resume, '6. **Continue.**', '7. **Close**');
+
+test('every planner lookup stops on any failure, not only exit 2', async () => {
+  const docs = { opening, views, planFolder, publishing, writePrd, planImpl, planFeature, prdToIssues };
+  for (const [name, text] of Object.entries(docs)) {
+    for (const line of text.split('\n').filter(l => /exit 2/i.test(l))) {
+      assert.match(line, /any other failure/, `${name}: ${line.trim().slice(0, 80)}`);
+    }
+  }
+  assert.match(section(opening, 'Run: ~/.config/devkit/bin/devkit-config', '```\n\nRun every'), /resolver/, 'names the missing resolver');
+  const { getAllItems, withSetupPrerequisites } = await import('../src/packages.js');
+  for (const skill of ['plan-feature', 'plan-implementation', 'prd-to-issues', 'write-a-prd', 'pseudocode']) {
+    for (const env of ['claude', 'codex']) {
+      const files = withSetupPrerequisites(getAllItems([env]).filter(i => i.src === `skills/${skill}`));
+      assert.ok(files.some(f => f.src === 'bin/devkit-config.mjs'), `${skill} on ${env} installs without the resolver`);
+    }
+  }
+});
+
+test('a frozen story is owned by a slice, so it is not lost when its date passes', () => {
+  const draft = section(planFeature, '## 3. Draft slices', '## 4. Roadmap');
+  assert.match(draft, /frozen[^.]*Later slice/i);
+  assert.doesNotMatch(draft, /covered by a slice, frozen,/, 'frozen is no longer an alternative to a slice');
+  const owners = section(planImpl, '3. **Owners.**', 'Then cold-read');
+  assert.match(owners, /frozen[^.]*Later slice/i);
+  assert.doesNotMatch(owners, /has a slice, is frozen,/);
+});
+
+test('resume has an all-done branch after pending views and before promote', () => {
+  const done = continueStep.indexOf('**Every slice is `done` or `dropped`**');
+  assert.ok(done > continueStep.indexOf('**A view is pending**'), 'after the pending-view branch');
+  assert.ok(done < continueStep.indexOf('→ promote'), 'before promote');
+  assert.match(continueStep.slice(done, continueStep.indexOf('\n   - ', done + 1)), /§0\.1[^\n]*complete/);
+  assert.match(readmeTemplate, /\*\*Step:\*\*[^\n]*\| complete>/, 'the §0.1 Step line can say complete');
+});
+
+test('setup skills offer links only for the user or personal file (already on main)', () => {
+  assert.match(section(setupDevkit, '## 3. Other machine-wide defaults', '## 4.'), /`links` is machine-only/);
+  assert.match(section(setupProject, '## 3. Interview', '## 4.'), /`links` for the personal file only/);
+});
+
+test('resume picks up a planned Now slice whose design was never approved', () => {
+  assert.match(continueStep, /`planned`[^\n]*first[^\n]*Done when/);
+  assert.match(section(planImpl, '## 1. Code plan', '## 2. Walkthrough'), /already there[^.]*revised in place/);
+});
+
+test('a pending publish view counts only artifacts the publish config produces', () => {
+  const pending = section(continueStep, '**A view is pending**', '**Every slice is');
+  assert.match(pending, /produces/);
+});
+
+test('a tracker kept in the plan folder is written locally, never held for a push', () => {
+  const tracking = section(views, '## Tracking', '## Publishing');
+  assert.match(tracking, /STATUS\.md/);
+  assert.match(tracking, /never[^.]*pending/);
+});
+
+test('slices from an older PRD cite its own story labels and headings', () => {
+  const step = section(prdToIssues, '### 1. Locate the PRD', '### 2.');
+  assert.match(step, /no `US-n`/);
+  assert.match(step, /own (story )?labels/);
+});
+
+test('from-plan publishing and link rules read the owning repo, not a docs checkout', () => {
+  const where = section(publishing, '## Where to', '## Steps');
+  assert.match(where, /owns the work/);
+  assert.match(where, /docs checkout/);
+  assert.match(where, /ask/);
+  const links = section(planFolder, '## Link library', null);
+  assert.match(links, /devkit-config links`[^\n]*owns the work/);
+});
+
+test('an outside PRD is a parent through the link library PRD key', () => {
+  const tpl = section(prdToIssues, '## Parent PRD', '## What to build');
+  assert.match(tpl, /`PRD` key/);
+  assert.match(tpl, /outside/);
+});
+
+test('a retried publish looks up an item the stopped run created before recording it', () => {
+  const create = section(publishing, '5. **Create after approval**', '6. **Record each view.**');
+  assert.match(create, /search/);
+  assert.match(create, /slice ID/);
+  assert.match(create, /ask/);
+});
+
+test('publish and tracking in the same repo share one S<n> issue, in either order', () => {
+  const tracking = section(views, '## Tracking', '## Publishing');
+  assert.match(tracking, /same repo/);
+  assert.match(tracking, /`S<n> tracker`[^.]*`S<n>`|`S<n>`[^.]*`S<n> tracker`/);
+  assert.match(tracking, /either order|whichever/);
+  assert.match(section(publishing, '5. **Create after approval**', '6. **Record each view.**'), /`S<n> tracker`/);
+});
+
+test('link rules break a tie fail-closed, and the roadmap cells match the link library', () => {
+  const links = section(planFolder, '## Link library', null);
+  assert.match(links, /same prefix[^.]*`private:` wins/);
+  for (const [name, text] of [['roadmap.md', section(roadmap, '| *Tracker* |', '\n\n')], ['README template', section(readmeTemplate, 'Status is one of:', '\n')]]) {
+    assert.match(text, /cleared for sharing/, `${name} says when a cell may hold the link`);
+  }
+});
+
+test('plan-implementation views step handles docs: none before the from-plan file checks', () => {
+  const step = section(planImpl, '## 5. Views', '## 6. Close');
+  assert.match(step, /`docs: none`/);
+  assert.match(step, /where to save/);
+});

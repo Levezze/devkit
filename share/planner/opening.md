@@ -41,7 +41,7 @@ Run: ~/.config/devkit/bin/devkit-config <section>
 - Instructions printed → follow them exactly; they replace the default.
 - `# source: default` and nothing else → use the default.
 - A body of `none` → switched off by config; skip what the section drives.
-- Exit 2 → stop and show the error.
+- Exit 2, or any other failure (a missing resolver exits 127) → stop and show the error. A missing resolver means devkit's installer has not run with these skills.
 ```
 
 Run every lookup from the repo that owns the work ([`plan-folder.md`](plan-folder.md) step 4), not from a docs repo elsewhere; if that repo can't be found, stop and ask.

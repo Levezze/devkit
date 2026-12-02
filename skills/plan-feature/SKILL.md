@@ -48,7 +48,7 @@ Cold-read it and show the checkpoint card ([`../../share/planner/rounds.md`](../
 
 Break the stories into **tracer-bullet** slices with the vertical-slice rules in [`../prd-to-issues/SKILL.md`](../prd-to-issues/SKILL.md) step 3, and quiz the user on the breakdown as its step 4 does, in a round. The quiz also asks each slice's bucket (Now / Next / Later, [`roadmap.md`](roadmap.md)); no slice sits in an earlier bucket than its blockers. XL: slice only what [`xl.md`](xl.md) says is specifiable.
 
-For each approved slice `S<n>`, create `slices/S<n>-<name>/slice.md` as prd-to-issues step 5 writes it. Every US-id is covered by a slice, frozen, out of scope, or (XL) in `destination.md` §2.3 Not yet specified.
+For each approved slice `S<n>`, create `slices/S<n>-<name>/slice.md` as prd-to-issues step 5 writes it. Every US-id is covered by a slice, out of scope, or (XL) in `destination.md` §2.3 Not yet specified. A frozen story is covered by a slice too, a Later slice if no other fits, so it has an owner when its date passes.
 
 ## 4. Roadmap
 
@@ -65,7 +65,7 @@ Read and follow, each in **from-plan** mode, which skips its interview:
 
 Each runs `devkit-config publish`. With the default, nothing leaves the folder.
 
-With `docs: none` there are no files for those modes to check, so run `~/.config/devkit/bin/devkit-config publish` first. The default or `none` → skip this step and say so on the close. Exit 2 → stop and show the error. A destination → ask the user where to save only what it publishes (the PRD and the Now slices, as approved in the conversation), per [`../write-a-prd/publishing.md`](../write-a-prd/publishing.md) *Where to*, then run both modes on those saved files; if the user declines, publish nothing.
+With `docs: none` there are no files for those modes to check, so run `~/.config/devkit/bin/devkit-config publish` first. The default or `none` → skip this step and say so on the close. Exit 2 or any other failure → stop and show the error. A destination → ask the user where to save only what it publishes (the PRD and the Now slices, as approved in the conversation), per [`../write-a-prd/publishing.md`](../write-a-prd/publishing.md) *Where to*, then run both modes on those saved files; if the user declines, publish nothing.
 
 ## 6. Tracking
 
