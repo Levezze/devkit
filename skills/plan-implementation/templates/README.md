@@ -2,7 +2,7 @@
 
 ## §0.1 Where we are
 
-- **Step:** <opening | full grill | PRD | slices | roadmap | S<n> design | S<n> walkthrough | build in progress>, updated <YYYY-MM-DD>
+- **Step:** <opening | full grill | PRD | slices | roadmap | S<n> design | S<n> walkthrough | build in progress | complete>, updated <YYYY-MM-DD>
 - **Next action:** <exact next step>. Resume with `/plan-feature resume <slug>` or `/plan-implementation resume <slug>`.
 - **Waiting on:** <the user: Q-ids / approvals | other work: what, whose | nothing>
 - **Slices still needing a design:** <S-ids | none | not drafted yet>
@@ -27,7 +27,7 @@ flowchart TD
 |---|---|---|---|---|---|---|
 | S1 <name> | Now | US-1, US-2 | — | planned | | |
 
-Status is one of: `planned` · `designed` · `needs redesign (D-n)` · `in progress` · `done` · `dropped (D-n)`. `done` and `dropped` are final. *Tracker* holds the library key `S<n> tracker` and *Published* the key `S<n>`, never a tool's own id such as `ACME-123`, resolved in `links.local.md` (`share/planner/plan-folder.md` *Link library*); empty means not created yet or not configured. Who writes each cell: `plan-feature/roadmap.md` *Table*.
+Status is one of: `planned` · `designed` · `needs redesign (D-n)` · `in progress` · `done` · `dropped (D-n)`. `done` and `dropped` are final. *Tracker* holds the library key `S<n> tracker` and *Published* the key `S<n>`, never a tool's own id such as `ACME-123`, and the link itself only when it is cleared for sharing; keys resolve in `links.local.md` (`share/planner/plan-folder.md` *Link library*); empty means not created yet or not configured. Who writes each cell: `plan-feature/roadmap.md` *Table*.
 
 ## §0.4 Frozen scope
 

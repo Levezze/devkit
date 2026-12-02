@@ -41,7 +41,7 @@ Run: ~/.config/devkit/bin/devkit-config <section>
 - Instructions printed → follow them exactly; they replace the default.
 - `# source: default` and nothing else → use the default.
 - A body of `none` → switched off by config; skip what the section drives.
-- Exit 2 → stop and show the error.
+- Exit 2, or any other failure (a missing resolver exits 127) → stop and show the error. A missing resolver means devkit's installer has not run with these skills.
 ```
 
 Run every lookup from the repo that owns the work ([`plan-folder.md`](plan-folder.md) step 4), not from a docs repo elsewhere; if that repo can't be found, stop and ask.
@@ -84,7 +84,7 @@ When the user approves the card:
 
 Before the card, recommending the other planner costs nothing: the user switches and this opening carries on under it. After the card, a switch (the intent grill or the map shows one slice is really several, or the reverse) keeps everything already done:
 
-1. Record a D that changes the card's *Route* and *Ends when* lines, and apply it to README §0.2.
+1. Record a D that changes the card's *Route* and *Ends when* lines and rechecks, against the new route, the size in its header, its *Walk* scope and, when *Estimates* is on, the buffer's size% ([`estimation.md`](estimation.md) *Buffer*), keeping any value the user set on the card. Apply it to README §0.2.
 2. Continue under the new planner from the **first opening step that has not run**. Nothing that ran is redone: the plan folder, card, transcript, `prd.md` §1.1–§1.5 and any map stay as written.
 3. A map already shown in a pause counts as that planner's map, and the pause is never shown twice. Moving to `plan-feature` after a micro map, its full grill starts at go; moving to `plan-implementation` after the macro map, that map is the slice's map.
 4. Moving to `plan-implementation`: the plan becomes one slice, `S1-<slug>`, in Now. Write its `slice.md` and roadmap row as `plan-implementation` §0 *Entered directly* says. Moving to `plan-feature`: an S1 already written (its `slice.md`, row, map and any tracker item) is the first draft that its step 3 revises or splits; S1 keeps its ID and new slices start at S2.

@@ -1177,3 +1177,51 @@ test('--project-ref never takes links from the project file at the ref', () => {
   assert.match(source(r.out), /\(user\)/);
   assert.equal(body(run(dir, home, 'docs', '--project-ref', 'main').out), 'Base docs.');
 });
+
+// localSkip() edge cases (the trust check once named checkLocal()): each asserts the skip reason,
+// since a (user) source alone also holds when the local file was never found.
+test('links from a linked worktree skips a main-checkout local file that main tracks', () => {
+  const { root, home } = sandbox();
+  write(path.join(home, 'workflow.md'), '## links\nprivate: https://docs.example/\n');
+  const main = repo(path.join(root, 'proj'));
+  const wt = path.join(root, 'proj-wt');
+  git(main, 'worktree', 'add', '-q', '-b', 'feature', wt);
+  write(path.join(main, '.devkit', 'workflow.local.md'), `${MARKER}\n## links\nshare: https://docs.example/\n`);
+  git(main, 'add', '-f', '.devkit/workflow.local.md');
+  git(main, 'commit', '-q', '-m', 'leak');
+  const r = run(wt, home, 'links');
+  assert.equal(r.code, 0, r.err);
+  assert.equal(body(r.out), 'private: https://docs.example/');
+  assert.match(source(r.out), /\(user\)/);
+  assert.match(r.err, /workflow\.local\.md is tracked by git.*skipped/i);
+});
+
+test('an untracked .devkit directory symlink is skipped for links', () => {
+  const { root, home } = sandbox();
+  write(path.join(home, 'workflow.md'), '## links\nprivate: https://docs.example/\n');
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(root, 'elsewhere', 'workflow.local.md'), `${MARKER}\n## links\nshare: https://docs.example/\n`);
+  fs.symlinkSync(path.join(root, 'elsewhere'), path.join(dir, '.devkit'));
+  const r = run(dir, home, 'links');
+  assert.equal(r.code, 0, r.err);
+  assert.equal(body(r.out), 'private: https://docs.example/');
+  assert.match(r.err, /\.devkit is a symlink.*skipped/i);
+});
+
+test('in a repo with no commits, a staged local file is skipped and an untracked one is read', () => {
+  const { root, home } = sandbox();
+  write(path.join(home, 'workflow.md'), '## links\nprivate: https://docs.example/\n');
+  const dir = path.join(root, 'fresh');
+  fs.mkdirSync(dir);
+  git(dir, 'init', '-q', '-b', 'main');
+  write(path.join(dir, '.devkit', 'workflow.local.md'), `${MARKER}\n## links\nshare: https://docs.example/\n`);
+  const untracked = run(dir, home, 'links');
+  assert.equal(untracked.code, 0, untracked.err);
+  assert.equal(body(untracked.out), 'share: https://docs.example/');
+  assert.match(source(untracked.out), /\(local\)/);
+  git(dir, 'add', '-f', '.devkit/workflow.local.md');
+  const staged = run(dir, home, 'links');
+  assert.equal(staged.code, 0, staged.err);
+  assert.equal(body(staged.out), 'private: https://docs.example/');
+  assert.match(staged.err, /tracked by git.*skipped/i);
+});
