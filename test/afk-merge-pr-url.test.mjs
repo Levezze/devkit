@@ -306,6 +306,12 @@ test('P0 writes pending PR fields, and P1 names the state file', () => {
   assert.match(p0, /`pr-url: pending`/, p0);
   const p1s = skill.slice(skill.indexOf('### P1'), skill.indexOf('### P2'));
   assert.match(p1s, /`state file:`/, p1s);
+  // P0 never writes over another run's pending file.
+  assert.match(p0, /`status: ACTIVE` file whose `worktree:` or `branch:` differs[^.]*stop and ask the user/, p0);
+  // However the PR is found, the file ends up at P1's state file path.
+  assert.match(p1s, /\*\*`pr: none`\*\*[^\n]*move the file to its `state file:` path/, p1s);
+  const step1 = skill.slice(skill.indexOf('### Step 1'), skill.indexOf('### Step 2'));
+  assert.match(step1, /move the run-state file to its `state file:` path/, step1);
 });
 
 // A state file written before pr-url existed is named by number. Before it goes on, the run pins

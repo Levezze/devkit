@@ -28,7 +28,7 @@ It prints one line per `status: ACTIVE` file, and nothing when there are none. A
 2. *afk-merge files:* `gh pr view "<PR>" --json state -q .state` returns `OPEN`, with `<PR>` the `pr` the block printed for the file. `pr unknown` fails this step.
    *CBC worker/orchestrator files:* `cbc_status <room-id from file>` returns anything other than `closed`/`archived`.
 
-**When the user's current message invokes `/afk-merge <URL>`:** only an afk-merge file whose printed `pr` is exactly that URL is a candidate. Leave every other file untouched: neither resume it nor mark it `DONE`, since it may be a live run for another PR in another session.
+**When the user's current message invokes `/afk-merge <URL>`:** only an afk-merge file whose printed `pr` is exactly that URL is a candidate. Leave every other afk-merge file untouched: neither resume it nor mark it `DONE`, since it may be a live run for another PR in another session.
 
 **An afk-merge file named by number** (its line says `pr <N>`, from before `pr-url:` existed) is pinned to its URL before `next-action`, as afk-merge's Resuming section says. If that fails, stop the run rather than look the PR up by branch.
 

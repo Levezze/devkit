@@ -141,7 +141,7 @@ REPO=$(printf '%s' "$REPO" | tr -c 'A-Za-z0-9._-' '_')   # the state-file path i
 # path: /tmp/afk-merge-${REPO}-pending.md until P1 prints the state file's path
 ```
 
-Write the file with `status: ACTIVE`, `step: preflight`, `next-action: complete pre-flight and reach risk gate`. Include `worktree: <WORKTREE>` if running inside a git worktree (i.e. `.git` is a file, not a directory: `test -f "$WORKTREE/.git"`). You don't have the PR yet: write `pr: pending` and `pr-url: pending`, and fill both in after P1 resolves. This file now exists; a crash anywhere from here forward leaves an ACTIVE file for resume.
+Write the file with `status: ACTIVE`, `step: preflight`, `next-action: complete pre-flight and reach risk gate`. Include `worktree: <WORKTREE>` if running inside a git worktree (i.e. `.git` is a file, not a directory: `test -f "$WORKTREE/.git"`). You don't have the PR yet: write `pr: pending` and `pr-url: pending`, and fill both in after P1 resolves. If the path already holds a `status: ACTIVE` file whose `worktree:` or `branch:` differs from this run's, stop and ask the user: it is another run's, not yet moved to its own name, and writing over it would lose it. This file now exists; a crash anywhere from here forward leaves an ACTIVE file for resume.
 
 ### P1 — PR existence
 
@@ -220,7 +220,7 @@ p1
 ```
 
 - **`pr: <N>`**: move the run-state file to the `state file:` path, unless it is already there, and record `pr: <N>` and `pr-url: <the pr url line>` in it. Verify the base branch is `main` (or repo default). Base is not `main` → stop; wrong target, PRs to non-default branches are forbidden.
-- **`pr: none`** (no URL was given and the branch has no open PR): run `/pr` immediately to create one. (`/pr` commits nothing; it creates the PR description from existing commits.) Then run the block again with the URL from `/pr`'s `## PR Handoff` block, and record its `pr:` and `pr-url:`.
+- **`pr: none`** (no URL was given and the branch has no open PR): run `/pr` immediately to create one. (`/pr` commits nothing; it creates the PR description from existing commits.) Then run the block again with the URL from `/pr`'s `## PR Handoff` block, and handle its output as the `pr: <N>` case: move the file to its `state file:` path and record `pr:` and `pr-url:` there.
 - **`STOP`**: stop and show it. A run handed the wrong number would review and merge another PR.
 
 **Before every `/pr-review`, `/fix-pr-review` and `/merge-pr` call** in this run, run the block again with the run-state's `pr-url` as its argument. It must print the run-state's `pr:`; pass that number explicitly to the sub-skill (`/pr-review <N>`, `/merge-pr <N>`), never let it resolve the PR from the branch. A `STOP` here is new information: stop the run, with `next-action: STOPPED — <the STOP line>`.
@@ -347,7 +347,7 @@ No stops from here unless a situation arises that was **not present in the pre-f
 
 ### Step 1 — Create PR (if needed)
 
-If `/pr` was not yet run (no PR existed at P1): run it now. Capture the `## PR Handoff` block, run P1's block with its URL, and record `pr:` and `pr-url:`. If `/pr` was already run during P1, skip this step.
+If `/pr` was not yet run (no PR existed at P1): run it now. Capture the `## PR Handoff` block, run P1's block with its URL, and handle its output as P1's `pr: <N>` case: move the run-state file to its `state file:` path and record `pr:` and `pr-url:` there. If `/pr` was already run during P1, skip this step.
 
 ### Step 2 — Review↔fix loop
 

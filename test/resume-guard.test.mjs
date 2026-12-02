@@ -156,7 +156,7 @@ test('afk-merge with a URL resumes only the run for that PR', () => {
 test('the global rule, under /afk-merge <URL>, considers only that URL\'s file', () => {
   const rule = doc.slice(doc.indexOf('## Resumable procedures'), doc.indexOf('## CBC in plan mode'));
   assert.match(rule, /`\/afk-merge <URL>`/, rule);
-  assert.match(rule, /neither resume it nor mark it `DONE`/, rule);
+  assert.match(rule, /every other afk-merge file untouched: neither resume it nor mark it `DONE`/, rule);
 });
 
 test('afk-merge and the global guard check each state file the same way', () => {
