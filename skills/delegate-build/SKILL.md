@@ -47,11 +47,14 @@ The test: **if writing the spec costs as much as writing the code, don't delegat
   exists, Claude Code needs a restart to load it; if the file is missing too, the user needs devkit's
   `agents` package, which ships separately from `skills`. Either way, tell the user, or implement
   directly without delegating.
-- **The working tree is clean** (`git status --porcelain -uall` prints nothing) and on a feature
-  branch, never `main`, `production` or a release branch, even in a worktree. Run git from
-  `git rev-parse --show-toplevel`. A clean start keeps earlier work out of the diffs you review.
-  If the tree is dirty, ask the user to commit or move that work first; never stage, stash or
-  commit it for them.
+- **The working tree is clean** and on a feature branch, never `main`, `production` or a release
+  branch. Run git from `git rev-parse --show-toplevel`. Clean means `git status --porcelain -uall
+  -- . ':!.claude/worktrees'` prints nothing; the exclude skips the coders' worktrees, which git
+  lists as untracked once they exist. If the tree is dirty, ask the user to commit or move that work
+  first; never stage, stash or commit it for them.
+- **The slug is free:** `git branch --list 'delegate/<slug>/*'` prints nothing and
+  `/tmp/delegate-<slug>.md` does not exist. Every branch this run creates lives under
+  `delegate/<slug>/`, so two runs never share a name.
 
 ## Step 1 — Plan gate (blocking; you, at high effort)
 
@@ -70,8 +73,9 @@ can't fill it in, the task isn't ready: plan more, or don't delegate.
 - [ ] **Acceptance criteria** — how "done" is judged.
 - [ ] **Verification command** — the exact `build` / `test` / `lint` invocation that gates the work.
 
-Write the spec to a file (e.g. `/tmp/delegate-<slug>.md`) so the coder reads it verbatim and it
-survives context compaction. `spec-template.md`, next to this SKILL.md in the installed skill
+Write the spec to `/tmp/delegate-<slug>.md` so the coder reads it verbatim and it survives
+context compaction. Write every path relative to the repository root: the coder works in its own
+worktree, so an absolute path into your checkout points it at the wrong tree. `spec-template.md`, next to this SKILL.md in the installed skill
 directory (not the project you are working in), is the checklist to fill in.
 
 ## Step 2 — Pick the mode
@@ -87,6 +91,9 @@ directory (not the project you are working in), is the checklist to fill in.
   - **Watch each chunk's tests fail before handing it off.** Run the chunk's targeted command and
     confirm the intended assertion fails for the right reason. A test that already passes against
     the old code passes every later gate while proving nothing.
+  - **Commit the chunk's failing tests** through the `git-commit` skill before you delegate it.
+    The coder's worktree starts from a commit, so tests that exist only in your checkout never
+    reach it. If a hook refuses a commit with red tests, ask the user; never skip the hook.
   - *Precondition:* the design is already settled. Because this is transcription of a known design —
     not discovery — writing the tests up front is NOT the horizontal-slicing that `/tdd` forbids.
     That prohibition is about outrunning your headlights on an *undiscovered* design; here there's
@@ -101,94 +108,134 @@ directory (not the project you are working in), is the checklist to fill in.
 
 Split the work, then let the **dependency structure** pick the cadence:
 
-- **Dependent chunks (each builds on the last)** → **sequential.** Delegate chunk 1, review the diff,
-  only then release chunk 2. This catches drift before it compounds.
-- **Independent chunks (no ordering between them)** → **parallel fan-out**, but only when their
-  file lists are disjoint. Coders share one working tree, so two chunks that both touch a file
-  (a shared index, a route table) overwrite each other. Serialize overlapping chunks.
-  To fan out, either spawn multiple `low-effort-coder` agents at once, or use a `Workflow` with `agent(prompt, {agentType:
-  'low-effort-coder'})`. Always name the agent type: an inline `{effort: 'low'}` agent is the
-  default agent at low effort and never sees the coder's contract, tool limits or turn cap.
-  Disjoint files are not enough for verification: parallel coders running checks in one tree race
-  on build output, caches, ports and test databases, and one coder's half-done edit can break
-  another's typecheck. A parallel coder runs a check only when it builds nothing shared and touches
-  no shared resource (a single lint target, a pure unit test file in an interpreted language).
-  Otherwise the coders skip verification and you run every check serially after the fan-out.
-  Then review the merged result.
+- **Dependent chunks (each builds on the last)** → **sequential.** Delegate chunk 1, review and
+  integrate it, only then release chunk 2. This catches drift before it compounds.
+- **Independent chunks (no ordering between them)** → **parallel fan-out.** Each coder works in its
+  own worktree, so overlapping file lists no longer overwrite each other; the overlap surfaces as a
+  conflict you resolve at integration (Step 4). Spawn several `low-effort-coder` agents in one
+  message, or use a `Workflow` with `agent(prompt, {agentType: 'low-effort-coder'})`. Always name
+  the agent type: an inline `{effort: 'low'}` agent is the default agent at low effort and never
+  sees the coder's contract, tool limits, turn cap or worktree isolation.
 
 **Never fire-all-then-review-once for dependent work** — a wrong turn in chunk 1 silently poisons
 chunks 2..N before you look.
 
-In `--tdd`, keep a baseline of the frozen tests in `/tmp/delegate-<slug>.frozen`, and never name
-it in the spec or the handoff. Create it fresh at the start of the run (`: > <file>`). Before each
-delegation, write one `<hash> <path>` line per test file, from `git hash-object -w -- <path>`
-(`-w` stores the blob, so a later change can be diffed against it). Keep one line per path:
-before you extend a frozen test for a later chunk, check that its line still matches, then
-replace it. Delegate by spawning the coder with the spec file path, the mode, the chunk, and the
-verification decision:
+### Each coder gets its own worktree
+
+The coder's committed branch is the run's record of what it did. Your checkout, index and history
+are never a recovery mechanism: a rejected chunk is discarded with its branch, a partial one is
+finished on its branch, and only a reviewed commit reaches your branch.
+
+- **Base.** The chunk's base is your branch's `HEAD` when you delegate it, a commit that holds
+  everything the chunk needs: earlier chunks and, in `--tdd`, its failing tests. Siblings in a
+  fan-out share one base. The commit is immutable and lives on your branch, so it is the baseline
+  every review diffs against.
+- **Branch.** `delegate/<slug>/c<N>-r<k>`: chunk N, attempt k. The coder creates it from the base
+  as its first act, so the run never depends on where Claude Code bases a worktree or what it names
+  the branch.
+- **Ledger.** Append one line per attempt to the spec file's `## Run ledger`: branch, base SHA and
+  status (`delegated`, `accepted <tip>`, `integrated <commit>`, `discarded`). After a compaction,
+  re-read the ledger and rebuild the rest from `git branch --list 'delegate/<slug>/*'` and
+  `git worktree list --porcelain`.
+
+Delegate by spawning the coder with `isolation: "worktree"` (its agent definition sets the same, so
+a forgotten parameter still isolates it):
 
 > Implement chunk N of the spec at `/tmp/delegate-<slug>.md`, `<--tdd | --spec>` mode. Follow the
-> contract in your agent definition: exactly the spec, stop-and-report on ambiguity, no commits.
+> contract in your agent definition. Manager checkout: `<absolute path>`. Base: `<base SHA>`.
+> Branch: `delegate/<slug>/c<N>-r<k>`.
 > (`--tdd`: the tests are frozen. `--spec`: write tests only where the spec asks.)
-> Verification: `<run: the chunk's command>` | `<skip: the manager runs checks after the fan-out>`.
-> Report edits as file:line and the verification you ran or skipped.
+> Verification: `<run: setup command, then the chunk's command>` | `<skip>`.
+> Report edits as path:line, the verification you ran or skipped, and your toplevel, branch and
+> tip SHA.
 
-Always state the verification line. In a parallel fan-out where checks must wait (above), it says
-skip, so two coders never build in the same tree at once.
+A fresh worktree holds no ignored files: no installed dependencies, `.env` or build output. Name
+the setup command in the verification line, or say skip and run the check yourself in Step 4.
+Parallel coders also say skip when their checks share a port, a test database or another resource
+outside the worktree.
 
 ## Step 4 — Review gate (you, at high effort; NON-optional)
 
 A low-effort coder **will** produce more slop than you would. The review is the safety mechanism,
 not a formality. Skipping or skimming it defeats the entire point of the skill.
 
-For each returned chunk, check `git diff HEAD` and `git status --porcelain -uall` against the spec.
-Read in full every untracked file on the chunk's list, including one an earlier chunk created,
-since no diff shows its contents:
+For each returned chunk, work from its branch, never from the coder's report:
 
-- Did it do what the spec said — and **only** that? (drift, scope creep, files it shouldn't have touched)
-- **Anti-gaming check:** is this a *general implementation*, or a *test-shaped shim*? Look for
-  hardcoded expected outputs, special-cased test inputs, `try/catch` that swallows, or a silenced/
-  loosened assertion. A green suite is necessary, not sufficient — your own project rules ("never
-  patch a test to pass", "green after a destructive refactor is suspicious") apply doubly here.
-- **`--tdd`: the tests are untouched.** Re-hash every path in the baseline; every hash must match.
-  A mismatch or a missing path fails the chunk. Show the user `git diff <hash> $(git hash-object
-  -w -- <path>)`, or `git cat-file -p <hash>` for a missing path, rather than restoring it
-  yourself: the change may be the coder's, or the user's own edit made meanwhile. Frozen tests
-  always follow this rule, even where the out-of-list rule below would revert them.
-- Run the chunk's verification command yourself. Don't trust the coder's report that it passed — confirm.
-  Use the chunk's targeted command: in sequential `--tdd` later chunks' tests don't exist yet, and
-  the full-suite command is the final gate in Step 5.
+1. **Find it.** `git rev-parse delegate/<slug>/c<N>-r<k>` is the tip; `git worktree list
+   --porcelain` gives the worktree that holds the branch. No branch means the coder stopped before
+   creating it: delegate the chunk again.
+2. **Commit leftovers.** If `git -C <worktree> status --porcelain -uall` prints anything, the coder
+   stopped before committing (turn cap, crash). Everything in that worktree is the coder's, so
+   commit it there on its branch: `git -C <worktree> add -A && git -C <worktree> commit
+   --no-verify -m "wip: leftover"`. Then re-read the tip.
+3. **Check ancestry.** `git merge-base --is-ancestor <base> <tip>` must succeed. If it fails, the
+   branch was rebuilt off the base: discard the attempt.
+4. **Read the whole change.** `git diff --name-status <base> <tip>` lists every created (A),
+   deleted (D) and changed path, and `git diff <base> <tip>` shows content, mode and symlink
+   changes. A created file appears in full, so a creation-only chunk reviews like any other.
+   - Did it do what the spec said — and **only** that? (drift, scope creep, files it shouldn't
+     have touched)
+   - **Anti-gaming check:** is this a *general implementation*, or a *test-shaped shim*? Look for
+     hardcoded expected outputs, special-cased test inputs, `try/catch` that swallows, or a
+     silenced/loosened assertion. A green suite is necessary, not sufficient — your own project
+     rules ("never patch a test to pass", "green after a destructive refactor is suspicious")
+     apply doubly here.
+   - **`--tdd`: the tests are untouched.** `git diff --quiet <base> <tip> -- <test paths>` must
+     succeed. Any change to a frozen test fails the attempt.
+5. **Shape the branch.** Every change on the branch is the coder's, so attribution is never in
+   doubt. In its worktree, revert each path outside the chunk's list to the base (`git -C
+   <worktree> restore --source=<base> --staged --worktree -- <path>`, which also removes a file the
+   coder created), make any small fix by hand, and commit. Re-read the diff from the new tip.
+6. **Verify.** Run the chunk's verification command yourself in the worktree, after its setup
+   command. Don't trust the coder's report that it passed — confirm. Use the chunk's targeted
+   command: in sequential `--tdd` later chunks' tests don't exist yet, and the full-suite command
+   is the final gate in Step 5.
 
-On drift, re-instruct cheaply: point the coder at the *specific* deviation ("line 42 hardcodes the
-return; implement the general case") rather than re-explaining the whole task. Continue the same
-coder (it keeps its context) rather than spawning a new one.
+On drift, send a fixup to a fresh coder as attempt `r<k+1>`, based on the rejected attempt's tip
+to build on it, or on the chunk's base to restart. Point it at the *specific* deviation ("line 42
+hardcodes the return; implement the general case") rather than re-explaining the whole task. A
+fresh attempt, not a resumed coder: whether a resumed agent keeps its worktree is undocumented.
+Earlier attempts stay on their branches until cleanup.
 
-- **Two failed fixups on one chunk → take it over yourself.** More review rounds cost more than the
-  delegation saved.
-- **The coder stopped early** (a spec gap, or it ran out of turns without a report): review what it
-  left exactly as above, using its report, `git status --porcelain -uall` and `git diff HEAD`. Keep what
-  matches the spec and fix the rest by hand. If you can't tell its edits apart from earlier
-  accepted work, take the chunk over yourself; don't revert anything you can't attribute. Then fix the spec before delegating the
-  remainder.
-- **Paths outside the chunk's list changed.** git shows that a path changed, not who changed it.
-  In a parallel fan-out, paths on a sibling chunk's list are that sibling's, not out of list.
-  Revert only edits the coder's report or transcript names; report the rest to the user.
+- **Two failed fixups on one chunk → take it over yourself,** in the last attempt's worktree on
+  its branch. More review rounds cost more than the delegation saved.
+- **The coder stopped early** (a spec gap, or the turn cap): review what its branch holds exactly
+  as above. Keep it and finish the chunk on the branch, or discard the attempt. Then fix the spec
+  before delegating the remainder.
+
+### Integrate an accepted chunk
+
+1. **Your checkout is clean.** Run the Step 0 status check and `git diff --cached --name-only`;
+   both print nothing. Anything there is someone else's: ask the user, and touch none of it.
+2. **Bring your branch into the chunk.** If your `HEAD` is no longer an ancestor of the tip (a
+   fan-out sibling landed first), merge your branch into the coder's branch in its worktree
+   (`git -C <worktree> merge <your HEAD SHA>`), resolve any conflict there, then review the
+   resolution and verify again. Conflicts are always resolved in the coder's worktree, never in
+   your checkout.
+3. **Apply it.** `git diff --binary HEAD <tip> | git apply` writes the chunk into your working
+   tree unstaged (creations, deletions, modes and symlinks included); `git diff --name-only HEAD
+   <tip>` lists its paths. `git apply` refuses a file that differs from what it expects and then
+   changes nothing.
+4. **Commit** exactly those paths through the `git-commit` skill / `git-master` (the coder's
+   commits are transport; this one runs the hooks). Then `git diff --quiet <tip> HEAD` must
+   succeed: the commit holds exactly the tree you reviewed. If it fails, stop and ask the user;
+   never rewrite the commit. Mark the ledger `integrated <commit>`. Fan-out siblings integrate one
+   at a time, each against the new `HEAD`.
 
 ## Step 5 — Finish
 
-Once chunks pass review, run the full gates yourself: the spec's verification command, then the
-project's build and full test/e2e per its rules. When all are green, re-hash the `--tdd` baseline
-once more. Then commit via the
-`git-commit` skill / `git-master` (the coder never commits or stages):
+Once every chunk is integrated, run the full gates yourself in your checkout with the Step 0 status
+check clean, so what passes is what is committed: the spec's verification command, then the
+project's build and full test/e2e per its rules. A gate fix is your own commit through the
+`git-commit` skill.
 
-- `git diff --cached --name-only` must print nothing first. Anything already staged is not yours,
-  so ask the user; don't unstage it.
-- Name the exact paths, so nothing else is staged: the tests you wrote (either mode), chunks you
-  took over, fixes you made for the gates, and the chunks you reviewed and accepted, planned
-  deletions included.
-- If one file holds both accepted edits and edits you can't attribute, stop and ask the user before
-  committing it.
-- After the commit, delete the baseline file, if there is one.
+**Clean up** after the last commit, and only for this run's branches. For each branch in
+`git branch --list 'delegate/<slug>/*'`, whose work is integrated or discarded: find its worktree in
+`git worktree list --porcelain`, confirm `git -C <worktree> status --porcelain -uall` prints
+nothing (commit leftovers there first if you still need to read them), then `git worktree unlock
+<worktree>` (Claude Code locks the worktrees it creates; ignore "not locked"), `git worktree remove
+--force <worktree>` (force only covers ignored build output), and `git branch -D <branch>`. Claude
+Code sweeps a worktree a coder left before creating its branch.
 
 ## Anti-patterns
 
