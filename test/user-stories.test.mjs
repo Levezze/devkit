@@ -61,3 +61,10 @@ test('write-a-prd points its stories at the template rule', () => {
   assert.match(writeAPrd, /real user/);
   assert.match(writeAPrd, /\*User stories\*/);
 });
+
+test('plan-implementation writes a new story to the same rule', () => {
+  const planImpl = read('skills/plan-implementation/SKILL.md');
+  const prd = section(planImpl, '1. **PRD.**', '2. **Slices.**');
+  assert.match(prd, /new story .*real user/);
+  assert.match(prd, /prd-template\.md`\]\([^)]+\) \*User stories\*/);
+});
