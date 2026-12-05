@@ -40,7 +40,7 @@ Topics, beyond the opening's intent:
 
 ## 2. Living PRD
 
-Fill the rest of `prd.md` from [`../write-a-prd/prd-template.md`](../write-a-prd/prd-template.md). Stories keep the US-ids the opening gave them; new ones take the next free id. The PRD is **living**: later steps and every slice's design edit it in place with the *revised from* marker, and § numbers and US-ids never change.
+Fill the rest of `prd.md` from [`../write-a-prd/prd-template.md`](../write-a-prd/prd-template.md). Stories keep the US-ids the opening gave them; new ones take the next free id and name a real user, as its *User stories* says. The PRD is **living**: later steps and every slice's design edit it in place with the *revised from* marker, and § numbers and US-ids never change.
 
 Cold-read it and show the checkpoint card ([`../../share/planner/rounds.md`](../../share/planner/rounds.md)).
 
