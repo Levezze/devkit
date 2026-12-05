@@ -95,7 +95,7 @@ One or two rounds, [`rounds.md`](rounds.md) format. Topics:
 
 1. **Problem and why now** — what hurts today, for whom, and what triggers the work now.
 2. **Who** — users affected, and who decides on scope and on "done".
-3. **User stories** — `US-1`, `US-2`, … in the form *As a <actor>, I want <feature>, so that <benefit>*. IDs are stable from here on ([`numbering.md`](numbering.md)).
+3. **User stories** — `US-1`, `US-2`, …, each naming a real user, human or agent, and told from that user's side: *As <actor>, when <situation>, I want <behaviour>, so that <why>*. List the actors first, then each one's stories. The rule and its examples are in [`prd-template.md`](../../skills/write-a-prd/prd-template.md) *User stories*. IDs are stable from here on ([`numbering.md`](numbering.md)).
 4. **Outcome** — what is observably different when it ships. At least one checkable criterion, citing the US-ids it proves.
 5. **Scope** — in and out.
 
