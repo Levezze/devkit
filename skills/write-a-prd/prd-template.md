@@ -10,7 +10,7 @@ Write it from the user's perspective. Leave out file paths and code snippets: th
 
 Every story names a real user and is told from that user's side: *As <actor>, when <situation>, I want <behaviour from me or the agent or tool I work with>, so that <why>*. The wording can vary. "I expect" works as well as "I want", and *when* can go when the situation adds nothing. The named user and their side of it stay.
 
-- **The user is a human or an agent.** A human: the developer at the keyboard, the developer who started an unattended run and walked away, a teammate setting up the tool, someone writing a hook, a plan author. Agents invoke skills too, so agents are users: the implementing agent, a review's synthesis step, a peer-review agent it spawns, a fixer subagent, an orchestrator driving several skills.
+- **The user is a human or an agent.** A human: the developer at the keyboard, the developer who started an unattended run and walked away, a teammate setting up the tool, someone writing a hook, a plan author. Agents invoke skills too, so agents are users: the implementing agent, a review agent's synthesis step, a peer-review agent it spawns, a fixer subagent, an orchestrator driving several skills.
 - **List the actors first**, then write each one's stories. One decision usually means something different to each user it touches, and those different stories are how intent reaches whoever builds it.
 - **Every story has a user in it.** "The leftovers are fixed in the slice that touches them" has none. It is a decision restated as a bullet, so record it as a decision, or find the user it serves and write their story. Tests and cleanups go in acceptance criteria: §1.4's checkable criteria, or a slice's *Acceptance criteria*.
 

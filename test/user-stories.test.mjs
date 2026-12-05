@@ -58,8 +58,22 @@ test('the opening grill drafts stories by actor and points at the template rule'
 });
 
 test('write-a-prd points its stories at the template rule', () => {
-  assert.match(writeAPrd, /real user/);
-  assert.match(writeAPrd, /\*User stories\*/);
+  const line = writeAPrd.split('\n').find((l) => l.startsWith("The PRD's shape is"));
+  assert.ok(line, 'the PRD-shape line exists');
+  assert.match(line, /prd-template\.md`\]\(prd-template\.md\).*real user.*\*User stories\*/);
+});
+
+test('plan-feature names the same rule where it adds new stories', () => {
+  const planFeature = read('skills/plan-feature/SKILL.md');
+  const step = section(planFeature, '## 2. Living PRD', '## 3.');
+  assert.match(step, /new ones take the next free id and name a real user/);
+  assert.match(step, /\*User stories\*/);
+});
+
+test('the template says a decision restated as a bullet is not a story', () => {
+  const rule = section(template, '## User stories', '```markdown');
+  assert.match(rule, /decision restated as a bullet/);
+  assert.match(rule, /a review agent's synthesis step/, "keeps the Request's agent wording");
 });
 
 test('plan-implementation writes a new story to the same rule', () => {
