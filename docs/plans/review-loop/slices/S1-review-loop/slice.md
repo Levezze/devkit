@@ -10,7 +10,7 @@ Design: [`design.md`](design.md)
 
 ## Acceptance criteria
 
-- [ ] `adversarial-reviewer` defines a re-review: carry forward unfixed findings, delta scope, the serious list, and minor findings listed without failing (US-2).
+- [ ] `adversarial-reviewer` defines a re-review: re-check the previous findings, delta scope, the serious list, and minor findings listed without failing (US-2).
 - [ ] `pr-review` detects an earlier review of the same PR, marks the run as a re-review for every reviewer, and drops "guilty until proven innocent" from re-reviews (US-2).
 - [ ] `fix-pr-review` may defer minor items on a re-review (US-3).
 - [ ] `afk-merge` merges on a re-review PASS, drops the fresh pass, caps at 5 and escalates with options and a recommendation (US-3, US-5).

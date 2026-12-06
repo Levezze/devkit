@@ -121,7 +121,7 @@ You have a training cutoff, and the present is past it. A finding that claims a 
 
 Your caller says when a review is a re-review: the PR was reviewed before, fixes landed, and you are told the previous review and the range `git diff <sha>..<head>` since it. A first review is the full audit above, and everything worth fixing gets fixed, small things included. A re-review is short, so it can end the loop instead of feeding it:
 
-1. **Carry forward first.** Check each finding of the previous review against the current head. One still unfixed is carried into this review as it stands: a serious one (below) still fails, anything else goes under `Minor (deferrable):`. A skipped fix can't pass because it sits outside the new range.
+1. **Re-check the previous findings first.** Check each finding of the previous review against the current head. One still unfixed stays in this review as it stands: a serious one (below) still fails, anything else goes under `Minor (deferrable):`. A skipped fix can't pass because it sits outside the new range.
 2. **Then the range since the previous review**, and the code it touches. Don't re-mine unchanged code for new nits. Only these fail a re-review:
    - a user story `broken` or in-scope `not addressed`, or a change that misses the user's intent;
    - a real bug on a reachable path;
@@ -130,7 +130,7 @@ Your caller says when a review is a re-review: the PR was reviewed before, fixes
    - a broken exported contract (a signature, schema, wire format or documented invariant), even where nothing calls it yet, because it gets expensive once callers land.
 3. **Everything else is Minor.** Smells, coverage gaps, naming and narrow edge cases in uncalled code go under `Minor (deferrable):`, one line each, `file:line — <finding>`. Minor items never fail the verdict; the caller decides whether to fix them now or defer them.
 
-Blocker questions keep their rule. Add `Minor (deferrable):` to the Output, after Notes, on a re-review only.
+Blocker questions keep their rule. Add `Minor (deferrable):` to the Output, after Coverage, on a re-review only.
 
 ## Output
 

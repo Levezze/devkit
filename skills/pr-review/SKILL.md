@@ -88,6 +88,23 @@ Every question a review raises is marked `blocker: true` or `blocker: false`, as
 
 With the override, a blocker question doesn't fail the verdict. Pick the option you judge best, record it under the question as `  assumed: <the option> — <why>`, and carry on. Notes say the override was on and what set it. `/implement --afk` writes the plan line into the slice's design doc; for any other unattended run, add it by hand.
 
+## Re-reviews
+
+The first review of a PR is the full audit, and everything worth fixing gets fixed, small things included. Every later review is a **re-review**: it re-checks what the previous review found, then reads only what changed since, and fails only on the serious list in the rubric's **Re-review** section. That keeps a fixed PR from being re-mined for new nits every round.
+
+**Which one this is.** Find the previous review of this PR the way `merge-pr` finds one: the latest `Full review: <run>/final.md` line for this PR in this conversation, or `review-findings-file` in this PR's `/afk-merge` run-state file. Read its `Reviewed head:` and `Round:` lines (no `Round:` line: round 1).
+- None found → a first review, `Round: 1`. A new session starts here; that costs one thorough review, never a wrong merge.
+- Its verdict was `FAIL (peer shortfall)` → skip it, it judged nothing, and look at the one before it.
+- Its head is the current head → the same round run again, with its round number: an unchanged head is not a new round.
+- Its head is an ancestor of the current head → a re-review, round = its round + 1, range `<its head>..<current head>`.
+- Not an ancestor (a force-push, a rebase) → a first review.
+
+**Telling every reviewer.** On a re-review, after step 4 copies the rubric, copy the previous `final.md` to `<run>/previous.md` and put this paragraph at the top of `<run>/rubric.md`, which the sub-agent and every peer already read:
+
+> Re-review, round <n>. The previous review is `<run>/previous.md`. Review `git diff <sha>..<head>` and the code it touches, instead of the full PR range your launch line names, and apply the **Re-review** section of this rubric: re-check the previous findings first, then the serious list; everything else goes under `Minor (deferrable):`.
+
+**Round 5.** From round 5, or sooner when the serious findings aren't shrinking from round to round or each fix brings new ones, the loop is probably not working. Say so in Notes, and in an interactive run put it to the user before another fix round: what keeps coming back, the options (redesign the change, merge and defer the rest, or keep going), and your recommendation.
+
 ## Process
 
 0. **Set up.** Run from the checkout of the PR's head (`gh pr checkout <pr>` makes one), or from any checkout of the repo when a worktree of it holds the head: the block finds that worktree itself. Read `gh pr view <pr> --json number,title,headRefName,baseRefName,baseRefOid,headRefOid,url` for the Output block.
@@ -301,7 +318,7 @@ With the override, a blocker question doesn't fail the verdict. Pick the option 
      ```
    - **Project gates.** Run every grep gate the project rules name.
 
-8. **Own audit.** Read the rubric and apply all of it, plus the project rules. Be hostile: the PR is guilty until proven innocent. Append each touched file's path to `## Files reviewed` *before* auditing it; this is the coverage log the resume mechanism reads. **Append each finding to `## Findings` as you find it**, one per `Edit` call, as `- file:path:line — <category> — <severity> — <note>`. Hold nothing in memory for the end.
+8. **Own audit.** Read the rubric and apply all of it, plus the project rules. On a first review, be hostile: the PR is guilty until proven innocent. On a re-review, apply the rubric's **Re-review** section instead (see **Re-reviews**). Append each touched file's path to `## Files reviewed` *before* auditing it; this is the coverage log the resume mechanism reads. **Append each finding to `## Findings` as you find it**, one per `Edit` call, as `- file:path:line — <category> — <severity> — <note>`. Hold nothing in memory for the end.
 
 9. **Peer results.** For each launched peer, wait for it to finish, then run its liveness check before reading it for content.
    - **Dead run** (including one that reviewed the wrong checkout): note it and its cause, launch the next available peer not yet launched, and check that one in turn. A dead transcript's empty findings are not agreement; never fold them in.
@@ -325,7 +342,7 @@ With the override, a blocker question doesn't fail the verdict. Pick the option 
 
 11. **Synthesize.** Read `<run>/main.md`, `<run>/subagent.md` and the live peers' files from disk. Write the Output block to `<run>/final.md`, then echo it to chat. The verdict is:
     - `FAIL (peer shortfall)` when the tier's peer count wasn't met after fallback, whatever else was found;
-    - otherwise `FAIL` for any Critical or Smell finding not explicitly accepted by the user, any user story `broken`, or any in-scope user story `not addressed`. A unit the PR body lists under `## Not built` defers only its own work, as `deferred (<reason>)`, when it is backed: a §0.4 row names the slice or any story the unit carries and is still frozen (*Not before* after today, or not a real date; a passed date makes the unit buildable, so its absence is not addressed), its HITL field is set, or its *Depends on* chain reaches a backed unit; unbacked, it counts as not addressed. Every buildable unit's acceptance checks are still verified, even when it carries the same `US-n`, and a story partly deferred is judged on its built units, the deferral named in its evidence;
+    - otherwise, on a re-review, `FAIL` only for the rubric's **Re-review** serious list, previous findings still unfixed included; items under `Minor (deferrable)` never fail. On a first review, `FAIL` for any Critical or Smell finding not explicitly accepted by the user, any user story `broken`, or any in-scope user story `not addressed`. A unit the PR body lists under `## Not built` defers only its own work, as `deferred (<reason>)`, when it is backed: a §0.4 row names the slice or any story the unit carries and is still frozen (*Not before* after today, or not a real date; a passed date makes the unit buildable, so its absence is not addressed), its HITL field is set, or its *Depends on* chain reaches a backed unit; unbacked, it counts as not addressed. Every buildable unit's acceptance checks are still verified, even when it carries the same `US-n`, and a story partly deferred is judged on its built units, the deferral named in its evidence;
     - otherwise `FAIL` for any blocker question, unless the no-block override is set;
     - otherwise `PASS`. Non-blocking questions, and blockers the no-block override let through with their `assumed:` lines, don't change it.
 
@@ -345,6 +362,8 @@ If a prior `/pr-review` run was killed mid-flight, its run directory is still on
 The rubric's empirical gate binds every source, peers and sub-agent included. A peer finding that claims a syntax error, a missing API or model, or an import that can't work ships only after a tool run proves it. If the PR's suite is green, flag the contradiction instead of folding the finding in ("codex says SyntaxError, but the suite is green — discarded after `py_compile` confirmed valid").
 
 ## Re-review recommendation
+
+On a re-review, write `Re-review: REDUNDANT — re-review round <n>`: from round 2 the verdict alone decides, and this line is only advisory.
 
 Separate from the PASS/FAIL verdict, judge whether a **second, fresh review pass adds value** or is wasted effort. This is not the same as the mandatory re-review-after-fixes on a FAIL (that always happens). It answers: given what this review actually saw, how much should the user trust a *single* pass before merging?
 
@@ -382,6 +401,8 @@ Tier: light | standard | deep — <the rule that chose it> — peers <live>/<req
 
 Reviewed head: <sha>
 
+Round: <n> — first review | re-review since <sha>
+
 Base: <baseRefName> @ <merge-base sha>
 
 Policy: <the contents of <run>/pr/POLICY, step 0>
@@ -399,6 +420,9 @@ Architecture:
 
 Coverage:
 - [findings]
+
+Minor (deferrable):
+- [re-review only: `file:line — <finding>`, still unfixed from the previous review or new; never fails the verdict. On the passing review this is the complete list of what is left, because each re-review re-checks the one before]
 
 Intent conformance:
 - US-<n> — met | broken | not addressed | deferred (<reason>) — <evidence>

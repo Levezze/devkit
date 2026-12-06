@@ -5,7 +5,7 @@ Stop PR reviews from looping on small fixes: round 1 fixes everything worth fixi
 ## §0.1 Where we are
 
 - **Step:** build in progress, updated 2026-12-06
-- **Next action:** build U1.3. Resume with `/plan-implementation resume review-loop`.
+- **Next action:** build U1.4. Resume with `/plan-implementation resume review-loop`.
 - **Waiting on:** nothing
 - **Slices still needing a design:** none
 - **Views:** none (tracking and publish are default)
@@ -61,7 +61,7 @@ flowchart TD
 | D-5 | A re-review PASS means merge. afk-merge's forced cycle and fresh pass are removed. | R-1, design §3.1.7 | 2026-12-05 |
 | D-6 | Deferred items go to one GitHub issue per PR (`Follow-ups from #<N>`), never to the plan folder: editing it on the PR branch moves the head and voids the review. | R-1 | 2026-12-05 |
 | D-7 | Cap 3 → 5, with an escalation of options and a recommendation. Stop sooner when serious findings don't shrink. | R-0, US-5 | 2026-12-05 |
-| D-8 | The previous review is found the way merge-pr finds one: the `Full review:` line, or afk-merge's `review-findings-file`. A re-review first carries forward every unfixed finding, so a skipped fix can't pass by falling outside the delta. | design §3.1.4–5 | 2026-12-06 |
+| D-8 | The previous review is found the way merge-pr finds one: the `Full review:` line, or afk-merge's `review-findings-file`. A re-review first re-checks every finding of the previous review, so a skipped fix can't pass by falling outside the delta. | design §3.1.4–5 | 2026-12-06 |
 | D-9 | `merge-pr` joins the four skills from R-1 as a fifth file. It owns filing the follow-up issue after the merge, from the passing review's `Minor (deferrable):` alone, and keeps it public-safe like pr-review's question comment. | design §3.1.2, §3.1.6 | 2026-12-06 |
 | D-10 | The background fixer is optional and runs after the merge, on a fresh branch off main, only where the harness supports background agents. | R-0 | 2026-12-05 |
 

@@ -10,7 +10,7 @@ Questions: do not block merge
 ## §3.1.1 Goal and stories
 
 - The first review stays as it is: thorough, and everything worth fixing gets fixed (US-1).
-- Every later review is short: it carries forward what is still unfixed, reads only the delta, and fails only on serious issues (US-2).
+- Every later review is short: it re-checks what the previous review found, reads only the delta, and fails only on serious issues (US-2).
 - A later pass means merge. Cheap minor items are fixed or deferred by judgment (US-3).
 - Deferred items go into one follow-up issue (US-4).
 - Five rounds, or a stall, goes to the user (US-5).
@@ -28,7 +28,7 @@ All of it is prose guidance, a few sentences per skill.
   - A line about round 5.
 - `skills/fix-pr-review/SKILL.md`: changed.
   - A first review fixes everything worth fixing, as today.
-  - On a re-review, minor items may be deferred. It names them in its report and records them nowhere else, because the next review carries them forward (§3.1.5).
+  - On a re-review, minor items may be deferred. It names them in its report and records them nowhere else, because the next review re-checks them (§3.1.5).
 - `skills/afk-merge/SKILL.md`: changed.
   - The loop: a re-review PASS goes to merge, the fresh pass is removed, `CYCLE_CAP = 5`, a stall check, and an escalation message.
   - An optional post-merge fixer.
@@ -44,7 +44,7 @@ These are the contracts between skills, all text:
 - **`Round: <n> (first review | re-review since <sha>)`**: a new line in pr-review's Output.
 - **`Minor (deferrable):`**: a new Output section.
   - Only a re-review fills it, and it never fails the verdict.
-  - On the passing review it is the complete leftover list, because each re-review carries forward what is still unfixed.
+  - On the passing review it is the complete leftover list, because each re-review re-checks what the previous review found.
 - **`Follow-ups from #<N>`**: the follow-up issue's title. merge-pr creates it, or appends to it when it already exists.
 - `Verdict: PASS` stays exactly as `merge-pr` matches it. `Re-review:` stays, because `test/merge-pr-gate.test.mjs` writes it.
 
@@ -64,7 +64,7 @@ pr-review copies the previous `final.md` into the run directory and prepends one
 
 ## §3.1.5 The re-review rule (adversarial-reviewer `## Re-review`)
 
-**Carry forward first.**
+**Re-check the previous findings first.**
 - Before reading the delta, check every finding of the previous review against the current head.
 - A finding still unfixed is carried into this review: a serious one still fails, and anything else goes to `Minor (deferrable):`.
 - So a fix round that skipped a Critical can't pass just because the Critical falls outside the delta.
@@ -114,7 +114,7 @@ In afk-merge, a re-review PASS with Minor items runs one more fix round only whe
 
 `test/review-loop.test.mjs` reads the skill files, as `test/question-policy.test.mjs` does, and asserts:
 
-- the rubric's Re-review section carries forward unfixed findings before reading the delta, lists the five serious items, and says Minor doesn't fail (US-2);
+- the rubric's Re-review section re-checks the previous findings before reading the delta, lists the five serious items, and says Minor doesn't fail (US-2);
 - pr-review:
   - finds the previous review from the `Full review:` line or `review-findings-file`;
   - skips a peer-shortfall review;
@@ -136,7 +136,7 @@ In afk-merge, a re-review PASS with Minor items runs one more fix round only whe
 | U1.5 | afk-merge: loop, cap, escalation, optional post-merge fixer, rules list | US-3, US-5 | U1.3, U1.4 | standard | AFK |
 | U1.6 | merge-pr step 11: public-safe follow-up issue | US-4 | U1.3 | standard | AFK |
 
-Built: U1.1, U1.2
+Built: U1.1, U1.2, U1.3
 
 ## §3.1.10 PRD and slice delta
 

@@ -19,11 +19,11 @@ const section = (doc, heading) => {
   return doc.slice(start, next < 0 ? undefined : next);
 };
 
-test('the rubric defines a re-review: carry forward first, then the delta', () => {
+test('the rubric defines a re-review: re-check the previous findings first, then the delta', () => {
   const rr = section(rubric, '## Re-review');
   assert.match(rr, /previous review/i);
-  assert.match(rr, /still unfixed/i, 'unfixed findings are carried forward');
-  assert.ok(rr.search(/still unfixed/i) < rr.search(/only these fail/i), 'carry forward comes before the delta rule');
+  assert.match(rr, /still unfixed/i, 'unfixed findings stay in the review');
+  assert.ok(rr.search(/still unfixed/i) < rr.search(/only these fail/i), 'the re-check comes before the delta rule');
   assert.match(rr, /git diff <sha>\.\.<head>|since the previous review/i);
 });
 
@@ -80,7 +80,7 @@ test('fix-pr-review fixes everything on a first review and may defer on a re-rev
   assert.match(defer, /defer/i);
   assert.match(defer, /cheap/i);
   assert.match(defer, /the more rounds/i);
-  assert.match(defer, /carr(y|ies) (them )?forward/i, 'the next review carries deferred items, nothing else records them');
+  assert.match(defer, /next review re-checks/i, 'the next review keeps deferred items, nothing else records them');
 });
 
 test('afk-merge merges on a re-review pass, with no fresh pass and a cap of 5', () => {
