@@ -5,7 +5,7 @@ Stop PR reviews from looping on small fixes: round 1 fixes everything worth fixi
 ## §0.1 Where we are
 
 - **Step:** build in progress, updated 2026-12-06
-- **Next action:** build U1.2. Resume with `/plan-implementation resume review-loop`.
+- **Next action:** build U1.3. Resume with `/plan-implementation resume review-loop`.
 - **Waiting on:** nothing
 - **Slices still needing a design:** none
 - **Views:** none (tracking and publish are default)
