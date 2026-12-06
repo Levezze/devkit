@@ -4,8 +4,8 @@ Stop PR reviews from looping on small fixes: round 1 fixes everything worth fixi
 
 ## §0.1 Where we are
 
-- **Step:** build in progress, updated 2026-12-06
-- **Next action:** docs impact, then open the PR.
+- **Step:** built, PR open, updated 2026-12-06
+- **Next action:** S1 merges through `/afk-merge`; then plan the `plan-review` skill as its own plan (P-2).
 - **Waiting on:** nothing
 - **Slices still needing a design:** none
 - **Views:** none (tracking and publish are default)
@@ -43,7 +43,7 @@ flowchart TD
 
 | Slice | Bucket | Stories | Blocked by | Status | Tracker | Published |
 |---|---|---|---|---|---|---|
-| S1 review-loop | Now | US-1, US-2, US-3, US-4, US-5 | — | in progress | | |
+| S1 review-loop | Now | US-1, US-2, US-3, US-4, US-5 | — | done | | |
 
 ## §0.4 Frozen scope
 
