@@ -119,8 +119,8 @@ Pushback is warranted when:
 Pushback is NOT warranted for:
 
 - Style, naming, ordering, or formatting nits.
-- Coverage gaps — add the test.
-- Smells from the `adversarial-reviewer` rubric (patch, wrapper, hand-wave, hidden mock, architecture-conformance, coverage). These are fix-targets; that's why they're listed.
+- Coverage gaps on a first review — add the test.
+- Smells from the `adversarial-reviewer` rubric (patch, wrapper, hand-wave, hidden mock, architecture-conformance, coverage) on a first review. These are fix-targets; that's why they're listed. On a re-review they may be deferred (**Re-reviews**).
 - "Could be cleaner" suggestions that don't change behavior. If the suggestion is reasonable and small, just apply it.
 - Disagreement between two reviewers on a stylistic call. Pick one and move on.
 

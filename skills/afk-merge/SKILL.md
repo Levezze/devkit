@@ -402,6 +402,7 @@ loop:
 
   Decide:
     FAIL (not peer shortfall, no blocker question without an assumed: line) → fix: run /fix-pr-review
+    PASS after the user chose merge now (accepted-findings) → merge
     PASS, first review (Round: 1), with findings*     → fix: the first review fixes everything worth fixing
     PASS, re-review, Minor items cheap and worth it   → fix (judgment; less often as rounds go on)
     any other PASS                                    → merge
@@ -435,7 +436,7 @@ loop:
 - the options, each one the run can carry out:
   - **redesign the change:** the run ends (`status: DONE`) and the PR stays open for the user to replan;
   - **merge now and defer the rest:** the user accepts the open serious findings by name; write them under `authorizations.accepted-findings` and re-run `/pr-review` (top of the loop). It lists them under `Minor (deferrable):` as accepted, so it can pass, and `merge-pr` files them with the other leftovers;
-  - **keep going for <n> more rounds:** write `round-cap: <current round + n> (the user raised it at an escalation)` under `authorizations:`, then run `/fix-pr-review` on the current review's findings and continue the loop from `cycle++`; the stall check counts from this round. Re-reviewing the unchanged head would only repeat the stop;
+  - **keep going for <n> more rounds:** write `round-cap: <current round + n> (the user raised it at an escalation)` under `authorizations:`, then resume at `Update run-state: next-action=run /fix-pr-review` above, P1 included, on the current review's findings; the stall check counts from this round. After a fix round that committed nothing, this also needs the user's direction on the pushed-back findings, or it only repeats the stop;
 - your recommendation and why, with the advisor's read.
 
 The user's answer to it lifts the STOPPED state for that option alone.

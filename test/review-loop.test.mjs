@@ -230,3 +230,25 @@ test('merge-pr checks a deferred item\'s path against the merge commit, and the 
 test('a first review\'s findings are never deferred', () => {
   assert.match(section(fix, '## Re-reviews'), /first review's findings are never deferred/);
 });
+
+test('a same-head rerun keeps the original range, and accepted findings reach every reviewer on any round', () => {
+  const rr = section(review, '## Re-reviews');
+  assert.match(rr, /same round run again[^\n]*`since <sha>`/, 'PREV_HEAD is the range start, not the same head');
+  assert.match(rr, /--first-parent/, 'pushback lines come from the PR\'s own commits only');
+  assert.match(rr, /[Aa]ccepted[^\n]*any review|any round/);
+  const files = review.slice(review.indexOf('## Run directory'), review.indexOf('## When to invoke'));
+  assert.match(files, /`delta\.diff`/);
+  assert.match(files, /## Accepted/);
+  const resume = review.slice(review.indexOf('### Resuming an interrupted review'), review.indexOf('## Empirical gate'));
+  assert.match(resume, /delta\.diff/, 'a resumed re-review knows step 4 finished');
+  assert.match(review, /outside `<run>\/delta\.diff` and the code it touches/);
+});
+
+test('merge now merges, and keep going re-enters the loop through the run-state and P1', () => {
+  const loop = afk.slice(afk.indexOf('### Step 2'), afk.indexOf('### Step 3'));
+  assert.match(loop, /PASS after[^\n]*merge now[^\n]*→ merge/i);
+  const esc = afk.slice(afk.indexOf('**The escalation.**'), afk.indexOf('### Step 3'));
+  const keep = esc.slice(esc.indexOf('**keep going')).split('\n')[0];
+  assert.match(keep, /next-action=run \/fix-pr-review/);
+  assert.match(keep, /P1/);
+});

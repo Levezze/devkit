@@ -119,7 +119,7 @@ You have a training cutoff, and the present is past it. A finding that claims a 
 
 ## Re-review
 
-Your caller says when a review is a re-review: the PR was reviewed before, fixes landed, and you are told the previous review and the range `git diff <sha>..<head>` since it. A first review is the full audit above, and everything worth fixing gets fixed, small things included. A re-review is short, so it can end the loop instead of feeding it:
+Your caller says when a review is a re-review: the PR was reviewed before, fixes landed, and you are told the previous review and the range since it. A first review is the full audit above, and everything worth fixing gets fixed, small things included. A re-review is short, so it can end the loop instead of feeding it:
 
 1. **Re-check the previous findings first.** Check each finding of the previous review against the current head. One still unfixed stays in this review as it stands: a serious one (below) still fails, anything else goes under `Minor (deferrable):`. A skipped fix can't pass because it sits outside the new range. A finding the fixer pushed back on, listed with its reason under `## Pushed back` in the previous review, is judged on that reason: drop it when the reason holds, keep it when it doesn't, and say which. A finding listed under `## Accepted` was accepted by the user: it goes under `Minor (deferrable):` marked `(accepted)` and never fails.
 2. **Then the range since the previous review** (the caller gives it as a diff file, limited to the PR's own changes), and the code it touches. Don't re-mine unchanged code for new nits. Only these fail a re-review:
@@ -131,7 +131,7 @@ Your caller says when a review is a re-review: the PR was reviewed before, fixes
    Write a serious finding under Critical.
 3. **Everything else is Minor.** Smells, coverage gaps, naming and narrow edge cases in uncalled code go under `Minor (deferrable):`, one line each, `file:line — <finding>`. Minor items never fail the verdict; the caller decides whether to fix them now or defer them.
 
-Blocker questions keep their rule. Add `Minor (deferrable):` to the Output, after Coverage, on a re-review only.
+Blocker questions keep their rule. Add `Minor (deferrable):` to the Output, after Coverage, on a re-review, or on any review with an `(accepted)` finding.
 
 ## Output
 

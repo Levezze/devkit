@@ -73,6 +73,7 @@ flowchart TD
 | Q-24 | What does the escalation's "merge now and defer the rest" do, given merge-pr's gate needs a PASS at the head? (blocker: false; options: the user accepts the open findings by name and the next review lists them as accepted Minor / the user's choice lets merge-pr skip its gate; built: accepted by name) | pr-review, PR #68 | answered: "(a) You accept by name (Recommended)" |
 | Q-25 | How does "keep going" raise the cap? (blocker: false; options: a `round-cap` recorded under the run-state's authorizations / rerunning /afk-merge resets the count; built: recorded round-cap) | pr-review, PR #68 | answered: "Recorded raised cap (Recommended)" |
 | Q-26 | When a FAIL's fix round pushes back on every failing finding and commits nothing, should the run re-review the same head with the pushback reasons before escalating? (blocker: false; options: one same-head re-review that judges the reasons / escalate straight away; built: escalate straight away) | pr-review, PR #68 | open |
+| Q-27 | An accepted serious finding moves to `Minor (deferrable):`, and merge-pr files that section as a public `Follow-ups from #<N>` issue. Should an accepted security or data-loss finding be kept out of the public issue? (blocker: false; options: list it only in merge-pr's final report / file it like any other item, as built) | pr-review, PR #68 | open |
 
 ## §0.7 Deferred on purpose
 

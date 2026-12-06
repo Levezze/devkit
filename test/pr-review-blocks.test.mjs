@@ -295,6 +295,25 @@ for (const sh of shells) {
     assert.ok(!pwned(f));
   });
 
+  test(`${sh}: step 4's re-review range is the PR's own files since the previous head, and stays empty with none`, () => {
+    const f = fixture();
+    assert.doesNotMatch(setup(f, sh, f.wt), /STOP/);
+    const delta = () => runScript(f, sh, 'delta.sh', fill(stepBlock(review, '4. **Peers.**', '5. **Read the diff in full**', 1), f), f.wt);
+    fs.writeFileSync(path.join(f.run, 'pr/PREV_HEAD'), `${f.mb}\n`);
+    let out = delta();
+    assert.doesNotMatch(out, /STOP/, out);
+    const diff = fs.readFileSync(path.join(f.run, 'delta.diff'), 'utf8');
+    assert.ok(diff.includes(HOSTILE_FILE), 'a hostile name is diffed as data');
+    assert.ok(!pwned(f), 'a touched name ran as shell');
+    fs.writeFileSync(path.join(f.run, 'pr/PREV_HEAD'), '$(touch PWNED)\n');
+    assert.match(delta(), /STOP: PREV_HEAD is not a commit id/);
+    fs.writeFileSync(path.join(f.run, 'pr/PREV_HEAD'), `${f.head}\n`);
+    out = delta();
+    assert.doesNotMatch(out, /STOP/, out);
+    assert.equal(fs.readFileSync(path.join(f.run, 'delta.diff'), 'utf8'), '', 'an empty range never means the whole repository');
+    assert.ok(!pwned(f));
+  });
+
   test(`${sh}: the file-size gate reads the pinned diff, not the checkout, and survives hostile names`, () => {
     const f = fixture();
     assert.doesNotMatch(setup(f, sh, f.wt), /STOP/);

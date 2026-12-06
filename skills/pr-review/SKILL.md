@@ -46,7 +46,8 @@ It is under `/tmp` because both built-in peers' sandboxes can read `/tmp`. The s
 - `intent.md` — the PR body and the bodies of any issue or PRD it links, so peers read intent from a file instead of the network.
 - `rules.md` — the project rules as the base has them (step 2), so every reviewer, and `fix-pr-review` after them, applies the same ones.
 - `rubric.md` — a copy of the adversarial-reviewer rubric, readable from any peer's sandbox.
-- `previous.md` — on a re-review only, the previous review's `final.md`, with the fix round's pushback rows appended (see **Re-reviews**).
+- `previous.md` — on a re-review only, the previous review's `final.md`, with the fix round's pushbacks under `## Pushed back` and the accepted findings under `## Accepted` (see **Re-reviews**).
+- `delta.diff` — on a re-review only, the range since the previous review (see **Re-reviews**).
 - `head/` — the touched regular files as they are at the PR head (step 4), with `head/index` mapping each copy to its path.
 - `final.md` — the synthesized Output block, written *before* echoing it to chat. Include this path in the chat output so the user can recover the full review if the chat message itself truncates.
 
@@ -97,17 +98,17 @@ The first review of a PR is the full audit, and everything worth fixing gets fix
 - None found → a first review, `Round: 1`. A new session starts here; that costs one thorough review, never a wrong merge.
 - Its verdict was `FAIL (peer shortfall)` → skip it, it judged nothing, and look at the one before it.
 - Its `PR:` or `Base:` branch differs from this run's, its `Policy:` differs from `<run>/pr/POLICY`, or its tier is lower than this run's → a first review: what the earlier review passed was never audited under this policy or tier.
-- Its head is the current head → the same round run again: copy its `Round:` line, range included, and reuse its `previous.md`. An unchanged head is not a new round.
+- Its head is the current head → the same round run again: copy its `Round:` line, range included, and take the range's start from that line's `since <sha>`, not from its head. Rebuild `previous.md` from the review that one re-reviewed, as below. An unchanged head is not a new round; a first review run again stays a first review.
 - Its head is an ancestor of the current head → a re-review, round = its round + 1, range `<its head>..<current head>`.
 - Not an ancestor (a force-push, a rebase) → a first review.
 
-**The range.** Step 4 writes it to `<run>/delta.diff`, since not every reviewer can run git. When the range holds a merge from the base, it also carries the base's own changes, which this PR didn't make: keep only the range's hunks in files listed in `<run>/pr/changed`, and of those only lines the PR's own diff (`MERGE_BASE..HEAD`) also changes.
+**The range.** Step 4 writes it to `<run>/delta.diff`, since not every reviewer can run git. When the range holds a merge from the base, it also carries the base's own changes, which this PR didn't make: keep only the hunks in files the PR's own commits in the range touched (the block does that), and of those only lines the PR's own diff (`MERGE_BASE..HEAD`) also changes. A file a fix round reverted or deleted stays in.
 
-**Telling every reviewer.** On a re-review, step 4 copies the previous `final.md` to `<run>/previous.md`. The fix round's commits record each pushback as a `Pushed back: <finding> — <reason>` line: append those from `git log <sha>..<head>` under `## Pushed back`. Append the accepted findings (below) under `## Accepted`. Then it puts this paragraph at the top of `<run>/rubric.md`, which the sub-agent and every peer already read:
+**Telling every reviewer.** On a re-review, step 4 copies the previous `final.md` to `<run>/previous.md`. The fix round's commits record each pushback as a `Pushed back: <finding> — <reason>` line: append those from `git log --first-parent <sha>..<head>` under `## Pushed back`. Append the accepted findings (below) under `## Accepted`. Then it puts this paragraph at the top of `<run>/rubric.md`, which the sub-agent and every peer already read:
 
 > Re-review, round <n>. The previous review is `<run>/previous.md`. Review `<run>/delta.diff` (the range since that review, limited to this PR's own changes) and the code it touches, instead of the full PR range your launch line names, and apply the **Re-review** section of this rubric: re-check the previous findings first, then the serious list; everything else goes under `Minor (deferrable):`.
 
-**Accepted findings.** A serious finding the user accepted by name (an escalation's "merge now"), in this conversation or under `accepted-findings` in this PR's `/afk-merge` run-state, goes under `Minor (deferrable):` with `(accepted)`, so it no longer fails and still reaches the follow-up issue.
+**Accepted findings.** On any review, a first one included, a serious finding the user accepted by name (an escalation's "merge now"), in this conversation or under `accepted-findings` in this PR's `/afk-merge` run-state, goes under `Minor (deferrable):` with `(accepted)`, so it no longer fails and still reaches the follow-up issue.
 
 **Round 5.** From round 5, or sooner when the serious findings aren't shrinking from round to round or each fix brings new ones, the loop is probably not working. Say so in Notes, and in an interactive run put it to the user before another fix round: what keeps coming back, the options (redesign the change, merge and defer the rest, or keep going), and your recommendation.
 
@@ -275,12 +276,13 @@ The first review of a PR is the full audit, and everything worth fixing gets fix
 
    A symlink (`120000`) or a submodule (`160000`) is reviewed from the diff and never followed. Every reviewer reads the same copies: you at step 5, the sub-agent at step 6, and each peer through `<files>`.
 
-   Now decide whether this is a re-review (**Re-reviews**). On one, write `<run>/previous.md`, write the previous review's `Reviewed head:` into `<run>/pr/PREV_HEAD` with your file tool, and run this to write `<run>/delta.diff`; any `STOP` line → stop and show it:
+   Now decide whether this is a re-review (**Re-reviews**). On one, write `<run>/previous.md`, write the range's start (the previous review's `Reviewed head:`, or for a same-head rerun its `since <sha>`) into `<run>/pr/PREV_HEAD` with your file tool, and run this to write `<run>/delta.diff`; any `STOP` line → stop and show it:
 
    ```bash
    L() { cat "<run>/pr/$1"; }; PREV=$(L PREV_HEAD)
    case $PREV in *[!0-9a-f]*|'') echo "STOP: PREV_HEAD is not a commit id" ;; *)
-     xargs -0 sh -c 'w=$1 a=$2 b=$3; shift 3; GIT_LITERAL_PATHSPECS=1 git -C "$w" diff --no-renames "$a" "$b" -- "$@"' sh "$(L WT)" "$PREV" "$(L HEAD_OID)" < "<run>/pr/changed" > "<run>/delta.diff" || echo "STOP: cannot diff the re-review range" ;;
+     git -C "$(L WT)" log --first-parent --no-merges --name-only -z --format= "$PREV..$(L HEAD_OID)" > "<run>/pr/delta-paths" &&
+     xargs -0 sh -c '[ $# -gt 3 ] || exit 0; w=$1 a=$2 b=$3; shift 3; GIT_LITERAL_PATHSPECS=1 git -C "$w" diff --no-renames "$a" "$b" -- "$@"' sh "$(L WT)" "$PREV" "$(L HEAD_OID)" < "<run>/pr/delta-paths" > "<run>/delta.diff" || echo "STOP: cannot diff the re-review range" ;;
    esac
    ```
 
@@ -338,7 +340,7 @@ The first review of a PR is the full audit, and everything worth fixing gets fix
 
 8. **Own audit.** Read the rubric and apply all of it, plus the project rules. On a first review, be hostile: the PR is guilty until proven innocent. On a re-review, apply the rubric's **Re-review** section instead (see **Re-reviews**). Append each touched file's path to `## Files reviewed` *before* auditing it; this is the coverage log the resume mechanism reads. **Append each finding to `## Findings` as you find it**, one per `Edit` call, as `- file:path:line — <category> — <severity> — <note>`. Hold nothing in memory for the end.
 
-9. **Peer results.** For each launched peer, wait for it to finish, then run its liveness check before reading it for content. On a re-review, a peer finding outside `<run>/delta.diff` counts only when it re-raises a previous finding; otherwise it goes under `Minor (deferrable):`.
+9. **Peer results.** For each launched peer, wait for it to finish, then run its liveness check before reading it for content. On a re-review, a peer finding outside `<run>/delta.diff` and the code it touches counts only when it re-raises a previous finding; otherwise it goes under `Minor (deferrable):`.
    - **Dead run** (including one that reviewed the wrong checkout): note it and its cause, launch the next available peer not yet launched, and check that one in turn. A dead transcript's empty findings are not agreement; never fold them in.
    - **Live run:** fold its findings in, deduped against your own, the sub-agent's and the other peers', and labelled by source. Independent agreement is strong signal. A single-source finding still gets the same scrutiny: read the file before agreeing. A peer whose output format has no Intent conformance or Questions block (codex's review mode) still counts; your own audit fills those blocks.
    - Count the live peers against the tier. Short after fallback → `FAIL (peer shortfall)` (see **Tiers**).
@@ -370,6 +372,7 @@ If a prior `/pr-review` run was killed mid-flight, its run directory is still on
 
 - The user pastes the run directory path (or its `main.md` path) back into chat with an instruction like "resume from this".
 - First check both completion markers: `<run>/pr/CAPTURED` (step 0's capture) and `<run>/head/COPIED` (step 4's copy). If either is missing, the run stopped before its inputs were whole: start a fresh run in a new run directory, from step 0. Never finish a partial capture or copy.
+- On a re-review, step 4 is complete only when `<run>/delta.diff` exists and `<run>/rubric.md` starts with the re-review paragraph; otherwise redo step 4 from "Now decide whether this is a re-review".
 - With both present, never rerun step 0 or step 4's copy block. `<run>/pr/` and `<run>/head/` hold the PR body, policy, commits and files the reviewers already used; a fresh read could change them under the run, and the `Policy:` line would then hash bytes no reviewer saw.
 - Read the partial `main.md`. `## Tier and peers` says which peers ran and where their transcripts are. Use `## Files reviewed` as the coverage log: files listed there have been audited (clean audits leave findings empty but the path still appears). Continue with files not on that list, appending to the *same* file. With both markers present, do not create a new run directory — that would orphan the partial work.
 - The `## Files reviewed` log is best-effort: if the previous run crashed mid-file, re-auditing that file is cheap insurance. Prefer redundant work over missed coverage.
@@ -440,7 +443,7 @@ Coverage:
 - [findings]
 
 Minor (deferrable):
-- [re-review only: `file:line — <finding>`, still unfixed from the previous review or new; never fails the verdict. On the passing review this is the complete list of what is left, because each re-review re-checks the one before]
+- [re-review, or any review with an accepted finding: `file:line — <finding>`, still unfixed from the previous review or new; never fails the verdict. On the passing review this is the complete list of what is left, because each re-review re-checks the one before]
 
 Intent conformance:
 - US-<n> — met | broken | not addressed | deferred (<reason>) — <evidence>
