@@ -5,7 +5,7 @@ Stop PR reviews from looping on small fixes: round 1 fixes everything worth fixi
 ## §0.1 Where we are
 
 - **Step:** built, PR open, updated 2026-12-06
-- **Next action:** S1 merges through `/afk-merge`; then plan the `plan-review` skill as its own plan (P-2).
+- **Next action:** S1 merges through `/afk-merge`; then plan the `plan-review` skill (P-2) and the `afk-pr-merge` rename (P-3), each as its own plan.
 - **Waiting on:** nothing
 - **Slices still needing a design:** none
 - **Views:** none (tracking and publish are default)
@@ -69,9 +69,10 @@ flowchart TD
 
 | ID | Question | Asked in | Status |
 |---|---|---|---|
-| Q-23 | Should a finding fix-pr-review pushed back on, with its reason, be judged on that reason by the re-review instead of from scratch? (blocker: false; options: judged on the reason, passed in previous.md / re-judged from scratch every round; built: judged on the reason) | pr-review, PR #68 | open |
-| Q-24 | What does the escalation's "merge now and defer the rest" do, given merge-pr's gate needs a PASS at the head? (blocker: false; options: the user accepts the open findings by name and the next review lists them as accepted Minor / the user's choice lets merge-pr skip its gate; built: accepted by name) | pr-review, PR #68 | open |
-| Q-25 | How does "keep going" raise the cap? (blocker: false; options: a `round-cap` recorded under the run-state's authorizations / rerunning /afk-merge resets the count; built: recorded round-cap) | pr-review, PR #68 | open |
+| Q-23 | Should a finding fix-pr-review pushed back on, with its reason, be judged on that reason by the re-review instead of from scratch? (blocker: false; options: judged on the reason, passed in previous.md / re-judged from scratch every round; built: judged on the reason) | pr-review, PR #68 | answered: "Judge on the reason (Recommended)" |
+| Q-24 | What does the escalation's "merge now and defer the rest" do, given merge-pr's gate needs a PASS at the head? (blocker: false; options: the user accepts the open findings by name and the next review lists them as accepted Minor / the user's choice lets merge-pr skip its gate; built: accepted by name) | pr-review, PR #68 | answered: "(a) You accept by name (Recommended)" |
+| Q-25 | How does "keep going" raise the cap? (blocker: false; options: a `round-cap` recorded under the run-state's authorizations / rerunning /afk-merge resets the count; built: recorded round-cap) | pr-review, PR #68 | answered: "Recorded raised cap (Recommended)" |
+| Q-26 | When a FAIL's fix round pushes back on every failing finding and commits nothing, should the run re-review the same head with the pushback reasons before escalating? (blocker: false; options: one same-head re-review that judges the reasons / escalate straight away; built: escalate straight away) | pr-review, PR #68 | open |
 
 ## §0.7 Deferred on purpose
 
@@ -79,6 +80,7 @@ flowchart TD
 |---|---|---|---|
 | P-1 | Per-skill hooks (a personal tracker ping) | unrelated to the loop | its own tiny PR |
 | P-2 | `plan-review` skill | its own plan | this PR merges |
+| P-3 | Rename `afk-merge` to `afk-pr-merge` and slim it: it still runs the whole pipeline unattended, while the review rules (rounds, cap, escalation) live in `pr-review` | its own plan | this PR merges |
 
 ## §0.8 Documents
 

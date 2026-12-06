@@ -64,7 +64,7 @@ It prints `questions file ok: <file>`. Write `<plan dir>/<file>` with your file-
 The review's `Round:` line says which kind this is (see `pr-review` **Re-reviews**).
 
 - **First review:** fix everything worth fixing, small things included. It's cheap, and a PR fixed after one review beats deferring work and adding overhead to come back for it.
-- **Re-review:** it's case by case. Every serious finding is fixed. The items under `Minor (deferrable):` are yours to judge:
+- **Re-review:** it's case by case. Every serious finding is fixed, or pushed back with a reason. The items under `Minor (deferrable):` are yours to judge:
   - If the PR is merge-ready and what's left is minor, defer the rest and let it merge.
   - If the review exposed many small, cheap items worth fixing before work continues, fix them in this round.
   - The more rounds have run, the less the main path should wait on minor items.
@@ -190,7 +190,7 @@ On `ready to commit`, commit through the **`/git-commit` skill**: it dispatches 
 
 A `STOP` → act on it as git-commit says. The plan's questions file (`README.md` or `questions.md`) is included only when you wrote to it (see **Open questions are not findings**). Conventional commit format. No AI watermarks, no `Co-Authored-By: Claude` lines, no bot attributions. Match the branch prefix to the commit prefix (`fix/*` → `fix:`, `feat/*` → `feat:`).
 
-Commit message body should reference the review round and the load-bearing fixes — not enumerate every line touched. Example body line: `Addresses Codex + self-review on PR #N: dedup snapshot lookup, plug missing 404 path, add cascade-cycle test.`
+Commit message body should reference the review round and the load-bearing fixes — not enumerate every line touched. Example body line: `Addresses Codex + self-review on PR #N: dedup snapshot lookup, plug missing 404 path, add cascade-cycle test.` Add one line per finding pushed back on, `Pushed back: <file:line> — <finding> — <reason>`: the next re-review reads them from the commits, which survive a `/compact` where this conversation doesn't.
 
 If `/git-commit` reports nothing to commit (e.g. all findings resolved to pushback and the user accepted), stop here. Don't create empty commits.
 
@@ -207,6 +207,8 @@ PR #<n> — Fix-Review summary
 
 Reviews reconciled: <N>  (<sources>)
 Findings: <total> — applied <a> / pushed back <p> / deferred <d> / skipped per user <s>
+Pushed back: <file:line — finding — reason, one per line | none>
+Deferred: <file:line — finding, one per line | none>
 Commit: <sha> <subject>
 Pushed: <branch> → origin
 Build: ✓   Test: ✓   Lint: ✓   E2E: ✓ | n/a

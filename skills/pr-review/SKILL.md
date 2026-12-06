@@ -93,20 +93,21 @@ With the override, a blocker question doesn't fail the verdict. Pick the option 
 
 The first review of a PR is the full audit, and everything worth fixing gets fixed, small things included. Every later review is a **re-review**: it re-checks what the previous review found, then reads only what changed since, and fails only on the serious list in the rubric's **Re-review** section. That keeps a fixed PR from being re-mined for new nits every round.
 
-**Which one this is.** Decide it at step 4, before any reviewer starts. Find the previous review of this PR the way `merge-pr` finds one: the latest `Full review: <run>/final.md` line for this PR in this conversation, or `review-findings-file` in this PR's `/afk-merge` run-state file. Read its `Reviewed head:` and `Round:` lines (no `Round:` line: round 1).
+**Which one this is.** Decide it at step 4, before any reviewer starts. Find the previous review of this PR the way `merge-pr` finds one: the latest `Full review: <run>/final.md` line for this PR in this conversation, or `review-findings-file` in this PR's `/afk-merge` run-state file. Read its `PR:`, `Base:`, `Policy:`, `Tier:`, `Reviewed head:` and `Round:` lines (no `Round:` line: round 1).
 - None found → a first review, `Round: 1`. A new session starts here; that costs one thorough review, never a wrong merge.
 - Its verdict was `FAIL (peer shortfall)` → skip it, it judged nothing, and look at the one before it.
-- Its head is the current head → the same round run again: copy its `Round:` line, range included. An unchanged head is not a new round.
+- Its `PR:` or `Base:` branch differs from this run's, its `Policy:` differs from `<run>/pr/POLICY`, or its tier is lower than this run's → a first review: what the earlier review passed was never audited under this policy or tier.
+- Its head is the current head → the same round run again: copy its `Round:` line, range included, and reuse its `previous.md`. An unchanged head is not a new round.
 - Its head is an ancestor of the current head → a re-review, round = its round + 1, range `<its head>..<current head>`.
 - Not an ancestor (a force-push, a rebase) → a first review.
 
-**The range.** When the range holds a merge from the base, it also carries the base's own changes, which this PR didn't make. Review only what the PR changed: the range's hunks in files listed in `<run>/pr/changed`, and of those only lines the PR's own diff (`MERGE_BASE..HEAD`) also changes.
+**The range.** Step 4 writes it to `<run>/delta.diff`, since not every reviewer can run git. When the range holds a merge from the base, it also carries the base's own changes, which this PR didn't make: keep only the range's hunks in files listed in `<run>/pr/changed`, and of those only lines the PR's own diff (`MERGE_BASE..HEAD`) also changes.
 
-**Telling every reviewer.** On a re-review, step 4 copies the previous `final.md` to `<run>/previous.md`. When the fix round after it pushed back on findings, append its pushback rows (finding and reason) under `## Pushed back`. Then it puts this paragraph at the top of `<run>/rubric.md`, which the sub-agent and every peer already read:
+**Telling every reviewer.** On a re-review, step 4 copies the previous `final.md` to `<run>/previous.md`. The fix round's commits record each pushback as a `Pushed back: <finding> — <reason>` line: append those from `git log <sha>..<head>` under `## Pushed back`. Append the accepted findings (below) under `## Accepted`. Then it puts this paragraph at the top of `<run>/rubric.md`, which the sub-agent and every peer already read:
 
-> Re-review, round <n>. The previous review is `<run>/previous.md`. Review `git diff <sha>..<head>` and the code it touches, instead of the full PR range your launch line names, and apply the **Re-review** section of this rubric: re-check the previous findings first, then the serious list; everything else goes under `Minor (deferrable):`.
+> Re-review, round <n>. The previous review is `<run>/previous.md`. Review `<run>/delta.diff` (the range since that review, limited to this PR's own changes) and the code it touches, instead of the full PR range your launch line names, and apply the **Re-review** section of this rubric: re-check the previous findings first, then the serious list; everything else goes under `Minor (deferrable):`.
 
-**Accepted findings.** A serious finding the user accepted by name in this conversation (an escalation's "merge now") goes under `Minor (deferrable):` with `(accepted)`, so it no longer fails and still reaches the follow-up issue.
+**Accepted findings.** A serious finding the user accepted by name (an escalation's "merge now"), in this conversation or under `accepted-findings` in this PR's `/afk-merge` run-state, goes under `Minor (deferrable):` with `(accepted)`, so it no longer fails and still reaches the follow-up issue.
 
 **Round 5.** From round 5, or sooner when the serious findings aren't shrinking from round to round or each fix brings new ones, the loop is probably not working. Say so in Notes, and in an interactive run put it to the user before another fix round: what keeps coming back, the options (redesign the change, merge and defer the rest, or keep going), and your recommendation.
 
@@ -250,9 +251,7 @@ The first review of a PR is the full audit, and everything worth fixing gets fix
 
    `<this SKILL.md>` is this file's path in your own skills install, not a value from the PR; if it contains `"`, `$`, a backtick, `\` or a newline, copy the rubric with your file tools instead.
 
-   Now decide whether this is a re-review (**Re-reviews**). On one, write `<run>/previous.md` and put the re-review paragraph at the top of `<run>/rubric.md` before anything below runs, so every reviewer launched here reads it. Record the `Round:` line in `main.md`.
-
-   Then copy the touched files, on every tier, before any reviewer reads one. A touched file is read from `$HEAD_OID`, never from the checkout, as the rubric's **Reading touched files** says. Its name comes from the PR, so it never goes into a command: this one call copies each touched regular file (mode `100644` or `100755`) at `$HEAD_OID` into `<run>/head/` under a name it picks, records the original path in `<run>/head/index`, and names every other touched path. It writes `<run>/head/COPIED` last, and only when nothing stopped: an unreadable `<run>/pr/changed` stops it too, since the loop would never run and the empty index would look whole. Any `STOP` line → stop and show it, before any peer launches: a file that can't be copied would otherwise get a diff-only review that looks like a symlink's. The index is one line per copy, so a touched name holding a newline is refused here, as git-commit's direct-commit fallback refuses one; every first field is then `<run>/head/file-<n>`.
+   Copy the touched files, on every tier, before any reviewer reads one. A touched file is read from `$HEAD_OID`, never from the checkout, as the rubric's **Reading touched files** says. Its name comes from the PR, so it never goes into a command: this one call copies each touched regular file (mode `100644` or `100755`) at `$HEAD_OID` into `<run>/head/` under a name it picks, records the original path in `<run>/head/index`, and names every other touched path. It writes `<run>/head/COPIED` last, and only when nothing stopped: an unreadable `<run>/pr/changed` stops it too, since the loop would never run and the empty index would look whole. Any `STOP` line → stop and show it, before any peer launches: a file that can't be copied would otherwise get a diff-only review that looks like a symlink's. The index is one line per copy, so a touched name holding a newline is refused here, as git-commit's direct-commit fallback refuses one; every first field is then `<run>/head/file-<n>`.
 
    ```bash
    L() { cat "<run>/pr/$1"; }; WT=$(L WT); HEAD_OID=$(L HEAD_OID); OUT="<run>/head"; i=0; TAB=$(printf '\t'); NL=$(printf '\nx'); NL=${NL%x}; ok=1
@@ -275,6 +274,17 @@ The first review of a PR is the full audit, and everything worth fixing gets fix
    ```
 
    A symlink (`120000`) or a submodule (`160000`) is reviewed from the diff and never followed. Every reviewer reads the same copies: you at step 5, the sub-agent at step 6, and each peer through `<files>`.
+
+   Now decide whether this is a re-review (**Re-reviews**). On one, write `<run>/previous.md`, write the previous review's `Reviewed head:` into `<run>/pr/PREV_HEAD` with your file tool, and run this to write `<run>/delta.diff`; any `STOP` line → stop and show it:
+
+   ```bash
+   L() { cat "<run>/pr/$1"; }; PREV=$(L PREV_HEAD)
+   case $PREV in *[!0-9a-f]*|'') echo "STOP: PREV_HEAD is not a commit id" ;; *)
+     xargs -0 sh -c 'w=$1 a=$2 b=$3; shift 3; GIT_LITERAL_PATHSPECS=1 git -C "$w" diff --no-renames "$a" "$b" -- "$@"' sh "$(L WT)" "$PREV" "$(L HEAD_OID)" < "<run>/pr/changed" > "<run>/delta.diff" || echo "STOP: cannot diff the re-review range" ;;
+   esac
+   ```
+
+   When the range holds a merge from the base, delete from `<run>/delta.diff` the hunks the PR's own diff doesn't change (**The range**). Then put the re-review paragraph at the top of `<run>/rubric.md` before anything below runs, so every reviewer launched here reads it. Record the `Round:` line in `main.md`.
 
    Then run this on every tier:
 
@@ -303,7 +313,7 @@ The first review of a PR is the full audit, and everything worth fixing gets fix
 
    Launch the tier's peer count from the available peers, first in order first, all in the background so they work while you audit. Record each launched peer and its output path under `## Tier and peers`.
 
-5. **Read the diff in full**, pinned to the commits under review: `L() { cat "<run>/pr/$1"; }; git -C "$(L WT)" diff --no-renames "$(L MERGE_BASE)" "$(L HEAD_OID)"`. Then read the touched files in full, from the copies step 4 made: diffs hide context. Each line of `<run>/head/index` is a copy, a tab, and the path it came from. Read the copies with your file tools, and review every path step 4 named `from the diff only` from the diff. On a re-review, read `<run>/previous.md` and the re-review range (**Re-reviews**) instead of the full diff, then the touched files the range and the previous findings point at.
+5. **Read the diff in full**, pinned to the commits under review: `L() { cat "<run>/pr/$1"; }; git -C "$(L WT)" diff --no-renames "$(L MERGE_BASE)" "$(L HEAD_OID)"`. Then read the touched files in full, from the copies step 4 made: diffs hide context. Each line of `<run>/head/index` is a copy, a tab, and the path it came from. Read the copies with your file tools, and review every path step 4 named `from the diff only` from the diff. On a re-review, read `<run>/previous.md` and `<run>/delta.diff` (**Re-reviews**) instead of the full diff, then the touched files the range and the previous findings point at.
 
 6. **Sub-agent audit** (Claude Code: the `code-reviewer` agent; in a harness without subagents, skip this step and let your own audit cover it). Run it in parallel with steps 7–8. The brief MUST include:
    - the rubric path, the intent paths, `<run>/rules.md`, and `<run>/head/index`, so it reads touched files from those copies;
@@ -328,7 +338,7 @@ The first review of a PR is the full audit, and everything worth fixing gets fix
 
 8. **Own audit.** Read the rubric and apply all of it, plus the project rules. On a first review, be hostile: the PR is guilty until proven innocent. On a re-review, apply the rubric's **Re-review** section instead (see **Re-reviews**). Append each touched file's path to `## Files reviewed` *before* auditing it; this is the coverage log the resume mechanism reads. **Append each finding to `## Findings` as you find it**, one per `Edit` call, as `- file:path:line — <category> — <severity> — <note>`. Hold nothing in memory for the end.
 
-9. **Peer results.** For each launched peer, wait for it to finish, then run its liveness check before reading it for content.
+9. **Peer results.** For each launched peer, wait for it to finish, then run its liveness check before reading it for content. On a re-review, a peer finding outside `<run>/delta.diff` counts only when it re-raises a previous finding; otherwise it goes under `Minor (deferrable):`.
    - **Dead run** (including one that reviewed the wrong checkout): note it and its cause, launch the next available peer not yet launched, and check that one in turn. A dead transcript's empty findings are not agreement; never fold them in.
    - **Live run:** fold its findings in, deduped against your own, the sub-agent's and the other peers', and labelled by source. Independent agreement is strong signal. A single-source finding still gets the same scrutiny: read the file before agreeing. A peer whose output format has no Intent conformance or Questions block (codex's review mode) still counts; your own audit fills those blocks.
    - Count the live peers against the tier. Short after fallback → `FAIL (peer shortfall)` (see **Tiers**).
@@ -373,11 +383,11 @@ The rubric's empirical gate binds every source, peers and sub-agent included. A 
 
 This line is advisory: nothing gates on it, and `/afk-merge` ignores it. On a re-review, write `Re-review: REDUNDANT — re-review round <n>`: from round 2 the verdict alone decides.
 
-Separate from the PASS/FAIL verdict, judge whether a **second, fresh review pass adds value** or is wasted effort. This is not the re-review after fixes (that always happens on a FAIL). It answers: given what this review actually saw, how much should the user trust a *single* pass before merging?
+On a first review, separate from the PASS/FAIL verdict, judge whether an independent second pass would add value or is wasted effort. This is not the re-review after fixes (that always happens on a FAIL). It answers: given what this review actually saw, how much should the user trust a *single* pass before merging?
 
 Output one of two recommendations with **reasoning that cites the three drivers**:
 
-- **REDUNDANT** — a second pass would almost certainly surface nothing new. Merge on this review.
+- **REDUNDANT** — a second pass would almost certainly surface nothing new.
 - **RECOMMENDED** — coverage confidence is low enough that an independent pass (after fixes, or by a fresh reviewer/agent) is worth the cost before merge.
 
 Weigh three drivers. Any one can push to RECOMMENDED on its own; they compound.

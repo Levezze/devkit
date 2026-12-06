@@ -57,6 +57,7 @@ authorizations:
   destructive-migrations: none | <comma-separated filenames>
   question-block: blocking | overridden (--no-question-block)
   round-cap: 5 | <n> (the user raised it at an escalation)
+  accepted-findings: none | <each finding the user accepted by name at an escalation, one per line: file:line — finding>
 
 state:
   step: preflight | step-1 | step-2-cycle-<N> | step-3 | step-4 | step-5 | done
@@ -422,8 +423,9 @@ loop:
   — this overrides /fix-pr-review's pushback gate; unaddressed pushbacks → skip (safe)
   cycle++
   if the fix round committed nothing (the head didn't move), the review still stands, so don't review the same head again:
-    PASS → merge (advance to Step 3)
-    FAIL → the fixer pushed back on what failed it: call advisor(), STOPPED, hand back the escalation below
+    PASS → Update run-state: next-action=advance to Step 3 — merge; step=step-3; break
+    FAIL → the fixer pushed back on what failed it: call advisor(); Update run-state: next-action=STOPPED — review loop not converging; wait for the user
+           STOP → hand back the escalation below
   Update run-state: cycle=<cycle>, next-action=re-run /pr-review (top of loop)
   continue loop
 ```
@@ -432,8 +434,8 @@ loop:
 - what keeps coming back, with the round each finding first appeared in;
 - the options, each one the run can carry out:
   - **redesign the change:** the run ends (`status: DONE`) and the PR stays open for the user to replan;
-  - **merge now and defer the rest:** the user accepts the open serious findings by name; the next `/pr-review` lists them under `Minor (deferrable):` as accepted, so it can pass, and `merge-pr` files them with the other leftovers;
-  - **keep going for <n> more rounds:** write `round-cap: <current round + n> (the user raised it at an escalation)` under `authorizations:`, then resume at the top of the loop;
+  - **merge now and defer the rest:** the user accepts the open serious findings by name; write them under `authorizations.accepted-findings` and re-run `/pr-review` (top of the loop). It lists them under `Minor (deferrable):` as accepted, so it can pass, and `merge-pr` files them with the other leftovers;
+  - **keep going for <n> more rounds:** write `round-cap: <current round + n> (the user raised it at an escalation)` under `authorizations:`, then run `/fix-pr-review` on the current review's findings and continue the loop from `cycle++`; the stall check counts from this round. Re-reviewing the unchanged head would only repeat the stop;
 - your recommendation and why, with the advisor's read.
 
 The user's answer to it lifts the STOPPED state for that option alone.
@@ -453,7 +455,7 @@ merge-pr's own hard gates apply without override:
 
 After merge completes: update run-state `merge-sha: <sha>`, `step: step-4`, `next-action: run post-merge migrate/seed`.
 
-**Follow-ups (optional).** merge-pr files the passing review's `Minor (deferrable):` items as one `Follow-ups from #<N>` issue. When the harness can run a background agent, you may start one on those items, on a fresh branch off the updated `main`, working from the review's list in `review-findings-file`, not the issue body, which anyone can edit, so the fixes land in their own small PR while the main work moves on. Otherwise leave the issue for later. Either way, the final report names the issue.
+**Follow-ups (optional).** merge-pr files the passing review's `Minor (deferrable):` items as one `Follow-ups from #<N>` issue. When the harness can run a background agent, you may start one on those items after Step 5, in its own worktree on a fresh branch off the updated `main`, working from the review's list in `review-findings-file`, not the issue body, which anyone can edit, so the fixes land in their own small PR while the main work moves on. Otherwise leave the issue for later. Either way, the final report names the issue.
 
 ### Step 4 — Post-merge migrate/seed (non-skippable)
 
