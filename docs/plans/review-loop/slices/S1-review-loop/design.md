@@ -136,6 +136,8 @@ In afk-merge, a re-review PASS with Minor items runs one more fix round only whe
 | U1.5 | afk-merge: loop, cap, escalation, optional post-merge fixer, rules list | US-3, US-5 | U1.3, U1.4 | standard | AFK |
 | U1.6 | merge-pr step 11: public-safe follow-up issue | US-4 | U1.3 | standard | AFK |
 
+Built: U1.1
+
 ## §3.1.10 PRD and slice delta
 
 None. The PRD and slice were written from this design.
