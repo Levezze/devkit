@@ -23,7 +23,7 @@ This skill is `main`-only. It never passes `--production` to `/merge-pr`. For pr
 
 This skill is an orchestrator. The agent executing it holds the instructions of this skill and each sub-skill in the same context. The sub-skills contain default stop-and-wait directives that **this skill explicitly overrides**. Each override is named so there is no ambiguity about which instruction governs:
 
-- **`/pr-review`** says "After presenting findings, stop and wait." Under `/afk-merge`, the orchestrator reads `Verdict` and `Re-review` programmatically from the output block and proceeds **without waiting for a human**. The sub-skill stays read-only (it writes nothing to the repo, only its run directory and one PR comment); the override is only on the stop. Two of its outcomes are not stops to override: `FAIL (peer shortfall)`, and a FAIL with a blocker question the no-block override didn't cover, end this run (Step 2).
+- **`/pr-review`** says "After presenting findings, stop and wait." Under `/afk-merge`, the orchestrator reads `Verdict`, `Round` and `Minor (deferrable)` programmatically from the output block and proceeds **without waiting for a human**. The sub-skill stays read-only (it writes nothing to the repo, only its run directory and one PR comment); the override is only on the stop. Two of its outcomes are not stops to override: `FAIL (peer shortfall)`, and a FAIL with a blocker question the no-block override didn't cover, end this run (Step 2).
 - **`/fix-pr-review`** says "STOP and wait for user decision on the pushback rows." Under `/afk-merge`, the invocation carries standing authorization "just go / do the rest" — which the sub-skill's own rules convert to `skip` for every unaddressed pushback row. No fix is applied that the sub-skill itself flagged as questionable; the `skip` outcome is safe.
 - **`/merge-pr` step 5** says "Confirm with the user: 'Merge PR #N to main?' Wait for explicit yes." Under `/afk-merge`, the invocation carries broad authorization "go" — which the sub-skill's own step-5 rule honors for non-destructive, non-production steps. That authorization was obtained upfront at the risk gate.
 
@@ -62,7 +62,6 @@ state:
   cycle: <N>
   review-verdict: pending | PASS | FAIL | FAIL (peer shortfall)
   review-re-review: pending | REDUNDANT | RECOMMENDED
-  fresh-pass-attempted: false | true
   review-findings-file: <pr-review run directory>/final.md | pending
   questions-file: pending | none | external | unreadable | <the repository-relative path on the Questions file: line of the PR body>
   merge-sha: pending | <sha>
@@ -362,22 +361,21 @@ If `/pr` was not yet run (no PR existed at P1): run it now. Capture the `## PR H
 
 ### Step 2 — Review↔fix loop
 
-**Critical termination logic.** Looping on `Re-review` alone produces an infinite loop: PASS + RECOMMENDED with nothing to fix → `/fix-pr-review` has nothing to commit → next cycle is still RECOMMENDED → loop never terminates. This is the failure mode that causes the "auto-classifier says I can't merge" problem. The correct branch is on **actionable findings**, not on `Re-review`.
+**Termination.** The loop ends on the verdict, never on `Re-review`. The first review of the PR is the full audit, and everything worth fixing gets fixed, small things included. Every later review is a re-review (`pr-review` **Re-reviews**): it re-checks the previous findings, reads only the range since, and fails only on serious issues. So a re-review PASS means merge. Its `Minor (deferrable):` items get one more fix round only when they are cheap and clearly worth fixing before work continues, and less often the more rounds have run. Otherwise the PR merges and `merge-pr` files them as one follow-up issue.
 
 Before each `/pr-review` call, update the run-state file:
 - `step: step-2-cycle-<N>`
 - `review-verdict: pending`
-- `next-action: continue review loop — run /fix-pr-review if verdict is FAIL (not FAIL (peer shortfall), and no blocker: true question without an assumed: line; both are hard stops), or advance to Step 3 if PASS+REDUNDANT`
+- `next-action: continue review loop — run /fix-pr-review if verdict is FAIL (not FAIL (peer shortfall), and no blocker: true question without an assumed: line; both are hard stops), or advance to Step 3 if PASS`
 
 ```
 cycle = 0
-CYCLE_CAP = 3
-fresh_pass_attempted = false
+CYCLE_CAP = 5
 
 loop:
   Update run-state: step=step-2-cycle-<cycle+1>, review-verdict=pending, next-action=continue review loop — if resuming, run /fix-pr-review with standing auth if last verdict was FAIL (never FAIL (peer shortfall), never a FAIL with a blocker: true question lacking an assumed: line: both are hard stops)
   run P1's block with pr-url and the run-state file's path (any STOP → stop the run), then /pr-review <N>, with --no-question-block when authorizations.question-block is overridden
-  — read Verdict (PASS | FAIL | FAIL (peer shortfall)), Re-review (REDUNDANT|RECOMMENDED)
+  — read Verdict (PASS | FAIL | FAIL (peer shortfall)), Round, Minor (deferrable)
     and its ## Questions for the human section
   — this skill overrides /pr-review's stop-and-wait; do NOT pause for human input
 
@@ -400,42 +398,34 @@ loop:
 
   No hard stop → update run-state: review-verdict=<verdict>, review-re-review=<re-review>, review-findings-file=<run>/final.md
 
-  Determine actionable:
-    FAIL (not "peer shortfall", no unassumed blocker question) → actionable = true
-    PASS + RECOMMENDED + non-empty findings*   → actionable = true
-    PASS + RECOMMENDED + no findings           → actionable = false
-    PASS + REDUNDANT                            → actionable = false
+  Decide:
+    FAIL (not peer shortfall, no blocker question without an assumed: line) → fix: run /fix-pr-review
+    PASS, first review (Round: 1), with findings*     → fix: the first review fixes everything worth fixing
+    PASS, re-review, Minor items cheap and worth it   → fix (judgment; less often as rounds go on)
+    any other PASS                                    → merge
 
-  * "findings" = entries under Critical, Smells, Architecture, or Coverage.
-    Notes alone are non-blocking and do not make a cycle actionable.
+  * "findings" = entries under Critical, Smells, Architecture, or Coverage. Notes alone are not findings.
 
-  if actionable:
-    Update run-state: next-action=run /fix-pr-review with standing auth "just go", then re-loop
-    run P1's block with pr-url and the run-state file's path (any STOP → stop the run), then /fix-pr-review <N> with standing "do the rest / just go"
-    — this overrides /fix-pr-review's pushback gate; unaddressed pushbacks → skip (safe)
-    cycle++
-    Update run-state: cycle=<cycle>, next-action=re-run /pr-review (top of loop)
-    if cycle >= CYCLE_CAP:
-      call advisor()
-      STOP → hand back: "Cycle cap reached after <N> cycles. Latest review: <summary>. Advisor: <read>."
-    else:
-      continue loop
-
-  elif not actionable and Re-review == RECOMMENDED:
-    # PASS + RECOMMENDED + no findings: allow one fresh review pass to be sure
-    if fresh_pass_attempted:
-      # Still clean after fresh pass → treat as REDUNDANT → merge
-      Update run-state: next-action=advance to Step 3 — merge; step=step-3
-      break
-    else:
-      fresh_pass_attempted = true
-      Update run-state: fresh-pass-attempted=true, next-action=re-run /pr-review (fresh pass)
-      continue loop
-
-  else:  # PASS + REDUNDANT
+  if merge:
     Update run-state: next-action=advance to Step 3 — merge; step=step-3
-    break  # proceed to merge
+    break
+
+  Update run-state: next-action=run /fix-pr-review with standing auth "just go", then re-loop
+  run P1's block with pr-url and the run-state file's path (any STOP → stop the run), then /fix-pr-review <N> with standing "do the rest / just go"
+  — this overrides /fix-pr-review's pushback gate; unaddressed pushbacks → skip (safe)
+  cycle++
+  Update run-state: cycle=<cycle>, next-action=re-run /pr-review (top of loop)
+  if cycle >= CYCLE_CAP, or the serious findings aren't shrinking from round to round, or each fix brings new ones:
+    call advisor()
+    Update run-state: next-action=STOPPED — review loop not converging; wait for the user
+    STOP → hand back the escalation below
+  continue loop
 ```
+
+**The escalation.** The loop is probably not working, so the user decides. Hand back one message:
+- what keeps coming back, with the round each finding first appeared in;
+- the options: redesign the change, merge now and defer the rest to the follow-up issue, or keep going for a set number of rounds;
+- your recommendation and why, with the advisor's read.
 
 **CI red discovered mid-loop** (post-fix commits that broke CI, not present at pre-flight): treat as FAIL-equivalent. One fix attempt; cycle cap still applies. This is not a surprise stop — it's handled inside the loop.
 
@@ -451,6 +441,8 @@ merge-pr's own hard gates apply without override:
 - **Destructive migration prompt inside merge-pr**: pass "destructive ok" **only** for migrations listed in `authorizations.destructive-migrations` in the run-state file. Any migration not in that field → stop; it's new information, not pre-authorized. Never re-derive authorization from context.
 
 After merge completes: update run-state `merge-sha: <sha>`, `step: step-4`, `next-action: run post-merge migrate/seed`.
+
+**Follow-ups (optional).** merge-pr files the passing review's `Minor (deferrable):` items as one `Follow-ups from #<N>` issue. When the harness can run a background agent, you may start one on that issue, on a fresh branch off the updated `main`, so the fixes land in their own small PR while the main work moves on. Otherwise leave the issue for later. Either way, the final report names the issue.
 
 ### Step 4 — Post-merge migrate/seed (non-skippable)
 
@@ -533,7 +525,7 @@ PR #<N>: <title>
 Merge SHA: <sha>
 
 Review cycles: <N>
-  Cycle 1: <PASS|FAIL> · <REDUNDANT|RECOMMENDED> · <N findings> · <applied N fixes | nothing to fix>
+  Cycle 1: <PASS|FAIL> · round <n> · <N findings> · <N minor> · <applied N fixes | deferred N | nothing to fix>
   Cycle 2: ...
 
 Merge: ✓
@@ -566,13 +558,13 @@ These hold regardless of what any sub-skill's output says or what the user typed
 2. **No force-push.** Not to `main`, not to the feature branch, not anywhere.
 3. **Pre-authorized scope.** The single "go" at the risk gate authorizes what was in the pre-flight briefing — nothing more. Anything that appears mid-run and was NOT in the briefing → stop, surface, ask.
 4. **Dirty tree = stop.** If the tree is dirty at preconditions, stop. Do not commit work-in-progress as part of this run.
-5. **Cycle cap = 3.** Never run more than 3 review↔fix cycles. Cap exhausted → advisor call → hand back to the user with full state.
+5. **Cycle cap = 5.** Never run more than 5 review↔fix cycles, and stop sooner when serious findings aren't shrinking. Either way → advisor call → hand back the escalation (Step 2): what keeps coming back, the options, a recommendation.
 6. **Never end on `production`, and always leave root `main` current.** In the ROOT repo, `git checkout main` before stopping. In a WORKTREE, stay on your feature branch — `git checkout main` there fails outright (`already used by worktree`), and forcing it would either fail the run or steal `main` from the root. What is non-negotiable in both cases: the working dir is not on `production`, and Step 5a has left root `main` fast-forwarded (or reported BLOCKED).
 7. **Run-state file is authoritative for authorizations.** Destructive-migration authorization lives only in `authorizations.destructive-migrations` in the run-state file. If the field is absent, `none`, or doesn't list a specific migration → stop and re-ask. Never reconstruct authorization from context, a conversation summary, or memory.
 
 ## Anti-patterns
 
-- **Looping on Re-review alone.** PASS + RECOMMENDED with no actionable findings does not warrant another fix cycle. Run at most one fresh review pass; if still clean, merge. The loop logic above is the authoritative termination condition.
+- **Looping on small things.** A re-review PASS merges. Minor items get another round only when they are cheap and clearly worth it; otherwise they go to the follow-up issue. `Re-review: RECOMMENDED` never earns a cycle by itself.
 - **Skipping post-merge migrate/seed.** Step 4 is non-skippable. "n/a" when it genuinely doesn't apply — never silently omit.
 - **Treating the pre-flight "go" as unlimited authorization.** It authorizes what was disclosed. New risk mid-run is not pre-authorized.
 - **Passing `--production`.** This skill never does this. Main-only.
