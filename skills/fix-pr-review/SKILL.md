@@ -59,6 +59,18 @@ fi
 
 It prints `questions file ok: <file>`. Write `<plan dir>/<file>` with your file-editing tool, never through the shell, and include it in step 7's commit. A symlinked or irregular `README.md` stops the check even when it has no §0.6: the folder isn't plainly the plan's.
 
+## Re-reviews
+
+The review's `Round:` line says which kind this is (see `pr-review` **Re-reviews**).
+
+- **First review:** fix everything worth fixing, small things included. It's cheap, and a PR fixed after one review beats deferring work and adding overhead to come back for it.
+- **Re-review:** it's case by case. Every serious finding is fixed, or pushed back with a reason. The items under `Minor (deferrable):` are yours to judge:
+  - If the PR is merge-ready and what's left is minor, defer the rest and let it merge.
+  - If the review exposed many small, cheap items worth fixing before work continues, fix them in this round.
+  - The more rounds have run, the less the main path should wait on minor items.
+
+A deferred item gets the verdict `defer` in the findings table, and the report names each one. A first review's findings are never deferred. Nothing else records it: the next review re-checks the previous one, so a deferred item stays on its `Minor (deferrable):` list, and `merge-pr` files that list as one follow-up issue after the merge.
+
 ## Process
 
 ### 1. Read everything before deciding anything
@@ -86,7 +98,7 @@ Merge findings from all reviews into one list. With only the internal `/pr-revie
 - **Source(s)**: which reviewer(s) raised it. Two reviewers raising the same point independently is strong signal.
 - **Claim**: what the reviewer says is wrong.
 - **Evidence**: file + line(s) the claim points at.
-- **Verdict** (yours, after scrutiny): `agree` / `pushback` / `clarify`.
+- **Verdict** (yours, after scrutiny): `agree` / `pushback` / `clarify`, or on a re-review `defer` for a minor item (see **Re-reviews**).
 - **Root cause** (if `agree`): the underlying reason, not just the symptom. Fixing the symptom without naming the cause produces hand-wave fixes.
 
 Deduplicate. If two reviewers describe the same issue at different abstraction levels, collapse into one row.
@@ -107,8 +119,8 @@ Pushback is warranted when:
 Pushback is NOT warranted for:
 
 - Style, naming, ordering, or formatting nits.
-- Coverage gaps — add the test.
-- Smells from the `adversarial-reviewer` rubric (patch, wrapper, hand-wave, hidden mock, architecture-conformance, coverage). These are fix-targets; that's why they're listed.
+- Coverage gaps on a first review — add the test.
+- Smells from the `adversarial-reviewer` rubric (patch, wrapper, hand-wave, hidden mock, architecture-conformance, coverage) on a first review. These are fix-targets; that's why they're listed. On a re-review they may be deferred (**Re-reviews**).
 - "Could be cleaner" suggestions that don't change behavior. If the suggestion is reasonable and small, just apply it.
 - Disagreement between two reviewers on a stylistic call. Pick one and move on.
 
@@ -178,7 +190,7 @@ On `ready to commit`, commit through the **`/git-commit` skill**: it dispatches 
 
 A `STOP` → act on it as git-commit says. The plan's questions file (`README.md` or `questions.md`) is included only when you wrote to it (see **Open questions are not findings**). Conventional commit format. No AI watermarks, no `Co-Authored-By: Claude` lines, no bot attributions. Match the branch prefix to the commit prefix (`fix/*` → `fix:`, `feat/*` → `feat:`).
 
-Commit message body should reference the review round and the load-bearing fixes — not enumerate every line touched. Example body line: `Addresses Codex + self-review on PR #N: dedup snapshot lookup, plug missing 404 path, add cascade-cycle test.`
+Commit message body should reference the review round and the load-bearing fixes — not enumerate every line touched. Example body line: `Addresses Codex + self-review on PR #N: dedup snapshot lookup, plug missing 404 path, add cascade-cycle test.` Add one line per finding pushed back on, `Pushed back: <file:line> — <finding> — <reason>`: the next re-review reads them from the commits, which survive a `/compact` where this conversation doesn't.
 
 If `/git-commit` reports nothing to commit (e.g. all findings resolved to pushback and the user accepted), stop here. Don't create empty commits.
 
@@ -194,7 +206,9 @@ PR #<n> — Fix-Review summary
 (Do not include any leading slash-command token like `/fix-pr-review` in this output. The user pastes summary output back into other sessions and a leading slash would be re-interpreted as a skill invocation.)
 
 Reviews reconciled: <N>  (<sources>)
-Findings: <total> — applied <a> / pushed back <p> / skipped per user <s>
+Findings: <total> — applied <a> / pushed back <p> / deferred <d> / skipped per user <s>
+Pushed back: <file:line — finding — reason, one per line | none>
+Deferred: <file:line — finding, one per line | none>
 Commit: <sha> <subject>
 Pushed: <branch> → origin
 Build: ✓   Test: ✓   Lint: ✓   E2E: ✓ | n/a

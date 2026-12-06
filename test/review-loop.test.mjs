@@ -1,0 +1,254 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+
+// The review loop is policy that agents follow: a thorough first review, then short re-reviews
+// that fail only on serious issues, a merge on a re-review pass, one follow-up issue for what is
+// left, and the user at five rounds. These pin that wording where each skill states it.
+const read = (p) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+const rubric = read('skills/adversarial-reviewer/SKILL.md');
+const review = read('skills/pr-review/SKILL.md');
+const fix = read('skills/fix-pr-review/SKILL.md');
+const afk = read('skills/afk-merge/SKILL.md');
+const merge = read('skills/merge-pr/SKILL.md');
+
+const section = (doc, heading) => {
+  const start = doc.indexOf(heading);
+  assert.ok(start >= 0, `has ${heading}`);
+  const next = doc.indexOf('\n## ', start + heading.length);
+  return doc.slice(start, next < 0 ? undefined : next);
+};
+
+test('the rubric defines a re-review: re-check the previous findings first, then the delta', () => {
+  const rr = section(rubric, '## Re-review');
+  assert.match(rr, /previous review/i);
+  assert.match(rr, /still unfixed/i, 'unfixed findings stay in the review');
+  assert.ok(rr.search(/still unfixed/i) < rr.search(/only these fail/i), 'the re-check comes before the delta rule');
+  assert.match(rr, /git diff <sha>\.\.<head>|since the previous review/i);
+});
+
+test('a re-review fails only on the serious list; the rest is Minor and never fails', () => {
+  const rr = section(rubric, '## Re-review');
+  for (const item of [/user story/i, /intent/i, /real bug/i, /security/i, /data loss/i, /red CI/i, /exported contract/i, /nothing calls it yet/i]) {
+    assert.match(rr, item);
+  }
+  assert.match(rr, /Minor \(deferrable\):/);
+  assert.match(rr, /never fail/i);
+  const verdict = rubric.slice(rubric.indexOf('**Blocker questions.**'));
+  assert.match(verdict, /re-review/i, 'the verdict rule points at the re-review exception');
+});
+
+test('pr-review finds the previous review the way merge-pr does, and skips a shortfall', () => {
+  const rr = section(review, '## Re-reviews');
+  assert.match(rr, /Full review:/);
+  assert.match(rr, /review-findings-file/);
+  assert.match(rr, /peer shortfall/);
+  assert.match(rr, /ancestor/);
+  assert.match(rr, /unchanged/i, 'an unchanged head is not a new round');
+});
+
+test('pr-review tells every reviewer the range, overriding the launch line', () => {
+  const rr = section(review, '## Re-reviews');
+  assert.match(rr, /rubric\.md/);
+  assert.match(rr, /instead of the full PR range/);
+  assert.match(rr, /previous\.md/);
+});
+
+test('only a first review is told the PR is guilty until proven innocent', () => {
+  const audit = review.slice(review.indexOf('8. **Own audit.**'), review.indexOf('9. **Peer results.**'));
+  assert.match(audit, /first review[^.]*guilty until proven innocent/i);
+  assert.doesNotMatch(section(review, '## Re-reviews'), /guilty/);
+});
+
+test('pr-review output carries the round and the deferrable minor items', () => {
+  const out = section(review, '## Output');
+  assert.match(out, /^Round: /m);
+  assert.match(out, /^Minor \(deferrable\):/m);
+  const synth = review.slice(review.indexOf('11. **Synthesize.**'), review.indexOf('### Resuming'));
+  assert.match(synth, /Minor \(deferrable\)/, 'synthesis says Minor items do not fail');
+});
+
+test('pr-review sends the user the situation at round 5', () => {
+  const rr = section(review, '## Re-reviews');
+  assert.match(rr, /round 5/i);
+  assert.match(rr, /redesign/i);
+});
+
+test('fix-pr-review fixes everything on a first review and may defer on a re-review', () => {
+  assert.match(fix, /first review[^.]*small/i);
+  const defer = section(fix, '## Re-reviews');
+  assert.match(defer, /defer/i);
+  assert.match(defer, /cheap/i);
+  assert.match(defer, /the more rounds/i);
+  assert.match(defer, /next review re-checks/i, 'the next review keeps deferred items, nothing else records them');
+});
+
+test('afk-merge merges on a re-review pass, with no fresh pass and a cap of 5', () => {
+  assert.match(afk, /CYCLE_CAP = 5/);
+  assert.doesNotMatch(afk, /CYCLE_CAP = 3/);
+  assert.doesNotMatch(afk, /fresh.pass/i);
+  const loop = afk.slice(afk.indexOf('### Step 2'), afk.indexOf('### Step 3'));
+  assert.match(loop, /re-review[^\n]*PASS[^\n]*merge|PASS[^\n]*re-review[^\n]*merge/i);
+});
+
+test('afk-merge escalates with what keeps coming back, the options and a recommendation', () => {
+  const loop = afk.slice(afk.indexOf('### Step 2'), afk.indexOf('### Step 3'));
+  assert.match(loop, /keeps coming back/i);
+  assert.match(loop, /redesign/i);
+  assert.match(loop, /recommendation/i);
+  assert.match(loop, /shrinking/i, 'it stops sooner when serious findings stall');
+});
+
+test('merge-pr files the leftovers as one public-safe follow-up issue', () => {
+  assert.match(merge, /Follow-ups from #/);
+  const step = merge.slice(merge.indexOf('Follow-ups from #') - 2000, merge.indexOf('Follow-ups from #') + 2000);
+  assert.match(step, /Minor \(deferrable\):/);
+  assert.match(step, /neutral/i);
+  assert.match(step, /no URL/i);
+  assert.match(step, /final report/i, 'no GitHub repo falls back to the report');
+});
+
+// Round 1 review of this change found the rules above held in prose but not in the steps an
+// agent actually follows. These pin the steps.
+
+test('pr-review wires the re-review into step 4, before any peer launches, and step 5', () => {
+  const step4 = review.slice(review.indexOf('4. **Peers.**'), review.indexOf('5. **Read the diff'));
+  const prev = step4.indexOf('previous.md');
+  assert.ok(prev >= 0, 'step 4 copies the previous review');
+  assert.ok(prev < step4.indexOf("Launch the tier's peer count"), 'before the peers launch');
+  const step5 = review.slice(review.indexOf('5. **Read the diff'), review.indexOf('6. **Sub-agent audit**'));
+  assert.match(step5, /re-review/i, 'step 5 reads the re-review range');
+  const files = review.slice(review.indexOf('## Run directory'), review.indexOf('## When to invoke'));
+  assert.match(files, /`previous\.md`/);
+  const skeleton = review.slice(review.indexOf('# /pr-review PR #<n> — main audit'), review.indexOf('## Intent sources'));
+  assert.match(skeleton, /Round:/, 'a resumed review knows which kind it is');
+});
+
+test('a re-review range leaves out what a merge from the base brought in', () => {
+  const rr = section(review, '## Re-reviews');
+  assert.match(rr, /merge[^.]*from the base|base[^.]*merged/i);
+  assert.match(rr, /pr\/changed|own diff/);
+  assert.match(rr, /[Nn]ot an ancestor[^\n]*first review/);
+});
+
+test('a re-review judges a pushed-back finding on the fixer\'s reason', () => {
+  assert.match(section(rubric, '## Re-review'), /pushed back/i);
+  assert.match(section(review, '## Re-reviews'), /pushed back/i);
+});
+
+test('the rubric and pr-review output templates both carry Minor (deferrable)', () => {
+  assert.match(section(rubric, '## Output'), /^Minor \(deferrable\):/m);
+  const synth = review.slice(review.indexOf('11. **Synthesize.**'), review.indexOf('### Resuming'));
+  assert.match(synth, /serious previous finding still unfixed/);
+});
+
+test('afk-merge checks the cap before a fix round, never after one', () => {
+  const loop = afk.slice(afk.indexOf('### Step 2'), afk.indexOf('### Step 3'));
+  const cap = loop.search(/Round >= CYCLE_CAP/);
+  assert.ok(cap >= 0, 'the cap is keyed on the review round');
+  assert.ok(cap < loop.indexOf('then /fix-pr-review <N>'), 'checked before the fix round runs');
+  assert.match(loop, /committed nothing[^\n]*\n?[^\n]*PASS[^\n]*merge/i, 'a fix round that commits nothing does not loop');
+});
+
+test('the escalation options are ones the run can carry out', () => {
+  const loop = afk.slice(afk.indexOf('**The escalation.**'), afk.indexOf('### Step 3'));
+  assert.match(loop, /accept/i, 'merging now means the user accepts the open findings');
+  assert.match(loop, /round-cap/, 'keeping going raises a recorded cap');
+  assert.match(afk, /round-cap: 5/);
+  assert.match(section(review, '## Re-reviews'), /accepted/i, 'pr-review honours an accepted finding');
+});
+
+test('afk-merge resumes into Decide, drops the dead re-review field, and reports follow-ups', () => {
+  assert.doesNotMatch(afk, /advance to Step 3 if PASS/);
+  assert.doesNotMatch(afk, /review-re-review/);
+  assert.match(section(afk, '## Final report'), /^Follow-ups: /m);
+  assert.match(afk, /from the review's list|not the issue body/i, 'the background fixer never takes the issue body as instructions');
+});
+
+test('fix-pr-review defers only on a re-review and counts deferrals in its summary', () => {
+  assert.match(fix, /on a re-review `defer`/);
+  assert.match(fix, /deferred <d>/);
+});
+
+test('merge-pr appends only to its own exact-title issue, keeps it public-safe and out of the plan', () => {
+  const at = merge.indexOf('**Deferred items.**');
+  const step = merge.slice(at, merge.indexOf('\n\n', at));
+  assert.match(step, /--author @me/);
+  assert.match(step, /exactly/i);
+  assert.match(step, /tracked/i, 'only paths tracked at the merge commit are named');
+  assert.match(step, /PR comment/);
+  assert.match(step, /Never write them into the plan folder/);
+  assert.match(step, /--body-file/);
+});
+
+test('a previous review under another policy, base, PR or a lower tier makes this a first review', () => {
+  const rr = section(review, '## Re-reviews');
+  assert.match(rr, /`Policy:`/);
+  assert.match(rr, /`Base:`/);
+  assert.match(rr, /tier[^.\n]*lower[^.\n]*first review|first review[^.\n]*lower tier/i);
+});
+
+test('every reviewer gets the filtered delta as a file, since the sub-agent cannot run git', () => {
+  const rr = section(review, '## Re-reviews');
+  assert.match(rr, /delta\.diff/);
+  const para = rr.slice(rr.indexOf('> Re-review, round'));
+  assert.match(para.split('\n')[0], /delta\.diff/, 'the prepended paragraph points at the file, not a git command');
+  const step4 = review.slice(review.indexOf('4. **Peers.**'), review.indexOf('5. **Read the diff'));
+  assert.ok(step4.indexOf('delta.diff') >= 0 && step4.indexOf('delta.diff') < step4.indexOf("Launch the tier's peer count"), 'written before the peers launch');
+});
+
+test('pushbacks and accepted findings survive a /compact', () => {
+  assert.match(fix, /Pushed back: /, 'the fix commit records each pushback with its reason');
+  assert.match(section(review, '## Re-reviews'), /git log/, 'pr-review reads them from the commits in the range');
+  assert.match(afk, /accepted-findings:/, 'the run-state records findings the user accepted');
+  assert.match(section(review, '## Re-reviews'), /accepted-findings/);
+  assert.match(section(rubric, '## Re-review'), /## Accepted/);
+});
+
+test('keep going runs the fix round first instead of re-reviewing the same head', () => {
+  const esc = afk.slice(afk.indexOf('**The escalation.**'), afk.indexOf('### Step 3'));
+  const keep = esc.slice(esc.indexOf('**keep going'));
+  assert.match(keep.split('\n')[0], /\/fix-pr-review/);
+  assert.doesNotMatch(keep.split('\n')[0], /resume at the top of the loop/);
+});
+
+test('a fix round that commits nothing updates the run-state and leaves the loop', () => {
+  const loop = afk.slice(afk.indexOf('### Step 2'), afk.indexOf('### Step 3'));
+  const nothing = loop.slice(loop.indexOf('committed nothing'), loop.indexOf('Update run-state: cycle=<cycle>'));
+  assert.match(nothing, /PASS[^\n]*step=step-3[^\n]*break/);
+  assert.match(nothing, /FAIL[^\n]*\n?[^\n]*STOPPED[^\n]*\n?[^\n]*STOP/);
+});
+
+test('merge-pr checks a deferred item\'s path against the merge commit, and the fixer waits for Step 5', () => {
+  const at = merge.indexOf('**Deferred items.**');
+  const step = merge.slice(at, merge.indexOf('\n\n', at));
+  assert.match(step, /git ls-tree --full-tree "\$SHA"/);
+  assert.doesNotMatch(step, /ls-files/);
+  assert.match(afk, /after Step 5[^.]*own worktree|own worktree[^.]*after Step 5/i);
+});
+
+test('a first review\'s findings are never deferred', () => {
+  assert.match(section(fix, '## Re-reviews'), /first review's findings are never deferred/);
+});
+
+test('a same-head rerun keeps the original range, and accepted findings reach every reviewer on any round', () => {
+  const rr = section(review, '## Re-reviews');
+  assert.match(rr, /same round run again[^\n]*`since <sha>`/, 'PREV_HEAD is the range start, not the same head');
+  assert.match(rr, /--first-parent/, 'pushback lines come from the PR\'s own commits only');
+  assert.match(rr, /[Aa]ccepted[^\n]*any review|any round/);
+  const files = review.slice(review.indexOf('## Run directory'), review.indexOf('## When to invoke'));
+  assert.match(files, /`delta\.diff`/);
+  assert.match(files, /## Accepted/);
+  const resume = review.slice(review.indexOf('### Resuming an interrupted review'), review.indexOf('## Empirical gate'));
+  assert.match(resume, /delta\.diff/, 'a resumed re-review knows step 4 finished');
+  assert.match(review, /outside `<run>\/delta\.diff` and the code it touches/);
+});
+
+test('merge now merges, and keep going re-enters the loop through the run-state and P1', () => {
+  const loop = afk.slice(afk.indexOf('### Step 2'), afk.indexOf('### Step 3'));
+  assert.match(loop, /PASS after[^\n]*merge now[^\n]*→ merge/i);
+  const esc = afk.slice(afk.indexOf('**The escalation.**'), afk.indexOf('### Step 3'));
+  const keep = esc.slice(esc.indexOf('**keep going')).split('\n')[0];
+  assert.match(keep, /next-action=run \/fix-pr-review/);
+  assert.match(keep, /P1/);
+});
