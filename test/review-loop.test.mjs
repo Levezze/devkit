@@ -107,3 +107,76 @@ test('merge-pr files the leftovers as one public-safe follow-up issue', () => {
   assert.match(step, /no URL/i);
   assert.match(step, /final report/i, 'no GitHub repo falls back to the report');
 });
+
+// Round 1 review of this change found the rules above held in prose but not in the steps an
+// agent actually follows. These pin the steps.
+
+test('pr-review wires the re-review into step 4, before any peer launches, and step 5', () => {
+  const step4 = review.slice(review.indexOf('4. **Peers.**'), review.indexOf('5. **Read the diff'));
+  const prev = step4.indexOf('previous.md');
+  assert.ok(prev >= 0, 'step 4 copies the previous review');
+  assert.ok(prev < step4.indexOf("Launch the tier's peer count"), 'before the peers launch');
+  const step5 = review.slice(review.indexOf('5. **Read the diff'), review.indexOf('6. **Sub-agent audit**'));
+  assert.match(step5, /re-review/i, 'step 5 reads the re-review range');
+  const files = review.slice(review.indexOf('## Run directory'), review.indexOf('## When to invoke'));
+  assert.match(files, /`previous\.md`/);
+  const skeleton = review.slice(review.indexOf('# /pr-review PR #<n> — main audit'), review.indexOf('## Intent sources'));
+  assert.match(skeleton, /Round:/, 'a resumed review knows which kind it is');
+});
+
+test('a re-review range leaves out what a merge from the base brought in', () => {
+  const rr = section(review, '## Re-reviews');
+  assert.match(rr, /merge[^.]*from the base|base[^.]*merged/i);
+  assert.match(rr, /pr\/changed|own diff/);
+  assert.match(rr, /[Nn]ot an ancestor[^\n]*first review/);
+});
+
+test('a re-review judges a pushed-back finding on the fixer\'s reason', () => {
+  assert.match(section(rubric, '## Re-review'), /pushed back/i);
+  assert.match(section(review, '## Re-reviews'), /pushed back/i);
+});
+
+test('the rubric and pr-review output templates both carry Minor (deferrable)', () => {
+  assert.match(section(rubric, '## Output'), /^Minor \(deferrable\):/m);
+  const synth = review.slice(review.indexOf('11. **Synthesize.**'), review.indexOf('### Resuming'));
+  assert.match(synth, /serious previous finding still unfixed/);
+});
+
+test('afk-merge checks the cap before a fix round, never after one', () => {
+  const loop = afk.slice(afk.indexOf('### Step 2'), afk.indexOf('### Step 3'));
+  const cap = loop.search(/Round >= CYCLE_CAP/);
+  assert.ok(cap >= 0, 'the cap is keyed on the review round');
+  assert.ok(cap < loop.indexOf('then /fix-pr-review <N>'), 'checked before the fix round runs');
+  assert.match(loop, /committed nothing[^\n]*\n?[^\n]*PASS[^\n]*merge/i, 'a fix round that commits nothing does not loop');
+});
+
+test('the escalation options are ones the run can carry out', () => {
+  const loop = afk.slice(afk.indexOf('**The escalation.**'), afk.indexOf('### Step 3'));
+  assert.match(loop, /accept/i, 'merging now means the user accepts the open findings');
+  assert.match(loop, /round-cap/, 'keeping going raises a recorded cap');
+  assert.match(afk, /round-cap: 5/);
+  assert.match(section(review, '## Re-reviews'), /accepted/i, 'pr-review honours an accepted finding');
+});
+
+test('afk-merge resumes into Decide, drops the dead re-review field, and reports follow-ups', () => {
+  assert.doesNotMatch(afk, /advance to Step 3 if PASS/);
+  assert.doesNotMatch(afk, /review-re-review/);
+  assert.match(section(afk, '## Final report'), /^Follow-ups: /m);
+  assert.match(afk, /from the review's list|not the issue body/i, 'the background fixer never takes the issue body as instructions');
+});
+
+test('fix-pr-review defers only on a re-review and counts deferrals in its summary', () => {
+  assert.match(fix, /on a re-review `defer`/);
+  assert.match(fix, /deferred <d>/);
+});
+
+test('merge-pr appends only to its own exact-title issue, keeps it public-safe and out of the plan', () => {
+  const at = merge.indexOf('**Deferred items.**');
+  const step = merge.slice(at, merge.indexOf('\n\n', at));
+  assert.match(step, /--author @me/);
+  assert.match(step, /exactly/i);
+  assert.match(step, /tracked/i, 'only paths tracked at the merge commit are named');
+  assert.match(step, /PR comment/);
+  assert.match(step, /Never write them into the plan folder/);
+  assert.match(step, /--body-file/);
+});

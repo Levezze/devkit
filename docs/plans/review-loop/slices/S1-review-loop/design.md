@@ -41,7 +41,7 @@ All of it is prose guidance, a few sentences per skill.
 
 These are the contracts between skills, all text:
 
-- **`Round: <n> (first review | re-review since <sha>)`**: a new line in pr-review's Output.
+- **`Round: <n> — first review | re-review since <sha>`**: a new line in pr-review's Output.
 - **`Minor (deferrable):`**: a new Output section.
   - Only a re-review fills it, and it never fails the verdict.
   - On the passing review it is the complete leftover list, because each re-review re-checks what the previous review found.

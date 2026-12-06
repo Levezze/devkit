@@ -61,7 +61,7 @@ test('the PR comment carries question ids and neutral summaries, never the quest
 // A resume follows next-action alone, so every line that can send it to a fix round must rule
 // out both hard stops; and an explicit --no-question-block is how the user lifts the second one.
 test('afk-merge resume never fixes past a hard stop, and takes a rerun with --no-question-block', () => {
-  const loop = afk.slice(afk.indexOf('### Step 2'), afk.indexOf('elif not actionable'));
+  const loop = afk.slice(afk.indexOf('### Step 2'), afk.indexOf('### Step 3'));
   const toFix = loop.split('\n').filter((l) => /\/fix-pr-review|actionable = true/.test(l) && /FAIL/.test(l) && !/STOPPED/.test(l));
   assert.ok(toFix.length >= 3, toFix.join('\n'));
   for (const l of toFix) {

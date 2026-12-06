@@ -69,7 +69,7 @@ The review's `Round:` line says which kind this is (see `pr-review` **Re-reviews
   - If the review exposed many small, cheap items worth fixing before work continues, fix them in this round.
   - The more rounds have run, the less the main path should wait on minor items.
 
-A deferred item gets the verdict `defer` in the findings table, and the report names each one. Nothing else records it: the next review re-checks the previous one, so a deferred item stays on its `Minor (deferrable):` list, and `merge-pr` files that list as one follow-up issue after the merge.
+A deferred item gets the verdict `defer` in the findings table, and the report names each one. A first review's findings are never deferred. Nothing else records it: the next review re-checks the previous one, so a deferred item stays on its `Minor (deferrable):` list, and `merge-pr` files that list as one follow-up issue after the merge.
 
 ## Process
 
@@ -206,7 +206,7 @@ PR #<n> — Fix-Review summary
 (Do not include any leading slash-command token like `/fix-pr-review` in this output. The user pastes summary output back into other sessions and a leading slash would be re-interpreted as a skill invocation.)
 
 Reviews reconciled: <N>  (<sources>)
-Findings: <total> — applied <a> / pushed back <p> / skipped per user <s>
+Findings: <total> — applied <a> / pushed back <p> / deferred <d> / skipped per user <s>
 Commit: <sha> <subject>
 Pushed: <branch> → origin
 Build: ✓   Test: ✓   Lint: ✓   E2E: ✓ | n/a

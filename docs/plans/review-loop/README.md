@@ -69,6 +69,9 @@ flowchart TD
 
 | ID | Question | Asked in | Status |
 |---|---|---|---|
+| Q-23 | Should a finding fix-pr-review pushed back on, with its reason, be judged on that reason by the re-review instead of from scratch? (blocker: false; options: judged on the reason, passed in previous.md / re-judged from scratch every round; built: judged on the reason) | pr-review, PR #68 | open |
+| Q-24 | What does the escalation's "merge now and defer the rest" do, given merge-pr's gate needs a PASS at the head? (blocker: false; options: the user accepts the open findings by name and the next review lists them as accepted Minor / the user's choice lets merge-pr skip its gate; built: accepted by name) | pr-review, PR #68 | open |
+| Q-25 | How does "keep going" raise the cap? (blocker: false; options: a `round-cap` recorded under the run-state's authorizations / rerunning /afk-merge resets the count; built: recorded round-cap) | pr-review, PR #68 | open |
 
 ## §0.7 Deferred on purpose
 
