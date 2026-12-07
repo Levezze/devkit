@@ -207,6 +207,7 @@ test('docs: none picks artifacts from the publish config before saving, and neve
     assert.match(step, /before saving anything/, name);
     assert.match(step, /only for saved `slice\.md` files/, name);
     assert.match(step, /design: conversation-only/, name);
+    assert.match(step, /local scratch copy is not a durable link/, name);
   }
   assert.match(section(planImpl, '## 5. Views', '## 6. Close'), /every Now slice step 4 changed/);
 });

@@ -6,8 +6,8 @@ Up: none
 ## §0.1 Where we are
 *updated 2026-12-07*
 
-- **Step:** S1 built; PR #72 in review (round 1 failed, its fixes and D-21 pushed), updated 2026-12-07
-- **Next action:** re-review PR #72 with `/pr-review`, then merge.
+- **Step:** done: S1 merged in PR #72, updated 2026-12-07
+- **Next action:** none; its deferred review items are issue #73. No slice follows.
 - **Waiting on:** nothing
 - **Slices still needing a design:** none
 - **Views:** none (tracking and publish are off by default)
