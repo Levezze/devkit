@@ -7,7 +7,7 @@ Up: none
 *updated 2026-12-07*
 
 - **Step:** build in progress, updated 2026-12-07
-- **Next action:** build `U1.5` with `/implement consult-peers S1`.
+- **Next action:** build `U1.2` with `/implement consult-peers S1`.
 - **Waiting on:** nothing
 - **Slices still needing a design:** none
 - **Views:** none (tracking and publish are off by default)

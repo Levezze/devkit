@@ -125,3 +125,17 @@ for (const sh of shells) {
     });
   }
 }
+
+// US-7, D-9: planning and grilling never assume the user has seen a concept, file, rule or decision.
+for (const rel of ['share/planner/rounds.md', 'skills/grilling/SKILL.md']) {
+  test(`${rel} gives a background line for anything the user hasn't seen`, () => {
+    const doc = read(rel);
+    assert.match(doc, /background line/i);
+    assert.match(doc, /hasn't seen/);
+    assert.match(doc, /one line/i);
+  });
+
+  test(`${rel} points at /consult-peers for a second reading`, () => {
+    assert.match(read(rel), /\/consult-peers/);
+  });
+}
