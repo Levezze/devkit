@@ -199,6 +199,22 @@ for (const sh of shells) {
     assert.ok(!fs.existsSync(path.join(fx.r, 'PWNED')));
   });
 
+  // discussion-doc puts a `*updated YYYY-MM-DD*` line under every `##` heading; the reader still
+  // finds §3.n.9's table and its Built: line.
+  test(`${sh}: a design doc with date lines under its headings still reads its units and Built: line`, () => {
+    const fx = fixture();
+    git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+    build(fx.r, 'U1.1', 'U1.1');
+    const dated = fs.readFileSync(path.join(fx.r, DESIGN), 'utf8').replace(/^(## .*)$/gm, '$1\n*updated 2026-12-07*');
+    fs.writeFileSync(path.join(fx.r, DESIGN), dated);
+    git(fx.r, 'commit', '-qam', 'docs: date lines');
+    const s = state(sh, fx);
+    assert.equal(s.line('units'), 'U1.1 U1.2 U1.3', s.out);
+    assert.equal(s.line('built'), 'U1.1', s.out);
+    assert.equal(s.line('to build'), 'U1.2 U1.3', s.out);
+    assert.equal(s.line('next'), 'build U1.2', s.out);
+  });
+
   test(`${sh}: a missing design doc, a doc with no units table, or no default branch stops it`, () => {
     let fx = fixture();
     git(fx.r, 'checkout', '-qb', 'feat/S1-login');

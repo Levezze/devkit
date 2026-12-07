@@ -8,8 +8,8 @@ One skill that owns how discussion documents are written and used in conversatio
 ## §0.1 Where we are
 *updated 2026-12-07*
 
-- **Step:** build in progress, updated 2026-12-07
-- **Next action:** S1's PR through `/pr-review` → `/fix-pr-review` → `/merge-pr`. Resume with `/plan-implementation resume discussion-docs`.
+- **Step:** built, updated 2026-12-07
+- **Next action:** S1's PR through `/pr-review` → `/fix-pr-review` → `/merge-pr`; no slice follows.
 - **Waiting on:** nothing
 - **Slices still needing a design:** none
 - **Views:** none (tracking and publish are default)
@@ -49,7 +49,7 @@ flowchart TD
 
 | Slice | Bucket | Stories | Blocked by | Status | Tracker | Published |
 |---|---|---|---|---|---|---|
-| S1 discussion-doc | Now | US-1, US-2, US-3, US-4, US-5 | — | in progress | | |
+| S1 discussion-doc | Now | US-1, US-2, US-3, US-4, US-5 | — | done | | |
 
 ## §0.4 Frozen scope
 *updated 2026-12-07*
@@ -73,6 +73,10 @@ flowchart TD
 | D-9 | `docs: none` writes the documents to a local scratch file the user opens beside the chat, instead of pasting them in full. | R-2 | 2026-12-07 |
 | D-10 | Context maps keep their code excerpts; they stay local and are exempt from the "link, don't paste" rule. (agent's call) | design §3.1.4 | 2026-12-07 |
 | D-11 | `pseudocode`, `grilling` and `diagnosing-bugs` keep their own output by default and write into a discussion document only when one is open in the session or the user asks. (agent's call) | R-2, design §3.1.2 | 2026-12-07 |
+| D-12 | `slice.md` carries no `Updated:` or date lines: its body is also the published issue's, and git dates it. Every other plan document (README, PRD, destination, design, walkthrough) does, and whoever edits a section updates its date. (agent's call) | design §3.1.4 | 2026-12-07 |
+| D-13 | One template for every level, not one per level as the handoff suggested: levels differ in depth, not in shape, and a level drops the sections it doesn't need. (agent's call) | design §3.1.4 | 2026-12-07 |
+| D-14 | Only one level can be added above an existing discussion, keyed `0`; a discussion that needs more above it starts a new one that links down. Keeps every cited index stable without negative keys. (agent's call) | design §3.1.4 | 2026-12-07 |
+| D-15 | Readable planner material (how the parts fit, explorations, alternatives) goes in the PRD §1.6/§1.7 at plan level and in `design.md` under the § it explains at slice level, with a units diagram in §3.n.9; it moves a level down when it outgrows its section. (agent's call; advisor review) | design §3.1.4 | 2026-12-07 |
 
 ## §0.6 Open questions
 *updated 2026-12-07*

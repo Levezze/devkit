@@ -15,13 +15,15 @@ A discussion document is a **dated record of the discussion**: the thinking, the
 
 - **A calling skill** names the folder (the planners use their plan folder).
 - **The user** names a place: use it.
-- **Otherwise**, one folder per discussion: `docs/discussions/<slug>/` in the repo the session runs in, matching an existing docs layout if the repo has one, or `./<slug>/` outside a repo. Tell the user the path once, so they can open it.
+- **Otherwise**, one folder per discussion: `docs/discussions/<slug>/` in the repo the session runs in, matching an existing docs layout if the repo has one, or `./<slug>/` outside a repo.
+
+A place the caller or the user names is the folder itself, with no `<slug>/` added. Tell the user each document's path when you create it, so they can open it.
 
 Committing it follows the repo's workflow; the user says when.
 
 ## Levels
 
-Start with **one document**. Add a level only when the material calls for it: a part needs more detail than a reader of this document wants, such as pseudocode, an exploration, alternatives compared, or a trace through the code. Move that detail into a document one level down. The document above keeps a short summary of it, a link down, and one or more diagrams of how the parts interact.
+Start with **one document**. A new topic goes in it as a new section. Add a level only when a part needs more detail than a reader of this document wants: a long pseudocode walk, an exploration, alternatives compared at length, a trace through the code. A short snippet or diagram stays where it is. Move that detail into a document one level down. The document above keeps a short summary of it, a link down, and one or more diagrams of how the parts interact.
 
 Levels run from broad to detailed. In planning they are often project → feature → implementation, but the topic decides how many there are and what each holds.
 
@@ -29,13 +31,13 @@ Levels run from broad to detailed. In planning they are often project → featur
 
 Every section has an index: the **document's key**, then the section number. `2a.3` is section 3 of document `2a`.
 
-- The key's number is the level: `1` is the broadest. A letter tells apart documents at the same level: `2a`, `2b`, `3a`. A single-level discussion is document `1`, with sections `1.1`, `1.2`, ….
-- A level added below takes new keys. A level added above, when the discussion turns out to belong to something broader, takes `0`. Nothing already cited moves.
+- The key's number is the level: `1` is the broadest. A letter tells apart documents at the same level: `2a`, `2b`, `3a`. A single-level discussion is document `1`, with sections `1.1`, `1.2`, …. The first document at a level may go without its letter; a second one there takes `b`, and the first keeps its key.
+- A level added below takes new keys. A level added above, when the discussion turns out to belong to something broader, takes `0`, and the documents below add it to their `Up:` line. Nothing already cited moves.
 - Headings carry the index: `## 2a.3 Upload retries`, `### 2a.3.1 Backoff`.
-- **Never renumber.** A new section takes the next free number, even if it sits earlier on the page. A removed section keeps its heading as `## 2a.4 (removed: <why>)`, so old citations still resolve. Renaming changes the text, never the index.
+- **Never renumber.** A new section takes the number after the highest ever used in that document, even if it sits earlier on the page. A removed section keeps its heading as `## 2a.4 (removed: <why>)`, so old citations still resolve. Renaming changes the text, never the index.
 - Across files or repos, cite the file as well as the index: `2a-upload.md 2a.3`.
 
-Files are named `<key>-<name>.md`: `1-overview.md`, `2a-upload.md`.
+Files are named `<key>-<name>.md`, with a short name for the topic: `1-overview.md`, `2a-upload.md`. Once a file is cited, its name stays, even if the title changes.
 
 A calling skill may keep its own keys. The planners keep §0 README, §1 PRD, §2 destination, §3.n design and §4.n walkthrough: each is a document key in this sense, and their sections are never renumbered either.
 
@@ -50,7 +52,7 @@ Use relative paths when the documents sit on the same disk in a known layout, fo
 Every document and every section shows when it last changed:
 
 - the header's `Updated: YYYY-MM-DD` line;
-- an italic `*updated YYYY-MM-DD*` line directly under each `##` heading. A *revised from* note, when a skill adds one, shares that line.
+- an italic `*updated YYYY-MM-DD*` line directly under each `##` heading. A `###` subsection shares its section's date. A *revised from* note, when a skill adds one, shares that line.
 
 Take the date from `date`, and update it whenever the section changes. Dates go on their own line, never in the heading text: other tools read headings.
 
@@ -70,12 +72,12 @@ Once a document is open, it holds the material and the chat stays short:
 
 1. Put explanations, findings, diagrams and options **in the document**, not in the chat.
 2. In the message, name what changed by index: `wrote 1.4–1.6, revised 2a.2`.
-3. When you explain something or ask a question, cite the index and quote the few lines you mean, at most three, in a blockquote, so the user finds the spot in the side panel:
+3. When you explain something or ask a question, cite the index of the section it concerns and quote the few lines you mean, at most three lines or sentences, in a blockquote, so the user finds the spot in the side panel:
 
-   > **1.4** — *Retries stop after three attempts; the fourth goes to the dead-letter queue.*
+   > **1.3** — *Retries stop after three attempts; the fourth goes to the dead-letter queue.*
 
    Q-3: should the dead-letter queue alert?
 
-4. A question that needs more than a few lines of context gets a section in the document; the chat cites it.
+4. Record each question in the document's open questions too, numbered `Q-1`, `Q-2`, …, with the index it concerns. A question that needs more than a few lines of context gets a section in the document; the chat cites it.
 
 Other skills keep their own question format (a grill's rounds, a planner's Q-ids) and add the citation and the quote.

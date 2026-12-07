@@ -76,7 +76,7 @@ Ends when  <the planner's end condition, from its SKILL.md>
 When the user approves the card:
 
 - The card's values become **D-1 onward**. Later edits to the card are new Ds.
-- With `docs: none`, create nothing: [`plan-folder.md`](plan-folder.md) says what happens instead. Otherwise create the plan folder with `README.md` and `transcript.md` from [`plan-implementation/templates/`](../../skills/plan-implementation/templates/). Copy the card into README §0.2, under [`plan-folder.md`](plan-folder.md) *Never in a plan file*. Append the scale round to the transcript ([`rounds.md`](rounds.md)).
+- With `docs: none`, create no plan folder: [`plan-folder.md`](plan-folder.md) says where the documents go instead. Otherwise create the plan folder with `README.md` and `transcript.md` from [`plan-implementation/templates/`](../../skills/plan-implementation/templates/). Copy the card into README §0.2, under [`plan-folder.md`](plan-folder.md) *Never in a plan file*. Append the scale round to the transcript ([`rounds.md`](rounds.md)).
 - A docs folder outside the current repo counts as confirmed. Committing or pushing in any repo is not implied: it follows that repo's workflow, and the user says when.
 - Tracking is configured → create the tracker view now ([`views.md`](views.md)).
 

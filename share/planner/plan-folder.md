@@ -32,7 +32,9 @@ The plan is one folder, `<docs root>/<type>/<slug>/`, where `<type>` is the plur
     S<n>.map.md              micro context map            (never committed)
 ```
 
-Numbering follows [`numbering.md`](numbering.md). Every plan document is written as [`discussion-doc`](../../skills/discussion-doc/SKILL.md) says: an `Updated:` line under its title, a date line under each section heading, links up to the document it belongs to, diagrams and `path:line` links rather than pasted code. A plan that belongs to a broader one (a feature inside a project, maybe in another repo) links up to it from README's `Up:` line.
+Numbering follows [`numbering.md`](numbering.md). Every plan document is written as [`discussion-doc`](../../skills/discussion-doc/SKILL.md) says: an `Updated:` line under its title, a date line under each section heading, links up to the document it belongs to, diagrams and `path:line` links rather than pasted code. `slice.md` is the exception for dates: its body is also the published issue's, so it carries none, and git dates it. A plan that belongs to a broader one (a feature inside a project, maybe in another repo) links up to it from README's `Up:` line.
+
+The readable material goes in the documents too, not only in the chat or a map: how the parts fit, an exploration, alternatives weighed. At plan level it sits in the PRD section it explains (§1.6 *Solution*, §1.7 *Implementation decisions*); at slice level in `design.md`, under the § it explains, with a mermaid diagram of how the units interact in §3.n.9. When it outgrows its section, it moves one level down as `discussion-doc` *Levels* says: a document beside the one it explains, linked down from that section, which keeps a summary.
 
 ## What is committed
 

@@ -13,7 +13,7 @@ Run it from the repo that owns the work, as [`opening.md`](../../share/planner/o
 - A body of `none` → publishing is switched off by config; same as the default.
 - Exit 2 or any other failure → stop and show the error.
 
-The steps below apply only when the config names a destination. With `docs: none` there is no source file: ask the user where to save it first and use that, or publish nothing if they decline.
+The steps below apply only when the config names a destination. With `docs: none` there is no source file in a repo (a local scratch copy is not a durable source): ask the user where to save it first and use that, or publish nothing if they decline.
 
 ## Steps
 

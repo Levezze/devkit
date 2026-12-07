@@ -19,8 +19,11 @@ Add one prose skill, `discussion-doc`, that owns how discussion documents are wr
 - `skills/discussion-doc/agents/openai.yaml`: added, as every skill has.
 - `share/planner/numbering.md`: changed. Planner documents are a discussion-doc set whose keys are the existing §0–§4; section dates follow the skill.
 - `share/planner/rounds.md`: changed. A round's questions cite the § and quote the lines they mean; *Going back*'s marker shares the date line.
-- `share/planner/plan-folder.md`: changed. Plan documents follow `discussion-doc`; `docs: none` writes them to a local file instead of pasting them (D-9).
-- `share/planner/opening.md`: changed. Context maps are exempt from "link, don't paste" (D-10).
+- `share/planner/plan-folder.md`: changed. Plan documents follow `discussion-doc` except `slice.md`'s dates (D-12); readable material has a home (D-15); `docs: none` writes them to a local file instead of pasting them (D-9).
+- `share/planner/opening.md`: changed. Context maps are exempt from "link, don't paste" (D-10); `docs: none` creates no plan folder rather than nothing (D-9).
+- `skills/write-a-prd/prd-template.md`, `skills/plan-feature/xl.md`: changed. The PRD and destination shapes carry `Updated:` and section date lines (D-12).
+- `skills/plan-implementation/SKILL.md` step 5, `skills/plan-feature/SKILL.md` step 5, `skills/write-a-prd/publishing.md`: changed. `docs: none` wording says "no plan folder" / "no source file in a repo", so it agrees with the local copies (D-9).
+- `claude/devkit-workflow.md`: changed. `/discussion-doc` joins the *any time* list.
 - `skills/plan-implementation/templates/README.md`, `design.md`: changed. `Updated:` header line and the first section date lines.
 - `skills/plan-implementation/SKILL.md`, `skills/plan-feature/SKILL.md`: changed. One line each: the documents and the conversation follow `discussion-doc`.
 - `skills/pseudocode/SKILL.md`, `skills/grilling/SKILL.md`, `skills/diagnosing-bugs/SKILL.md`: changed. One line each: with a discussion document open, write into it and cite it (D-11). `grilling` and `diagnosing-bugs` name the skill rather than link it, so installing them doesn't bring it; the repo's install-closure tests require a linked sibling to come along.
@@ -28,6 +31,7 @@ Add one prose skill, `discussion-doc`, that owns how discussion documents are wr
 - `README.md`: changed. The skill table and the shared-docs line.
 - `test/setup-skills.test.mjs`: changed. The planners and `pseudocode` bring `discussion-doc`.
 - `test/discussion-doc.test.mjs`: added. Pins the skill's rules and the pointers to it, and checks that a dated heading still parses in `implement`'s §0.4 and `merge-pr`'s §0.3 readers.
+- `test/implement-resume.test.mjs`, `test/fix-pr-review-blocks.test.mjs`: changed. A dated design doc still yields its units and `Built:` line; a dated README is still the §0.6 questions file.
 
 ## §3.1.3 Types
 *updated 2026-12-07*
@@ -69,6 +73,7 @@ None. Existing plans are not migrated.
 
 - The installer brings `discussion-doc` with `plan-implementation`, `plan-feature` and `pseudocode` for every environment (US-5).
 - `test/discussion-doc.test.mjs`: the skill states the index, level, link, date, mermaid-fallback, `path:line` and chat rules (US-1–US-4); `numbering.md`, `plan-folder.md` and the five skills point at it (US-5); `implement`'s frozen-scope reader and `merge-pr`'s roadmap reader still read a section with a date line under its heading (D-6).
+- `implement`'s *Already built* reader and `fix-pr-review`'s questions-file check still work on dated documents (D-6).
 
 ## §3.1.9 Units
 *updated 2026-12-07*

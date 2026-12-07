@@ -1,6 +1,6 @@
 # Discussion document template
 
-One shape for every level. Copy the block below into `<key>-<name>.md`, replace the `<values>`, and drop the sections you don't need: a missing section keeps its number free, never reused. This file itself starts with a heading, so it is not mistaken for a document.
+One shape for every level. Copy the block below into `<key>-<name>.md`, replace the `<values>`, and drop the sections you don't need; a dropped number is never reused. The sections are a starting set, not fixed slots: a second topic takes the next number (`<key>.6`, wherever it sits on the page), with its own options and questions as `###` subsections under it, and `<key>.1` and `<key>.2` are updated to cover it. This file itself starts with a heading, so it is not mistaken for a document.
 
 ````markdown
 # <key> <Title>

@@ -10,10 +10,10 @@ Design: [`design.md`](design.md)
 
 ## Acceptance criteria
 
-- [ ] `/discussion-doc` works with no plan folder and a single level, and states the rules for levels, the `2a.3` index, links up and down across repos, per-section dates, readability and the chat convention (US-1–US-4).
-- [ ] The planners' shared files point at it and keep their §0–§4 numbers; `docs: none` writes to a local file (US-5).
-- [ ] `pseudocode`, `grilling` and `diagnosing-bugs` write into an open discussion document (US-1).
-- [ ] Installing a planner or `pseudocode` brings `discussion-doc`; `npm test` is green.
+- [x] `/discussion-doc` works with no plan folder and a single level, and states the rules for levels, the `2a.3` index, links up and down across repos, per-section dates, readability and the chat convention (US-1–US-4).
+- [x] The planners' shared files point at it and keep their §0–§4 numbers; `docs: none` writes to a local file (US-5).
+- [x] `pseudocode`, `grilling` and `diagnosing-bugs` write into an open discussion document (US-1).
+- [x] Installing a planner or `pseudocode` brings `discussion-doc`; `npm test` is green.
 
 ## Stories addressed
 

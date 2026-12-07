@@ -16,7 +16,7 @@ Plan documents are discussion documents: [`discussion-doc`](../../skills/discuss
 
 Headings look like `## §3.2.5 Refactors first`. Fixed sub-headings inside a walkthrough unit (`### Pseudocode`, …) carry no § of their own; cite them as `§4.2.3 Pseudocode`.
 
-- **Dated.** Each section's last-updated date goes on the line under its heading, as `discussion-doc` *Dates* says, never in the heading.
+- **Dated.** Each section's last-updated date goes on the line under its heading, as `discussion-doc` *Dates* says, never in the heading. Whoever edits a section, a planner, `implement` or `fix-pr-review`, updates that date line and the document's `Updated:` line in the same edit.
 - **Assigned once, never reused, never renumbered.** A new section takes the next free number, even if it sits earlier on the page. Walkthrough §s are keyed to their unit, so gaps are expected where units are out of scope.
 - A removed section keeps its heading, as `## §3.2.4 (removed — D-12)`, so old citations still resolve. Renaming changes the text only, never the §.
 - Across documents, cite file and §: `slices/S2-upload/design.md §3.2.3`.
