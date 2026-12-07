@@ -12,10 +12,10 @@ With none left, say so, name the fix (a `consult-peers` section naming the host'
 
 ## Session directory
 
-Every consult on one topic shares a directory under the repository's git common dir, so every worktree sees it, removing a worktree after merge keeps it, and git never commits it. Run this first in the same call as each line below, from the checkout; `<topic>` is the plan's slug, or a short lowercase slug you pick. It ends in `&&`, and each line below is one `{ …; }` group, so a failed lookup runs nothing and writes nothing:
+Every consult from one host chat shares a directory under the repository's git common dir, so every worktree sees it, removing a worktree after merge keeps it, and git never commits it. Run this first in the same call as each line below, from the checkout; `<host>` is the chat's key (SKILL.md §2), letters, digits and `-` only. It ends in `&&`, and each line below is one `{ …; }` group, so a failed lookup runs nothing and writes nothing:
 
 ```bash
-D=$(git rev-parse --path-format=absolute --git-common-dir) && D="$D/devkit/consult-peers/<topic>" && mkdir -p "$D" &&
+D=$(git rev-parse --path-format=absolute --git-common-dir) && D="$D/devkit/consult-peers/<host>" && mkdir -p "$D" &&
 ```
 
 It holds `sessions.json` and one file set per peer per consult, named by `<run>`: `<n>-<peer>`, or `<n>-<peer>-retry` for a retry. `<run>.md` is that peer's prompt, written with your file tool; `<run>.out`, `.err` and `.exit` are what the line writes. The repository's path is never pasted into a line: `$D` carries it as data.

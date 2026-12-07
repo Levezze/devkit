@@ -47,9 +47,19 @@ test('a prompt is written to a file and never pasted into a command', () => {
 test('a missing prompt file launches nothing, and the setup fails closed outside git', () => {
   const [setup] = blocks(section(peers, 'Session directory'));
   const d = fs.mkdtempSync(path.join(tmp, 'nogit-'));
-  const r = spawnSync('sh', ['-c', `${setup.replaceAll('<topic>', 't')} echo RAN`], { cwd: d, encoding: 'utf8', env: { ...process.env, GIT_CEILING_DIRECTORIES: d } });
+  const r = spawnSync('sh', ['-c', `${setup.replaceAll('<host>', 'claude-x')} echo RAN`], { cwd: d, encoding: 'utf8', env: { ...process.env, GIT_CEILING_DIRECTORIES: d } });
   assert.doesNotMatch(r.stdout, /RAN/);
   assert.match(blocks(section(peers, 'agy'))[0], /^\{ \[ -s "\$D\/<run>\.md" \] && agy /);
+});
+
+// Each host session gets its own peers: two chats on one plan never share a peer's session.
+test('peers belong to the host session, not to a topic another chat can share', () => {
+  const [setup] = blocks(section(peers, 'Session directory'));
+  assert.match(setup, /consult-peers\/<host>"/);
+  assert.doesNotMatch(setup, /<topic>/);
+  assert.match(skill, /`<host>`/);
+  assert.match(skill, /CLAUDE_CODE_SESSION_ID/);
+  assert.match(skill, /its own peers/i);
 });
 
 test('sessions live under the git common dir, never /tmp', () => {
@@ -107,7 +117,7 @@ function world(sh) {
   return { d, repo, run, pwned };
 }
 
-const VALUES = { '<topic>': 'consult-peers', '<n>': '1', '<uuid>': '11111111-2222-4333-8444-555555555555', '<id>': '0199aaaa-bbbb-7ccc-8ddd-eeeeffff0000' };
+const VALUES = { '<host>': 'claude-b8db694d-41f1-4135-ae2a-c36cef9d19dd', '<topic>': 'consult-peers', '<n>': '1', '<uuid>': '11111111-2222-4333-8444-555555555555', '<id>': '0199aaaa-bbbb-7ccc-8ddd-eeeeffff0000' };
 
 for (const sh of shells) {
   for (const cli of ['codex', 'claude', 'agy']) {
@@ -116,7 +126,7 @@ for (const sh of shells) {
       const [setup] = blocks(section(peers, 'Session directory'));
       assert.match(setup, /&&\s*$/, 'the setup stops the line when the lookup fails');
       assert.equal(w.run(`${setup} true`, VALUES).status, 0);
-      const dir = path.join(w.repo, '.git', 'devkit', 'consult-peers', 'consult-peers');
+      const dir = path.join(w.repo, '.git', 'devkit', 'consult-peers', 'claude-b8db694d-41f1-4135-ae2a-c36cef9d19dd');
       assert.ok(fs.statSync(dir).isDirectory(), 'the setup makes the session directory');
       fs.writeFileSync(path.join(dir, `1-${cli}.md`), PROMPT);
       const [first, resume] = blocks(section(peers, cli));

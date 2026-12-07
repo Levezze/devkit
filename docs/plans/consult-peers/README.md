@@ -80,7 +80,9 @@ One slice, S1, in the Now bucket, due 2026-12-07.
 | D-14 | Peers are read-only in the checkout; the first prompt starts `[peer]-<topic>`; the prompt carries the user's own words: verbatim quotes relevant to the question, each with a line of context, plus the transcript path; peers flag a different reading of the user's intent as a question for the user; follow-ups send only the new question and changed files; "consulting" until all are back; four-part answer | R-6 | 2026-12-07 |
 | D-15 | Re-reviews resume the previous round's peers, ids in `.git/devkit/review-sessions/<pr>.json`, which doubles as the review's audit trail; first reviews fresh; codex fresh if review mode exposes no id (built only if the live run passes, D-4) | R-6 | 2026-12-07 |
 | D-16 | A new machine-only `consult-peers` config section, resolved like `review-peers` (user file or the repo's `.devkit/workflow.local.md`, never the committed project file); without it, the built-in default in `skills/consult-peers/PEERS.md`. Revises D-8: the resolver's section list changes, nothing else becomes code | R-7 | 2026-12-07 |
-| D-17 | Session files move to `$(git rev-parse --git-common-dir)/devkit/` (`consult-peers/<topic>/sessions.json`, `review-sessions/<pr>.json`): an ignored file in the plan folder dies with the worktree after merge, and `.git/devkit` in a linked worktree is per-worktree. Revises D-10's location; assumed, reported to the user | design walk | 2026-12-07 |
+| D-17 | Session files move to `$(git rev-parse --git-common-dir)/devkit/` (`consult-peers/<host>/sessions.json`, `review-sessions/<pr>.json`): an ignored file in the plan folder dies with the worktree after merge, and `.git/devkit` in a linked worktree is per-worktree. Revises D-10's location; assumed, reported to the user | design walk | 2026-12-07 |
+| D-18 | Each host chat gets its own peers: the session directory is keyed by `<host>` (the host CLI and its own session id), not by topic, so two chats on one plan never share a peer; `<topic>` only names the peers | user, U1.7 report | 2026-12-07 |
+| D-19 | agy stays a default consult peer; peers are not required to be read-only at the tool | user, U1.7 report | 2026-12-07 |
 
 ## §0.6 Open questions
 *updated 2026-12-07*
@@ -99,8 +101,8 @@ One slice, S1, in the Now bucket, due 2026-12-07.
 | Q-14 | pr-review re-review resumes the previous round's peers, ids in `.git/devkit/review-sessions/<pr>.json`; codex stays fresh if review mode exposes no id | R-6 | → D-15 |
 | Q-15 | Consult-peer config: a new machine-only `consult-peers` section (resolver change in `bin/devkit-config.mjs`, tests, docs) or reuse `review-peers` | R-7 | → D-16 |
 | Q-16 | Session file location: the plan folder (dies with the worktree) or the git common dir (shared, survives) | design walk | → D-17 (assumed) |
-| Q-17 | agy, live run: "Should it stay hidden under `.git/` (survives worktree removal), or remain visible beside the plan?" (blocker: false; options: git common dir, plan folder; assumed: git common dir, D-17) | U1.7 live run | open |
-| Q-18 | Should agy stay a default consult peer, read-only by its plan mode only (codex: exclude it or require enforced read-only)? (blocker: false; options: keep, exclude by default; assumed: keep, as pr-review runs it) | U1.7 live run | open |
+| Q-17 | agy, live run: "Should it stay hidden under `.git/` (survives worktree removal), or remain visible beside the plan?" (blocker: false; options: git common dir, plan folder; assumed: git common dir, D-17) | U1.7 live run | "I did not ask for anything like that, you are the only one who interacted with these consultants" → D-17 stands |
+| Q-18 | Should agy stay a default consult peer, read-only by its plan mode only (codex: exclude it or require enforced read-only)? (blocker: false; options: keep, exclude by default; assumed: keep, as pr-review runs it) | U1.7 live run | "Yes of course - we never had a requirement of peers being hard-coded to be read-only" → D-19 |
 | Q-19 | claude, live run: "Do you want only the single ⏳ line, or should it update as each peer comes back (e.g. `codex ✓ · agy …`)?" (blocker: false; options: one line, per-peer updates; assumed: one line) | U1.7 live run | open |
 
 ## §0.7 Deferred on purpose

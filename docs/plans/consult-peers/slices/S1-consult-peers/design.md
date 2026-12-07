@@ -32,7 +32,7 @@ Acceptance checks: the live run in U1.7 (US-1–US-3, US-5); resolver tests for 
 ## §3.1.3 Types
 *updated 2026-12-07*
 
-The session file, `<common>/devkit/consult-peers/<topic>/sessions.json`, where `<common>` is `git rev-parse --git-common-dir` (D-10 as revised by D-17). Every worktree of the repo sees the same file, it survives removing the worktree after merge, and it lives under `.git`, so it is never committed and needs no ignore step. `<topic>` is the plan's slug, or a short slug the host picks with no plan. Each consult's prompt and peer outputs sit beside it as `<n>-prompt.md` and `<n>-<peer>.out`:
+The session file, `<common>/devkit/consult-peers/<host>/sessions.json`, where `<common>` is `git rev-parse --git-common-dir` (D-10 as revised by D-17). Every worktree of the repo sees the same file, it survives removing the worktree after merge, and it lives under `.git`, so it is never committed and needs no ignore step. `<host>` is the host chat's CLI and session id, so each chat gets its own peers (D-18); `<topic>`, the plan's slug or a short slug the host picks, only names the peers. Each consult's prompt and peer outputs sit beside it as `<n>-prompt.md` and `<n>-<peer>.out`:
 
 ```json
 {

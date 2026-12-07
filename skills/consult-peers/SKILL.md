@@ -25,12 +25,14 @@ No peer left → say which CLIs are missing or excluded and how to add one (PEER
 
 ## 2. The session file
 
-`<topic>` is the plan's slug when a plan is open, else a short slug for the subject. Its directory is `$(git rev-parse --git-common-dir)/devkit/consult-peers/<topic>/` (PEERS.md *Session directory*): every worktree of the repository shares it, it outlives the worktree, and it is never committed. `sessions.json` there:
+Each host session gets its own peers: the chat running this consult keeps one session per peer CLI for every consult it makes, and another chat, even on the same plan, gets its own. `<host>` names the chat: the host's CLI and its own session id, `claude-$CLAUDE_CODE_SESSION_ID` under Claude Code, `codex-$CODEX_THREAD_ID` under Codex. A harness that exposes no id (Antigravity, any other) gets `<tool>-<uuid>`, a UUID you make once and reuse for the rest of the chat; it lives only in your context, so after a compaction loses it the chat starts new peers. The directory is `$(git rev-parse --git-common-dir)/devkit/consult-peers/<host>/` (PEERS.md *Session directory*): every worktree of the repository shares it, it outlives the worktree, and it is never committed.
+
+`<topic>` is a label, not a key: the plan's slug when a plan is open, else a short slug you pick for the subject, lowercase letters, digits and `-` only, since the claude line names the session with it. It names each peer `[peer]-<topic>` where a CLI lists sessions, and is recorded so a person can tell the directories apart. `sessions.json` there:
 
 ```json
 {
   "topic": "consult-peers",
-  "host": {"tool": "claude", "session": "<the host's own id, or null>"},
+  "host": {"tool": "claude", "session": "<the host's own id, or the UUID you made>"},
   "peers": [
     {"tool": "codex", "session": "<id>", "name": "[peer]-consult-peers",
      "started": "2026-12-07", "last_used": "2026-12-07", "turns": 2}
@@ -38,9 +40,9 @@ No peer left → say which CLIs are missing or excluded and how to add one (PEER
 }
 ```
 
-A peer with a `session` and a `started` date resumes; any other starts fresh. Run one consult per topic at a time.
+A peer with a `session` and a `started` date resumes; any other starts fresh. A later consult in the same chat on another subject resumes the same peers with the new question.
 
-Write the file before launching, so a crash loses nothing you already know: the host's own id when the harness exposes one (Claude Code `$CLAUDE_CODE_SESSION_ID`, Codex `$CODEX_THREAD_ID`; Antigravity exposes none, so `null`), and a fresh claude peer's `<uuid>`, which you choose, with `"started": null`: the id is pending until that run is live, when `started` gets today's date. A pending id found later is checked first: its last run's files (the highest-numbered `<run>` for that peer, a `-retry` included) live (PEERS.md *Live when*) → record `started` and resume it; otherwise that run never came back, so the peer starts fresh with a new `<uuid>`. codex and agy name their ids only in their output: write each one the moment that peer is back. A peer whose `.out` exists but whose id never reached the file is recovered from the `.out`.
+Write the file before launching, so a crash loses nothing you already know: the host's id from `<host>`, and a fresh claude peer's `<uuid>`, which you choose, with `"started": null`: the id is pending until that run is live, when `started` gets today's date. A pending id found later is checked first: its last run's files (the highest-numbered `<run>` for that peer, a `-retry` included) live (PEERS.md *Live when*) → record `started` and resume it; otherwise that run never came back, so the peer starts fresh with a new `<uuid>`. codex and agy name their ids only in their output: write each one the moment that peer is back. A peer whose `.out` exists but whose id never reached the file is recovered from the `.out`.
 
 ## 3. The prompts
 

@@ -42,7 +42,7 @@ consult(question):
   if peers is empty → say so (e.g. "only Claude is installed and it is the host"); stop
   say "consulting" — nothing else until every peer is back
 
-  dir   = $(git rev-parse --git-common-dir)/devkit/consult-peers/<topic>/   # every worktree, survives removal
+  dir   = $(git rev-parse --git-common-dir)/devkit/consult-peers/<host>/    # one per host chat (D-18); every worktree, survives removal
   store = dir/sessions.json
   prompt file = dir/<n>-prompt.md, written with the file tools:
      first turn:  "[peer]-<topic>" · role: read-only peer consultant, never edit, never consult peers
