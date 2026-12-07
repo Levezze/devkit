@@ -108,6 +108,8 @@ The first review of a PR is the full audit, and everything worth fixing gets fix
 
 > Re-review, round <n>. The previous review is `<run>/previous.md`. Review `<run>/delta.diff` (the range since that review, limited to this PR's own changes) and the code it touches, instead of the full PR range your launch line names, and apply the **Re-review** section of this rubric: re-check the previous findings first, then the serious list; everything else goes under `Minor (deferrable):`.
 
+**Peer sessions.** A first review launches every peer fresh. A re-review resumes each peer that reviewed the previous round, from `review-sessions/<pr>.json` (`PEERS.md` **Review sessions**): the round whose `head` is the range's start, in a file whose `repo` is this PR's base repository. A peer with a `session` there, letters, digits and `-` only, gets its resume line with that id as `<session>`; any other peer, `codex` always, gets its first-review line. A **dead resume** gets one fresh launch of the same peer before the fallback moves on: keep the dead transcript as `<run>/<peer>-resume.md`, and say so in Notes. Each review then adds its round to the file, so the file is the PR's review trail, round by round.
+
 **Accepted findings.** On any review, a first one included, a serious finding the user accepted by name (an escalation's "merge now"), in this conversation or under `accepted-findings` in this PR's `/afk-merge` run-state, goes under `Minor (deferrable):` with `(accepted)`, so it no longer fails and still reaches the follow-up issue.
 
 **Round 5.** From round 5, or sooner when the serious findings aren't shrinking from round to round or each fix brings new ones, the loop is probably not working. Say so in Notes, and in an interactive run put it to the user before another fix round: what keeps coming back, the options (redesign the change, merge and defer the rest, or keep going), and your recommendation.
@@ -312,6 +314,8 @@ The first review of a PR is the full audit, and everything worth fixing gets fix
    | `<intent>` | every path under `## Intent sources`, plus `<run>/rules.md`, comma-separated: all in `<run>` |
    | `<snapshot>` | `<run>/<peer>-head`, a directory that doesn't exist yet |
    | `<files>` | `<run>/head/index`, the touched-file copies made above |
+   | `<session>` | claude's fresh UUID, or on a resume the previous round's id (**Peer sessions**) |
+   | `<name>` | `[review]-` and the basename of `<run>` |
 
    Launch the tier's peer count from the available peers, first in order first, all in the background so they work while you audit. Record each launched peer and its output path under `## Tier and peers`.
 
@@ -344,6 +348,7 @@ The first review of a PR is the full audit, and everything worth fixing gets fix
    - **Dead run** (including one that reviewed the wrong checkout): note it and its cause, launch the next available peer not yet launched, and check that one in turn. A dead transcript's empty findings are not agreement; never fold them in.
    - **Live run:** fold its findings in, deduped against your own, the sub-agent's and the other peers', and labelled by source. Independent agreement is strong signal. A single-source finding still gets the same scrutiny: read the file before agreeing. A peer whose output format has no Intent conformance or Questions block (codex's review mode) still counts; your own audit fills those blocks.
    - Count the live peers against the tier. Short after fallback → `FAIL (peer shortfall)` (see **Tiers**).
+   - Add this round to `review-sessions/<pr>.json` with your file tool (`PEERS.md` **Review sessions**): `round`, the `head` reviewed, `<run>`, and every launched peer with its id, or `null` when it has none or its run was dead, and whether it resumed.
 
 10. **Questions.** Gather the questions from your audit, the `## Questions` section of `<run>/subagent.md` and every live peer, deduped. Drop one the user has answered, in the plan's open questions (README §0.6 or `questions.md`, their step 1 copies, never the checkout), as a decision, or in this conversation. Mark each `blocker: true|false` as **Questions** defines; when sources disagree, it is a blocker.
 

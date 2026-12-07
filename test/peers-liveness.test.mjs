@@ -113,6 +113,10 @@ after(() => { fs.rmSync(tmp, { recursive: true, force: true }); isolated.cleanup
 const git = gitIn(isolated.env);
 const shells = ['bash', 'zsh'].filter((sh) => spawnSync(sh, ['-c', 'true']).status === 0);
 const BASE = 'b'.repeat(40);
+const SESSION = '11111111-2222-4333-8444-555555555555';
+const NAME = '[review]-pr-review-7-20261207-aBc123';
+const skill = fs.readFileSync(new URL('../skills/pr-review/SKILL.md', import.meta.url), 'utf8');
+const argsOf = (w) => fs.readFileSync(path.join(w.d, 'args'), 'utf8').split('\n');
 
 function filler() {
   const section = peers.slice(peers.indexOf('## Placeholders'), peers.indexOf('## codex'));
@@ -155,7 +159,7 @@ function world(sh, name, { linked = false } = {}) {
   // codex prints its workdir canonicalised; a snapshot reached through a symlink (macOS /tmp) differs.
   if (linked) fs.symlinkSync(run, path.join(d, 'runlink'));
   const snapshot = path.join(linked ? path.join(d, 'runlink') : run, `${name}-head`);
-  const values = { '<output-file>': path.join(run, `${name}.md`), '<rubric>': path.join(run, 'rubric.md'), '<intent>': `${run}/intent.md,${run}/rules.md`, '<snapshot>': snapshot, '<files>': path.join(run, 'head/index') };
+  const values = { '<output-file>': path.join(run, `${name}.md`), '<rubric>': path.join(run, 'rubric.md'), '<intent>': `${run}/intent.md,${run}/rules.md`, '<snapshot>': snapshot, '<files>': path.join(run, 'head/index'), '<session>': SESSION, '<name>': NAME };
   const spawn = (block, env = {}, cwd = undefined) => spawnSync(sh, ['-c', filler()(block, run, values)], { cwd, env: { ...isolated.env, ...env, PATH: `${d}/bin:${isolated.env.PATH}` }, encoding: 'utf8' });
   const exec = (block, env = {}, cwd = undefined) => { const r = spawn(block, env, cwd); return `${r.stdout}${r.stderr}`; };
   // The snapshot as the codex launch line leaves it, for liveness checks run on a hand-written transcript.
@@ -511,6 +515,58 @@ for (const sh of shells) {
     assert.ok(!w.pwned(), 'the checkout path ran as shell');
   });
 
+  // US-6, D-15: a re-review resumes the peer that reviewed the previous round, read-only as before.
+  test(`${sh}: claude's review names its session, and its re-review resumes it read-only`, () => {
+    const w = world(sh, 'claude');
+    const [launch, , resume] = peerBlocks('claude');
+    w.exec(launch);
+    assert.equal(argsOf(w)[argsOf(w).indexOf('--session-id') + 1], SESSION);
+    w.exec(resume);
+    const args = argsOf(w);
+    assert.equal(args[args.indexOf('--resume') + 1], SESSION);
+    const prompt = args[args.indexOf('-p') + 1];
+    for (const want of [/Re-review/, /Reviewed HEAD/, /Verdict: PASS/, new RegExp(path.join(w.run, 'rubric.md')), new RegExp(path.join(w.run, 'head/index'))]) assert.match(prompt, want);
+    assert.equal(args[args.indexOf('--permission-mode') + 1], 'dontAsk');
+    for (const tool of args[args.indexOf('--allowedTools') + 1].split(',')) assert.match(tool, /^(Read|Grep|Glob|Bash\(git (diff|log|show|rev-parse|status):\*\))$/, tool);
+    assert.equal(args[args.indexOf('--setting-sources') + 1], '');
+    assert.ok(args.includes('--strict-mcp-config'));
+    assert.equal(fs.readFileSync(path.join(w.d, 'cwd'), 'utf8').trim(), fs.realpathSync(w.wt));
+    assert.equal(fs.readFileSync(w.out, 'utf8').trim().split('\n').pop(), 'devkit-exit: 0');
+    assert.ok(!w.pwned(), 'the checkout path ran as shell');
+  });
+
+  test(`${sh}: agy's review is named for lookup, and its re-review resumes that conversation`, () => {
+    const w = world(sh, 'agy');
+    const [launch, , resume] = peerBlocks('agy');
+    w.exec(launch);
+    assert.ok(argsOf(w)[argsOf(w).indexOf('-p') + 1].startsWith(`${NAME} `), 'the prompt starts with its name');
+    w.exec(resume);
+    const args = argsOf(w);
+    assert.equal(args[args.indexOf('--conversation') + 1], SESSION);
+    assert.match(args[args.indexOf('-p') + 1], /Re-review[\s\S]*Reviewed HEAD[\s\S]*Verdict: PASS/);
+    for (const flag of ['--mode', '--sandbox', '--dangerously-skip-permissions']) assert.ok(args.includes(flag), flag);
+    assert.equal(fs.readFileSync(path.join(w.d, 'cwd'), 'utf8').trim(), fs.realpathSync(w.wt));
+    assert.ok(!w.pwned(), 'the checkout path ran as shell');
+  });
+
+  test(`${sh}: agy's session id is the newest conversation carrying its name`, () => {
+    const w = world(sh, 'agy');
+    const [dir, lookup] = sessionBlocks();
+    const made = w.exec(dir).trim();
+    assert.equal(made, path.join(w.wt, '.git', 'devkit', 'review-sessions'), 'the session directory, under the git common dir');
+    assert.ok(fs.statSync(made).isDirectory());
+    const row = (id, title) => `${id}  576.0 KB  2026-12-07 14:55  idle    ${title}`;
+    const list = ['Saved conversations: 3', '', 'ID  SIZE  MODIFIED  STATUS  TITLE',
+      row('aaaaaaaa-0000-4000-8000-000000000001', `/plan ${NAME} Perform a read-only PR review…`),
+      row('bbbbbbbb-0000-4000-8000-000000000002', '/plan [review]-pr-review-7-20261207-other Perform…'),
+      row('cccccccc-0000-4000-8000-000000000003', `/plan ${NAME} Perform a read-only PR review…`)].join('\n');
+    fs.writeFileSync(path.join(w.d, 'bin', 'agy'), `#!/bin/sh\nprintf '%s\\n' "$@" > "${w.d}/args"\ncat <<'EOF'\n${list}\nEOF\n`, { mode: 0o755 });
+    assert.equal(w.exec(lookup).trim(), 'cccccccc-0000-4000-8000-000000000003');
+    assert.match(fs.readFileSync(path.join(w.d, 'args'), 'utf8'), /conversations\nlist/);
+    fs.writeFileSync(path.join(w.d, 'bin', 'agy'), `#!/bin/sh\nprintf 'ID  TITLE\\nzzzz  /plan [review]-other\\n'\n`, { mode: 0o755 });
+    assert.equal(w.exec(lookup).trim(), '', 'no conversation carries the name');
+  });
+
   test(`${sh}: claude liveness reads the first Reviewed HEAD line`, () => {
     const w = world(sh, 'claude');
     const check = peerBlocks('claude')[1];
@@ -531,3 +587,20 @@ for (const sh of shells) {
     assert.match(w.exec(check), /dead: Reviewed HEAD is not/);
   });
 }
+
+function sessionBlocks() {
+  const start = peers.indexOf('\n## Review sessions\n');
+  assert.ok(start >= 0, 'PEERS.md has a ## Review sessions section');
+  const end = peers.indexOf('\n## ', start + 1);
+  return [...peers.slice(start, end < 0 ? undefined : end).matchAll(/```bash\n([\s\S]*?)```/g)].map((m) => m[1]);
+}
+
+test('re-reviews resume the previous round\'s claude and agy from review-sessions; codex starts fresh', () => {
+  const start = peers.indexOf('\n## Review sessions\n');
+  const sessions = peers.slice(start, peers.indexOf('\n## ', start + 1));
+  assert.match(sessions, /review-sessions\/<pr>\.json/);
+  assert.match(sessions, /`codex`[^\n]*fresh/);
+  assert.match(skill, /review-sessions/);
+  assert.match(skill, /dead resume/i);
+  assert.match(skill, /first review[^\n]*fresh/i);
+});

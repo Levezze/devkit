@@ -7,7 +7,7 @@ Up: none
 *updated 2026-12-07*
 
 - **Step:** build in progress, updated 2026-12-07
-- **Next action:** build `U1.8` (re-review resume) with `/implement consult-peers S1`.
+- **Next action:** review the S1 PR with `/pr-review`.
 - **Waiting on:** nothing
 - **Slices still needing a design:** none
 - **Views:** none (tracking and publish are off by default)
@@ -51,7 +51,7 @@ One slice, S1, in the Now bucket, due 2026-12-07.
 
 | Slice | Bucket | Stories | Blocked by | Status | Tracker | Published |
 |---|---|---|---|---|---|---|
-| S1 consult-peers | Now | US-1–US-7 | — | in progress | | |
+| S1 consult-peers | Now | US-1–US-7 | — | done | | |
 
 ## §0.4 Frozen scope
 *updated 2026-12-07*
