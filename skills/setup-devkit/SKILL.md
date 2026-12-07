@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 Writes the **user layer** of the devkit workflow config: the file every project falls back to when it sets nothing itself. Per-project settings belong to `/setup-project`; this skill never writes inside a repo.
 
-Read `~/.config/devkit/share/workflow-setup.md` before step 1; if it is missing, stop and ask the user to re-run devkit's installer (`node install.js` in the devkit checkout, choosing Full, or Categories with Skills selected), since it installs that file. It is the reference for the file format, the shape of each section, editing an existing file, and the write-and-verify finish. The steps below say which sections to cover and how to fill `review-peers`.
+Read `~/.config/devkit/share/workflow-setup.md` before step 1; if it is missing, stop and ask the user to re-run devkit's installer (`node install.js` in the devkit checkout, choosing Full, or Categories with Skills selected), since it installs that file. It is the reference for the file format, the shape of each section, editing an existing file, and the write-and-verify finish. The steps below say which sections to cover and how to fill `review-peers` and `consult-peers`.
 
 ## 1. Find the file
 
@@ -30,12 +30,14 @@ The section this skill exists for: which external reviewer CLIs review a PR on t
    - `none` as the body: no peers on any review, so no tier ever falls short;
    - leave the section out: `pr-review` keeps its built-in `PEERS.md`, and its standard and deep tiers fail with a peer shortfall until a peer is installed.
 3. **Per kept CLI**, confirm it starts: `<cli> --version`. Then:
-   - **Covered by `PEERS.md`**: the installed `pr-review` skill's folder has a `PEERS.md` with a `## <cli>` section (`codex` and `agy` in the current release; an older `pr-review` has no `PEERS.md`). Nothing more to ask. The section points at that part of `PEERS.md` for the launch line and liveness check. If the user wants a different model or flags, write the peer a full block instead, starting from that launch line.
+   - **Covered by `PEERS.md`**: the installed `pr-review` skill's folder has a `PEERS.md` with a `## <cli>` section (`codex`, `agy` and `claude` in the current release; an older `pr-review` has no `PEERS.md`). Nothing more to ask. The section points at that part of `PEERS.md` for the launch line and liveness check. If the user wants a different model or flags, write the peer a full block instead, starting from that launch line.
    - **Not covered:** fill a full block per the reference. For the **model**, ask the user, and offer to read what the CLI accepts (its `--help`, a `models` subcommand, its config file); take any name the CLI or the user gives as real. Draft the **launch line** from the CLI's `--help`, following the reference's rules: its placeholders only, path placeholders double-quoted. Write a **liveness check** from positive evidence, never from error strings.
 4. **Fallback order.** Ask which peer goes first; the rest follow in the order given.
 5. **Tiers.** Default light 0, standard 1, deep 2. Ask whether standard should be 2. With one peer, deep 2 can never be met, so say so and ask whether to lower deep to 1.
 
 Write the section in the reference's shape: the pointer sentence names only the kept covered peers, and any peer with its own block is said to be defined below. Done when the section is `none`, deliberately left out, or names every kept peer in order with tier counts, the harness skip rule and the fallback policy, and each peer either points at its `PEERS.md` section or has a model, launch line and liveness check.
+
+Then ask the same of **`consult-peers`**, the agents `/consult-peers` asks for a second reading. Without the section it asks every installed one of `claude`, `codex` and `agy` except the host's own CLI. Ask whether that default fits, or which peers to name; take `none` to switch consulting off. Write it in the reference's `consult-peers` shape.
 
 ## 3. Other machine-wide defaults
 

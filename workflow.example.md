@@ -16,9 +16,9 @@ Where to put a copy of this file (first match wins, per section):
 
 Rules:
 
-- Only the six `##` headings below are read. Anything else, including this preamble, is ignored, and a misspelled heading is warned about.
+- Only the seven `##` headings below are read. Anything else, including this preamble, is ignored, and a misspelled heading is warned about.
 - A section is replaced whole, never merged. If the project defines `review-rules`, your user-level `review-rules` is not read at all.
-- `review-peers` and `links` are machine-only: a project file's copy is never read, so set them in your user or local file.
+- `review-peers`, `consult-peers` and `links` are machine-only: a project file's copy is never read, so set them in your user or local file.
 - Leave a section out to fall through to the next layer. Write `none` as its whole body to switch it off and stop the fall-through.
 - Write each section as instructions to an agent. Name the tool, the place, and what to create there.
 - Local-only files start with this exact first line, so people and agents see at a glance that they must never be committed:
@@ -55,6 +55,11 @@ Peers per tier: light 0, standard 2, deep 2.
 Peers in fallback order: `agy`, then `codex`. A peer is available when its CLI is on PATH and it is not the harness running this review: skip `codex` under Codex and `agy` under Antigravity.
 A dead peer is replaced by the next available peer not yet launched, in this order, and the verdict names the swap. The review fails with a peer shortfall only when the tier's count cannot be met after fallback.
 For each peer's launch line, placeholders, traps and liveness check, follow the `## agy` and `## codex` sections of `pr-review`'s built-in `PEERS.md`. Only the tier counts and the order above come from this section.
+
+## consult-peers
+
+Peers: `codex` and `agy`, each when installed.
+For each peer's lines, follow its section of `consult-peers`' built-in `PEERS.md`.
 
 ## review-rules
 

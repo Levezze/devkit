@@ -6,7 +6,7 @@ Shared reference for `/setup-devkit` and `/setup-project`. Both write a workflow
 
 The resolver's parser is strict, and a file that breaks these rules is read wrong without failing:
 
-- A section is a `## <name>` heading. Only six names exist: `docs`, `tracking`, `publish`, `links`, `review-peers`, `review-rules`. `links` and `review-peers` are machine-only: the resolver ignores them in the committed project file, so write them only to the user or personal file. Any other `##` heading is ignored with a warning.
+- A section is a `## <name>` heading. Only seven names exist: `docs`, `tracking`, `publish`, `links`, `review-peers`, `review-rules`, `consult-peers`. `links`, `review-peers` and `consult-peers` are machine-only: the resolver ignores them in the committed project file, so write them only to the user or personal file. Any other `##` heading is ignored with a warning.
 - Inside a section, structure with `###` subheads, lists and fenced code. A `##` line outside a code fence ends the section.
 - A section is replaced whole, never merged with a lower layer. Write each one complete.
 - To switch a section off, write `none` as its whole body. That stops the fall-through to lower layers, and the skills reading it skip that step. An empty body is ignored, so it falls through instead.
@@ -107,6 +107,19 @@ Example block for a peer `PEERS.md` does not cover (the `acme-review` CLI is ill
   ```
 - Live when: `PEERS.md`'s `## agy` check prints nothing for `"<output-file>"`. It checks the same three lines.
 ````
+
+### consult-peers: which agent CLIs a consult asks
+
+Usually machine-wide, or per project in the personal file when a project runs on a different subscription. Without this section, `consult-peers` follows its built-in `PEERS.md`, in the `consult-peers` skill's folder: every one of `claude`, `codex` and `agy` that is installed, minus the CLI of the harness running the consult. A configured section names the peers; it may also replace a peer's lines, and whatever it leaves unsaid comes from `PEERS.md`. `none` switches consulting off. It is separate from `review-peers`, so reviews and consults can use different peers.
+
+````markdown
+## consult-peers
+
+Peers: `codex` and `agy`, each when installed. Never `claude`: the host is a Claude session.
+For each peer's lines, follow its section of `consult-peers`' built-in `PEERS.md`.
+````
+
+On a Claude-only machine, name `claude` to run a separate Claude session as the peer.
 
 ### review-rules: project review rules
 
