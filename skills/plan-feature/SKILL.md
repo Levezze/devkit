@@ -5,7 +5,7 @@ description: "Plan multi-slice or foggy work: intent grill, context map and read
 
 # Plan feature
 
-Plan work too big or too foggy for one slice. The result is a **living PRD** with stable user stories, one `slice.md` per slice, and a **roadmap** of those slices, all in the plan folder. Each slice then goes to `plan-implementation`, one at a time, when it is next.
+Plan work too big or too foggy for one slice. The result is a **living PRD** with stable user stories, one `slice.md` per slice, and a **roadmap** of those slices, all in the plan folder. Those documents, and the way the conversation points into them, follow [`../discussion-doc/SKILL.md`](../discussion-doc/SKILL.md). Each slice then goes to `plan-implementation`, one at a time, when it is next.
 
 Invocations:
 

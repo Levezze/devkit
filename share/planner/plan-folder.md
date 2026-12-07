@@ -4,7 +4,7 @@ The plan folder is the **source of truth**. Tracker items and published PRDs or 
 
 ## Where it lives
 
-Look up `docs` first (hook in [`opening.md`](opening.md) §2). Configured instructions name the place; follow them. A body of `none` switches the plan folder off: write no plan files, show each document (maps included) in full in the conversation instead, and say on the card that the plan cannot be resumed. A configured tracking or publishing view that needs a durable link first asks the user where to save its source, and saves only that. With the default, detect a place in this order and put it on the start card. The user always has the last word.
+Look up `docs` first (hook in [`opening.md`](opening.md) §2). Configured instructions name the place; follow them. A body of `none` switches the plan folder off: write no plan files in a repo: write each document (maps included) to a local scratch folder outside every repo, give the user its path so they can read it beside the chat, and say on the card that the plan cannot be resumed. A configured tracking or publishing view that needs a durable link first asks the user where to save its source, and saves only that. With the default, detect a place in this order and put it on the start card. The user always has the last word.
 
 The plan is one folder, `<docs root>/<type>/<slug>/`, where `<type>` is the plural from the scale questions. Multi-repo work still lives in **one** place.
 
@@ -32,7 +32,7 @@ The plan is one folder, `<docs root>/<type>/<slug>/`, where `<type>` is the plur
     S<n>.map.md              micro context map            (never committed)
 ```
 
-Numbering follows [`numbering.md`](numbering.md).
+Numbering follows [`numbering.md`](numbering.md). Every plan document is written as [`discussion-doc`](../../skills/discussion-doc/SKILL.md) says: an `Updated:` line under its title, a date line under each section heading, links up to the document it belongs to, diagrams and `path:line` links rather than pasted code. A plan that belongs to a broader one (a feature inside a project, maybe in another repo) links up to it from README's `Up:` line.
 
 ## What is committed
 

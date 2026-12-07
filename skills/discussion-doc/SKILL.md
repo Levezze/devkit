@@ -1,0 +1,81 @@
+---
+name: discussion-doc
+description: "Write a discussion up as a document the user reads beside the chat, with one level or several, stable indexes, dates and links, then point into it from the conversation. Use when the user asks to write something up, to read along, or to put it in a doc; and when a planning or other skill writes its documents through it."
+---
+
+# Discussion document
+
+When a discussion has more material than a chat can hold, put the material in a document the user opens beside the conversation (an IDE pane, a file viewer, another window) and keep the chat short. The document holds the explanations, diagrams, pseudocode and options. The conversation points into it by index.
+
+It works on its own: in any conversation, with no plan folder and no other skill, a single level is a complete discussion document. Other skills use it too. The planners write their documents this way, and `pseudocode`, `grilling` or `diagnosing-bugs` write into one when it is open.
+
+A discussion document is a **dated record of the discussion**: the thinking, the options and what was decided. It does not document the system as built, and nobody goes back to edit it once the work has moved on. A later documentation pass can mine it.
+
+## Where it lives
+
+- **A calling skill** names the folder (the planners use their plan folder).
+- **The user** names a place: use it.
+- **Otherwise**, one folder per discussion: `docs/discussions/<slug>/` in the repo the session runs in, matching an existing docs layout if the repo has one, or `./<slug>/` outside a repo. Tell the user the path once, so they can open it.
+
+Committing it follows the repo's workflow; the user says when.
+
+## Levels
+
+Start with **one document**. Add a level only when the material calls for it: a part needs more detail than a reader of this document wants, such as pseudocode, an exploration, alternatives compared, or a trace through the code. Move that detail into a document one level down. The document above keeps a short summary of it, a link down, and one or more diagrams of how the parts interact.
+
+Levels run from broad to detailed. In planning they are often project → feature → implementation, but the topic decides how many there are and what each holds.
+
+## Index
+
+Every section has an index: the **document's key**, then the section number. `2a.3` is section 3 of document `2a`.
+
+- The key's number is the level: `1` is the broadest. A letter tells apart documents at the same level: `2a`, `2b`, `3a`. A single-level discussion is document `1`, with sections `1.1`, `1.2`, ….
+- A level added below takes new keys. A level added above, when the discussion turns out to belong to something broader, takes `0`. Nothing already cited moves.
+- Headings carry the index: `## 2a.3 Upload retries`, `### 2a.3.1 Backoff`.
+- **Never renumber.** A new section takes the next free number, even if it sits earlier on the page. A removed section keeps its heading as `## 2a.4 (removed: <why>)`, so old citations still resolve. Renaming changes the text, never the index.
+- Across files or repos, cite the file as well as the index: `2a-upload.md 2a.3`.
+
+Files are named `<key>-<name>.md`: `1-overview.md`, `2a-upload.md`.
+
+A calling skill may keep its own keys. The planners keep §0 README, §1 PRD, §2 destination, §3.n design and §4.n walkthrough: each is a document key in this sense, and their sections are never renumbered either.
+
+## Links
+
+Each document's header links **up** to its parent and **down** to its children, so a human or an agent in any document can recover the context around it. Inside a section, link down wherever a reader might want more.
+
+Use relative paths when the documents sit on the same disk in a known layout, for example a project document at a workspace root and feature documents inside its repos. When the other document lives in a repo that isn't checked out beside this one, write `<repo>:<path>`.
+
+## Dates
+
+Every document and every section shows when it last changed:
+
+- the header's `Updated: YYYY-MM-DD` line;
+- an italic `*updated YYYY-MM-DD*` line directly under each `##` heading. A *revised from* note, when a skill adds one, shares that line.
+
+Take the date from `date`, and update it whenever the section changes. Dates go on their own line, never in the heading text: other tools read headings.
+
+## Readable by default
+
+- **Short prose.** A few sentences per idea, then a list or table when there are several items.
+- **Diagrams in mermaid**, top-down, one idea per diagram. Under each, one plain line saying what it shows, for viewers that don't render mermaid.
+- **Pseudocode and snippets short**, in fenced blocks with a language tag.
+- **Real code is linked, not pasted:** `path:line` or a file link. Pasted code goes stale and can't be committed safely. A skill whose documents stay local, like the planners' context maps, may paste excerpts.
+- **Tables for comparisons**: options against criteria.
+
+The template is [`template.md`](template.md).
+
+## In the conversation
+
+Once a document is open, it holds the material and the chat stays short:
+
+1. Put explanations, findings, diagrams and options **in the document**, not in the chat.
+2. In the message, name what changed by index: `wrote 1.4–1.6, revised 2a.2`.
+3. When you explain something or ask a question, cite the index and quote the few lines you mean, at most three, in a blockquote, so the user finds the spot in the side panel:
+
+   > **1.4** — *Retries stop after three attempts; the fourth goes to the dead-letter queue.*
+
+   Q-3: should the dead-letter queue alert?
+
+4. A question that needs more than a few lines of context gets a section in the document; the chat cites it.
+
+Other skills keep their own question format (a grill's rounds, a planner's Q-ids) and add the citation and the quote.

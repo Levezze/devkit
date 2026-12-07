@@ -1,0 +1,100 @@
+# Discussion documents
+
+Updated: 2026-12-07
+Up: none
+
+One skill that owns how discussion documents are written and used in conversation: levels, indexes, links, dates, templates, and a chat that points into the document. It works alone, and the planners use it for their documents.
+
+## §0.1 Where we are
+*updated 2026-12-07*
+
+- **Step:** build in progress, updated 2026-12-07
+- **Next action:** S1's PR through `/pr-review` → `/fix-pr-review` → `/merge-pr`. Resume with `/plan-implementation resume discussion-docs`.
+- **Waiting on:** nothing
+- **Slices still needing a design:** none
+- **Views:** none (tracking and publish are default)
+
+## §0.2 Card
+*updated 2026-12-07*
+
+```
+PLAN  discussion-docs                          feature · size M (ok)
+─────────────────────────────────────────────────────────────────────────────
+Route      plan-implementation
+Due        none (ASAP: product repos are waiting)
+Repos      devkit                                 (from: request)
+Exists     nothing yet; format rules spread across share/planner/*.md,
+           the planner templates and each planner's SKILL.md
+
+Docs       docs/plans/discussion-docs/   (detected: docs/plans/ in this repo) · alt: none
+Tracking   none
+Publish    plan folder only
+Review     deep: none · standard: all (instruction files) · light: none
+           security floor on every tier
+Walk       deep units
+Estimates  off
+
+Ends when  design (+ walkthrough) written → PRD delta → views updated
+```
+
+## §0.3 Roadmap
+*updated 2026-12-07*
+
+```mermaid
+flowchart TD
+  subgraph now["Now · no date"]
+    S1["S1 discussion-doc skill"]
+  end
+```
+
+| Slice | Bucket | Stories | Blocked by | Status | Tracker | Published |
+|---|---|---|---|---|---|---|
+| S1 discussion-doc | Now | US-1, US-2, US-3, US-4, US-5 | — | in progress | | |
+
+## §0.4 Frozen scope
+*updated 2026-12-07*
+
+| ID | Not before | Why |
+|---|---|---|
+
+## §0.5 Decisions
+*updated 2026-12-07*
+
+| ID | Decision | Argued in | Date |
+|---|---|---|---|
+| D-1 | The card in §0.2. Started as `plan-feature`; switched to `plan-implementation` before the card was approved (R-2). | §0.2, R-2 | 2026-12-07 |
+| D-2 | One slice, one PR, prose only. The one code change is the installer's prerequisite list. | R-2 | 2026-12-07 |
+| D-3 | Index = document key, then section: `2a.3`. The key's number is the level (1 broadest, 0 for a level added above later), a letter tells apart documents at the same level. Nothing is ever renumbered. The planner keeps §0–§4 as they are: its keys are an earlier instance of the same rule, so `implement`, `merge-pr`, their tests and existing plans are untouched. | R-2 (Q-5), peer consult | 2026-12-07 |
+| D-4 | The skill is named `discussion-doc`. (agent's call) | design §3.1.2 | 2026-12-07 |
+| D-5 | Standalone location: where the user says; else `docs/discussions/<slug>/` in the repo the session runs in, matching an existing docs layout; outside a repo, `./<slug>/`. Committing is the user's call. (agent's call) | design §3.1.4 | 2026-12-07 |
+| D-6 | Dates: an `Updated:` line in each document's header, and an italic `*updated YYYY-MM-DD*` line directly under each `##` heading, sharing the line with any *revised from* marker. Never in the heading text, so heading parsers keep working. (agent's call) | design §3.1.4 | 2026-12-07 |
+| D-7 | Every mermaid diagram is followed by one plain line saying what it shows, so a viewer that doesn't render mermaid still reads. (agent's call) | design §3.1.4 | 2026-12-07 |
+| D-8 | The decision log and transcript stay separate files that the readable documents link to; checkpoint and cold-read cards already cite §s and keep doing so. (agent's call) | design §3.1.4 | 2026-12-07 |
+| D-9 | `docs: none` writes the documents to a local scratch file the user opens beside the chat, instead of pasting them in full. | R-2 | 2026-12-07 |
+| D-10 | Context maps keep their code excerpts; they stay local and are exempt from the "link, don't paste" rule. (agent's call) | design §3.1.4 | 2026-12-07 |
+| D-11 | `pseudocode`, `grilling` and `diagnosing-bugs` keep their own output by default and write into a discussion document only when one is open in the session or the user asks. (agent's call) | R-2, design §3.1.2 | 2026-12-07 |
+
+## §0.6 Open questions
+*updated 2026-12-07*
+
+| ID | Question | Asked in | Status |
+|---|---|---|---|
+| Q-1 | Type | R-1 | → D-1 |
+| Q-2 | Repos | R-1 | → D-1 |
+| Q-3 | Due | R-1 | → D-1 |
+| Q-4 | Slices | R-1 | → D-2 |
+| Q-5 | Index scheme | R-2 | → D-3 |
+
+## §0.7 Deferred on purpose
+*updated 2026-12-07*
+
+| ID | Topic | Why parked | Unblocks when |
+|---|---|---|---|
+
+## §0.8 Documents
+*updated 2026-12-07*
+
+- [`handoff.md`](handoff.md) — the request that started this plan, as received
+- `prd.md` — §1, user stories US-n
+- `slices/S1-discussion-doc/slice.md` — what to build · `design.md` — §3.1
+- `transcript.md` — every round, verbatim

@@ -110,7 +110,7 @@ Each component checks whether it is already installed and prompts before reinsta
 | Claude settings | `~/.claude/settings.json`, `~/.mcp.json` (`settings.local.json` is yours; devkit never writes it) |
 | Skills | `~/.claude/skills/<name>`, `~/.codex/skills/<name>`, `~/.cursor/skills/<name>`, `~/.gemini/config/skills/<name>` |
 | Subagents | `~/.claude/agents/<name>.md`, `~/.cursor/agents/<name>.md` |
-| Workflow config resolver | `~/.config/devkit/bin/devkit-config`, plus `~/.config/devkit/share/workflow-setup.md` for the setup skills, `~/.config/devkit/share/planner/` (the planner's shared docs, read by the planners, `/write-a-prd`, `/prd-to-issues`, `/pseudocode`, `/implement` and `/merge-pr`) and `~/.config/devkit/bin/devkit-section` for `/setup-project` (see [Workflow Config](#workflow-config)) |
+| Workflow config resolver | `~/.config/devkit/bin/devkit-config`, plus `~/.config/devkit/share/workflow-setup.md` for the setup skills, `~/.config/devkit/share/planner/` (the planner's shared docs, read by the planners, `/write-a-prd`, `/prd-to-issues`, `/pseudocode`, `/implement` and `/merge-pr`; their document format comes from `/discussion-doc`) and `~/.config/devkit/bin/devkit-section` for `/setup-project` (see [Workflow Config](#workflow-config)) |
 | Optional shell config | `~/.zshrc` |
 
 Settings files that need placeholder substitution are copied. Skills and subagents are symlinked back to this repo. Instruction files get a managed section. T3 Code discovers skills per provider from these same directories (`~/.claude/skills`, `~/.codex/skills`, and `~/.gemini/config/skills`) and automatically links `~/.gemini/config/skills` and `~/.gemini/AGENTS.md` into its isolated Antigravity profile.
@@ -374,6 +374,7 @@ Agents install for Claude Code and Cursor. In Manual mode, every picked skill br
 | `/ddd` | Design-Driven Development visual verification for UI work |
 | `/delegate-build` | Plan and review at high effort while a low-effort coder implements (Claude Code only) |
 | `/documentation-pass` | Audit and update docs after meaningful codebase change |
+| `/discussion-doc` | Write a discussion up as a document you read beside the chat, with stable indexes the agent cites |
 | `/domain-modeling` | Build and sharpen a project's glossary and ADRs |
 | `/e2e-playwright-test` | Run an LLM-guided Playwright smoke test |
 | `/fix-pr-review` | Reconcile external PR reviews with your own review and apply warranted fixes |
