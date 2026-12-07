@@ -18,11 +18,11 @@ Every consult from one host chat shares a directory under the repository's git c
 D=$(git rev-parse --path-format=absolute --git-common-dir) && D="$D/devkit/consult-peers/<host>" && mkdir -p "$D" && chmod 700 "$D" &&
 ```
 
-Before a consult's first write there, run it on its own as `… && chmod 700 "$D" && true`, so the directory is private before it holds anything. It is owner-only, since it holds the user's quoted words and the peers' answers. It holds `sessions.json` and one file set per peer per consult, named by `<run>`: `<n>-<peer>`, or `<n>-<peer>-retry` for a retry. `<run>.md` is that peer's prompt, written with your file tool; `<run>.out`, `.err` and `.exit` are what the line writes. The repository's path is never pasted into a line: `$D` carries it as data. agy alone gets the prompt file's path as prompt text, which it opens with its file tool (*agy*).
+Before a consult's first write there, run it on its own as `… && chmod 700 "$D" && printf '%s\n' "$D"`, so the directory is private before it holds anything, and write every file into the absolute path it prints. It is owner-only, since it holds the user's quoted words and the peers' answers. It holds `sessions.json` and one file set per peer per consult, named by `<run>`: `<n>-<peer>`, or `<n>-<peer>-retry` for a retry. `<run>.md` is that peer's prompt, written with your file tool; `<run>.out`, `.err` and `.exit` are what the line writes. The repository's path is never pasted into a line: `$D` carries it as data. agy alone gets the prompt file's path as prompt text, which it opens with its file tool (*agy*).
 
 Placeholders, each filled before the line runs: `<n>` the consult's number, one more than the highest number already in the directory; `<uuid>` a fresh lowercase UUID (`uuidgen | tr A-F a-f`); `<id>` the peer's session id from `sessions.json`. Use an `<id>` only when it is letters, digits and `-`; anything else is a corrupt session file, so start that peer fresh.
 
-Each peer has two lines, the first turn and the resume. Every line runs in the background, one task per peer, and writes the CLI's exit status to `.exit` when the CLI ends.
+Each peer has two lines, the first turn and the resume. Every line runs inside the *Deadline* wrapper, one task per peer, and writes the CLI's exit status to `.exit` when the CLI ends.
 
 ## claude
 
@@ -71,6 +71,21 @@ Each peer has two lines, the first turn and the resume. Every line runs in the b
 - **Headless traps:** `--dangerously-skip-permissions` is required, or agy soft-denies its shell and still exits 0; the model slug changes (`agy models`).
 - **Found by name:** agy titles a conversation by its first prompt, `/plan ` and its start under `--mode plan`, so `agy conversations list` shows `/plan [peer]-<topic> …`.
 
+## Deadline
+
+Every launch runs inside this wrapper, in the background or, on a host with no background shell, in the foreground: put the peer's line, the whole `{ …; }` group, in place of `<line>`, after the setup line as before. It waits for the line, and when the line is still running after 900 seconds (15 minutes), it writes `<run>.timeout` first, then ends the line's process, the CLI and every process the CLI started: it stops the whole tree before it signals any of it, so no process can act on its parent's end, such as a script running its next command. A foreground launch therefore returns by the deadline, and a run that comes back later can never count.
+
+```bash
+{ <line> & P=$!; t=0
+  while [ ! -f "$D/<run>.exit" ] && kill -0 "$P" 2> /dev/null; do
+    if [ "$t" -ge 900 ]; then
+      : > "$D/<run>.timeout"; tree() { printf '%s\n' "$1"; for c in $(pgrep -P "$1"); do tree "$c"; done; }
+      kill -STOP $(tree "$P") 2> /dev/null; kill -TERM $(tree "$P") 2> /dev/null; kill -CONT $(tree "$P") 2> /dev/null; break
+    fi
+    sleep 1; t=$((t + 1))
+  done; wait "$P"; }
+```
+
 ## Live when
 
-A run counts when all hold: `.exit` is `0`; the session id is where its section says; the answer is non-empty (and, for agy, `status` is `SUCCESS`). Anything else is dead; `.err` usually says why (a login, a rejected model, a pruned session). A peer still running after 15 minutes is counted dead then, `.exit` or not; stop its background task if your harness can, and ignore whatever it writes later.
+A run counts when all hold: `.exit` is `0`; the session id is where its section says; the answer is non-empty (and, for agy, `status` is `SUCCESS`). Anything else is dead; `.err` usually says why (a login, a rejected model, a pruned session). A run with a `<run>.timeout` file is dead, whatever its `.exit` or `.out` say, then or later: the *Deadline* wrapper writes it when the line outlives 15 minutes. A peer still running after 15 minutes with no `.timeout` (its wrapper was stopped) is counted dead too: write its `<run>.timeout` with your file tool, stop its background task if your harness can, and ignore whatever it writes later.

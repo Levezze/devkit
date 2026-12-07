@@ -188,6 +188,67 @@ for (const sh of shells) {
   });
 }
 
+// The deadline wraps a launch line, so a foreground launch on a host with no background shell
+// ends at the deadline too. The stub leaves a child behind that would write late: the wrapper
+// must end the whole tree, and record the timeout durably so a late .exit can't count.
+for (const sh of shells) {
+  test(`${sh}: the deadline ends a run that outlives it, child processes included, and records the timeout`, () => {
+    const w = world(sh);
+    fs.writeFileSync(path.join(w.d, 'bin', 'claude'), `#!/bin/sh\ncat > /dev/null\n( sleep 3; echo late > "${w.d}/late" ) &\nsleep 30\n`, { mode: 0o755 });
+    const [setup] = blocks(section(peers, 'Session directory'));
+    const [deadline] = blocks(section(peers, 'Deadline'));
+    assert.match(deadline, /<line>/);
+    assert.match(deadline, /\b900\b/, 'the deadline is 15 minutes');
+    w.run(`${setup} true`, VALUES);
+    const dir = path.join(w.repo, '.git', 'devkit', 'consult-peers', VALUES['<host>']);
+    fs.writeFileSync(path.join(dir, '1-claude.md'), PROMPT);
+    const [first] = blocks(section(peers, 'claude'));
+    const t0 = Date.now();
+    w.run(setup + deadline.replaceAll('<line>', first.trim()).replaceAll('900', '1'), { ...VALUES, '<run>': '1-claude' });
+    assert.ok(Date.now() - t0 < 10000, 'the wrapper returned at its deadline, not when the CLI would have');
+    assert.ok(fs.existsSync(path.join(dir, '1-claude.timeout')), 'the timeout is recorded');
+    spawnSync('sleep', ['4']);
+    assert.ok(!fs.existsSync(path.join(w.d, 'late')), 'a child of the timed-out CLI lived on and wrote');
+    assert.ok(!w.pwned(), 'the prompt or the repository path ran as shell');
+  });
+
+  test(`${sh}: a run inside its deadline records no timeout, and a failed setup still launches nothing`, () => {
+    const w = world(sh);
+    const [setup] = blocks(section(peers, 'Session directory'));
+    const [deadline] = blocks(section(peers, 'Deadline'));
+    w.run(`${setup} true`, VALUES);
+    const dir = path.join(w.repo, '.git', 'devkit', 'consult-peers', VALUES['<host>']);
+    fs.writeFileSync(path.join(dir, '1-codex.md'), PROMPT);
+    const [first] = blocks(section(peers, 'codex'));
+    const r = w.run(setup + deadline.replaceAll('<line>', first.trim()), { ...VALUES, '<run>': '1-codex' });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(fs.readFileSync(path.join(dir, '1-codex.exit'), 'utf8').trim(), '0');
+    assert.ok(!fs.existsSync(path.join(dir, '1-codex.timeout')));
+    assert.ok(!w.pwned(), 'the prompt or the repository path ran as shell');
+
+    const nogit = fs.mkdtempSync(path.join(w.d, 'nogit-'));
+    let s = setup + deadline.replaceAll('<line>', first.trim());
+    for (const [k, v] of Object.entries({ ...VALUES, '<run>': '2-codex' })) s = s.replaceAll(k, v);
+    fs.rmSync(path.join(w.d, 'codex.args'));
+    const f = spawnSync(sh, ['-c', s], { cwd: nogit, encoding: 'utf8', input: '', env: { ...process.env, PATH: `${w.d}/bin:${process.env.PATH}`, GIT_CEILING_DIRECTORIES: w.d } });
+    assert.notEqual(f.status, 0, 'the failed lookup is the call\'s status');
+    assert.doesNotMatch(f.stderr, /\.exit|\.timeout/, 'nothing tried to write a record');
+    assert.ok(!fs.existsSync(path.join(w.d, 'codex.args')), 'codex never ran');
+  });
+}
+
+test('a timed-out run stays dead: its record outranks a later .exit or .out, in every adoption path', () => {
+  const live = section(peers, 'Live when');
+  assert.match(live, /`<run>\.timeout`/);
+  assert.match(live, /\.timeout[^\n]*dead[^\n]*whatever|whatever[^\n]*\.timeout/i);
+  const s2 = skill.slice(skill.indexOf('## 2.'), skill.indexOf('## 3.'));
+  assert.match(s2, /`\.out`[^\n]*(never|no)[^\n]*`\.timeout`|`\.timeout`[^\n]*never[^\n]*`\.out`/i);
+  const s4 = skill.slice(skill.indexOf('## 4.'), skill.indexOf('## 5.'));
+  assert.match(s4, /Deadline/);
+  assert.match(s4, /foreground/);
+  assert.match(s4, /`\.timeout`/);
+});
+
 test('a background task that ended without an .exit file is a dead launch, never waited on', () => {
   assert.match(skill, /ended without (an |a )?`\.exit`[^\n]*dead launch/i);
   assert.match(peers, /counted dead/);
@@ -220,18 +281,41 @@ test('a configured peer list still skips the host, and PEERS says so once', () =
   assert.match(section(peers, 'Peers'), /configured list/);
 });
 
-// D-22: naming the host's own CLI is not enough; the section must also say to run it anyway.
 test('the session directory is made owner-only before the first file is written into it', () => {
   const s2 = skill.slice(skill.indexOf('## 2.'), skill.indexOf('## 3.'));
   assert.match(s2, /before (you write|writing) (anything|the first file)[^\n]*setup line/i);
-  assert.match(section(peers, 'Session directory'), /&& true/);
 });
+
+// The standalone setup prints the directory it made private, so the file tool writes into that
+// same absolute path rather than one the host works out on its own.
+for (const sh of ['bash', 'zsh'].filter((s) => spawnSync(s, ['-c', 'true']).status === 0)) {
+  test(`${sh}: the standalone setup line prints the owner-only directory it made`, () => {
+    const s2 = skill.slice(skill.indexOf('## 2.'), skill.indexOf('## 3.'));
+    const tail = `printf '%s\\n' "$D"`;
+    assert.ok(s2.includes(tail), 'SKILL §2 names the printing tail');
+    assert.ok(section(peers, 'Session directory').includes(`&& ${tail}`), 'PEERS names the printing tail');
+    const [setup] = blocks(section(peers, 'Session directory'));
+    const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'consult-setup-')));
+    try {
+      const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
+      spawnSync('git', ['init', '-q', d], { env });
+      const r = spawnSync(sh, ['-c', `${setup.replaceAll('<host>', 'claude-x')} ${tail}`], { cwd: d, env, encoding: 'utf8' });
+      assert.equal(r.status, 0, r.stderr);
+      const want = path.join(d, '.git', 'devkit', 'consult-peers', 'claude-x');
+      assert.equal(r.stdout, `${want}\n`);
+      assert.equal(fs.statSync(want).mode & 0o777, 0o700);
+    } finally {
+      fs.rmSync(d, { recursive: true, force: true });
+    }
+  });
+}
 
 test('agy is the one CLI that gets the prompt file\'s path as text, and the docs say so', () => {
   assert.doesNotMatch(skill, /each line in PEERS\.md reads the file/);
   assert.match(section(peers, 'Session directory'), /agy[^\n]*path[^\n]*prompt text|prompt text[^\n]*agy/i);
 });
 
+// D-22: naming the host's own CLI is not enough; the section must also say to run it anyway.
 test('every site that tells a Claude-only machine how to get a peer says to run the host\'s CLI anyway', () => {
   const rule = section(peers, 'Peers');
   assert.match(rule.slice(rule.indexOf('With none left')), /run it anyway/);
