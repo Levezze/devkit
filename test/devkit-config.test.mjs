@@ -1225,3 +1225,37 @@ test('in a repo with no commits, a staged local file is skipped and an untracked
   assert.equal(body(staged.out), 'private: https://docs.example/');
   assert.match(staged.err, /tracked by git.*skipped/i);
 });
+
+// consult-peers is machine-owned (D-16): the peers a consult sends the user's words to are the
+// user's choice, never a branch's, so the project layer never supplies it.
+test('consult-peers resolves from the user file, never from the committed project file', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(home, 'workflow.md'), '## consult-peers\nPeers: codex.\n');
+  write(path.join(dir, '.devkit', 'workflow.md'), '## consult-peers\nnone\n');
+  const r = run(dir, home, 'consult-peers');
+  assert.equal(r.code, 0);
+  assert.equal(body(r.out), 'Peers: codex.');
+  assert.match(source(r.out), /\(user\)/);
+});
+
+test('consult-peers in the project file alone falls through to the default', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(dir, '.devkit', 'workflow.md'), '## consult-peers\nPeers: claude.\n');
+  const r = run(dir, home, 'consult-peers');
+  assert.equal(r.code, 0);
+  assert.equal(source(r.out), 'default');
+  assert.equal(body(r.out), '');
+});
+
+test('a repo-local consult-peers section beats the user file, and none switches consulting off', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(home, 'workflow.md'), '## consult-peers\nPeers: codex, agy.\n');
+  write(path.join(dir, '.devkit', 'workflow.local.md'), `${MARKER}\n## consult-peers\nnone\n`);
+  const r = run(dir, home, 'consult-peers');
+  assert.equal(r.code, 0);
+  assert.equal(body(r.out), 'none');
+  assert.match(source(r.out), /\(local\)/);
+});

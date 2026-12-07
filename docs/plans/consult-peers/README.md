@@ -6,8 +6,8 @@ Up: none
 ## §0.1 Where we are
 *updated 2026-12-07*
 
-- **Step:** S1 designed, updated 2026-12-07
-- **Next action:** build S1 from `U1.1` with `/implement`. Resume with `/plan-implementation resume consult-peers`.
+- **Step:** build in progress, updated 2026-12-07
+- **Next action:** build `U1.2` with `/implement consult-peers S1`.
 - **Waiting on:** nothing
 - **Slices still needing a design:** none
 - **Views:** none (tracking and publish are off by default)
@@ -51,7 +51,7 @@ One slice, S1, in the Now bucket, due 2026-12-07.
 
 | Slice | Bucket | Stories | Blocked by | Status | Tracker | Published |
 |---|---|---|---|---|---|---|
-| S1 consult-peers | Now | US-1–US-7 | — | designed | | |
+| S1 consult-peers | Now | US-1–US-7 | — | in progress | | |
 
 ## §0.4 Frozen scope
 *updated 2026-12-07*

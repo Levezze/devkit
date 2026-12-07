@@ -16,7 +16,7 @@
 // A section whose body is `none` stops the fall-through (opt out of a lower layer).
 // The branch under review must not steer its own review, so two layers are skipped before
 // they are read:
-//   - a machine-only section (`review-peers`, `links`) is never taken from the project layer;
+//   - a machine-only section (`review-peers`, `consult-peers`, `links`) is never taken from the project layer;
 //   - inside git, a local file is trusted only when it belongs to this repository (not a
 //     submodule), neither the index nor HEAD has it under any case variant, `.devkit` is not a
 //     symlink, and its real path is its literal path. Anything else is skipped with a warning,
@@ -32,13 +32,13 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-export const SECTIONS = ['docs', 'tracking', 'publish', 'links', 'review-peers', 'review-rules'];
+export const SECTIONS = ['docs', 'tracking', 'publish', 'links', 'review-peers', 'review-rules', 'consult-peers'];
 export const LOCAL_MARKER = 'devkit:local';
 const MARKER_LINE = /^\s*<!--\s*devkit:local\b.*-->\s*$/;
 const LOCAL_FILE = 'workflow.local.md';
 const PROJECT_FILE = 'workflow.md';
 // Sections only a person's own files may set: never the project layer a branch carries.
-export const MACHINE_ONLY = new Set(['links', 'review-peers']);
+export const MACHINE_ONLY = new Set(['links', 'review-peers', 'consult-peers']);
 
 function configHome() {
   if (process.env.DEVKIT_CONFIG_HOME) return process.env.DEVKIT_CONFIG_HOME;
