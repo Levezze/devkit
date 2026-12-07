@@ -7,7 +7,7 @@ Up: none
 *updated 2026-12-07*
 
 - **Step:** build in progress, updated 2026-12-07
-- **Next action:** build `U1.7` (live run) with `/implement consult-peers S1`.
+- **Next action:** build `U1.8` (re-review resume) with `/implement consult-peers S1`.
 - **Waiting on:** nothing
 - **Slices still needing a design:** none
 - **Views:** none (tracking and publish are off by default)
@@ -99,6 +99,9 @@ One slice, S1, in the Now bucket, due 2026-12-07.
 | Q-14 | pr-review re-review resumes the previous round's peers, ids in `.git/devkit/review-sessions/<pr>.json`; codex stays fresh if review mode exposes no id | R-6 | → D-15 |
 | Q-15 | Consult-peer config: a new machine-only `consult-peers` section (resolver change in `bin/devkit-config.mjs`, tests, docs) or reuse `review-peers` | R-7 | → D-16 |
 | Q-16 | Session file location: the plan folder (dies with the worktree) or the git common dir (shared, survives) | design walk | → D-17 (assumed) |
+| Q-17 | agy, live run: "Should it stay hidden under `.git/` (survives worktree removal), or remain visible beside the plan?" (blocker: false; options: git common dir, plan folder; assumed: git common dir, D-17) | U1.7 live run | open |
+| Q-18 | Should agy stay a default consult peer, read-only by its plan mode only (codex: exclude it or require enforced read-only)? (blocker: false; options: keep, exclude by default; assumed: keep, as pr-review runs it) | U1.7 live run | open |
+| Q-19 | claude, live run: "Do you want only the single ⏳ line, or should it update as each peer comes back (e.g. `codex ✓ · agy …`)?" (blocker: false; options: one line, per-peer updates; assumed: one line) | U1.7 live run | open |
 
 ## §0.7 Deferred on purpose
 *updated 2026-12-07*

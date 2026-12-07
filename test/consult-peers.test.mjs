@@ -27,8 +27,8 @@ test('the skill reads its own machine-only config section', () => {
   assert.match(skill, /`none`/);
 });
 
-test('the user hears only "consulting" until every peer is back, then one answer', () => {
-  assert.match(skill, /"consulting"/);
+test('the user sees only a working status until every peer is back, then one answer', () => {
+  assert.match(skill, /^⏳ \*Consulting codex · agy …\*$/m);
   assert.match(skill, /every peer is back/i);
   for (const part of ['Agree', 'Disagree', 'Unique', 'Questions for you']) assert.match(skill, new RegExp(part));
 });
@@ -42,6 +42,14 @@ test('a prompt carries the user\'s own words, quoted with context, and asks peer
 test('a prompt is written to a file and never pasted into a command', () => {
   assert.match(skill, /file tool/i);
   for (const block of blocks(peers)) assert.doesNotMatch(block, /<question>|<quotes>/);
+});
+
+test('a missing prompt file launches nothing, and the setup fails closed outside git', () => {
+  const [setup] = blocks(section(peers, 'Session directory'));
+  const d = fs.mkdtempSync(path.join(tmp, 'nogit-'));
+  const r = spawnSync('sh', ['-c', `${setup.replaceAll('<topic>', 't')} echo RAN`], { cwd: d, encoding: 'utf8', env: { ...process.env, GIT_CEILING_DIRECTORIES: d } });
+  assert.doesNotMatch(r.stdout, /RAN/);
+  assert.match(blocks(section(peers, 'agy'))[0], /^\{ \[ -s "\$D\/<run>\.md" \] && agy /);
 });
 
 test('sessions live under the git common dir, never /tmp', () => {
@@ -106,13 +114,14 @@ for (const sh of shells) {
     test(`${sh}: ${cli}'s first turn and resume take the prompt from its file, as data`, () => {
       const w = world(sh);
       const [setup] = blocks(section(peers, 'Session directory'));
-      assert.equal(w.run(setup, VALUES).status, 0);
+      assert.match(setup, /&&\s*$/, 'the setup stops the line when the lookup fails');
+      assert.equal(w.run(`${setup} true`, VALUES).status, 0);
       const dir = path.join(w.repo, '.git', 'devkit', 'consult-peers', 'consult-peers');
       assert.ok(fs.statSync(dir).isDirectory(), 'the setup makes the session directory');
-      fs.writeFileSync(path.join(dir, '1-prompt.md'), PROMPT);
+      fs.writeFileSync(path.join(dir, `1-${cli}.md`), PROMPT);
       const [first, resume] = blocks(section(peers, cli));
       for (const line of [first, resume]) {
-        const r = w.run(setup + line, VALUES);
+        const r = w.run(setup + line, { ...VALUES, '<run>': `1-${cli}` });
         assert.equal(r.status, 0, r.stderr);
         const args = fs.readFileSync(path.join(w.d, `${cli}.args`), 'utf8');
         const stdin = fs.readFileSync(path.join(w.d, `${cli}.stdin`), 'utf8');
@@ -123,8 +132,33 @@ for (const sh of shells) {
       assert.match(fs.readFileSync(path.join(w.d, `${cli}.args`), 'utf8'), cli === 'agy' ? /--conversation/ : /resume/);
       assert.ok(!w.pwned(), 'the prompt or the repository path ran as shell');
     });
+
+    test(`${sh}: ${cli}'s lines launch nothing and write nothing when the setup fails`, () => {
+      const w = world(sh);
+      const [setup] = blocks(section(peers, 'Session directory'));
+      const nogit = fs.mkdtempSync(path.join(w.d, 'nogit-'));
+      for (const line of blocks(section(peers, cli))) {
+        let s = setup + line;
+        for (const [k, v] of Object.entries({ ...VALUES, '<run>': `1-${cli}` })) s = s.replaceAll(k, v);
+        const r = spawnSync(sh, ['-c', s], { cwd: nogit, encoding: 'utf8', input: '', env: { ...process.env, PATH: `${w.d}/bin:${process.env.PATH}`, GIT_CEILING_DIRECTORIES: w.d } });
+        assert.notEqual(r.status, 0, 'the failed lookup is the line\'s status');
+        assert.doesNotMatch(r.stderr, /\.exit/, 'nothing tried to write an .exit file');
+        assert.ok(!fs.existsSync(path.join(w.d, `${cli}.args`)), `${cli} never ran`);
+      }
+    });
   }
 }
+
+test('a fresh claude id is pending until its run is live, and a dead fresh run clears it', () => {
+  assert.match(skill, /"started": null/);
+  assert.match(skill, /pending/i);
+  assert.match(skill, /dead fresh run[^\n]*clear/i);
+});
+
+test('a configured peer list still skips the host, and PEERS says so once', () => {
+  assert.doesNotMatch(peers, /replaces the peer rule/);
+  assert.match(section(peers, 'Peers'), /configured list/);
+});
 
 // US-7, D-9: planning and grilling never assume the user has seen a concept, file, rule or decision.
 for (const rel of ['share/planner/rounds.md', 'skills/grilling/SKILL.md']) {

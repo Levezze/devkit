@@ -21,13 +21,9 @@ Run: ~/.config/devkit/bin/devkit-config consult-peers
 
 The section is machine-only: it comes from `~/.config/devkit/workflow.md` or the repository's `.devkit/workflow.local.md`, never from a committed file, since it decides who reads the user's words. The launch lines, where each peer's session id and answer come from, and when a run counts are in [`PEERS.md`](PEERS.md).
 
-No peer left → say which CLIs are missing or excluded, and stop.
+No peer left → say which CLIs are missing or excluded and how to add one (PEERS.md *Peers*), and stop. A harness with its own agent channel (T3 `delegate_task`, a CBC room) can stand in when the user asks, but its sessions persist only inside that tool.
 
-## 2. Say "consulting"
-
-Tell the user "consulting" and nothing else until every peer is back. A half-answer from the first peer to return anchors the user on one view.
-
-## 3. The session file
+## 2. The session file
 
 `<topic>` is the plan's slug when a plan is open, else a short slug for the subject. Its directory is `$(git rev-parse --git-common-dir)/devkit/consult-peers/<topic>/` (PEERS.md *Session directory*): every worktree of the repository shares it, it outlives the worktree, and it is never committed. `sessions.json` there:
 
@@ -42,35 +38,43 @@ Tell the user "consulting" and nothing else until every peer is back. A half-ans
 }
 ```
 
-Read it before launching: a peer with a `session` resumes, one without starts fresh. Record the host's own id when the harness exposes one (Claude Code: `$CLAUDE_CODE_SESSION_ID`), so the whole conversation can be found again. Update the file the moment each peer is back, not at the end.
+A peer with a `session` and a `started` date resumes; any other starts fresh. Run one consult per topic at a time.
 
-## 4. The prompt
+Write the file before launching, so a crash loses nothing you already know: the host's own id when the harness exposes one (Claude Code `$CLAUDE_CODE_SESSION_ID`, Codex `$CODEX_THREAD_ID`; Antigravity exposes none, so `null`), and a fresh claude peer's `<uuid>`, which you choose, with `"started": null`: the id is pending until that run is live, when `started` gets today's date. A pending id found later is checked first: its last run's files (the highest-numbered `<run>` for that peer, a `-retry` included) live (PEERS.md *Live when*) → record `started` and resume it; otherwise that run never came back, so the peer starts fresh with a new `<uuid>`. codex and agy name their ids only in their output: write each one the moment that peer is back. A peer whose `.out` exists but whose id never reached the file is recovered from the `.out`.
 
-Write the prompt to `<n>-prompt.md` with your file tool. It holds the user's words, so it is never pasted into a command: each line in PEERS.md reads the file.
+## 3. The prompts
 
-A **first turn** carries:
+Each peer gets its own prompt, `<run>.md` (PEERS.md *Session directory*), written with your file tool. It holds the user's words, so it is never pasted into a command: each line in PEERS.md reads the file.
+
+A peer starting fresh (first consult, a peer new to the topic, a retry) gets the **full brief**:
 
 1. `[peer]-<topic>` as its first line, which names the session where a CLI shows one.
 2. The role: a read-only peer consultant, who reads files and never edits them, runs no mutating command and consults no peers of its own.
 3. The question, in full.
-4. **The user's own words**: every passage relevant to the question, quoted verbatim, each with one line saying where it came from and what it answered. Add the path of the transcript (a plan's `transcript.md`) when one exists. Your paraphrase of what the user wants is a reading, and a peer who only sees the reading can't catch it; the quotes let it.
+4. **The user's own words**: the passages that bear on the question, quoted verbatim, each with one line saying where it came from and what it answered, plus the transcript's path when one exists (a plan's `transcript.md`). Your paraphrase of what the user wants is a reading, and a peer who only sees the reading can't catch it; the quotes let it. Keep them to a few hundred words: past that, quote each distinct requirement once and point at the transcript for the rest.
 5. The files to read, as paths (plan README, PRD, design, the code in question), never pasted.
 6. The ask: "If you read the user's intent differently from how the question frames it, say so as a question for the user."
 
-A **later turn** carries only what changed: the new question, new quotes, files changed since the last turn. The session holds the rest.
+A peer that resumes gets only what changed: the new question, new quotes, files changed since its last turn. Its session holds the rest.
 
-## 5. Launch, wait, retry
+## 4. Launch and wait
 
-Launch every peer at once, each in the background (`Bash(run_in_background: true)` in Claude Code, or your harness's background shell; with neither, one after another in the foreground), using its resume line when it has a session and its first-turn line otherwise. Wait for all of them.
+Whatever harness runs you, post this status line, with the peers you are launching in place of `codex · agy`, then nothing else until every peer is back, since a half-answer from the first to return anchors the user on one view:
 
-Judge each run by PEERS.md *Live when*:
+```
+⏳ *Consulting codex · agy …*
+```
 
-- A **dead resume** gets one fresh first turn, briefed from the plan's README and transcript, since the old session is gone (pruned, logged out, another machine). Record the new id in place of the old.
-- A **dead fresh run** is reported and the consult goes on with the rest.
+If the user writes while the peers are still out, deal with what they said and end your reply with the status line again.
 
-Update `sessions.json`: ids, `last_used`, `turns`.
+Launch every peer at once, each in the background (`Bash(run_in_background: true)` in Claude Code, or your harness's background shell; with neither, one after another in the foreground). A peer is back when its `.exit` file exists: when your harness doesn't wake you as background work ends, check for the `.exit` files rather than end your turn. Each peer gets its resume line when it has a session, its first-turn line otherwise. Judge each run by PEERS.md *Live when*:
 
-## 6. Answer once
+- A **dead resume** gets one fresh first turn as `<n>-<peer>-retry`, with the full brief, since the old session is gone (pruned, logged out, another machine). Its new id replaces the old.
+- A **dead fresh run** is reported, its entry's `session` is cleared, and the consult goes on with the rest.
+
+As each peer is back live, update its entry: `session`, `started` on its first turn, `last_used`, `turns`.
+
+## 5. Answer once
 
 Read every answer in full, then give the user one answer:
 
@@ -79,4 +83,4 @@ Read every answer in full, then give the user one answer:
 - **Unique**: a point only one peer raised, named by peer.
 - **Questions for you**: every question a peer raised about the user's intent, in the peer's words, attributed. These are the reason the user's words went to the peers; never answer one on the user's behalf.
 
-Name a dead peer and why in one line. A peer's claim that something doesn't exist or isn't valid (a model, an API, a flag) gets checked by running it before it reaches the answer.
+Name a dead peer and why in one line. A peer's claim that something doesn't exist or isn't valid (a model, an API, a flag) gets checked by running it before it reaches the answer. End with the session file's path, so the peers can be found and resumed by hand.
