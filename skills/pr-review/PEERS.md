@@ -5,8 +5,10 @@
 ## Peers and tiers
 
 - **Peers per tier:** light 0, standard 1, deep 2.
-- **Peers in fallback order:** `codex`, then `agy`. A peer is available when its CLI is on PATH and it is not the harness running this review: skip `codex` under Codex and `agy` under Antigravity.
+- **Peers in fallback order:** `codex`, then `agy`, then `claude`. A peer is available when its CLI is on PATH and it is not the harness running this review: skip `codex` under Codex, `agy` under Antigravity and `claude` under Claude Code.
 - Launch each peer in the background: `Bash(run_in_background: true)` in Claude Code, or your harness's background shell. With neither, run it in the foreground. Invoke the raw CLIs, not slash commands.
+
+A configured `review-peers` section that lists only some of these never runs the others: `claude` is here so a review can use it, not so every review does.
 
 To run both peers on a standard review, put a `## review-peers` section in `~/.config/devkit/workflow.md` that says `Peers per tier: light 0, standard 2, deep 2.` and lists the two peers below.
 
@@ -30,10 +32,12 @@ L() { cat "<run>/pr/$1"; }; WT=$(L WT); BASE_OID=$(L BASE_OID); HEAD_OID=$(L HEA
 | `<intent>` | the intent-source paths plus `<run>/rules.md`, comma-separated; all in `<run>`, named by `pr-review` |
 | `<snapshot>` | `<run>/<peer>-head`: a directory for a detached checkout of `<head>`, which a launch line may create and its liveness check removes |
 | `<files>` | `<run>/head/index`: one line per touched regular file, its copy at `<head>`, a tab, and its path. A touched path comes from the PR, so a peer reads these copies and never puts a path in a command |
+| `<session>` | a peer's session id: for claude's first review a fresh lowercase UUID (`uuidgen \| tr A-F a-f`), on a resume the previous round's id. Letters, digits and `-` only (see **Review sessions**) |
+| `<name>` | `[review]-` and the basename of `<run>`: agy's prompt starts with it, so its conversation can be found |
 
 Every placeholder sits inside double quotes, so each expands once, as data.
 
-`<run>` is the review's private run directory under `/tmp` (pr-review step 0). Both peers' sandboxes can read `/tmp`, so every path a peer needs lives there.
+`<run>` is the review's private run directory under `/tmp` (pr-review step 0). Every peer's sandbox can read `/tmp`, so every path a peer needs lives there.
 
 Every launch line ends by appending `devkit-exit: <status>` to its output file, on a line of its own even when the CLI's output lacks a final newline. A run counts only when that is the file's last line and the status is 0, and it must pass its own checks too: a nonzero exit always means dead, but exit 0 alone proves nothing.
 
@@ -93,7 +97,7 @@ Prints nothing for a live run, and leaves `<output-file>.live` holding only its 
 ## agy
 
 ```bash
-cd "<worktree>" && agy -p "Perform a read-only PR review of this branch against <base> (run git diff <base>...<head>, then read each touched file in full from its copy: every line of <files> is a copy, a tab, and the path it came from. Never open a touched path on disk, since a symlink there can point anywhere, and never put one in a command, since its name can hold shell syntax; review a path with no copy from the diff). Do NOT edit any files or run mutating commands. Apply the review rubric in <rubric>; intent sources: <intent>. Flag bugs, regressions, edge cases, architectural/test smells, and missing coverage with file:line references and severity. Begin your answer with one line: 'Reviewed HEAD: ' then the output of git rev-parse HEAD. Before the verdict, give the rubric's Intent conformance and Questions blocks. End with a line 'Verdict: PASS' or 'Verdict: FAIL', optionally followed by ' — ' and the basis." \
+cd "<worktree>" && agy -p "<name> Perform a read-only PR review of this branch against <base> (run git diff <base>...<head>, then read each touched file in full from its copy: every line of <files> is a copy, a tab, and the path it came from. Never open a touched path on disk, since a symlink there can point anywhere, and never put one in a command, since its name can hold shell syntax; review a path with no copy from the diff). Do NOT edit any files or run mutating commands. Apply the review rubric in <rubric>; intent sources: <intent>. Flag bugs, regressions, edge cases, architectural/test smells, and missing coverage with file:line references and severity. Begin your answer with one line: 'Reviewed HEAD: ' then the output of git rev-parse HEAD. Before the verdict, give the rubric's Intent conformance and Questions blocks. End with a line 'Verdict: PASS' or 'Verdict: FAIL', optionally followed by ' — ' and the basis." \
   --model gemini-4-neon-high --effort high --mode plan --sandbox --dangerously-skip-permissions \
   > "<output-file>" 2>&1; printf '\ndevkit-exit: %s\n' "$?" >> "<output-file>"
 ```
@@ -115,6 +119,79 @@ grep -q -E '^[#*_ ]*Verdict[*_]*:[*_ `]*(PASS|FAIL)[*_ `.]*( +(—|-) .*)?$' "$f
 
 Prints nothing for a live run.
 
+**Resume** (a re-review, **Review sessions**), checked the same way:
+
+```bash
+cd "<worktree>" && agy -p "Re-review of the same PR, now at <head>. Apply the paragraph at the top of <rubric>, which is new this round: re-check your own earlier findings first, then review what changed. As before, read each touched file only from its copy (every line of <files> is a copy, a tab, and the path it came from), never put a touched path in a command, do NOT edit any files or run mutating commands, and apply the rest of <rubric>; intent sources: <intent>. Begin your answer with one line: 'Reviewed HEAD: ' then the output of git rev-parse HEAD. Before the verdict, give the rubric's Intent conformance and Questions blocks. End with a line 'Verdict: PASS' or 'Verdict: FAIL', optionally followed by ' — ' and the basis." \
+  --conversation "<session>" --model gemini-4-neon-high --effort high --mode plan --sandbox --dangerously-skip-permissions \
+  > "<output-file>" 2>&1; printf '\ndevkit-exit: %s\n' "$?" >> "<output-file>"
+```
+
+## claude
+
+A separate, headless Claude Code session. Its flags make it read-only at the tool, not by request: `dontAsk` refuses every tool the allowlist doesn't name, the allowlist names only reading tools and read-only git commands, and Claude Code refuses a git command that writes a file (`git diff --output=…`). `--setting-sources ""` and `--strict-mcp-config` load none of the user's settings, hooks, MCP servers or `CLAUDE.md`, so the peer sees only the prompt; its login still works. `--bare` is not used: it accepts only an API key.
+
+```bash
+cd "<worktree>" && claude -p "Perform a read-only PR review of this branch against <base> (run git diff <base>...<head>, then read each touched file in full from its copy: every line of <files> is a copy, a tab, and the path it came from. Never open a touched path on disk, since a symlink there can point anywhere, and never put one in a command, since its name can hold shell syntax; review a path with no copy from the diff). Do NOT edit any files or run mutating commands. Apply the review rubric in <rubric>; intent sources: <intent>. Flag bugs, regressions, edge cases, architectural/test smells, and missing coverage with file:line references and severity. Begin your answer with one line: 'Reviewed HEAD: ' then the output of git rev-parse HEAD. Before the verdict, give the rubric's Intent conformance and Questions blocks. End with a line 'Verdict: PASS' or 'Verdict: FAIL', optionally followed by ' — ' and the basis." \
+  --session-id "<session>" --permission-mode dontAsk --allowedTools "Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git rev-parse:*)" \
+  --setting-sources "" --strict-mcp-config \
+  > "<output-file>" 2>&1; printf '\ndevkit-exit: %s\n' "$?" >> "<output-file>"
+```
+
+- `claude -p` prints only its final answer, like `agy -p`, so the `Reviewed HEAD:` line is the only evidence of which checkout it read.
+- Pin a model with `--model <name>` before `-p`'s flags end, when the account's default isn't the one wanted.
+
+**Live when** the same three checks as agy hold: the last line is `devkit-exit: 0`; the first `Reviewed HEAD:` line names `<head>`; it has a verdict line.
+
+```bash
+f="<output-file>"
+[ "$(tail -n 1 "$f")" = "devkit-exit: 0" ] || echo "dead: $(tail -n 1 "$f")"
+[ "$(sed -n 's/^[#*_ ]*Reviewed HEAD[*_]*:[*_ `]*\([0-9a-f]*\).*/\1/p' "$f" | head -1)" = "<head>" ] || echo "dead: Reviewed HEAD is not <head>"
+grep -q -E '^[#*_ ]*Verdict[*_]*:[*_ `]*(PASS|FAIL)[*_ `.]*( +(—|-) .*)?$' "$f" || echo "dead: no verdict line"
+```
+
+Prints nothing for a live run.
+
+**Resume** (a re-review, **Review sessions**), checked the same way:
+
+```bash
+cd "<worktree>" && claude -p "Re-review of the same PR, now at <head>. Apply the paragraph at the top of <rubric>, which is new this round: re-check your own earlier findings first, then review what changed. As before, read each touched file only from its copy (every line of <files> is a copy, a tab, and the path it came from), never put a touched path in a command, do NOT edit any files or run mutating commands, and apply the rest of <rubric>; intent sources: <intent>. Begin your answer with one line: 'Reviewed HEAD: ' then the output of git rev-parse HEAD. Before the verdict, give the rubric's Intent conformance and Questions blocks. End with a line 'Verdict: PASS' or 'Verdict: FAIL', optionally followed by ' — ' and the basis." \
+  --resume "<session>" --permission-mode dontAsk --allowedTools "Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git rev-parse:*)" \
+  --setting-sources "" --strict-mcp-config \
+  > "<output-file>" 2>&1; printf '\ndevkit-exit: %s\n' "$?" >> "<output-file>"
+```
+
+## Review sessions
+
+A re-review resumes each peer that reviewed the previous round, so it checks the fixes against its own findings, and the PR keeps one session per peer across its rounds (`pr-review` **Re-reviews**). The ids live in the checkout's git common dir, which every worktree shares, outlives the worktree and git never commits. This prints the directory, making it first:
+
+```bash
+C=$(git -C "<worktree>" rev-parse --path-format=absolute --git-common-dir) && mkdir -p "$C/devkit/review-sessions" && printf '%s\n' "$C/devkit/review-sessions"
+```
+
+`review-sessions/<pr>.json` there, written with your file tool, one entry per round:
+
+```json
+{"repo": "<owner>/<name>", "pr": 7, "rounds": [
+  {"round": 1, "head": "<sha>", "run": "<run>", "peers": [
+    {"tool": "claude", "session": "<uuid>", "resumed": false, "live": true},
+    {"tool": "agy", "session": "<id>", "resumed": false, "live": true},
+    {"tool": "codex", "session": null, "resumed": false, "live": true}]}]}
+```
+
+Where each id comes from:
+- A resumed peer keeps the `<session>` its resume line named: a resumed conversation keeps the title of its first round, so no lookup by this round's name can find it. The rules below are for a fresh launch only.
+- `claude`: the `<session>` its first-review line names, a fresh UUID recorded under `## Tier and peers` before it launches; a fresh launch after a dead resume takes a new one.
+- `agy`: its prompt starts with `<name>`, and under `--mode plan` agy titles a conversation `/plan ` and the prompt's start (measured), so once its run is live this prints the id, or nothing when no conversation carries the name:
+
+```bash
+agy conversations list --sort age --limit 0 | awk -v n="<name>" 'index($0, " /plan " n " ") { id = $1 } END { if (id ~ /^[0-9a-f-]+$/) print id }'
+```
+
+- `codex`: review mode prints no session id, so `codex` starts fresh every round.
+
+A configured `review-peers` section that points at this file's `## agy` or `## claude` section for a peer takes that section's resume line too, and these rules for its id. One that gives its own lines for a peer resumes it only when it gives a resume line as well.
+
 ## Why a run died
 
 Liveness is decided by the positive evidence above, never by finding an error string: a live review can quote any error message, at the start of a line, from the diff it read. Once a run is dead, these name the cause:
@@ -126,7 +203,10 @@ Liveness is decided by the positive evidence above, never by finding an error st
 | `ERROR: The '<model>' model is not supported…`, or a `"status":4xx` body | codex's model was rejected. Pin `-m <model>` **before** `review`, choosing one `~/.codex/config.toml` shows this install accepts (`[tui.model_availability_nux]`, `[notice.model_migrations]`) |
 | `Error: invalid model selection` | agy's model slug changed; check `agy models` |
 | `jetski: no output produced` | agy soft-denied its shell: `--dangerously-skip-permissions` is missing |
+| on a resume, `No conversation found` | the session is gone (pruned, another machine, logged out). Any dead resume, whatever its cause, gets one fresh launch of the same peer (`pr-review` **Re-reviews**) |
 | `authentication required`, `Failed to start:` | the CLI needs a login or failed to start |
+| `Not logged in`, `Invalid API key` | claude needs `claude` run once interactively to log in |
+| `Reviewed HEAD` missing and a line saying a tool or command was denied | claude's allowlist refused a command it needed; it reviews from the diff and the copies, so the prompt or the allowlist changed |
 | `refused: info/attributes can select a filter` | the repository's `info/attributes` (`git rev-parse --git-path info/attributes`) gives a path in the PR head a `filter` attribute, which would run on the PR's files, or git's attribute lookup failed; codex can't review this repository until neither holds |
 | `fatal: '<snapshot>' already exists`, or `invalid reference` | codex's snapshot couldn't be made: a leftover directory at `<snapshot>`, or `<head>` isn't in the checkout's repository |
 

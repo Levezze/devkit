@@ -1,0 +1,76 @@
+# Built-in consult peers
+
+`consult-peers` follows this file when `~/.config/devkit/bin/devkit-config consult-peers` prints `# source: default`. A configured `consult-peers` section names the peers and may replace any peer's lines; whatever it leaves unsaid comes from here, the host rule under *Peers* included.
+
+## Peers
+
+Every one of `claude`, `codex` and `agy` whose CLI is on PATH, minus the host's own: the CLI of the harness running this consult (`claude` under Claude Code, `codex` under Codex, `agy` under Antigravity). A host whose harness is none of the three keeps all three.
+
+The host's own CLI is skipped from a configured list too, unless the section says to run it anyway: that is how a Claude-only machine gets a peer, a separate Claude session under Claude Code.
+
+With none left, say so, name the fix (a `consult-peers` section that names the host's own CLI and says to run it anyway, or installing another CLI), and stop.
+
+## Session directory
+
+Every consult from one host chat shares a directory under the repository's git common dir, so every worktree sees it, removing a worktree after merge keeps it, and git never commits it. Run this first in the same call as each line below, from the checkout; `<host>` is the chat's key (SKILL.md §2), letters, digits and `-` only. It ends in `&&`, and each line below is one `{ …; }` group, so a failed lookup runs nothing and writes nothing:
+
+```bash
+D=$(git rev-parse --path-format=absolute --git-common-dir) && D="$D/devkit/consult-peers/<host>" && mkdir -p "$D" && chmod 700 "$D" &&
+```
+
+Before a consult's first write there, run it on its own as `… && chmod 700 "$D" && true`, so the directory is private before it holds anything. It is owner-only, since it holds the user's quoted words and the peers' answers. It holds `sessions.json` and one file set per peer per consult, named by `<run>`: `<n>-<peer>`, or `<n>-<peer>-retry` for a retry. `<run>.md` is that peer's prompt, written with your file tool; `<run>.out`, `.err` and `.exit` are what the line writes. The repository's path is never pasted into a line: `$D` carries it as data. agy alone gets the prompt file's path as prompt text, which it opens with its file tool (*agy*).
+
+Placeholders, each filled before the line runs: `<n>` the consult's number, one more than the highest number already in the directory; `<uuid>` a fresh lowercase UUID (`uuidgen | tr A-F a-f`); `<id>` the peer's session id from `sessions.json`. Use an `<id>` only when it is letters, digits and `-`; anything else is a corrupt session file, so start that peer fresh.
+
+Each peer has two lines, the first turn and the resume. Every line runs in the background, one task per peer, and writes the CLI's exit status to `.exit` when the CLI ends.
+
+## claude
+
+```bash
+{ claude -p --session-id "<uuid>" -n "[peer]-<topic>" --permission-mode dontAsk --allowedTools "Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git rev-parse:*)" --setting-sources "" --strict-mcp-config --output-format json < "$D/<run>.md" > "$D/<run>.out" 2> "$D/<run>.err"; printf '%s\n' "$?" > "$D/<run>.exit"; }
+```
+
+```bash
+{ claude -p --resume "<id>" --permission-mode dontAsk --allowedTools "Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git rev-parse:*)" --setting-sources "" --strict-mcp-config --output-format json < "$D/<run>.md" > "$D/<run>.out" 2> "$D/<run>.err"; printf '%s\n' "$?" > "$D/<run>.exit"; }
+```
+
+- **Session id:** the `<uuid>` you chose; the output's `session_id` repeats it.
+- **Answer:** `result` in the JSON on the output's last line (a warning line can come first).
+- **Read-only at the tool:** `dontAsk` refuses every tool the allowlist doesn't name, and Claude Code refuses a git command that writes (`git diff --output=…`). `--setting-sources ""` and `--strict-mcp-config` load none of the user's settings, hooks, MCP servers or `CLAUDE.md`; the login still works. `--bare` is not used: it takes only an API key.
+- **Found by name:** `-n` names the session `[peer]-<topic>` in `claude --resume`.
+
+## codex
+
+```bash
+{ codex exec --json -s read-only - < "$D/<run>.md" > "$D/<run>.out" 2> "$D/<run>.err"; printf '%s\n' "$?" > "$D/<run>.exit"; }
+```
+
+```bash
+{ codex exec resume --json -c sandbox_mode='"read-only"' "<id>" - < "$D/<run>.md" > "$D/<run>.out" 2> "$D/<run>.err"; printf '%s\n' "$?" > "$D/<run>.exit"; }
+```
+
+- **Session id:** `thread_id` on the `thread.started` line.
+- **Answer:** the `text` of the last `item.completed` line whose item is an `agent_message`.
+- **Read-only:** the sandbox. `exec resume` has no `-s`, so the resume sets `sandbox_mode` through `-c`; measured, a write there fails with `Operation not permitted`.
+- **Found by id only:** an `exec` session gets no name; `sessions.json` holds its id, and `codex resume <id>` opens it.
+
+## agy
+
+```bash
+{ [ -s "$D/<run>.md" ] && agy -p "[peer]-<topic> Your prompt is in the file $D/<run>.md. Open it with your file-reading tool, never by putting its path in a shell command, and answer it." --model gemini-4-neon-high --mode plan --sandbox --dangerously-skip-permissions --output-format json > "$D/<run>.out" 2> "$D/<run>.err"; printf '%s\n' "$?" > "$D/<run>.exit"; }
+```
+
+```bash
+{ [ -s "$D/<run>.md" ] && agy -p "[peer]-<topic> Your prompt is in the file $D/<run>.md. Open it with your file-reading tool, never by putting its path in a shell command, and answer it." --conversation "<id>" --model gemini-4-neon-high --mode plan --sandbox --dangerously-skip-permissions --output-format json > "$D/<run>.out" 2> "$D/<run>.err"; printf '%s\n' "$?" > "$D/<run>.exit"; }
+```
+
+- **Session id:** `conversation_id`.
+- **Answer:** `response`, counted only when `status` is `SUCCESS`.
+- **Prompt by path:** `agy -p` reads no stdin, and a process's arguments are visible to every user on the machine (`ps`), so the user's words never go into one. agy gets a short prompt naming its prompt file and opens the file itself, with its file-reading tool, so the repository's path never reaches its shell (measured: from a worktree, under `--sandbox`, it reads the file in the git common dir, and a resume recalls the earlier turn). The `[ -s … ]` test stops a missing or empty prompt file from launching agy at all.
+- **Read-only by request, not by the tool:** `--mode plan` makes agy plan and ask before writing (measured: told to write a file, it asked for approval and wrote nothing), but `--dangerously-skip-permissions` approves any tool it does call, so nothing at the tool stops a write. Without that flag it denies its own shell and answers empty. claude and codex are held read-only by the tool; agy, as in `pr-review`, by its mode.
+- **Headless traps:** `--dangerously-skip-permissions` is required, or agy soft-denies its shell and still exits 0; the model slug changes (`agy models`).
+- **Found by name:** agy titles a conversation by its first prompt, `/plan ` and its start under `--mode plan`, so `agy conversations list` shows `/plan [peer]-<topic> …`.
+
+## Live when
+
+A run counts when all hold: `.exit` is `0`; the session id is where its section says; the answer is non-empty (and, for agy, `status` is `SUCCESS`). Anything else is dead; `.err` usually says why (a login, a rejected model, a pruned session). A peer still running after 15 minutes is counted dead then, `.exit` or not; stop its background task if your harness can, and ignore whatever it writes later.

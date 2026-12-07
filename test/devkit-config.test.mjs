@@ -4,78 +4,16 @@
 // Every test drives the real CLI in a throwaway directory with real git repos,
 // because what skills depend on is the CLI's contract: which section it prints,
 // from which file, with which exit code.
-import { test, after, afterEach } from 'node:test';
+
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync, execFileSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
-import { isolatedGitEnv } from './helpers/git-env.mjs';
+import { spawnSync } from 'node:child_process';
+import { CLI, MARKER, devkitConfigFixtures, write, body, source } from './helpers/devkit-config-fixtures.mjs';
 
-const CLI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'devkit-config.mjs');
-const MARKER = '<!-- devkit:local — never commit -->';
-
-// Fixtures and the CLI run with an isolated git environment (test/helpers/git-env.mjs), so the
-// developer's global excludes, hooks, signing or a caller's GIT_DIR can't change what a test observes.
-const isolated = isolatedGitEnv('devkit-config-home-');
-const GIT_ENV = isolated.env;
-after(isolated.cleanup);
-
-const sandboxes = [];
-afterEach(() => {
-  while (sandboxes.length) fs.rmSync(sandboxes.pop(), { recursive: true, force: true });
-});
-
-function sandbox() {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'devkit-config-')));
-  sandboxes.push(root);
-  const home = path.join(root, 'home-config');
-  fs.mkdirSync(home);
-  return { root, home };
-}
-
-function write(file, content) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, content);
-}
-
-function git(cwd, ...args) {
-  return execFileSync('git', args, { cwd, env: GIT_ENV, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-}
-
-function repo(dir, ...initArgs) {
-  fs.mkdirSync(dir, { recursive: true });
-  git(dir, 'init', '-q', '-b', 'main', ...initArgs);
-  git(dir, 'config', 'user.email', 'test@example.com');
-  git(dir, 'config', 'user.name', 'test');
-  write(path.join(dir, 'README.md'), 'x\n');
-  git(dir, 'add', '.');
-  git(dir, 'commit', '-q', '-m', 'init');
-  return dir;
-}
-
-function run(cwd, home, ...args) {
-  return runCli(CLI, cwd, home, ...args);
-}
-
-function runCli(cli, cwd, home, ...args) {
-  const r = spawnSync(process.execPath, [cli, ...args], {
-    cwd,
-    encoding: 'utf8',
-    env: { ...GIT_ENV, DEVKIT_CONFIG_HOME: home },
-  });
-  return { code: r.status, out: r.stdout, err: r.stderr };
-}
-
-function body(out) {
-  return out.split('\n').filter(l => !l.startsWith('# source:')).join('\n').trim();
-}
-
-function source(out) {
-  const line = out.split('\n').find(l => l.startsWith('# source:'));
-  return line && line.slice('# source:'.length).trim();
-}
+const { GIT_ENV, sandbox, git, repo, run, runCli } = devkitConfigFixtures();
 
 test('nothing configured: prints the default marker and exits 0', () => {
   const { root, home } = sandbox();

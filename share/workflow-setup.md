@@ -6,7 +6,7 @@ Shared reference for `/setup-devkit` and `/setup-project`. Both write a workflow
 
 The resolver's parser is strict, and a file that breaks these rules is read wrong without failing:
 
-- A section is a `## <name>` heading. Only six names exist: `docs`, `tracking`, `publish`, `links`, `review-peers`, `review-rules`. `links` and `review-peers` are machine-only: the resolver ignores them in the committed project file, so write them only to the user or personal file. Any other `##` heading is ignored with a warning.
+- A section is a `## <name>` heading. Only seven names exist: `docs`, `tracking`, `publish`, `links`, `review-peers`, `review-rules`, `consult-peers`. `links`, `review-peers` and `consult-peers` are machine-only: the resolver ignores them in the committed project file, so write them only to the user or personal file. Any other `##` heading is ignored with a warning.
 - Inside a section, structure with `###` subheads, lists and fenced code. A `##` line outside a code fence ends the section.
 - A section is replaced whole, never merged with a lower layer. Write each one complete.
 - To switch a section off, write `none` as its whole body. That stops the fall-through to lower layers, and the skills reading it skip that step. An empty body is ignored, so it falls through instead.
@@ -54,7 +54,7 @@ Machine-only: write it to the user or personal file, never the committed one, wh
 
 Usually machine-wide, since it depends on what this machine has installed. Without this section, `pr-review` follows its built-in `PEERS.md`, in the `pr-review` skill's folder. **A configured `review-peers` section replaces that whole file**: `pr-review` then follows the section alone, so the section must say everything it needs. Those are the tier counts, the fallback order, the rule that skips the running harness's own CLI, the fallback policy, and, for each peer, its launch line and liveness check.
 
-For peers `PEERS.md` covers (it has a `## <cli>` section for them; `codex` and `agy` in the current release), point at those sections instead of copying them, so a fix there reaches this machine. First confirm the installed `pr-review` folder has a `PEERS.md` with that section; an older `pr-review` has none, and then the peer needs a full block. With only covered peers, the section sets just the counts and the order:
+For peers `PEERS.md` covers (it has a `## <cli>` section for them; `codex`, `agy` and `claude` in the current release), point at those sections instead of copying them, so a fix there reaches this machine. First confirm the installed `pr-review` folder has a `PEERS.md` with that section; an older `pr-review` has none, and then the peer needs a full block. With only covered peers, the section sets just the counts and the order:
 
 ````markdown
 ## review-peers
@@ -62,7 +62,7 @@ For peers `PEERS.md` covers (it has a `## <cli>` section for them; `codex` and `
 Peers per tier: light 0, standard 1, deep 2.
 Peers in fallback order: `agy`, then `codex`. A peer is available when its CLI is on PATH and it is not the harness running this review: skip `codex` under Codex and `agy` under Antigravity.
 A dead peer is replaced by the next available peer not yet launched, in this order, and the verdict names the swap. The review fails with a peer shortfall only when the tier's count cannot be met after fallback.
-For each peer's launch line, placeholders, traps and liveness check, follow the `## agy` and `## codex` sections of `pr-review`'s built-in `PEERS.md`. Only the tier counts and the order above come from this section.
+For each peer's launch and resume lines, placeholders, traps and liveness check, follow the `## agy` and `## codex` sections of `pr-review`'s built-in `PEERS.md`. Only the tier counts and the order above come from this section.
 ````
 
 The pointer sentence names only the covered peers the user kept. When the section also has its own peer blocks, end the sentence with "Every other peer is defined in its block below." in place of the last sentence.
@@ -81,6 +81,8 @@ A peer `PEERS.md` does not cover, or a covered peer the user wants with a differ
 | `<intent>` | the intent-source paths plus `<run>/rules.md`, comma-separated |
 | `<files>` | `<run>/head/index`: one line per touched regular file, its copy at `<head>`, a tab, and its path |
 | `<snapshot>` | `<run>/<peer>-head`, a directory for a detached checkout of `<head>`, if the line makes one; its liveness check removes it |
+| `<session>` | the peer's session id: on a resume line, the id the previous round recorded; on a first-review line, a fresh id the line names, for a CLI that takes one (claude's `--session-id`) |
+| `<name>` | `[review]-` and the run directory's basename, for a CLI that titles a session by its prompt's start |
 
 Rules for a launch line:
 
@@ -88,6 +90,8 @@ Rules for a launch line:
 - `cd "<worktree>"` first, then the CLI's read-only review of `<base>...<head>`, redirected with `> "<output-file>" 2>&1`, then `; printf '\ndevkit-exit: %s\n' "$?" >> "<output-file>"`, so the sentinel lands on its own line.
 - Hand the peer `<rubric>`, `<intent>` and `<files>` the way that CLI accepts them, usually in its prompt. Tell it to read touched files from the copies in `<files>`: a touched path comes from the PR, so the peer must never open one on disk or put one in a command.
 - Ask for evidence the liveness check can read: a first line `Reviewed HEAD: ` followed by the output of `git rev-parse HEAD`, and a last line `Verdict: PASS` or `Verdict: FAIL`, optionally with a ` — <basis>` tail.
+
+A peer whose CLI can resume a session may also get a **resume line**: the launch line's rules, plus the CLI's resume flag with `"<session>"`, and a prompt that says this is a re-review and to apply the paragraph at the top of `<rubric>`. The block then says where the peer's session id comes from (the `<session>` its first-review line named, or a lookup by `<name>`), as `PEERS.md`'s **Review sessions** does. A peer with no resume line starts fresh every round.
 
 Rules for a liveness check:
 
@@ -107,6 +111,19 @@ Example block for a peer `PEERS.md` does not cover (the `acme-review` CLI is ill
   ```
 - Live when: `PEERS.md`'s `## agy` check prints nothing for `"<output-file>"`. It checks the same three lines.
 ````
+
+### consult-peers: which agent CLIs a consult asks
+
+Usually machine-wide, or per project in the personal file when a project runs on a different subscription. Without this section, `consult-peers` follows its built-in `PEERS.md`, in the `consult-peers` skill's folder: every one of `claude`, `codex` and `agy` that is installed, minus the CLI of the harness running the consult. A configured section names the peers; it may also replace a peer's lines, and whatever it leaves unsaid comes from `PEERS.md`. `none` switches consulting off. It is separate from `review-peers`, so reviews and consults can use different peers.
+
+````markdown
+## consult-peers
+
+Peers: `codex` and `agy`, each when installed. Never `claude`: the host is a Claude session.
+For each peer's lines, follow its section of `consult-peers`' built-in `PEERS.md`.
+````
+
+On a Claude-only machine, name `claude` and say to run it anyway, which gets a separate Claude session as the peer: the host's own CLI is skipped from a configured list unless the section says so.
 
 ### review-rules: project review rules
 

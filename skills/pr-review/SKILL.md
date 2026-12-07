@@ -15,9 +15,10 @@ This skill **presents findings to the user**. It does not fix things.
 - Do NOT commit, push, amend, or write anything into the PR's repository.
 - Do NOT delegate fixes to subagents. Subagents and peers spawned during the review are for READING: brief them as analysts, not implementers.
 
-It writes in two places only:
+It writes in three places only:
 - its run directory under `/tmp` (below);
-- one PR comment per run listing, by id and a neutral one-line summary, the questions for the human not yet in the plan (step 10).
+- one PR comment per run listing, by id and a neutral one-line summary, the questions for the human not yet in the plan (step 10);
+- the PR's review-sessions ledger, `review-sessions/<pr>.json` in the repository's git common dir, outside every working tree and never committed (step 9, `PEERS.md` **Review sessions**). When it can't be written, say so in Notes and go on: the review stands, and the next round starts its peers fresh.
 
 A peer that reviews a checkout gets a detached worktree of the PR head inside the run directory (`<snapshot>`, step 4). Git records it in the repository's worktree list until that peer's liveness check removes it; nothing in the PR's branch or working tree changes.
 
@@ -38,7 +39,7 @@ TS=$(date -u +%Y%m%dT%H%M%SZ)
 RUN=$(mktemp -d "/tmp/pr-review-<pr#>-$TS-XXXXXX") && chmod 700 "$RUN"
 ```
 
-It is under `/tmp` because both built-in peers' sandboxes can read `/tmp`. The snapshots hold PR and issue bodies and rules that may come from gitignored files, so nothing goes in `/tmp` outside it. Files, written as `<run>/<name>`:
+It is under `/tmp` because every built-in peer's sandbox can read `/tmp`. The snapshots hold PR and issue bodies and rules that may come from gitignored files, so nothing goes in `/tmp` outside it. Files, written as `<run>/<name>`:
 
 - `main.md` — the parent's own audit. Created and appended-to by the parent.
 - `subagent.md` — the code-reviewer sub-agent's audit, written by the sub-agent via its `OUTPUT_FILE` protocol.
@@ -107,6 +108,13 @@ The first review of a PR is the full audit, and everything worth fixing gets fix
 **Telling every reviewer.** On a re-review, step 4 copies the previous `final.md` to `<run>/previous.md`. The fix round's commits record each pushback as a `Pushed back: <finding> — <reason>` line: append those from `git log --first-parent <sha>..<head>` under `## Pushed back`. Append the accepted findings (below) under `## Accepted`. Then it puts this paragraph at the top of `<run>/rubric.md`, which the sub-agent and every peer already read:
 
 > Re-review, round <n>. The previous review is `<run>/previous.md`. Review `<run>/delta.diff` (the range since that review, limited to this PR's own changes) and the code it touches, instead of the full PR range your launch line names, and apply the **Re-review** section of this rubric: re-check the previous findings first, then the serious list; everything else goes under `Minor (deferrable):`.
+
+**Peer sessions.** A first review launches every peer fresh. A re-review resumes each peer that reviewed the previous round, from `review-sessions/<pr>.json` (`PEERS.md` **Review sessions**), in a file whose `repo` is this PR's base repository: the last round whose `run` is the previous review's run directory (from its `Full review:` line). With no such round (its ledger write failed), every peer starts fresh. Only a previous review that names no run directory falls back to the last round whose `head` is the range's start. On a same head rerun, the previous review is the one being run again, and its round's peers resume.
+- **Which peers.** The previous round's live peers (`live` in its entry) that are still available come first, up to the tier's count, so the peer that actually reviewed last round keeps its slot even when a peer earlier in the order is back; the rest of the count fills in fallback order.
+- **Which line.** A peer with a `session` there, letters, digits and `-` only, gets its resume line with that id as `<session>`; any other peer, `codex` always, gets its first-review line. A claude first-review line gets a fresh UUID as `<session>`: record it under `## Tier and peers` before it launches, so an interrupted review still has it.
+- **A dead resume** gets one fresh launch of the same peer before the fallback moves on, under a new UUID as `<session>` for claude: keep the dead transcript as `<run>/<peer>-resume.md`, and say so in Notes.
+
+Each review then records its round in the file, so the file is the PR's review trail, round by round. A review run again at the same head replaces that round's entry rather than adding a second.
 
 **Accepted findings.** On any review, a first one included, a serious finding the user accepted by name (an escalation's "merge now"), in this conversation or under `accepted-findings` in this PR's `/afk-merge` run-state, goes under `Minor (deferrable):` with `(accepted)`, so it no longer fails and still reaches the follow-up issue.
 
@@ -300,7 +308,7 @@ The first review of a PR is the full audit, and everything worth fixing gets fix
 
    The tier's peer count comes from what that printed. When it is 0, launch nothing and go to step 5.
 
-   Fill the placeholders in every launch line and liveness check, in a configured section as in `PEERS.md`, the way `PEERS.md`'s **Placeholders** section says: each line runs as one call after its preamble, which loads the checkout and the two commits from `<run>/pr/`, and `<worktree>`, `<base>` and `<head>` become `$WT`, `$BASE_OID` and `$HEAD_OID`. The other placeholders are paths in `<run>`, all named by you. Every placeholder must sit inside double quotes; a configured line that puts one anywhere else, stop and show it to the user.
+   Fill the placeholders in every launch line and liveness check, in a configured section as in `PEERS.md`, the way `PEERS.md`'s **Placeholders** section says: each line runs as one call after its preamble, which loads the checkout and the two commits from `<run>/pr/`, and `<worktree>`, `<base>` and `<head>` become `$WT`, `$BASE_OID` and `$HEAD_OID`. The other placeholders are paths in `<run>`, a session id or a session name, all filled by you. Every placeholder must sit inside double quotes; a configured line that puts one anywhere else, stop and show it to the user.
 
    | placeholder | value |
    |---|---|
@@ -312,8 +320,10 @@ The first review of a PR is the full audit, and everything worth fixing gets fix
    | `<intent>` | every path under `## Intent sources`, plus `<run>/rules.md`, comma-separated: all in `<run>` |
    | `<snapshot>` | `<run>/<peer>-head`, a directory that doesn't exist yet |
    | `<files>` | `<run>/head/index`, the touched-file copies made above |
+   | `<session>` | claude's fresh UUID, or on a resume the previous round's id (**Peer sessions**) |
+   | `<name>` | `[review]-` and the basename of `<run>` |
 
-   Launch the tier's peer count from the available peers, first in order first, all in the background so they work while you audit. Record each launched peer and its output path under `## Tier and peers`.
+   Launch the tier's peer count from the available peers, first in order first (on a re-review, last round's peers first, **Peer sessions**), all in the background so they work while you audit. Record each launched peer, its output path and its `<session>` under `## Tier and peers` before launching it.
 
 5. **Read the diff in full**, pinned to the commits under review: `L() { cat "<run>/pr/$1"; }; git -C "$(L WT)" diff --no-renames "$(L MERGE_BASE)" "$(L HEAD_OID)"`. Then read the touched files in full, from the copies step 4 made: diffs hide context. Each line of `<run>/head/index` is a copy, a tab, and the path it came from. Read the copies with your file tools, and review every path step 4 named `from the diff only` from the diff. On a re-review, read `<run>/previous.md` and `<run>/delta.diff` (**Re-reviews**) instead of the full diff, then the touched files the range and the previous findings point at.
 
@@ -341,9 +351,10 @@ The first review of a PR is the full audit, and everything worth fixing gets fix
 8. **Own audit.** Read the rubric and apply all of it, plus the project rules. On a first review, be hostile: the PR is guilty until proven innocent. On a re-review, apply the rubric's **Re-review** section instead (see **Re-reviews**). Append each touched file's path to `## Files reviewed` *before* auditing it; this is the coverage log the resume mechanism reads. **Append each finding to `## Findings` as you find it**, one per `Edit` call, as `- file:path:line — <category> — <severity> — <note>`. Hold nothing in memory for the end.
 
 9. **Peer results.** For each launched peer, wait for it to finish, then run its liveness check before reading it for content. On a re-review, a peer finding outside `<run>/delta.diff` and the code it touches counts only when it re-raises a previous finding; otherwise it goes under `Minor (deferrable):`.
-   - **Dead run** (including one that reviewed the wrong checkout): note it and its cause, launch the next available peer not yet launched, and check that one in turn. A dead transcript's empty findings are not agreement; never fold them in.
+   - **Dead run** (including one that reviewed the wrong checkout): note it and its cause. A dead resume first gets its one fresh launch of the same peer (**Peer sessions**); any other dead run, or that relaunch dead too, launch the next available peer not yet launched, and check that one in turn. A dead transcript's empty findings are not agreement; never fold them in.
    - **Live run:** fold its findings in, deduped against your own, the sub-agent's and the other peers', and labelled by source. Independent agreement is strong signal. A single-source finding still gets the same scrutiny: read the file before agreeing. A peer whose output format has no Intent conformance or Questions block (codex's review mode) still counts; your own audit fills those blocks.
    - Count the live peers against the tier. Short after fallback → `FAIL (peer shortfall)` (see **Tiers**).
+   - Record this round in `review-sessions/<pr>.json` with your file tool (`PEERS.md` **Review sessions**): `round`, the `head` reviewed, `<run>`, and every launched peer with its id, or `null` when it has none or its run was dead, and whether it resumed, and `live`: whether its run was live. A resumed peer's id is the `<session>` it resumed; a dead resume's live relaunch records its new id. A rerun at the same head replaces that round's entry.
 
 10. **Questions.** Gather the questions from your audit, the `## Questions` section of `<run>/subagent.md` and every live peer, deduped. Drop one the user has answered, in the plan's open questions (README §0.6 or `questions.md`, their step 1 copies, never the checkout), as a decision, or in this conversation. Mark each `blocker: true|false` as **Questions** defines; when sources disagree, it is a blocker.
 

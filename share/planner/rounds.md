@@ -42,6 +42,8 @@ Verbatim means verbatim: no summarising, no tidying, except for [`plan-folder.md
 - **Stay on the step's topic list.** A good question that belongs to a **later** step goes on that step's list. One that belongs to an **earlier** step (usually surfaced by code facts or a cold read) is asked now, and its answer is applied by *Going back*.
 - **Depth limit: three rounds per topic.** Still open after three → park it as `P-n` in README §0.7, with one line on why and what would unblock it. Parking is a legitimate outcome.
 - **Facts are your job, decisions are the user's.** Look up anything on disk or on the web (in Claude Code, with a research subagent). Put only real choices to the user.
+- **A background line for anything the user hasn't seen.** The first time a round, question or summary names a concept, file, rule or decision the user hasn't seen in this conversation (from a peer consult, a subagent, a plan file or your own survey), give it one line: what it is and where it lives. One line, not an essay; the round stays short.
+- **A second reading.** When the user asks for one, or a decision turns on how a judgment reads, `/consult-peers` (when installed) puts it to the other agents first; the questions they raise about the user's intent join the round, attributed.
 - **User shorthands:** *"your call"* makes your recommendation the decision, recorded as `D-n (agent's call)`. *"park"* creates a `P-n`. *"skip"* marks the topic N/A with a reason.
 
 ## Going back

@@ -173,6 +173,8 @@ export const packages = {
 //   The walk adds each file once, so a cycle ends it;
 // - a retired skill's stub names its replacements, so picking the stub brings them, and
 //   grill-with-docs reads grilling and domain-modeling;
+// - consult-peers runs the resolver for its own section and carries its own launch lines, so it
+//   needs nothing from pr-review;
 // - a skill can also need an agent: git-commit dispatches git-master, pr-review's audit runs
 //   code-reviewer, delegate-build hands its coding to low-effort-coder and commits through
 //   git-commit, and documentation-pass runs documentation-scholar. The agent comes only where the
@@ -186,6 +188,7 @@ const PREREQUISITES = {
   'skills/git-commit': ['claude/agents/git-master.md'],
   'skills/fix-pr-review': ['bin/devkit-config.mjs', 'skills/git-commit'],
   'skills/adversarial-reviewer': ['bin/devkit-config.mjs'],
+  'skills/consult-peers': ['bin/devkit-config.mjs'],
   'skills/merge-pr': ['skills/pr-review', 'share/planner'],
   'skills/afk-merge': ['skills/pr', 'skills/merge-pr', 'skills/fix-pr-review'],
   'skills/plan-implementation': ['bin/devkit-config.mjs', 'share/planner', 'skills/write-a-prd', 'skills/prd-to-issues', 'skills/pseudocode', 'skills/setup-project', 'skills/discussion-doc'],

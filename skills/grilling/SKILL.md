@@ -27,6 +27,8 @@ With a discussion document open in the session, or when the user asks to read al
 
 Each round the user answers reshapes the tree: settled decisions push the frontier outward and unblock questions that depended on them. Recompute the frontier and ask the next round. A question whose answer depends on another question still open in this round belongs to a _later_ round, not this one.
 
+Give a **background line** for anything the user hasn't seen in this conversation: the first time a question names a concept, file, rule or decision that came from a subagent, a peer, a plan file or your own reading, say in one line what it is and where it lives. Keep it to one line, so the round stays short. When the user wants a second reading of a question, `/consult-peers` (when installed) puts it to the other agents; their questions about the user's intent join the round, attributed.
+
 Finding _facts_ is your job, never the user's. When a frontier question needs a fact from the environment (filesystem, tools, etc.), dispatch a sub-agent with a fresh context window to find it; don't ask the user for anything you could look up yourself. Don't block on it: a running exploration is an unsettled prerequisite, so only the questions downstream of it wait for the sub-agent to report; ask the rest of the frontier now. The _decisions_ are the user's: put each to them and wait.
 
 The session is done when the frontier is empty: every branch of the design tree visited, nothing left silently assumed. Do not act on it until the user confirms you have reached a shared understanding.
