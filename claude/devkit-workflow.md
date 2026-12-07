@@ -12,7 +12,7 @@ These skills come from devkit. Use them for every code change without waiting to
 
 **Questions** are `blocker: true` when it's unclear the change meets the user's intent, else `blocker: false`. Interactive runs ask a blocker before building on it. Unattended runs (`--afk`, `--no-question-block`) never stop for a question: they take the most reversible option, record it as `assumed:`, and report every question at the end. The skills' own approval gates still stop them, such as `/afk-merge`'s pre-flight risk gate and a destructive migration that gate did not disclose.
 
-**Config:** skills read `~/.config/devkit/bin/devkit-config <section>` (docs, tracking, publish, links, review-peers, review-rules, consult-peers) at the step that needs it. The plan folder is the source of truth; trackers and published issues are views of it.
+**Config:** skills read `~/.config/devkit/bin/devkit-config <section>` (docs, tracking, publish, links, review-peers, review-rules, consult-peers, followups) at the step that needs it. The plan folder is the source of truth; trackers and published issues are views of it.
 
 **Any time, outside the ladder:** `/pseudocode`, `/grilling`, `/domain-modeling`, `/diagnosing-bugs` (find the cause first, then fix through `/implement`), `/discussion-doc` (write the discussion up to read beside the chat), `/consult-peers` (ask the other agent CLIs for a second reading; their sessions resume).
 

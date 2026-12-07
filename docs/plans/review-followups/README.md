@@ -1,0 +1,116 @@
+# Review follow-ups and merged-worktree cleanup
+
+Updated: 2026-12-07
+Up: [review-loop](../review-loop/README.md), which built the follow-up issue this plan puts an agent on
+
+## §0.1 Where we are
+*updated 2026-12-07*
+
+- **Step:** build in progress, updated 2026-12-07
+- **Next action:** build U1.2. Resume with `/plan-implementation resume review-followups`.
+- **Waiting on:** nothing
+- **Slices still needing a design:** none
+- **Views:** none (tracking and publish are default)
+
+## §0.2 Card
+*updated 2026-12-07 · approved (D-12)*
+
+```
+PLAN  review-followups                 feature · size M (guess)
+─────────────────────────────────────────────────────────────────────────────
+Route      plan-implementation
+Due        none
+Repos      devkit                               (from: request)
+Exists     merge-pr files "Follow-ups from #N" and stops; afk-merge says a
+           fixer is optional ("you may start one"); nothing removes a
+           merged PR's worktree or branch
+
+Docs       docs/plans/review-followups/   (detected: docs/plans/ is tracked)
+           · alt: none
+Tracking   none
+Publish    plan folder only
+Review     deep: merge-pr's gate and merge steps · standard: rest
+           · light: plan docs
+           security floor on every tier
+Walk       deep units
+Estimates  off
+
+Ends when  design (+ walkthrough) written → PRD delta → views updated
+```
+
+## §0.3 Roadmap
+*updated 2026-12-07*
+
+```mermaid
+flowchart TD
+  subgraph now["Now · no date"]
+    S1["S1 review-followups"]
+  end
+```
+
+One slice, in Now, no date.
+
+| Slice | Bucket | Stories | Blocked by | Status | Tracker | Published |
+|---|---|---|---|---|---|---|
+| S1 review-followups | Now | US-1 – US-7 | — | in progress | | |
+
+## §0.4 Frozen scope
+*updated 2026-12-07*
+
+| ID | Not before | Why |
+|---|---|---|
+
+## §0.5 Decisions
+*updated 2026-12-07*
+
+| ID | Decision | Argued in | Date |
+|---|---|---|---|
+| D-1 | merge-pr hands deferred items on, in every merge, attended or not. afk-merge's "Follow-ups (optional)" paragraph goes: afk-merge only lets the agent run the merge end to end without ending its turn. | R-1 (Q-1) | 2026-12-07 |
+| D-2 | The fixer is a subagent of the session that merged, started right after the merge. devkit builds no long-running fixer, queue or state file: that is CBC's. A setting chooses between the subagent and leaving an issue for long-running infrastructure (Q-9). | R-1 (Q-2) | 2026-12-07 |
+| D-3 | The fixer runs the whole loop: implement, review, fix, merge. | R-1 (Q-3) | 2026-12-07 |
+| D-4 | The fixer starts from the current default branch and drops an item later work already fixed or removed, saying so in its PR. The main session does not track or cancel it by file. | R-1 (Q-4) | 2026-12-07 |
+| D-5 | The fixer's questions and its report go to the session that started it, as any subagent's do, and that session tells the user. No other channel. | R-1 (Q-5) | 2026-12-07 |
+| D-6 | After a merge, merge-pr removes the merged PR's worktree and local branch, and also any other worktree that is clean and whose branch's PR merged. A dirty worktree, or one with no merged PR, is left and reported. | R-1 (Q-6) | 2026-12-07 |
+| D-7 | One fixer per session at a time: while one it started is still running, the session sends it the new items instead of starting a second, so two fixers never edit the same file. (agent's call) | R-1 (Q-2, Q-5) | 2026-12-07 |
+| D-8 | merge-pr always files the issue first. The fixer closes it through its PR, or comments on it with what is left, and then reports to the session that started it. | R-2 (Q-7) | 2026-12-07 |
+| D-9 | The issue is titled `[DEFERRED] Follow-ups from #<N>` and carries the label `deferred` wherever the tracker has labels and the agent may set one. | R-2 (Q-8) | 2026-12-07 |
+| D-10 | A `followups` settings section, readable from a project's settings as well as the machine's: nothing configured → file the issue and start the subagent; instructions → they replace that; `none` → file the issue only. | R-2 (Q-9) | 2026-12-07 |
+| D-11 | The keep-going rule is part of this slice: review, fix, re-review and merge run on without ending the turn, and a skill ends it only for a decision that is the user's. afk-merge's rename and slimming stay out (P-1). | R-2 (Q-10) | 2026-12-07 |
+| D-12 | The card in §0.2 stands. No map pause and no further question rounds: the remaining choices are the agent's calls, listed here and in the PR. | R-2 | 2026-12-07 |
+| D-13 | What still ends the turn: a blocker question, the merge confirmation where the session has no merge authority, red CI, a destructive migration or a production promotion not yet authorized, and the round-5 escalation. A request that asked only for a review still ends with the findings. (agent's call) | design §3.1.4 | 2026-12-07 |
+| D-14 | A pushback no longer waits for the user. fix-pr-review records it in the commit and its summary, and the next review weighs it. A pushback that turns on what the user meant is a blocker question. (agent's call) | design §3.1.4 | 2026-12-07 |
+| D-15 | Cleanup removes a worktree only when it is clean, not locked, not the one the session stands in, and its branch tip is the head commit of a merged PR. It deletes the local branch on the same test, and never touches a remote branch. (agent's call) | design §3.1.4 | 2026-12-07 |
+| D-16 | The fixer's rules live in a new `skills/merge-pr/followups.md`, so merge-pr's own file grows by one short paragraph. (agent's call) | design §3.1.2 | 2026-12-07 |
+
+## §0.6 Open questions
+*updated 2026-12-07*
+
+None open. The questions as asked, and the answers, are in [`transcript.md`](transcript.md) R-1 and R-2.
+
+| ID | Question | Asked in | Status |
+|---|---|---|---|
+| Q-1 | Who starts the fixer, and when is it optional? | R-1 | → D-1 |
+| Q-2 | One fixer per issue, or one per repository with a queue? | R-1 | → D-2, D-7 |
+| Q-3 | How far does the fixer go on its own? | R-1 | → D-3 |
+| Q-4 | What stops a fixer? | R-1 | → D-4 |
+| Q-5 | Where do the fixer's questions go? | R-1 | → D-5 |
+| Q-6 | Which worktrees does cleanup remove? | R-1 | → D-6 |
+| Q-7 | Does a merge that starts a subagent still file the issue? | R-2 | → D-8 |
+| Q-8 | The `deferred` label and the `[DEFERRED]` title | R-2 | → D-9 |
+| Q-9 | The setting | R-2 | → D-10 |
+| Q-10 | "Skills don't end the turn": in this slice, or its own? | R-2 | → D-11, P-1 |
+
+## §0.7 Deferred on purpose
+*updated 2026-12-07*
+
+| ID | Topic | Why parked | Unblocks when |
+|---|---|---|---|
+| P-1 | Renaming afk-merge to afk-pr-merge and moving its copy of the review rules into pr-review | A rewrite of a 550-line skill, plus an edit to the developer's own global instructions that needs their yes. Nothing in this slice depends on it. | The developer asks for it |
+
+## §0.8 Documents
+*updated 2026-12-07*
+
+- [`prd.md`](prd.md) — §1, user stories US-n (draft)
+- [`slices/S1-review-followups/slice.md`](slices/S1-review-followups/slice.md) — what to build · [`design.md`](slices/S1-review-followups/design.md) — §3.1 · [`walkthrough.md`](slices/S1-review-followups/walkthrough.md) — §4.1
+- no context map (D-12)
+- [`transcript.md`](transcript.md) — every round, verbatim
