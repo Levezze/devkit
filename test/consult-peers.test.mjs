@@ -1,0 +1,127 @@
+// Behaviour pins for skills/consult-peers: the rules a consult must keep, and its launch lines
+// run against stub CLIs, so the documented commands and these tests can't drift apart.
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+
+const read = (rel) => fs.readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8');
+const skill = read('skills/consult-peers/SKILL.md');
+const peers = read('skills/consult-peers/PEERS.md');
+
+function section(doc, heading) {
+  const start = doc.indexOf(`\n## ${heading}\n`);
+  assert.ok(start >= 0, `has a ## ${heading} section`);
+  const end = doc.indexOf('\n## ', start + 1);
+  return doc.slice(start, end < 0 ? undefined : end);
+}
+
+function blocks(doc) {
+  return [...doc.matchAll(/```bash\n([\s\S]*?)```/g)].map((m) => m[1]);
+}
+
+test('the skill reads its own machine-only config section', () => {
+  assert.match(skill, /devkit-config consult-peers/);
+  assert.match(skill, /`none`/);
+});
+
+test('the user hears only "consulting" until every peer is back, then one answer', () => {
+  assert.match(skill, /"consulting"/);
+  assert.match(skill, /every peer is back/i);
+  for (const part of ['Agree', 'Disagree', 'Unique', 'Questions for you']) assert.match(skill, new RegExp(part));
+});
+
+test('a prompt carries the user\'s own words, quoted with context, and asks peers to flag a different reading', () => {
+  assert.match(skill, /The user's own words/);
+  assert.match(skill, /verbatim/i);
+  assert.match(skill, /different(ly)? reading|read the user's intent differently/i);
+});
+
+test('a prompt is written to a file and never pasted into a command', () => {
+  assert.match(skill, /file tool/i);
+  for (const block of blocks(peers)) assert.doesNotMatch(block, /<question>|<quotes>/);
+});
+
+test('sessions live under the git common dir, never /tmp', () => {
+  assert.match(skill, /--git-common-dir/);
+  assert.match(skill, /sessions\.json/);
+  assert.doesNotMatch(skill, /\/tmp\//);
+});
+
+test('every peer is named [peer]-<topic> and runs read-only', () => {
+  assert.match(skill, /\[peer\]-<topic>/);
+  const claude = section(peers, 'claude');
+  assert.match(claude, /--permission-mode dontAsk/);
+  assert.match(claude, /--setting-sources ""/);
+  assert.match(claude, /--strict-mcp-config/);
+  assert.match(section(peers, 'codex'), /-s read-only/);
+  assert.match(section(peers, 'codex'), /sandbox_mode='"read-only"'/);
+  assert.match(section(peers, 'agy'), /--mode plan --sandbox/);
+});
+
+test('the built-in peer set is every installed CLI minus the host\'s own', () => {
+  const rule = section(peers, 'Peers');
+  for (const cli of ['claude', 'codex', 'agy']) assert.match(rule, new RegExp(`\`${cli}\``));
+  assert.match(rule, /host/i);
+});
+
+// The launch lines run with stub CLIs. The repository's path is hostile shell syntax, and the
+// prompt holds $(...) and backticks: neither may run, and each stub must get the prompt intact.
+const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'consult-')));
+after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+const shells = ['bash', 'zsh'].filter((sh) => spawnSync(sh, ['-c', 'true']).status === 0);
+const PROMPT = 'Question: does $(touch PWNED) or `touch PWNED2` run?\n';
+
+function world(sh) {
+  const d = fs.mkdtempSync(path.join(tmp, `${sh}-`));
+  const repo = path.join(d, 'repo$(touch${IFS}PWNED)');
+  fs.mkdirSync(repo);
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
+  spawnSync('git', ['init', '-q', repo], { env });
+  fs.mkdirSync(path.join(d, 'bin'));
+  // Each stub records its arguments and its stdin, and prints what the real CLI prints.
+  const out = {
+    codex: `{"type":"thread.started","thread_id":"0199aaaa-bbbb-7ccc-8ddd-eeeeffff0000"}\n{"type":"item.completed","item":{"type":"agent_message","text":"codex answer"}}\n`,
+    claude: `{"type":"result","session_id":"11111111-2222-4333-8444-555555555555","result":"claude answer"}\n`,
+    agy: `{"conversation_id":"22222222-3333-4444-8555-666666666666","status":"SUCCESS","response":"agy answer"}\n`,
+  };
+  for (const [cli, o] of Object.entries(out)) {
+    fs.writeFileSync(path.join(d, 'bin', cli), `#!/bin/sh\nprintf '%s\\n' "$@" > "${d}/${cli}.args"\ncat > "${d}/${cli}.stdin"\nprintf '%s' '${o}'\n`, { mode: 0o755 });
+  }
+  const run = (block, values) => {
+    let s = block;
+    for (const [k, v] of Object.entries(values)) s = s.replaceAll(k, v);
+    return spawnSync(sh, ['-c', s], { cwd: repo, env: { ...env, PATH: `${d}/bin:${env.PATH}` }, encoding: 'utf8', input: '' });
+  };
+  const pwned = () => ['PWNED', 'PWNED2'].some((f) => fs.existsSync(path.join(d, f)) || fs.existsSync(path.join(repo, f)));
+  return { d, repo, run, pwned };
+}
+
+const VALUES = { '<topic>': 'consult-peers', '<n>': '1', '<uuid>': '11111111-2222-4333-8444-555555555555', '<id>': '0199aaaa-bbbb-7ccc-8ddd-eeeeffff0000' };
+
+for (const sh of shells) {
+  for (const cli of ['codex', 'claude', 'agy']) {
+    test(`${sh}: ${cli}'s first turn and resume take the prompt from its file, as data`, () => {
+      const w = world(sh);
+      const [setup] = blocks(section(peers, 'Session directory'));
+      assert.equal(w.run(setup, VALUES).status, 0);
+      const dir = path.join(w.repo, '.git', 'devkit', 'consult-peers', 'consult-peers');
+      assert.ok(fs.statSync(dir).isDirectory(), 'the setup makes the session directory');
+      fs.writeFileSync(path.join(dir, '1-prompt.md'), PROMPT);
+      const [first, resume] = blocks(section(peers, cli));
+      for (const line of [first, resume]) {
+        const r = w.run(setup + line, VALUES);
+        assert.equal(r.status, 0, r.stderr);
+        const args = fs.readFileSync(path.join(w.d, `${cli}.args`), 'utf8');
+        const stdin = fs.readFileSync(path.join(w.d, `${cli}.stdin`), 'utf8');
+        assert.ok(`${args}${stdin}`.includes(PROMPT.trim()), `${cli} got the prompt intact`);
+        assert.ok(fs.readFileSync(path.join(dir, `1-${cli}.out`), 'utf8').includes('answer'));
+        assert.equal(fs.readFileSync(path.join(dir, `1-${cli}.exit`), 'utf8').trim(), '0');
+      }
+      assert.match(fs.readFileSync(path.join(w.d, `${cli}.args`), 'utf8'), cli === 'agy' ? /--conversation/ : /resume/);
+      assert.ok(!w.pwned(), 'the prompt or the repository path ran as shell');
+    });
+  }
+}

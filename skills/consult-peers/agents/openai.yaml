@@ -1,0 +1,4 @@
+interface:
+  display_name: "Consult Peers"
+  short_description: "Consult the other installed agent CLIs (claude, codex, agy) as read-only peers whose sessions persist and resume across days, then answer the user once with every peer's view folded in."
+  default_prompt: "Use the /consult-peers skill: Consult the other installed agent CLIs (claude, codex, agy) as read-only peers whose sessions persist and resume across days, then answer the user once with every peer's view folded in."
