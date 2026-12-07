@@ -567,6 +567,21 @@ for (const sh of shells) {
     assert.equal(w.exec(lookup).trim(), '', 'no conversation carries the name');
   });
 
+  // US-6 from round 3 on: a resumed conversation keeps its round-1 title, so round 2's name finds
+  // nothing, and round 2 must record the id it resumed or round 3 starts agy fresh.
+  test(`${sh}: a resumed agy keeps the id it resumed, since its title still carries round 1's name`, () => {
+    const w = world(sh, 'agy');
+    const [, lookup] = sessionBlocks();
+    const round1 = 'aaaaaaaa-0000-4000-8000-000000000001';
+    const list = `ID  TITLE\n${round1}  576.0 KB  2026-12-07 14:55  idle    /plan ${NAME} Perform a read-only PR review…\n`;
+    fs.writeFileSync(path.join(w.d, 'bin', 'agy'), `#!/bin/sh\ncat <<'EOF'\n${list}EOF\n`, { mode: 0o755 });
+    const round2 = lookup.replaceAll('<name>', '[review]-pr-review-7-20261208T090000Z-round2');
+    assert.equal(w.exec(round2).trim(), '', 'round 2\'s name finds no conversation once agy resumed round 1\'s');
+    const where = sessionText().slice(sessionText().indexOf('Where each id comes from'));
+    assert.match(where, /resum[a-z]* peer keeps the `<session>`/i);
+    assert.match(where, /fresh launch only/i);
+  });
+
   test(`${sh}: claude liveness reads the first Reviewed HEAD line`, () => {
     const w = world(sh, 'claude');
     const check = peerBlocks('claude')[1];
@@ -594,6 +609,46 @@ function sessionBlocks() {
   const end = peers.indexOf('\n## ', start + 1);
   return [...peers.slice(start, end < 0 ? undefined : end).matchAll(/```bash\n([\s\S]*?)```/g)].map((m) => m[1]);
 }
+
+function sessionText() {
+  const start = peers.indexOf('\n## Review sessions\n');
+  return peers.slice(start, peers.indexOf('\n## ', start + 1));
+}
+
+test('the read-only contract names the review-sessions ledger and what happens when it can\'t be written', () => {
+  const contract = skill.slice(skill.indexOf('## Read-only'), skill.indexOf('## Run directory'));
+  assert.doesNotMatch(contract, /two places only/);
+  assert.match(contract, /review-sessions\/<pr>\.json/);
+  assert.match(contract, /can't be written|cannot be written/);
+});
+
+test('a re-review prefers last round\'s live reviewers, then fills by fallback order', () => {
+  const sessions = skill.slice(skill.indexOf('**Peer sessions.**'), skill.indexOf('**Accepted findings.**'));
+  assert.match(sessions, /previous round's live (reviewers|peers)[^\n]*still available/i);
+  assert.match(sessions, /up to the tier's count/i);
+});
+
+test('the ledger is looked up by the previous review\'s run, and a rerun replaces its own round', () => {
+  const sessions = skill.slice(skill.indexOf('**Peer sessions.**'), skill.indexOf('**Accepted findings.**'));
+  assert.match(sessions, /`run`/);
+  assert.match(skill, /replac[a-z]* (that|this|its) round's entry|replaces? the entry/i);
+});
+
+test('claude\'s review id is recorded before launch, and a dead resume relaunches under a new id', () => {
+  assert.match(skill, /record[^\n]*(UUID|`<session>`)[^\n]*before (it )?launch/i);
+  assert.match(skill, /dead resume[^\n]*new (UUID|`<session>`)/i);
+  const step9 = skill.slice(skill.indexOf('9. **Peer results.**'), skill.indexOf('10. **Questions.**'));
+  assert.match(step9, /dead resume/i);
+});
+
+test('a pointer config inherits the built-in resume lines, and setup documents <session> and <name>', () => {
+  assert.match(sessionText(), /points? at[^\n]*resume line/i);
+  const setup = fs.readFileSync(new URL('../share/workflow-setup.md', import.meta.url), 'utf8');
+  const table = setup.slice(setup.indexOf('Use these and no others'), setup.indexOf('Rules for a launch line'));
+  for (const p of ['<session>', '<name>']) assert.ok(table.includes(`\`${p}\``), `the placeholder table has ${p}`);
+  assert.match(setup, /resume line/i);
+  assert.match(setup, /PEERS\.md` covers[^\n]*`claude`/);
+});
 
 test('re-reviews resume the previous round\'s claude and agy from review-sessions; codex starts fresh', () => {
   const start = peers.indexOf('\n## Review sessions\n');

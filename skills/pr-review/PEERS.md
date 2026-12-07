@@ -133,7 +133,7 @@ A separate, headless Claude Code session. Its flags make it read-only at the too
 
 ```bash
 cd "<worktree>" && claude -p "Perform a read-only PR review of this branch against <base> (run git diff <base>...<head>, then read each touched file in full from its copy: every line of <files> is a copy, a tab, and the path it came from. Never open a touched path on disk, since a symlink there can point anywhere, and never put one in a command, since its name can hold shell syntax; review a path with no copy from the diff). Do NOT edit any files or run mutating commands. Apply the review rubric in <rubric>; intent sources: <intent>. Flag bugs, regressions, edge cases, architectural/test smells, and missing coverage with file:line references and severity. Begin your answer with one line: 'Reviewed HEAD: ' then the output of git rev-parse HEAD. Before the verdict, give the rubric's Intent conformance and Questions blocks. End with a line 'Verdict: PASS' or 'Verdict: FAIL', optionally followed by ' — ' and the basis." \
-  --session-id "<session>" --permission-mode dontAsk --allowedTools "Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git rev-parse:*),Bash(git status:*)" \
+  --session-id "<session>" --permission-mode dontAsk --allowedTools "Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git rev-parse:*)" \
   --setting-sources "" --strict-mcp-config \
   > "<output-file>" 2>&1; printf '\ndevkit-exit: %s\n' "$?" >> "<output-file>"
 ```
@@ -156,7 +156,7 @@ Prints nothing for a live run.
 
 ```bash
 cd "<worktree>" && claude -p "Re-review of the same PR, now at <head>. Apply the paragraph at the top of <rubric>, which is new this round: re-check your own earlier findings first, then review what changed. As before, read each touched file only from its copy (every line of <files> is a copy, a tab, and the path it came from), never put a touched path in a command, do NOT edit any files or run mutating commands, and apply the rest of <rubric>; intent sources: <intent>. Begin your answer with one line: 'Reviewed HEAD: ' then the output of git rev-parse HEAD. Before the verdict, give the rubric's Intent conformance and Questions blocks. End with a line 'Verdict: PASS' or 'Verdict: FAIL', optionally followed by ' — ' and the basis." \
-  --resume "<session>" --permission-mode dontAsk --allowedTools "Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git rev-parse:*),Bash(git status:*)" \
+  --resume "<session>" --permission-mode dontAsk --allowedTools "Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git rev-parse:*)" \
   --setting-sources "" --strict-mcp-config \
   > "<output-file>" 2>&1; printf '\ndevkit-exit: %s\n' "$?" >> "<output-file>"
 ```
@@ -180,7 +180,8 @@ C=$(git -C "<worktree>" rev-parse --path-format=absolute --git-common-dir) && mk
 ```
 
 Where each id comes from:
-- `claude`: the `<session>` its launch line names.
+- A resumed peer keeps the `<session>` its resume line named: a resumed conversation keeps the title of its first round, so no lookup by this round's name can find it. The rules below are for a fresh launch only.
+- `claude`: the `<session>` its first-review line names, a fresh UUID recorded under `## Tier and peers` before it launches; a fresh launch after a dead resume takes a new one.
 - `agy`: its prompt starts with `<name>`, and under `--mode plan` agy titles a conversation `/plan ` and the prompt's start (measured), so once its run is live this prints the id, or nothing when no conversation carries the name:
 
 ```bash
@@ -189,7 +190,7 @@ agy conversations list --sort age --limit 0 | awk -v n="<name>" 'index($0, " /pl
 
 - `codex`: review mode prints no session id, so `codex` starts fresh every round.
 
-A configured `review-peers` section that names other peers or lines resumes only the peers whose resume line it gives.
+A configured `review-peers` section that points at this file's `## agy` or `## claude` section for a peer takes that section's resume line too, and these rules for its id. One that gives its own lines for a peer resumes it only when it gives a resume line as well.
 
 ## Why a run died
 
@@ -202,7 +203,7 @@ Liveness is decided by the positive evidence above, never by finding an error st
 | `ERROR: The '<model>' model is not supported…`, or a `"status":4xx` body | codex's model was rejected. Pin `-m <model>` **before** `review`, choosing one `~/.codex/config.toml` shows this install accepts (`[tui.model_availability_nux]`, `[notice.model_migrations]`) |
 | `Error: invalid model selection` | agy's model slug changed; check `agy models` |
 | `jetski: no output produced` | agy soft-denied its shell: `--dangerously-skip-permissions` is missing |
-| on a resume, `No conversation found`, or any dead run | the session is gone (pruned, another machine, logged out); the review relaunches that peer fresh |
+| on a resume, `No conversation found` | the session is gone (pruned, another machine, logged out). Any dead resume, whatever its cause, gets one fresh launch of the same peer (`pr-review` **Re-reviews**) |
 | `authentication required`, `Failed to start:` | the CLI needs a login or failed to start |
 | `Not logged in`, `Invalid API key` | claude needs `claude` run once interactively to log in |
 | `Reviewed HEAD` missing and a line saying a tool or command was denied | claude's allowlist refused a command it needed; it reviews from the diff and the copies, so the prompt or the allowlist changed |

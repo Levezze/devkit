@@ -306,7 +306,7 @@ Both finish by running `~/.config/devkit/bin/devkit-config --doctor`. The instal
 Peers per tier: light 0, standard 2, deep 2.
 Peers in fallback order: `codex`, then `agy`. A peer is available when its CLI is on PATH and it is not the harness running this review: skip `codex` under Codex and `agy` under Antigravity.
 A dead peer is replaced by the next available peer not yet launched, in this order, and the verdict names the swap. The review fails with a peer shortfall only when the tier's count cannot be met after fallback.
-For each peer's launch line, placeholders, traps and liveness check, follow the `## codex` and `## agy` sections of `pr-review`'s built-in `PEERS.md`.
+For each peer's launch and resume lines, placeholders, traps and liveness check, follow the `## codex` and `## agy` sections of `pr-review`'s built-in `PEERS.md`.
 ```
 
 A configured section replaces `PEERS.md` whole, so it has to restate the harness skip and the fallback policy, as above. Add `claude` to the order (skipped under Claude Code) to review with a separate Claude session; leaving it out means it never runs.

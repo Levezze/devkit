@@ -8,7 +8,7 @@ Tier: deep   (U1.1, U1.3, U1.4, U1.8)
 ## §3.1.1 Goal and stories
 *updated 2026-12-07*
 
-A host agent consults the other installed agent CLIs mid-plan or mid-debug, keeps those sessions alive across days by recording their ids beside the plan, and answers the user once with all peers' views folded together (US-1–US-3, US-5). Which peers run is configurable per developer and per project, for consults (D-16) and for reviews (D-13), and `claude` becomes a usable review peer (US-4). Planning and grilling give a line of background for anything the user hasn't seen (US-7). If the live run passes, `pr-review` resumes its peers on re-review rounds (US-6, D-4, D-15).
+A host agent consults the other installed agent CLIs mid-plan or mid-debug, keeps those sessions alive across days by recording their ids in the repository's git common dir, one set per host chat (D-17, D-18), and answers the user once with all peers' views folded together (US-1–US-3, US-5). Which peers run is configurable per developer and per project, for consults (D-16) and for reviews (D-13), and `claude` becomes a usable review peer (US-4). Planning and grilling give a line of background for anything the user hasn't seen (US-7). If the live run passes, `pr-review` resumes its peers on re-review rounds (US-6, D-4, D-15).
 
 Acceptance checks: the live run in U1.7 (US-1–US-3, US-5); resolver tests for the new section (US-4, D-16); `PEERS.md` tests for the claude peer (US-4); a prose test for the background rule (US-7); `npm test` green.
 
@@ -62,7 +62,7 @@ Per CLI, verified by probes this session (transcript R-2 onward):
 | claude | `claude -p --session-id <uuid> -n "[peer]-<topic>" <claude read-only flags> --output-format json < <prompt>` | the `<uuid>` we chose | `claude -p --resume <uuid> <claude read-only flags> --output-format json < <prompt>` | `result` |
 | agy | `agy -p "$(cat "<prompt>")" --mode plan --sandbox --dangerously-skip-permissions --output-format json` | `conversation_id` | the same plus `--conversation <id>` | `response`, with `status` `SUCCESS` |
 
-*claude read-only flags*: `--permission-mode dontAsk --allowedTools Read Grep Glob "Bash(git diff:*)" "Bash(git log:*)" "Bash(git show:*)" "Bash(git rev-parse:*)" "Bash(git status:*)" --setting-sources "" --strict-mcp-config`. Measured: Write and `touch` are denied by the tool, not just declined by the model (plan mode only made the model decline, and wrote a plan file under `~/.claude/plans`); no MCP servers, hooks or global CLAUDE.md load; OAuth login still works. `--bare` is not used: it accepts only an API key. The same flags make the claude review peer read-only in `pr-review`.
+*claude read-only flags*: `--permission-mode dontAsk --allowedTools Read Grep Glob "Bash(git diff:*)" "Bash(git log:*)" "Bash(git show:*)" "Bash(git rev-parse:*)" --setting-sources "" --strict-mcp-config`. Measured: Write and `touch` are denied by the tool, not just declined by the model (plan mode only made the model decline, and wrote a plan file under `~/.claude/plans`); no MCP servers, hooks or global CLAUDE.md load; OAuth login still works. `--bare` is not used: it accepts only an API key. The same flags make the claude review peer read-only in `pr-review`. `git status` is left out: it can refresh the index and take `index.lock` in the live checkout (PR #72 review).
 
 Resume works from any directory for all three (claude and codex measured from a different cwd), so a session started in one worktree resumes from another.
 
