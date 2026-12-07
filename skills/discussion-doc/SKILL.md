@@ -9,7 +9,7 @@ When a discussion has more material than a chat can hold, put the material in a 
 
 It works on its own: in any conversation, with no plan folder and no other skill, a single level is a complete discussion document. Other skills use it too. The planners write their documents this way, and `pseudocode`, `grilling` or `diagnosing-bugs` write into one when it is open.
 
-A discussion document is a **dated record of the discussion**: the thinking, the options and what was decided. It does not document the system as built, and nobody goes back to edit it once the work has moved on. A later documentation pass can mine it.
+A discussion document is a **dated record of the discussion**: the thinking, the options and what was decided. It does not document the system as built. While the work runs it stays live (a planner's documents are edited until the plan closes); once the work has moved on, nobody goes back to edit it. A later documentation pass can mine it.
 
 ## Where it lives
 
@@ -32,20 +32,20 @@ Levels run from broad to detailed. In planning they are often project → featur
 Every section has an index: the **document's key**, then the section number. `2a.3` is section 3 of document `2a`.
 
 - The key's number is the level: `1` is the broadest. A letter tells apart documents at the same level: `2a`, `2b`, `3a`. A single-level discussion is document `1`, with sections `1.1`, `1.2`, …. The first document at a level may go without its letter; a second one there takes `b`, and the first keeps its key.
-- A level added below takes new keys. A level added above, when the discussion turns out to belong to something broader, takes `0`, and the documents below add it to their `Up:` line. Nothing already cited moves.
+- A level added below takes new keys. A level added above, when the discussion turns out to belong to something broader, takes `0`, and the documents below add it to their `Up:` line. Only one level can be added above: a discussion that turns out to need more above `0` becomes part of a new discussion, whose lowest document links down to this one. Nothing already cited moves.
 - Headings carry the index: `## 2a.3 Upload retries`, `### 2a.3.1 Backoff`.
 - **Never renumber.** A new section takes the number after the highest ever used in that document, even if it sits earlier on the page. A removed section keeps its heading as `## 2a.4 (removed: <why>)`, so old citations still resolve. Renaming changes the text, never the index.
 - Across files or repos, cite the file as well as the index: `2a-upload.md 2a.3`.
 
 Files are named `<key>-<name>.md`, with a short name for the topic: `1-overview.md`, `2a-upload.md`. Once a file is cited, its name stays, even if the title changes.
 
-A calling skill may keep its own keys. The planners keep §0 README, §1 PRD, §2 destination, §3.n design and §4.n walkthrough: each is a document key in this sense, and their sections are never renumbered either.
+A calling skill may keep its own keys. The planners keep §0 README, §1 PRD, §2 destination, §3.n design and §4.n walkthrough: each is a document key in this sense, and their sections are never renumbered either. A document below one of their §s takes that § plus a letter (`§3.2.4a`).
 
 ## Links
 
 Each document's header links **up** to its parent and **down** to its children, so a human or an agent in any document can recover the context around it. Inside a section, link down wherever a reader might want more.
 
-Use relative paths when the documents sit on the same disk in a known layout, for example a project document at a workspace root and feature documents inside its repos. When the other document lives in a repo that isn't checked out beside this one, write `<repo>:<path>`.
+Use relative paths when the documents sit on the same disk in a known layout, for example a project document at a workspace root and feature documents inside its repos. When the other document lives in a repo that isn't checked out beside this one, write `<repo>:<path>` as plain code, never as a link target: a markdown viewer reads `<repo>:` as a URL scheme.
 
 ## Dates
 
@@ -78,6 +78,6 @@ Once a document is open, it holds the material and the chat stays short:
 
    Q-3: should the dead-letter queue alert?
 
-4. Record each question in the document's open questions too, numbered `Q-1`, `Q-2`, …, with the index it concerns. A question that needs more than a few lines of context gets a section in the document; the chat cites it.
+4. Record each question in the document's open questions too, with the index it concerns. Question IDs count across the whole discussion (`Q-1`, `Q-2`, … in whichever document they sit), so `Q-3` names one question. A question that needs more than a few lines of context gets a section in the document; the chat cites it.
 
 Other skills keep their own question format (a grill's rounds, a planner's Q-ids) and add the citation and the quote.

@@ -29,6 +29,8 @@ flowchart TD
   end
 ```
 
+<one plain line saying what the diagram shows, for viewers that don't render mermaid>
+
 | Slice | Bucket | Stories | Blocked by | Status | Tracker | Published |
 |---|---|---|---|---|---|---|
 | S1 <name> | Now | US-1, US-2 | — | planned | | |

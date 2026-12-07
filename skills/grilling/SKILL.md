@@ -23,7 +23,7 @@ Format a round like so:
 
 Word each question so "yes" accepts your recommended answer.
 
-With a discussion document open in the session (the `discussion-doc` skill wrote it), put the context a question needs in the document, and in the round cite its index and quote the lines the question is about.
+With a discussion document open in the session, or when the user asks to read along and the `discussion-doc` skill is installed, put the context a question needs in the document as that skill says, and in the round cite its index and quote the lines the question is about. Without the skill, ask in the chat as usual.
 
 Each round the user answers reshapes the tree: settled decisions push the frontier outward and unblock questions that depended on them. Recompute the frontier and ask the next round. A question whose answer depends on another question still open in this round belongs to a _later_ round, not this one.
 

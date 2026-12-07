@@ -14,19 +14,23 @@ Up: [README](README.md)
 
 ## §2.1 Destination
 *updated <YYYY-MM-DD>*
+
 <what reaching the end of this plan looks like: a spec to hand off, a decision locked,
 a migration done. One or two lines; every session orients to it first.>
 
 ## §2.2 Notes
 *updated <YYYY-MM-DD>*
+
 <domain; skills every session should consult; standing preferences for this effort>
 
 ## §2.3 Not yet specified
 *updated <YYYY-MM-DD>*
+
 <in-scope fog: suspected questions and areas to revisit, as loose or full as the view allows>
 
 ## §2.4 Out of scope
 *updated <YYYY-MM-DD>*
+
 <one line each: the gist, why it is beyond the destination, and the D that ruled it out>
 ```
 

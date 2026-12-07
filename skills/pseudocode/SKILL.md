@@ -23,7 +23,7 @@ Read the code each unit touches before walking it. Name real functions, files an
 4. **Test cases** — named, each a behaviour someone would notice breaking.
 5. **Questions** — every choice the pseudocode forced, each with your recommendation.
 
-In a plan, each unit is one section:
+In a plan, `walkthrough.md` opens with `# S<n> <name> — Walkthrough`, an `Updated: <YYYY-MM-DD>` line and an `Up:` line linking to `design.md`. Each unit is one section:
 
 ```markdown
 ## §4.n.u U<n>.<u> <unit name>

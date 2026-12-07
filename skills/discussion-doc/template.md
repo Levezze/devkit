@@ -1,13 +1,13 @@
 # Discussion document template
 
-One shape for every level. Copy the block below into `<key>-<name>.md`, replace the `<values>`, and drop the sections you don't need; a dropped number is never reused. The sections are a starting set, not fixed slots: a second topic takes the next number (`<key>.6`, wherever it sits on the page), with its own options and questions as `###` subsections under it, and `<key>.1` and `<key>.2` are updated to cover it. This file itself starts with a heading, so it is not mistaken for a document.
+One shape for every level. Copy the block below into `<key>-<name>.md`, replace the `<values>`, and drop the sections you don't need; a dropped number is never reused. The sections are a starting set, not fixed slots: a second topic takes the next number (`<key>.6`, wherever it sits on the page), with its own options and questions as `###` subsections under it, and `<key>.1` and `<key>.2` are updated to cover it.
 
 ````markdown
 # <key> <Title>
 
 Updated: <YYYY-MM-DD>
-Up: <[<parent key> <parent title>](<relative path or repo:path>) | none>
-Down: <[<child key> <child title>](<path>), … | none>
+Up: <[<parent key> <parent title>](<relative path>) | `<repo>:<path>` <parent key> <parent title> | none>
+Down: <[<child key> <child title>](<relative path>) | `<repo>:<path>` <child key>, … | none>
 
 <one or two sentences: what this document discusses and for whom>
 
@@ -47,7 +47,7 @@ flowchart TD
 ## <key>.5 Open questions
 *updated <YYYY-MM-DD>*
 
-<each question with the index it concerns and a recommendation>
+- **Q-<n>** (<index it concerns>): <question> Recommendation: <answer>
 ````
 
 For a single-level discussion, `<key>` is `1`: sections `1.1`, `1.2`, …. For example, the first section of `1-overview.md`:

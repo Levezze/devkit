@@ -47,6 +47,8 @@ flowchart TD
   end
 ```
 
+One slice, S1, in the Now bucket with no date.
+
 | Slice | Bucket | Stories | Blocked by | Status | Tracker | Published |
 |---|---|---|---|---|---|---|
 | S1 discussion-doc | Now | US-1, US-2, US-3, US-4, US-5 | — | done | | |
@@ -77,6 +79,9 @@ flowchart TD
 | D-13 | One template for every level, not one per level as the handoff suggested: levels differ in depth, not in shape, and a level drops the sections it doesn't need. (agent's call) | design §3.1.4 | 2026-12-07 |
 | D-14 | Only one level can be added above an existing discussion, keyed `0`; a discussion that needs more above it starts a new one that links down. Keeps every cited index stable without negative keys. (agent's call) | design §3.1.4 | 2026-12-07 |
 | D-15 | Readable planner material (how the parts fit, explorations, alternatives) goes in the PRD §1.6/§1.7 at plan level and in `design.md` under the § it explains at slice level, with a units diagram in §3.n.9; it moves a level down when it outgrows its section. (agent's call; advisor review) | design §3.1.4 | 2026-12-07 |
+| D-16 | With `docs: none` every plan document, the PRD and slices included, goes to one local scratch folder outside every repo; nothing is pasted into the conversation. (user, Q-6) | PR #70 review | 2026-12-07 |
+| D-17 | A document one level below a planner § takes that § plus a letter as its key (`3.2.4a-<name>.md`, sections `§3.2.4a.1`). (user, Q-7) | PR #70 review | 2026-12-07 |
+| D-18 | `implement` and `fix-pr-review` each carry one line telling them to update a section's date line and the `Updated:` line when they edit a plan file. (user, Q-8) | PR #70 review | 2026-12-07 |
 
 ## §0.6 Open questions
 *updated 2026-12-07*
@@ -88,6 +93,9 @@ flowchart TD
 | Q-3 | Due | R-1 | → D-1 |
 | Q-4 | Slices | R-1 | → D-2 |
 | Q-5 | Index scheme | R-2 | → D-3 |
+| Q-6 | `docs: none`: scratch folder in every skill, or paste? | pr-review, PR #70 | "Go ahead" on the recommendation → D-16 |
+| Q-7 | Key for a document below a planner § | pr-review, PR #70 | "Go ahead" on the recommendation → D-17 |
+| Q-8 | Who updates a section's date line | pr-review, PR #70 | "Go ahead" on the recommendation → D-18 |
 
 ## §0.7 Deferred on purpose
 *updated 2026-12-07*

@@ -19,9 +19,11 @@ Add one prose skill, `discussion-doc`, that owns how discussion documents are wr
 - `skills/discussion-doc/agents/openai.yaml`: added, as every skill has.
 - `share/planner/numbering.md`: changed. Planner documents are a discussion-doc set whose keys are the existing §0–§4; section dates follow the skill.
 - `share/planner/rounds.md`: changed. A round's questions cite the § and quote the lines they mean; *Going back*'s marker shares the date line.
-- `share/planner/plan-folder.md`: changed. Plan documents follow `discussion-doc` except `slice.md`'s dates (D-12); readable material has a home (D-15); `docs: none` writes them to a local file instead of pasting them (D-9).
+- `share/planner/plan-folder.md`: changed. Plan documents follow `discussion-doc` except the dates of `slice.md`, `transcript.md` and context maps (D-12); readable material has a home (D-15); a document below a § keys as that § plus a letter (D-17); `docs: none` writes every document to one local scratch folder (D-9, D-16).
 - `share/planner/opening.md`: changed. Context maps are exempt from "link, don't paste" (D-10); `docs: none` creates no plan folder rather than nothing (D-9).
 - `skills/write-a-prd/prd-template.md`, `skills/plan-feature/xl.md`: changed. The PRD and destination shapes carry `Updated:` and section date lines (D-12).
+- `skills/write-a-prd/SKILL.md`, `skills/prd-to-issues/SKILL.md`: changed. `docs: none` writes the PRD and slices to the local scratch folder (D-16).
+- `skills/implement/SKILL.md`, `skills/fix-pr-review/SKILL.md`: changed. One line each: a plan-file edit updates the section's date line and `Updated:` (D-18).
 - `skills/plan-implementation/SKILL.md` step 5, `skills/plan-feature/SKILL.md` step 5, `skills/write-a-prd/publishing.md`: changed. `docs: none` wording says "no plan folder" / "no source file in a repo", so it agrees with the local copies (D-9).
 - `claude/devkit-workflow.md`: changed. `/discussion-doc` joins the *any time* list.
 - `skills/plan-implementation/templates/README.md`, `design.md`: changed. `Updated:` header line and the first section date lines.
@@ -41,12 +43,12 @@ None.
 ## §3.1.4 Functions and utilities
 *updated 2026-12-07*
 
-The rules the skill states (D-3–D-10):
+The rules the skill states (D-3–D-10, D-14, D-16, D-17):
 
 - **Levels.** Start with one document, key `1`. Add a level below when a part needs more detail than the reader of the level above wants: pseudocode, explorations, alternatives. The level above keeps a summary and a diagram of how the parts interact, and links down. A level added above later takes `0`.
 - **Index.** Key, then section: `## 2a.3 Title`, `### 2a.3.1`. Letters tell apart documents at one level. A new section takes the next free number; a removed one keeps its heading as `(removed)`. Never renumber. Across files or repos, cite the file too.
 - **Files.** `<key>-<name>.md` in one folder per discussion (`1-overview.md`, `2a-upload.md`).
-- **Links.** Header `Up:` and `Down:` lines. Relative paths on disk; `<repo>:<path>` when the other document lives in a repo that isn't checked out beside this one.
+- **Links.** Header `Up:` and `Down:` lines. Relative paths on disk; `<repo>:<path>` as plain code, never a link target, when the other document lives in a repo that isn't checked out beside this one.
 - **Dates.** `Updated:` in the header, `*updated YYYY-MM-DD*` under each `##` heading, from `date`, changed whenever that section changes.
 - **Readable.** Short prose, mermaid with one plain line after it, short fenced pseudocode with a language tag, `path:line` links in place of pasted code, tables for comparisons.
 - **Chat.** Content goes in the document. A message names what changed by index, then each question cites an index and quotes at most three lines in a blockquote.
