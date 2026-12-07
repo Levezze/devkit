@@ -61,6 +61,12 @@ for (const sh of shells) {
     ok(check(sh, 'docs/plans/p', (f) => readme(f, 'docs/plans/p', plannerReadme)).out, 'README.md');
   });
 
+  // discussion-doc's date line sits under the heading, never in it, so the exact-line match holds.
+  test(`${sh}: a dated plan README with §0.6 Open questions is the questions file`, () => {
+    const dated = plannerReadme.replace(/^(## .*)$/gm, '$1\n*updated 2026-12-07*');
+    ok(check(sh, 'docs/plans/d', (f) => readme(f, 'docs/plans/d', dated)).out, 'README.md');
+  });
+
   test(`${sh}: a plan README without §0.6 leaves questions.md the questions file`, () => {
     ok(check(sh, 'docs/plans/x', (f) => readme(f, 'docs/plans/x', '# Plan\n\n## §0.5 Decisions\n')).out);
   });

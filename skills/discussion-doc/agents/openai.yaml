@@ -1,0 +1,4 @@
+interface:
+  display_name: "Discussion Doc"
+  short_description: "Write a discussion up as a document the user reads beside the chat, with one level or several, stable indexes, dates and links, then point into it from the conversation."
+  default_prompt: "Use the /discussion-doc skill: Write a discussion up as a document the user reads beside the chat, with one level or several, stable indexes, dates and links, then point into it from the conversation."

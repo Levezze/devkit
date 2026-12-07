@@ -1,0 +1,184 @@
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { shells, stepBlock } from './helpers/pr-fixture.mjs';
+
+// discussion-doc owns how discussion documents are written and cited. Agents follow it as prose,
+// so these pin the rules where the skill states them, the pointers that make other skills defer
+// to it, and that its per-section date line leaves the planner's mechanical readers working.
+const read = (p) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+const skill = read('skills/discussion-doc/SKILL.md');
+const template = read('skills/discussion-doc/template.md');
+
+test('the skill can be invoked on its own, with one level and no plan', () => {
+  assert.match(skill, /^name: discussion-doc$/m);
+  assert.match(skill, /^description: .*write.* up/im);
+  assert.match(skill, /single level|one level/i);
+  assert.match(skill, /no plan/i);
+});
+
+test('an index is the document key, then the section, and is never renumbered', () => {
+  assert.match(skill, /2a\.3/);
+  assert.match(skill, /letter/i, 'a letter tells siblings at one level apart');
+  assert.match(skill, /`0`/, 'a level added above takes 0');
+  assert.match(skill, /never renumber/i);
+  assert.match(skill, /\(removed/);
+});
+
+test('documents link up and down, across repos too', () => {
+  assert.match(template, /^Up: /m);
+  assert.match(template, /^Down: /m);
+  assert.match(skill, /<repo>:<path>/);
+});
+
+test('every document and every section carries its last-updated date, below the heading', () => {
+  assert.match(template, /^Updated: /m);
+  assert.match(template, /^## 1\.1 .*\n\*updated \d{4}-\d{2}-\d{2}\*/m);
+  assert.match(skill, /never in the heading/i);
+});
+
+test('readable by default: mermaid with a plain-text line, path:line instead of pasted code', () => {
+  assert.match(skill, /mermaid/);
+  assert.match(skill, /(do|does)(n't| not) render mermaid/i);
+  assert.match(skill, /`path:line`/);
+});
+
+test('the chat cites the index and quotes the lines it means', () => {
+  const chat = skill.slice(skill.indexOf('## In the conversation'));
+  assert.ok(chat.length > 30, 'has an In the conversation section');
+  assert.match(chat, /quote/i);
+  assert.match(chat, /index/i);
+});
+
+test('the planners and the other skills defer to discussion-doc', () => {
+  for (const p of [
+    'share/planner/numbering.md',
+    'share/planner/plan-folder.md',
+    'share/planner/rounds.md',
+    'skills/plan-implementation/SKILL.md',
+    'skills/plan-feature/SKILL.md',
+    'skills/pseudocode/SKILL.md',
+    'skills/grilling/SKILL.md',
+    'skills/diagnosing-bugs/SKILL.md',
+  ]) assert.match(read(p), /discussion-doc/, `${p} points at discussion-doc`);
+  assert.match(read('share/planner/numbering.md'), /never renumbered/i, 'the planner keeps its § numbers');
+});
+
+test('docs: none writes the documents to a local file instead of pasting them into the chat', () => {
+  const where = read('share/planner/plan-folder.md');
+  assert.doesNotMatch(where, /show each document \(maps included\) in full in the conversation/);
+  assert.match(where, /`none`[^\n]*local/);
+});
+
+// D-6: a date line under a heading must not hide the tables the planner's readers parse.
+const dated = (doc) => doc.replace(/^(## §0\.[34] .*)$/gm, '$1\n*updated 2026-12-07*');
+const dirs = [];
+after(() => { for (const d of dirs) fs.rmSync(d, { recursive: true, force: true }); });
+const tmp = (prefix) => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix))); dirs.push(d); return d; };
+
+const frozen = stepBlock(read('skills/implement/SKILL.md'), '**Frozen scope (D-10).**', '**Status.**');
+const roadmapBlock = stepBlock(read('skills/merge-pr/SKILL.md'), '**Roadmap row.**', '## Mode B');
+const README = dated('# Plan\n\n## §0.3 Roadmap\n\n| Slice | Bucket | Stories | Blocked by | Status | Tracker | Published |\n|---|---|---|---|---|---|---|\n| S1 | Now | US-1 | — | done | | |\n\n## §0.4 Frozen scope\n\n| ID | Not before | Why |\n|---|---|---|\n| S2 | 2999-01-01 | later |\n\n## §0.5 Decisions\n');
+
+for (const sh of shells) {
+  test(`${sh}: implement still reads §0.4 with a date line under its heading`, () => {
+    const d = tmp('dd-frozen-');
+    fs.writeFileSync(path.join(d, 'README.md'), README);
+    fs.writeFileSync(path.join(d, 'frozen.sh'), frozen);
+    const r = spawnSync(sh, ['frozen.sh'], { cwd: d, encoding: 'utf8', env: { ...process.env, IMPLEMENT_TODAY: '2026-12-07' } });
+    assert.match(`${r.stdout}${r.stderr}`, /^frozen: S2 until 2999-01-01$/m);
+  });
+
+  test(`${sh}: merge-pr still reads the §0.3 row with a date line under its heading`, () => {
+    const d = tmp('dd-roadmap-');
+    const file = path.join(d, 'README.md');
+    fs.writeFileSync(file, README);
+    const args = path.join(d, 'args');
+    fs.writeFileSync(args, `${file}\nS1\n`);
+    fs.writeFileSync(path.join(d, 'roadmap.sh'), roadmapBlock.replaceAll('<args>', args));
+    const r = spawnSync(sh, [path.join(d, 'roadmap.sh')], { cwd: d, encoding: 'utf8' });
+    assert.match(`${r.stdout}${r.stderr}`, /^roadmap: S1 done$/m);
+  });
+}
+
+// The shipped README template, filled in, still reads in both readers: it carries a mermaid
+// diagram, its plain line and prose between each date line and its table.
+const filledTemplate = read('skills/plan-implementation/templates/README.md')
+  .replace('| S1 <name> | Now | US-1, US-2 | — | planned | | |', '| S1 <name> | Now | US-1, US-2 | — | done | | |')
+  .replace('| ID | Not before | Why |\n|---|---|---|\n', '| ID | Not before | Why |\n|---|---|---|\n| S2 | 2999-01-01 | later |\n');
+// A revised section shares its date line with the *revised from* marker (rounds.md *Going back*).
+const revised = (doc) => doc.replace(/^(## §0\.[34] .*)$/gm, '$1\n*updated 2026-12-07 · revised from §0.3 — scope moved, D-12*');
+
+for (const sh of shells) {
+  for (const [name, doc] of [['the filled README template', filledTemplate], ['a revised-from date line', revised(README.replace(/^\*updated 2026-12-07\*\n/gm, ''))]]) {
+    test(`${sh}: implement §0.4 and merge-pr §0.3 read ${name}`, () => {
+      const d = tmp('dd-real-');
+      const file = path.join(d, 'README.md');
+      fs.writeFileSync(file, doc);
+      fs.writeFileSync(path.join(d, 'frozen.sh'), frozen);
+      let r = spawnSync(sh, ['frozen.sh'], { cwd: d, encoding: 'utf8', env: { ...process.env, IMPLEMENT_TODAY: '2026-12-07' } });
+      assert.match(`${r.stdout}${r.stderr}`, /^frozen: S2 until 2999-01-01$/m);
+      const args = path.join(d, 'args');
+      fs.writeFileSync(args, `${file}\nS1\n`);
+      fs.writeFileSync(path.join(d, 'roadmap.sh'), roadmapBlock.replaceAll('<args>', args));
+      r = spawnSync(sh, [path.join(d, 'roadmap.sh')], { cwd: d, encoding: 'utf8' });
+      assert.match(`${r.stdout}${r.stderr}`, /^roadmap: S1 done$/m);
+    });
+  }
+}
+
+test('only one level can be added above, and question IDs count across the discussion', () => {
+  assert.match(skill, /Only one level can be added above/);
+  assert.match(skill, /Question IDs count across the whole discussion/);
+});
+
+test('a cross-repo path is never a markdown link target', () => {
+  assert.doesNotMatch(template, /\]\([^)]*repo:/);
+  assert.match(template, /`<repo>:<path>`/);
+  assert.match(skill, /never as a link target/);
+});
+
+test('a document below a planner § takes that § plus a letter', () => {
+  assert.match(read('share/planner/plan-folder.md'), /3\.2\.4a-<name>\.md/);
+  assert.match(read('share/planner/numbering.md'), /§3\.2\.4a/);
+  assert.match(skill, /§3\.2\.4a/);
+});
+
+test('plan templates carry the date lines, each followed by a blank line', () => {
+  for (const p of ['skills/plan-implementation/templates/README.md', 'skills/plan-implementation/templates/design.md', 'skills/write-a-prd/prd-template.md', 'skills/plan-feature/xl.md']) {
+    const t = read(p);
+    assert.match(t, /^Updated: <YYYY-MM-DD>$/m, `${p} has an Updated: line`);
+    assert.match(t, /^## §\d\.[n\d]+(\.\d+)? .*\n\*updated <YYYY-MM-DD>\*\n\n/m, `${p} dates its sections`);
+    assert.doesNotMatch(t, /^\*updated <YYYY-MM-DD>\*\n[^\n]/m, `${p}: a date line runs into the next line`);
+  }
+  assert.match(read('skills/pseudocode/SKILL.md'), /Updated: <YYYY-MM-DD>/, 'walkthrough header');
+  const layout = read('share/planner/plan-folder.md');
+  for (const doc of ['slice.md', 'transcript.md', 'context maps']) assert.match(layout, new RegExp(`carry no date lines[\\s\\S]*${doc.replace('.', '\\.')}`), `${doc} is named as undated`);
+});
+
+test('mermaid diagrams in the planner templates carry their plain line', () => {
+  assert.match(read('skills/plan-implementation/templates/README.md'), /```\n\n<one plain line saying what the diagram shows/);
+  assert.match(read('skills/plan-feature/roadmap.md'), /one plain line saying what it shows/);
+});
+
+test('whoever edits a plan section updates its date: implement and fix-pr-review say so', () => {
+  assert.match(read('skills/implement/SKILL.md'), /Every plan-file edit below also sets that section's `\*updated YYYY-MM-DD\*` line/);
+  assert.match(read('skills/fix-pr-review/SKILL.md'), /`\*updated YYYY-MM-DD\*` line under the §0\.6 heading/);
+});
+
+test('docs: none writes to a local scratch folder in every skill that stated the old paste rule', () => {
+  for (const p of ['skills/write-a-prd/SKILL.md', 'skills/prd-to-issues/SKILL.md']) {
+    const t = read(p);
+    assert.doesNotMatch(t, /show (the PRD|each slice) (in full )?in the conversation/, p);
+    assert.match(t, /local scratch folder/, p);
+  }
+  assert.match(read('share/planner/opening.md'), /create no plan folder/);
+});
+
+test('discussion-doc is listed with the other any-time skills, and maps are exempt from link-not-paste', () => {
+  assert.match(read('claude/devkit-workflow.md'), /`\/discussion-doc`/);
+  assert.match(read('share/planner/opening.md'), /exempt from \[`discussion-doc`\]/);
+});

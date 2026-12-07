@@ -26,6 +26,8 @@ flowchart TD
   now --> next --> later
 ```
 
+Under it, one plain line saying what it shows, for viewers that don't render mermaid: *S1 blocks S2 in Now; S3 is next and S4 later.*
+
 ## Table
 
 Below the diagram, the roadmap table from the README template. This file owns the rows: `plan-feature` step 4 writes one row per approved slice, and later steps change only the cells named below.

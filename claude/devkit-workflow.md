@@ -14,6 +14,6 @@ These skills come from devkit. Use them for every code change without waiting to
 
 **Config:** skills read `~/.config/devkit/bin/devkit-config <section>` (docs, tracking, publish, links, review-peers, review-rules) at the step that needs it. The plan folder is the source of truth; trackers and published issues are views of it.
 
-**Any time, outside the ladder:** `/pseudocode`, `/grilling`, `/domain-modeling`, `/diagnosing-bugs` (find the cause first, then fix through `/implement`).
+**Any time, outside the ladder:** `/pseudocode`, `/grilling`, `/domain-modeling`, `/diagnosing-bugs` (find the cause first, then fix through `/implement`), `/discussion-doc` (write the discussion up to read beside the chat).
 
 **Not routed:** answering questions, research, reviews, and commands the user asks you to run.

@@ -168,7 +168,9 @@ export const packages = {
 //   are their own target, share/planner, so write-a-prd, prd-to-issues, pseudocode and merge-pr
 //   read them without bringing the planner. Those docs run the resolver, so share/planner brings
 //   it, and write-a-prd runs it itself; prd-to-issues also finds its plan folder as write-a-prd
-//   does. The walk adds each file once, so a cycle ends it;
+//   does. The planners and pseudocode write their documents through discussion-doc, so it comes
+//   with them; grilling and diagnosing-bugs only name it, for when one is already open, so they don't bring it.
+//   The walk adds each file once, so a cycle ends it;
 // - a retired skill's stub names its replacements, so picking the stub brings them, and
 //   grill-with-docs reads grilling and domain-modeling;
 // - a skill can also need an agent: git-commit dispatches git-master, pr-review's audit runs
@@ -186,12 +188,12 @@ const PREREQUISITES = {
   'skills/adversarial-reviewer': ['bin/devkit-config.mjs'],
   'skills/merge-pr': ['skills/pr-review', 'share/planner'],
   'skills/afk-merge': ['skills/pr', 'skills/merge-pr', 'skills/fix-pr-review'],
-  'skills/plan-implementation': ['bin/devkit-config.mjs', 'share/planner', 'skills/write-a-prd', 'skills/prd-to-issues', 'skills/pseudocode', 'skills/setup-project'],
+  'skills/plan-implementation': ['bin/devkit-config.mjs', 'share/planner', 'skills/write-a-prd', 'skills/prd-to-issues', 'skills/pseudocode', 'skills/setup-project', 'skills/discussion-doc'],
   'skills/write-a-prd': ['bin/devkit-config.mjs', 'share/planner'],
   'share/planner': ['bin/devkit-config.mjs'],
   'skills/prd-to-issues': ['share/planner', 'skills/write-a-prd'],
-  'skills/plan-feature': ['skills/plan-implementation', 'skills/grilling', 'skills/write-a-prd', 'skills/prd-to-issues'],
-  'skills/pseudocode': ['share/planner'],
+  'skills/plan-feature': ['skills/plan-implementation', 'skills/grilling', 'skills/write-a-prd', 'skills/prd-to-issues', 'skills/discussion-doc'],
+  'skills/pseudocode': ['share/planner', 'skills/discussion-doc'],
   'skills/grill-me': ['skills/grilling'],
   'skills/grill-with-docs': ['skills/grilling', 'skills/domain-modeling'],
   'skills/ubiquitous-language': ['skills/domain-modeling'],

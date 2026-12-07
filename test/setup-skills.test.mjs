@@ -139,8 +139,8 @@ test('picking a review skill alone also installs the resolver, and pr-review its
 // The planners read their shared procedure, the resolver and the skills they call from sibling
 // folders, so a manual pick of either brings them for the same environment.
 const PLANNER_NEEDS = {
-  'plan-implementation': ['bin/devkit-config.mjs', 'skills/write-a-prd', 'skills/prd-to-issues', 'skills/pseudocode', 'skills/setup-project'],
-  'plan-feature': ['skills/plan-implementation', 'bin/devkit-config.mjs', 'skills/grilling', 'skills/write-a-prd', 'skills/prd-to-issues', 'skills/pseudocode'],
+  'plan-implementation': ['bin/devkit-config.mjs', 'skills/write-a-prd', 'skills/prd-to-issues', 'skills/pseudocode', 'skills/setup-project', 'skills/discussion-doc'],
+  'plan-feature': ['skills/plan-implementation', 'bin/devkit-config.mjs', 'skills/grilling', 'skills/write-a-prd', 'skills/prd-to-issues', 'skills/pseudocode', 'skills/discussion-doc'],
 };
 // A retired skill's stub sends the user to the skills that replaced it, so those come with it.
 const STUB_NEEDS = {
@@ -269,11 +269,12 @@ test('picking merge-pr alone brings the shared planner docs and no planner skill
   }
 });
 
-// The shared docs run the config resolver (opening.md, plan-folder.md, views.md), so it comes too.
-test('picking pseudocode alone brings only the shared planner docs and the resolver', () => {
+// The shared docs run the config resolver (opening.md, plan-folder.md, views.md), so it comes too,
+// and pseudocode writes into a discussion document when one is open, so discussion-doc comes too.
+test('picking pseudocode alone brings only the shared planner docs, the resolver and discussion-doc', () => {
   for (const env of ['claude', 'codex']) {
     const files = picked(env, 'pseudocode');
-    assert.deepEqual(files.map(f => f.src).sort(), ['bin/devkit-config.mjs', 'share/planner', 'skills/pseudocode'], env);
+    assert.deepEqual(files.map(f => f.src).sort(), ['bin/devkit-config.mjs', 'share/planner', 'skills/discussion-doc', 'skills/pseudocode'], env);
   }
 });
 

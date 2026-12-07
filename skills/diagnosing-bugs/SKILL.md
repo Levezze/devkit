@@ -9,6 +9,10 @@ A discipline for hard bugs. Skip phases only when explicitly justified.
 
 When exploring the codebase, read the glossary (`GLOSSARY.md`, or a legacy `CONTEXT.md`, if one exists) to get a clear mental model of the relevant modules, and check ADRs in the area you're touching.
 
+## Reading along
+
+With a discussion document open in the session, or when the user asks to read along and the `discussion-doc` skill is installed (otherwise report in the chat as usual), put the loop, the hypotheses and the findings in it as the `discussion-doc` skill says, and cite its indexes in the chat. Redact there too.
+
 ## Redact
 
 This skill has you show commands, outputs and captured artifacts. **Redact every secret first**: write `<REDACTED>` in its place. Build loops against env vars, so the credential stays in the environment rather than in what you show. Captured artifacts carry auth headers: quote only the lines that carry the signal.

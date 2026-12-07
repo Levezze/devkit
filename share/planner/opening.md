@@ -76,7 +76,7 @@ Ends when  <the planner's end condition, from its SKILL.md>
 When the user approves the card:
 
 - The card's values become **D-1 onward**. Later edits to the card are new Ds.
-- With `docs: none`, create nothing: [`plan-folder.md`](plan-folder.md) says what happens instead. Otherwise create the plan folder with `README.md` and `transcript.md` from [`plan-implementation/templates/`](../../skills/plan-implementation/templates/). Copy the card into README §0.2, under [`plan-folder.md`](plan-folder.md) *Never in a plan file*. Append the scale round to the transcript ([`rounds.md`](rounds.md)).
+- With `docs: none`, create no plan folder: [`plan-folder.md`](plan-folder.md) says where the documents go instead. Otherwise create the plan folder with `README.md` and `transcript.md` from [`plan-implementation/templates/`](../../skills/plan-implementation/templates/). Copy the card into README §0.2, under [`plan-folder.md`](plan-folder.md) *Never in a plan file*. Append the scale round to the transcript ([`rounds.md`](rounds.md)).
 - A docs folder outside the current repo counts as confirmed. Committing or pushing in any repo is not implied: it follows that repo's workflow, and the user says when.
 - Tracking is configured → create the tracker view now ([`views.md`](views.md)).
 
@@ -123,7 +123,7 @@ A **context map** shows the reader the code this plan touches, macro to micro, s
   ```
 
   The last line must succeed before the map is written; if it fails (a negated rule elsewhere wins, say), stop and show the user. If you added the line, tell the user which exclude file you changed. A map outside any git repo needs nothing.
-- **Content:** follow [`templates/context-map.md`](../../skills/plan-implementation/templates/context-map.md). Line 1 is the local marker alone, so `devkit-config --doctor` flags a map that ever stops being ignored; line 2 stamps every repo's commit (`<repo>@<short sha>`).
+- **Content:** follow [`templates/context-map.md`](../../skills/plan-implementation/templates/context-map.md). A map pastes code excerpts, which is why it stays local; it is the one plan document exempt from [`discussion-doc`](../../skills/discussion-doc/SKILL.md)'s *link, don't paste*. Line 1 is the local marker alone, so `devkit-config --doctor` flags a map that ever stops being ignored; line 2 stamps every repo's commit (`<repo>@<short sha>`).
 - In Claude Code, research subagents can gather per-repo facts in parallel; you write the map.
 
 ## 5. Pause (read and ask)

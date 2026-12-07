@@ -24,45 +24,71 @@ Examples:
 ```markdown
 # <Title> — PRD
 
+Updated: <YYYY-MM-DD>
+Up: <[README](README.md) inside a plan folder | none>
+
 ## §1.1 Problem and why now
+*updated <YYYY-MM-DD>*
+
 <the problem from the user's perspective; what triggers the work now>
 
 ## §1.2 Who
+*updated <YYYY-MM-DD>*
+
 <users affected; who decides on scope and on "done">
 
 ## §1.3 User stories
+*updated <YYYY-MM-DD>*
+
 <a long, numbered list covering every aspect of the feature, each story naming a real user (see *User stories* above)>
 - **US-1** As <actor>, when <situation>, I want <behaviour>, so that <why>
 - **US-2** …
 
 ## §1.4 Outcome
+*updated <YYYY-MM-DD>*
+
 <what is observably different when it ships; each criterion checkable, citing the US-ids it proves>
 
 ## §1.5 Scope
+*updated <YYYY-MM-DD>*
+
 **In:** …
 **Out:** …
 
 ## §1.6 Solution
+*updated <YYYY-MM-DD>*
+
 <the solution from the user's perspective>
 
 ## §1.7 Implementation decisions
+*updated <YYYY-MM-DD>*
+
 <modules built or modified and their interfaces; architectural decisions; schema changes;
 API contracts and who owns each; specific interactions; technical clarifications.
 Actively look for deep modules: a lot of behaviour behind a simple, testable, stable interface.>
 
 ## §1.8 Constraints
+*updated <YYYY-MM-DD>*
+
 <legal, privacy, positioning, compatibility, cost>
 
 ## §1.9 Heart
+*updated <YYYY-MM-DD>*
+
 <the part where mistakes are most expensive; reviewed at the deep tier>
 
 ## §1.10 Testing decisions
+*updated <YYYY-MM-DD>*
+
 <what makes a good test here (external behaviour, not implementation details); which modules
 are tested; prior art in the codebase>
 
 ## §1.11 Risks and unknowns
+*updated <YYYY-MM-DD>*
 
 ## §1.12 Further notes
+*updated <YYYY-MM-DD>*
+
 <anything else, including domain terms settled during the grill>
 ```
 

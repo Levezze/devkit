@@ -11,7 +11,7 @@ Walk the code before writing it. For each unit of work, write pseudocode for its
 
 - **Inside a plan** (called by `plan-implementation`, or given a plan folder and slice): the units in scope come from `slices/S<n>-<name>/design.md` §3.n.9 and the card's *Walk* line. Write `slices/S<n>-<name>/walkthrough.md`, follow the plan's ID, round and transcript rules in [`../../share/planner/rounds.md`](../../share/planner/rounds.md) (relative to this skill's real directory: resolve it with `realpath`, since an installed skill is a symlink into the devkit checkout), and take Q-ids from the plan's README §0.6.
 - **Plan mode** is inside a plan *and* called by `plan-implementation`: record each question as a Q in README §0.6 and in the unit's *Questions*, and do not ask; the caller's grill asks them with its own. Given a plan folder directly, ask them here as below.
-- **Standalone:** the units are whatever the user names: a function, a change, a ticket. If they name a whole feature, split it into units first and confirm the list. Write the walk in the reply, or to a file if the user asks; number questions Q1, Q2, ….
+- **Standalone:** the units are whatever the user names: a function, a change, a ticket. If they name a whole feature, split it into units first and confirm the list. Write the walk in the reply. With a discussion document open in the session, or when the user asks to read along, write it there instead, one unit per section, as [`../discussion-doc/SKILL.md`](../discussion-doc/SKILL.md) says, and cite its indexes in the reply. Number questions Q1, Q2, ….
 
 Read the code each unit touches before walking it. Name real functions, files and types.
 
@@ -23,10 +23,11 @@ Read the code each unit touches before walking it. Name real functions, files an
 4. **Test cases** — named, each a behaviour someone would notice breaking.
 5. **Questions** — every choice the pseudocode forced, each with your recommendation.
 
-In a plan, each unit is one section:
+In a plan, `walkthrough.md` opens with `# S<n> <name> — Walkthrough`, an `Updated: <YYYY-MM-DD>` line and an `Up:` line linking to `design.md`. Each unit is one section:
 
 ```markdown
 ## §4.n.u U<n>.<u> <unit name>
+*updated <YYYY-MM-DD>*
 ### Pseudocode
 ### Manual vs generated
 ### Edge cases

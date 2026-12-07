@@ -5,7 +5,7 @@ description: "Plan multi-slice or foggy work: intent grill, context map and read
 
 # Plan feature
 
-Plan work too big or too foggy for one slice. The result is a **living PRD** with stable user stories, one `slice.md` per slice, and a **roadmap** of those slices, all in the plan folder. Each slice then goes to `plan-implementation`, one at a time, when it is next.
+Plan work too big or too foggy for one slice. The result is a **living PRD** with stable user stories, one `slice.md` per slice, and a **roadmap** of those slices, all in the plan folder. Those documents, and the way the conversation points into them, follow [`../discussion-doc/SKILL.md`](../discussion-doc/SKILL.md). Each slice then goes to `plan-implementation`, one at a time, when it is next.
 
 Invocations:
 
@@ -65,7 +65,7 @@ Read and follow, each in **from-plan** mode, which skips its interview:
 
 Each runs `devkit-config publish`. With the default, nothing leaves the folder.
 
-With `docs: none` there are no files for those modes to check, so run `~/.config/devkit/bin/devkit-config publish` first. The default or `none` → skip this step and say so on the close. Exit 2 or any other failure → stop and show the error. A destination → pick from what it publishes before saving anything: the PRD only if it publishes a PRD, the Now slices only if it publishes slices. Ask the user where to save only those, as approved in the conversation, per [`../write-a-prd/publishing.md`](../write-a-prd/publishing.md) *Where to*, then run `write-a-prd` for a saved PRD and `prd-to-issues` only for saved `slice.md` files; if the user declines, publish nothing. A saved slice's `Design:` link → ask whether to save `design.md` too, otherwise replace the link with `design: conversation-only`. Saved slices without a saved `prd.md` → their *Parent PRD* is an approved durable link under `PRD`, otherwise `Parent PRD: conversation-only`, never a missing path.
+With `docs: none` there is no plan folder for those modes to check (the local copies are not one), so run `~/.config/devkit/bin/devkit-config publish` first. The default or `none` → skip this step and say so on the close. Exit 2 or any other failure → stop and show the error. A destination → pick from what it publishes before saving anything: the PRD only if it publishes a PRD, the Now slices only if it publishes slices. Ask the user where to save only those, as approved in the conversation, per [`../write-a-prd/publishing.md`](../write-a-prd/publishing.md) *Where to*, then run `write-a-prd` for a saved PRD and `prd-to-issues` only for saved `slice.md` files; if the user declines, publish nothing. A saved slice's `Design:` link → ask whether to save `design.md` too, otherwise replace the link with `design: conversation-only`. Saved slices without a saved `prd.md` → their *Parent PRD* is an approved durable link under `PRD`, otherwise `Parent PRD: conversation-only`, never a missing path.
 
 ## 6. Tracking
 

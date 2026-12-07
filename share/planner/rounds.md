@@ -12,6 +12,8 @@ Ask the whole **frontier** in one message: every open question whose prerequisit
 ➡️ <your recommended answer, and why in one line>
 ```
 
+The material behind a round goes in the plan documents, not the message: a question about something written there cites its § and quotes the lines it concerns, at most three, as [`discussion-doc`](../../skills/discussion-doc/SKILL.md) *In the conversation* says.
+
 A question that depends on another question still open in the same round waits for the next round. A question keeps its Q-id once answered; it is marked `→ D-n` in README §0.6 and the decision moves to §0.5.
 
 When a planner says to grill with `grilling`, that skill drives the questioning and this file still governs the IDs, the transcript and the bounds.
@@ -46,7 +48,7 @@ Verbatim means verbatim: no summarising, no tidying, except for [`plan-folder.md
 
 A later step may overturn an earlier one; the walkthrough regularly does this to the code plan, and a slice design regularly does it to the PRD.
 
-1. Edit each affected section in place. Directly under its heading, add *revised from <§4.2.3 | Q-9 | cold read> — <one-line reason, D-n>*.
+1. Edit each affected section in place. On the date line under its heading, update the date and add *revised from <§4.2.3 | Q-9 | cold read> — <one-line reason, D-n>*: `*updated 2026-12-07 · revised from §4.2.3 — <reason>, D-12*`.
 2. Keep every § number ([`numbering.md`](numbering.md)).
 3. If the change overturns a decision, strike through the old D's row in README §0.5 and add *superseded by D-n*.
 4. Log one event line in the transcript per revision, listing every § it touched.
