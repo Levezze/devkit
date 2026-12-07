@@ -17,7 +17,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { shells } from './helpers/pr-fixture.mjs';
-import { skill, git, DESIGN, design, fixture, state, build, push, row } from './helpers/implement-resume-fixture.mjs';
+import { git, DESIGN, design, fixture, state, build, row } from './helpers/implement-resume-fixture.mjs';
 
 for (const sh of shells) {
   test(`${sh}: a slice moves through build, partial delivery, resume after merge and close`, () => {
@@ -225,10 +225,5 @@ for (const sh of shells) {
       const s = state(sh, fx, '', { design: `${dir}/design.md` });
       assert.equal(s.line('units'), 'U1.1 U1.2 U1.3', `${dir}: ${s.out}`);
     }
-  });
-
-  test(`${sh}: AFK reads whether the PR is cross-repository from the PR's own URL`, () => {
-    const afk = skill.slice(skill.indexOf('**AFK.** Read'));
-    assert.match(afk, /^\*\*AFK\.\*\* Read `gh pr view <PR URL> --json isCrossRepository/);
   });
 }

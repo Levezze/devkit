@@ -1,6 +1,7 @@
 // implement's resume-state block, the remote half: which remote it asks and how (bounded, without
 // prompts), the default and base branch, the head repository, the unshipped count, the open PR, and
-// §5's push to the remote the block names. The units reader is in implement-resume.test.mjs.
+// §5's push to the remote the block names, and how AFK tells a cross-repository PR. The units
+// reader is in implement-resume.test.mjs.
 // Run: node --test test/implement-resume-remote.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { HOSTILE, shells } from './helpers/pr-fixture.mjs';
-import { skill, block, git, hostedUrl, design, fixture, state, build, push, tip, row } from './helpers/implement-resume-fixture.mjs';
+import { skill, block, git, hostedUrl, fixture, state, build, push, tip, row } from './helpers/implement-resume-fixture.mjs';
 import { batchMode, credentialRemote, lateMarker, psWorks, quietHelper, recordingSetsid, recordingSsh, stallingSsh, waitUntil, withoutProcessGroups } from './helpers/remote-fixture.mjs';
 
 for (const sh of shells) {
@@ -775,5 +776,10 @@ for (const sh of shells) {
     assert.equal(s.line('unshipped'), '0', s.out);
     assert.equal(s.line('open PR'), 'unknown', s.out);
     assert.ok(!fs.existsSync(path.join(fx.d, 'gh.args')), 'it looked up a PR for an unknown head');
+  });
+
+  test(`${sh}: AFK reads whether the PR is cross-repository from the PR's own URL`, () => {
+    const afk = skill.slice(skill.indexOf('**AFK.** Read'));
+    assert.match(afk, /^\*\*AFK\.\*\* Read `gh pr view <PR URL> --json isCrossRepository/);
   });
 }

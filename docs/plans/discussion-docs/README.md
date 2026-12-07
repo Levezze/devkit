@@ -8,8 +8,8 @@ One skill that owns how discussion documents are written and used in conversatio
 ## §0.1 Where we are
 *updated 2026-12-07*
 
-- **Step:** done: S1 merged in PR #70, updated 2026-12-07
-- **Next action:** none; its deferred review items are issue #71. No slice follows.
+- **Step:** complete, updated 2026-12-07
+- **Next action:** none. S1 merged in PR #70; its deferred review items (issue #71) were fixed in PR #74.
 - **Waiting on:** nothing
 - **Slices still needing a design:** none
 - **Views:** none (tracking and publish are default)

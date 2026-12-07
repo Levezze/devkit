@@ -207,7 +207,6 @@ test('docs: none picks artifacts from the publish config before saving, and neve
     assert.match(step, /before saving anything/, name);
     assert.match(step, /only for saved `slice\.md` files/, name);
     assert.match(step, /design: conversation-only/, name);
-    assert.match(step, /local scratch copy is not a durable link/, name);
   }
   assert.match(section(planImpl, '## 5. Views', '## 6. Close'), /every Now slice step 4 changed/);
 });
@@ -279,4 +278,12 @@ test('a plan the all-done check leaves open keeps the next action that check cho
   const done = continueStep.slice(continueStep.indexOf('**Every slice is `done` or `dropped`**'), continueStep.indexOf('→ promote'));
   assert.match(done, /record its delivery[^.]*as the README's \*Next action\*/);
   assert.match(section(resume, '7. **Close**', null), /keeping the next action[^.]*instead of recomputing/);
+});
+
+// --- #71 (deferred from #70's review) ---
+
+test('a local scratch copy of a design counts as conversation-only in both planners', () => {
+  for (const [name, step] of [['plan-feature', section(planFeature, '## 5. Publish', '## 6. Tracking')], ['plan-implementation', section(planImpl, '## 5. Views', '## 6. Close')]]) {
+    assert.match(step, /local scratch copy is not a durable link/, name);
+  }
 });
