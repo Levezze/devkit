@@ -43,3 +43,61 @@ test('followups is listed wherever the sections are named', () => {
   assert.match(read('share/workflow-setup.md'), /Only eight names exist/);
   assert.match(read('share/workflow-setup.md'), /^### followups: /m);
 });
+
+// --- U1.2: the issue's mark and the fixer ---
+
+const merge = read('skills/merge-pr/SKILL.md');
+const deferred = merge.slice(merge.indexOf('**Deferred items.**'), merge.indexOf('When the PR body has a `## Assumptions & Deviations` section'));
+
+test('merge-pr marks the follow-up issue by title and label', () => {
+  assert.match(deferred, /`\[DEFERRED\] Follow-ups from #<N>`/);
+  assert.match(deferred, /label `deferred`/);
+  assert.match(deferred, /gh label create deferred/);
+  assert.match(deferred, /title alone/, 'a tracker or a permission without labels still marks it');
+  assert.match(deferred, /`Follow-ups from #<N>`[^.]*before/, 'an issue filed under the old title is still appended to');
+});
+
+test('merge-pr reads the followups setting and points at the fixer rules', () => {
+  assert.match(deferred, /devkit-config followups/);
+  assert.match(deferred, /\[`followups\.md`\]\(followups\.md\)/);
+  assert.match(deferred, /`none`/);
+});
+
+test('followups.md: the fixer is a subagent of the merging session, one at a time', () => {
+  const f = read('skills/merge-pr/followups.md');
+  assert.match(f, /subagent/);
+  assert.match(f, /session that merged/);
+  assert.match(f, /own worktree/);
+  assert.match(f, /updated default branch/);
+  assert.match(f, /still running[^.]*send it/i, 'a second merge feeds the running fixer');
+  assert.match(f, /no (subagent|background agent)[^.]*waiting/i, 'a harness without one says the issue waits');
+});
+
+test('followups.md: what the fixer is given and how far it goes', () => {
+  const f = read('skills/merge-pr/followups.md');
+  assert.match(f, /`Minor \(deferrable\):`/);
+  assert.match(f, /never (from )?the issue body/i);
+  assert.match(f, /\/pr-review/);
+  assert.match(f, /\/fix-pr-review/);
+  assert.match(f, /\/merge-pr/);
+  assert.match(f, /no more authority/i);
+  assert.match(f, /already fixed or removed/i, 'a stale item is dropped, and said so');
+});
+
+test('followups.md: questions go up to the session, and the fixer ends by updating the issue', () => {
+  const f = read('skills/merge-pr/followups.md');
+  assert.match(f, /what the user meant/i);
+  assert.match(f, /assumed:/);
+  assert.match(f, /Closes #/);
+  assert.match(f, /comment/i, 'items left over are recorded on the issue');
+  assert.match(f, /report/i);
+  assert.match(f, /session that started/i);
+  assert.match(f, /tells? the user/i);
+});
+
+test('afk-merge no longer carries its own follow-ups rule', () => {
+  const afk = read('skills/afk-merge/SKILL.md');
+  assert.doesNotMatch(afk, /Follow-ups \(optional\)/);
+  assert.doesNotMatch(afk, /you may start one/);
+  assert.match(afk, /^Follow-ups: /m, 'the final report still names the issue');
+});

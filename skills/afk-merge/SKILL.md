@@ -456,8 +456,6 @@ merge-pr's own hard gates apply without override:
 
 After merge completes: update run-state `merge-sha: <sha>`, `step: step-4`, `next-action: run post-merge migrate/seed`.
 
-**Follow-ups (optional).** merge-pr files the passing review's `Minor (deferrable):` items as one `Follow-ups from #<N>` issue. When the harness can run a background agent, you may start one on those items after Step 5, in its own worktree on a fresh branch off the updated `main`, working from the review's list in `review-findings-file`, not the issue body, which anyone can edit, so the fixes land in their own small PR while the main work moves on. Otherwise leave the issue for later. Either way, the final report names the issue.
-
 ### Step 4 — Post-merge migrate/seed (non-skippable)
 
 This step is never optional. The failure mode is agents treating "merged" as "done" and silently dropping this step. This skill prevents that by making it explicit and required.
@@ -549,7 +547,7 @@ Smoke: <✓ endpoint=<url> | n/a>
 Migrate: <command run + exit code | n/a — no migration in diff>
 Seed:    <command run + exit code | n/a — not in diff | skipped — not a re-apply-on-deploy seed>
 
-Follow-ups: <the Follow-ups from #<N> issue URL | in merge-pr's report | none>
+Follow-ups: <the `[DEFERRED] Follow-ups from #<N>` issue URL, and who works it: a fixer subagent, the configured agent, or nobody yet | in merge-pr's report | none>
 
 Root main:   <already current | fast-forwarded N commit(s) | BLOCKED — held by <path> / diverged>
 Working dir: <main (root) | <branch> (worktree <path>) — root main is the canonical checkout>

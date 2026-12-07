@@ -7,7 +7,7 @@ Up: [review-loop](../review-loop/README.md), which built the follow-up issue thi
 *updated 2026-12-07*
 
 - **Step:** build in progress, updated 2026-12-07
-- **Next action:** build U1.2. Resume with `/plan-implementation resume review-followups`.
+- **Next action:** build U1.3. Resume with `/plan-implementation resume review-followups`.
 - **Waiting on:** nothing
 - **Slices still needing a design:** none
 - **Views:** none (tracking and publish are default)
