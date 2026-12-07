@@ -18,7 +18,7 @@ Every consult from one host chat shares a directory under the repository's git c
 D=$(git rev-parse --path-format=absolute --git-common-dir) && D="$D/devkit/consult-peers/<host>" && mkdir -p "$D" && chmod 700 "$D" &&
 ```
 
-It is owner-only, since it holds the user's quoted words and the peers' answers. It holds `sessions.json` and one file set per peer per consult, named by `<run>`: `<n>-<peer>`, or `<n>-<peer>-retry` for a retry. `<run>.md` is that peer's prompt, written with your file tool; `<run>.out`, `.err` and `.exit` are what the line writes. The repository's path is never pasted into a line: `$D` carries it as data.
+Before a consult's first write there, run it on its own as `… && chmod 700 "$D" && true`, so the directory is private before it holds anything. It is owner-only, since it holds the user's quoted words and the peers' answers. It holds `sessions.json` and one file set per peer per consult, named by `<run>`: `<n>-<peer>`, or `<n>-<peer>-retry` for a retry. `<run>.md` is that peer's prompt, written with your file tool; `<run>.out`, `.err` and `.exit` are what the line writes. The repository's path is never pasted into a line: `$D` carries it as data. agy alone gets the prompt file's path as prompt text, which it opens with its file tool (*agy*).
 
 Placeholders, each filled before the line runs: `<n>` the consult's number, one more than the highest number already in the directory; `<uuid>` a fresh lowercase UUID (`uuidgen | tr A-F a-f`); `<id>` the peer's session id from `sessions.json`. Use an `<id>` only when it is letters, digits and `-`; anything else is a corrupt session file, so start that peer fresh.
 

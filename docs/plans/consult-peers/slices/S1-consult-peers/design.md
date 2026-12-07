@@ -16,7 +16,7 @@ Acceptance checks: the live run in U1.7 (US-1–US-3, US-5); resolver tests for 
 *updated 2026-12-07*
 
 - `bin/devkit-config.mjs`: changed. `consult-peers` joins `SECTIONS` and `MACHINE_ONLY`, and the header comment names it (D-16).
-- `test/devkit-config.test.mjs`: changed. The new section resolves from the user file and from a repo's `.devkit/workflow.local.md`, and is never taken from the committed project file.
+- `test/consult-peers-config.test.mjs`: added, with shared fixtures in `test/helpers/devkit-config-fixtures.mjs`. The new section resolves from the user file and from a repo's `.devkit/workflow.local.md`, and is never taken from the committed project file.
 - `skills/consult-peers/SKILL.md`: added. When to consult, choosing peers, the session file, building a prompt from the user's own words, launching and resuming, waiting, consolidating, reporting.
 - `skills/consult-peers/PEERS.md`: added. The built-in peer rule and, per CLI, the first-turn line, the resume line, where the session id and answer come from, and the liveness check (D-12).
 - `skills/consult-peers/agents/openai.yaml`: added, as every skill has.
@@ -60,7 +60,7 @@ Per CLI, verified by probes this session (transcript R-2 onward):
 |---|---|---|---|---|
 | codex | `codex exec --json -s read-only - < <prompt>` | `thread_id` in the `thread.started` JSONL line | `codex exec resume --json -c sandbox_mode='"read-only"' <id> - < <prompt>` (resume has no `-s`) | last `agent_message` item's text |
 | claude | `claude -p --session-id <uuid> -n "[peer]-<topic>" <claude read-only flags> --output-format json < <prompt>` | the `<uuid>` we chose | `claude -p --resume <uuid> <claude read-only flags> --output-format json < <prompt>` | `result` |
-| agy | `agy -p "$(cat "<prompt>")" --mode plan --sandbox --dangerously-skip-permissions --output-format json` | `conversation_id` | the same plus `--conversation <id>` | `response`, with `status` `SUCCESS` |
+| agy | `agy -p "[peer]-<topic> Your prompt is in the file <prompt>. …" --mode plan --sandbox --dangerously-skip-permissions --output-format json` | `conversation_id` | the same plus `--conversation <id>` | `response`, with `status` `SUCCESS` |
 
 *claude read-only flags*: `--permission-mode dontAsk --allowedTools Read Grep Glob "Bash(git diff:*)" "Bash(git log:*)" "Bash(git show:*)" "Bash(git rev-parse:*)" --setting-sources "" --strict-mcp-config`. Measured: Write and `touch` are denied by the tool, not just declined by the model (plan mode only made the model decline, and wrote a plan file under `~/.claude/plans`); no MCP servers, hooks or global CLAUDE.md load; OAuth login still works. `--bare` is not used: it accepts only an API key. The same flags make the claude review peer read-only in `pr-review`. `git status` is left out: it can refresh the index and take `index.lock` in the live checkout (PR #72 review).
 
@@ -68,7 +68,7 @@ Resume works from any directory for all three (claude and codex measured from a 
 
 Naming (US-5): claude takes `-n`; agy titles a conversation by its first prompt (`/plan [peer]-<topic> …` in `agy conversations list`); codex `exec` sessions get no name, so a codex peer is found by its id (`codex resume <id>`).
 
-A prompt is always written to a file with the file tools and read by the CLI from stdin or as one quoted argument, never pasted into a command: it holds the user's words verbatim (D-14).
+A prompt is always written to a file with the file tools and read by the CLI from stdin (claude, codex) or opened by agy's own file tool from the path its short prompt names, never pasted into a command or passed as an argument, where `ps` would show it: it holds the user's words verbatim (D-14).
 
 ## §3.1.5 Refactors first
 *updated 2026-12-07*

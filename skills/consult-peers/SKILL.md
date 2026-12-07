@@ -42,11 +42,11 @@ Each host session gets its own peers: the chat running this consult keeps one se
 
 A peer with a `session` and a `started` date resumes; any other starts fresh. A later consult in the same chat on another subject resumes the same peers with the new question.
 
-Write the file before launching, so a crash loses nothing you already know: the host's id from `<host>`, and a fresh claude peer's `<uuid>`, which you choose, with `"started": null`: the id is pending until that run is live, when `started` gets today's date. A pending id found later is checked first: its last run's files (the highest-numbered `<run>` for that peer, a `-retry` included) live (PEERS.md *Live when*) → record `started` and resume it; otherwise that run never came back, so the peer starts fresh with a new `<uuid>`. codex and agy name their ids only in their output: write each one the moment that peer is back. A peer whose `.out` exists but whose id never reached the file is recovered from the `.out`.
+Before writing anything there, run PEERS.md's setup line on its own (ending `&& true`, *Session directory*), so the directory is owner-only before it holds a word of the user's. Write the file before launching, so a crash loses nothing you already know: the host's id from `<host>`, and a fresh claude peer's `<uuid>`, which you choose, with `"started": null`: the id is pending until that run is live, when `started` gets today's date. A pending id found later is checked first: its last run's files (the highest-numbered `<run>` for that peer, a `-retry` included) live (PEERS.md *Live when*) → record `started` and resume it; otherwise that run never came back, so the peer starts fresh with a new `<uuid>`. codex and agy name their ids only in their output: write each one the moment that peer is back. A peer whose `.out` exists but whose id never reached the file is recovered from the `.out`.
 
 ## 3. The prompts
 
-Each peer gets its own prompt, `<run>.md` (PEERS.md *Session directory*), written with your file tool. It holds the user's words, so it is never pasted into a command: each line in PEERS.md reads the file.
+Each peer gets its own prompt, `<run>.md` (PEERS.md *Session directory*), written with your file tool. It holds the user's words, so it is never pasted into a command: each line in PEERS.md hands the CLI the file, never its contents.
 
 A peer starting fresh (first consult, a peer new to this chat, a retry) gets the **full brief**:
 

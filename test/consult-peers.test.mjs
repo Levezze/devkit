@@ -220,7 +220,18 @@ test('a configured peer list still skips the host, and PEERS says so once', () =
   assert.match(section(peers, 'Peers'), /configured list/);
 });
 
-// Q1, assumed: naming the host's own CLI is not enough; the section must also say to run it anyway.
+// D-22: naming the host's own CLI is not enough; the section must also say to run it anyway.
+test('the session directory is made owner-only before the first file is written into it', () => {
+  const s2 = skill.slice(skill.indexOf('## 2.'), skill.indexOf('## 3.'));
+  assert.match(s2, /before (you write|writing) (anything|the first file)[^\n]*setup line/i);
+  assert.match(section(peers, 'Session directory'), /&& true/);
+});
+
+test('agy is the one CLI that gets the prompt file\'s path as text, and the docs say so', () => {
+  assert.doesNotMatch(skill, /each line in PEERS\.md reads the file/);
+  assert.match(section(peers, 'Session directory'), /agy[^\n]*path[^\n]*prompt text|prompt text[^\n]*agy/i);
+});
+
 test('every site that tells a Claude-only machine how to get a peer says to run the host\'s CLI anyway', () => {
   const rule = section(peers, 'Peers');
   assert.match(rule.slice(rule.indexOf('With none left')), /run it anyway/);

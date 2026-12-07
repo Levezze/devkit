@@ -508,7 +508,7 @@ for (const sh of shells) {
     assert.match(args[args.indexOf('-p') + 1], new RegExp(`against ${BASE}`));
     assert.equal(args[args.indexOf('--permission-mode') + 1], 'dontAsk');
     const allowed = args[args.indexOf('--allowedTools') + 1].split(',');
-    for (const tool of allowed) assert.match(tool, /^(Read|Grep|Glob|Bash\(git (diff|log|show|rev-parse|status):\*\))$/, tool);
+    for (const tool of allowed) assert.match(tool, /^(Read|Grep|Glob|Bash\(git (diff|log|show|rev-parse):\*\))$/, tool);
     assert.equal(args[args.indexOf('--setting-sources') + 1], '');
     assert.ok(args.includes('--strict-mcp-config'));
     assert.equal(fs.readFileSync(path.join(w.d, 'cwd'), 'utf8').trim(), fs.realpathSync(w.wt));
@@ -527,7 +527,7 @@ for (const sh of shells) {
     const prompt = args[args.indexOf('-p') + 1];
     for (const want of [/Re-review/, /Reviewed HEAD/, /Verdict: PASS/, new RegExp(path.join(w.run, 'rubric.md')), new RegExp(path.join(w.run, 'head/index'))]) assert.match(prompt, want);
     assert.equal(args[args.indexOf('--permission-mode') + 1], 'dontAsk');
-    for (const tool of args[args.indexOf('--allowedTools') + 1].split(',')) assert.match(tool, /^(Read|Grep|Glob|Bash\(git (diff|log|show|rev-parse|status):\*\))$/, tool);
+    for (const tool of args[args.indexOf('--allowedTools') + 1].split(',')) assert.match(tool, /^(Read|Grep|Glob|Bash\(git (diff|log|show|rev-parse):\*\))$/, tool);
     assert.equal(args[args.indexOf('--setting-sources') + 1], '');
     assert.ok(args.includes('--strict-mcp-config'));
     assert.equal(fs.readFileSync(path.join(w.d, 'cwd'), 'utf8').trim(), fs.realpathSync(w.wt));
@@ -632,6 +632,28 @@ test('the ledger is looked up by the previous review\'s run, and a rerun replace
   const sessions = skill.slice(skill.indexOf('**Peer sessions.**'), skill.indexOf('**Accepted findings.**'));
   assert.match(sessions, /`run`/);
   assert.match(skill, /replac[a-z]* (that|this|its) round's entry|replaces? the entry/i);
+});
+
+test('a known previous run with no ledger entry starts fresh; only a review with no run falls back to the head', () => {
+  const sessions = skill.slice(skill.indexOf('**Peer sessions.**'), skill.indexOf('**Accepted findings.**'));
+  assert.match(sessions, /no (such )?round[^\n]*(start|starts) fresh/i);
+  assert.match(sessions, /names no run[^\n]*`head`/i);
+});
+
+test('the ledger records whether each peer was live, and that is what picks last round\'s reviewers', () => {
+  const start = peers.indexOf('\n## Review sessions\n');
+  const sessions = peers.slice(start, peers.indexOf('\n## ', start + 1));
+  assert.match(sessions, /"live": true/);
+  assert.match(skill.slice(skill.indexOf('**Peer sessions.**'), skill.indexOf('**Accepted findings.**')), /`live`/);
+  const step9 = skill.slice(skill.indexOf('9. **Peer results.**'), skill.indexOf('10. **Questions.**'));
+  assert.match(step9, /`live`/);
+});
+
+test('a same-head rerun names its previous run, and a dead resume\'s live relaunch records its new id', () => {
+  const sessions = skill.slice(skill.indexOf('**Peer sessions.**'), skill.indexOf('**Accepted findings.**'));
+  assert.match(sessions, /same head[^\n]*previous[^\n]*(rerun|run again)/i);
+  const step9 = skill.slice(skill.indexOf('9. **Peer results.**'), skill.indexOf('10. **Questions.**'));
+  assert.match(step9, /relaunch[^\n]*new id/i);
 });
 
 test('claude\'s review id is recorded before launch, and a dead resume relaunches under a new id', () => {

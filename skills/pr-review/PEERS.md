@@ -174,9 +174,9 @@ C=$(git -C "<worktree>" rev-parse --path-format=absolute --git-common-dir) && mk
 ```json
 {"repo": "<owner>/<name>", "pr": 7, "rounds": [
   {"round": 1, "head": "<sha>", "run": "<run>", "peers": [
-    {"tool": "claude", "session": "<uuid>", "resumed": false},
-    {"tool": "agy", "session": "<id>", "resumed": false},
-    {"tool": "codex", "session": null, "resumed": false}]}]}
+    {"tool": "claude", "session": "<uuid>", "resumed": false, "live": true},
+    {"tool": "agy", "session": "<id>", "resumed": false, "live": true},
+    {"tool": "codex", "session": null, "resumed": false, "live": true}]}]}
 ```
 
 Where each id comes from:
