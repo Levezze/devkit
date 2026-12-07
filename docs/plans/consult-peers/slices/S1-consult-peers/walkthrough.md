@@ -40,7 +40,7 @@ consult(question):
   if cfg == none → tell the user consulting is off; stop
   peers = cfg's list, or built-in: each of claude, codex, agy on PATH, minus the host's own
   if peers is empty → say so (e.g. "only Claude is installed and it is the host"); stop
-  say "consulting" — nothing else until every peer is back
+  say "consulting"; re-post it as each peer comes back, marked ✓ or ✗ (D-21) — no answer until every peer is back
 
   dir   = $(git rev-parse --git-common-dir)/devkit/consult-peers/<host>/    # one per host chat (D-18); every worktree, survives removal
   store = dir/sessions.json

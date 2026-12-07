@@ -21,9 +21,9 @@ When an agent wants a second opinion partway through a plan or a debug, all it h
 
 - **US-1** — As the developer, mid-plan or mid-debug, I say "consult peers", and the host asks the two other CLIs the same question independently, so I get three views without copying context myself.
 - **US-2** — As the host agent, on a later consult in the same session, I resume the same peer sessions and send only the new question, so the peers keep what they already learned.
-- **US-3** — As the developer, I see only "consulting" while peers work. When all are back, I get one consolidated answer: where they agree, where they disagree, each peer's unique points, and their questions. Nothing arrives piece by piece.
+- **US-3** — As the developer, I see only a "consulting" line while peers work, marking each peer as it comes back (D-21). When all are back, I get one consolidated answer: where they agree, where they disagree, each peer's unique points, and their questions. Nothing arrives piece by piece.
 - **US-4** — As a host running under Codex or agy, I consult the other two of claude, codex and agy, so every host gets two peers.
-- **US-5** — As the developer, I can find each peer session in its own app by its `[peer]-` name and continue it myself.
+- **US-5** — As the developer, I can find each peer session in its own app by its `[peer]-` name and continue it myself (codex by its id in `sessions.json`, D-23).
 - **US-6** (conditional, D-4) — As `pr-review` on a re-review round, I resume the peers from the previous round, so they check the fixes against their own findings.
 - **US-7** — As the developer, when a planning or grilling agent names a concept, file, rule or decision I haven't seen in this chat, it gives one line of background where it first names it, so I never have to work out where something came from.
 

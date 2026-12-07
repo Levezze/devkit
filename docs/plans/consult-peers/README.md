@@ -6,7 +6,7 @@ Up: none
 ## §0.1 Where we are
 *updated 2026-12-07*
 
-- **Step:** S1 built; PR #72 in review (round 1 failed, its fixes pushed), updated 2026-12-07
+- **Step:** S1 built; PR #72 in review (round 1 failed, its fixes and D-21 pushed), updated 2026-12-07
 - **Next action:** re-review PR #72 with `/pr-review`, then merge.
 - **Waiting on:** nothing
 - **Slices still needing a design:** none
@@ -84,6 +84,9 @@ One slice, S1, in the Now bucket, due 2026-12-07.
 | D-18 | Each host chat gets its own peers: the session directory is keyed by `<host>` (the host CLI and its own session id), not by topic, so two chats on one plan never share a peer; `<topic>` only names the peers | user, U1.7 report | 2026-12-07 |
 | D-19 | agy stays a default consult peer; peers are not required to be read-only at the tool | user, U1.7 report | 2026-12-07 |
 | D-20 | The claude peer, for reviews and consults, runs `--permission-mode dontAsk` with a read-only allowlist, `--setting-sources ""` and `--strict-mcp-config`, not `--permission-mode plan`: measured, plan mode only made the model decline and wrote a plan file under `~/.claude/plans`, while `dontAsk` refuses at the tool every tool the allowlist doesn't name (design, *claude read-only flags*). Revises D-13's flag; the rest of D-13 stands | design walk, PR #72 review | 2026-12-07 |
+| D-21 | The status line updates as each peer comes back, in the same format: `⏳ *Consulting codex ✓ · agy …*`, `✓` answered, `✗` dead; still no part of any answer until every peer is back. Revises D-14's "consulting until all are back" | user, Q-19 | 2026-12-07 |
+| D-22 | Under its own harness a CLI is a consult peer only when a `consult-peers` section names it and says to run it anyway; naming it alone is not enough, so a host-agnostic list never consults the host itself | user, Q-20 | 2026-12-07 |
+| D-23 | A codex peer is found by the id in `sessions.json` (`codex resume <id>`), since `codex exec` sessions carry no name; US-5's "by its `[peer]-` name" holds for claude and agy | user, Q-21 | 2026-12-07 |
 
 ## §0.6 Open questions
 *updated 2026-12-07*
@@ -104,9 +107,9 @@ One slice, S1, in the Now bucket, due 2026-12-07.
 | Q-16 | Session file location: the plan folder (dies with the worktree) or the git common dir (shared, survives) | design walk | → D-17 (assumed) |
 | Q-17 | agy, live run: "Should it stay hidden under `.git/` (survives worktree removal), or remain visible beside the plan?" (blocker: false; options: git common dir, plan folder; assumed: git common dir, D-17) | U1.7 live run | "I did not ask for anything like that, you are the only one who interacted with these consultants" → D-17 stands |
 | Q-18 | Should agy stay a default consult peer, read-only by its plan mode only (codex: exclude it or require enforced read-only)? (blocker: false; options: keep, exclude by default; assumed: keep, as pr-review runs it) | U1.7 live run | "Yes of course - we never had a requirement of peers being hard-coded to be read-only" → D-19 |
-| Q-19 | claude, live run: "Do you want only the single ⏳ line, or should it update as each peer comes back (e.g. `codex ✓ · agy …`)?" (blocker: false; options: one line, per-peer updates; assumed: one line) | U1.7 live run | open |
-| Q-20 | On a Claude-only machine, does naming `claude` in a `consult-peers` section run it as a peer under Claude Code, or must the section also say to run the host's own CLI anyway? (blocker: false; options: explicit "run anyway" required, so a host-agnostic list never consults the host itself / naming is enough; assumed: explicit "run anyway") | pr-review, PR #72 | open |
-| Q-21 | US-5 says each peer is found in its own app by its `[peer]-` name, but `codex exec` sessions carry no name, so a codex peer is found only by the id in `sessions.json` (`codex resume <id>`). Accept that for codex and record it as a decision? (blocker: false; options: accept, record as D-n / add a workaround; assumed: accept) | pr-review, PR #72 | open |
+| Q-19 | claude, live run: "Do you want only the single ⏳ line, or should it update as each peer comes back (e.g. `codex ✓ · agy …`)?" (blocker: false; options: one line, per-peer updates; assumed: one line) | U1.7 live run | "I think it should update, same format, concise and simple." → D-21 |
+| Q-20 | On a Claude-only machine, does naming `claude` in a `consult-peers` section run it as a peer under Claude Code, or must the section also say to run the host's own CLI anyway? (blocker: false; options: explicit "run anyway" required, so a host-agnostic list never consults the host itself / naming is enough; assumed: explicit "run anyway") | pr-review, PR #72 | "good" → D-22 |
+| Q-21 | US-5 says each peer is found in its own app by its `[peer]-` name, but `codex exec` sessions carry no name, so a codex peer is found only by the id in `sessions.json` (`codex resume <id>`). Accept that for codex and record it as a decision? (blocker: false; options: accept, record as D-n / add a workaround; assumed: accept) | pr-review, PR #72 | "good" → D-23 |
 
 ## §0.7 Deferred on purpose
 *updated 2026-12-07*

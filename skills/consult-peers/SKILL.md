@@ -61,13 +61,19 @@ A peer that resumes gets only what changed: the new question, new quotes, files 
 
 ## 4. Launch and wait
 
-Whatever harness runs you, post this status line, with the peers you are launching in place of `codex · agy`, then nothing else until every peer is back, since a half-answer from the first to return anchors the user on one view:
+Whatever harness runs you, post this status line, with the peers you are launching in place of `codex · agy`:
 
 ```
 ⏳ *Consulting codex · agy …*
 ```
 
-If the user writes while the peers are still out, deal with what they said and end your reply with the status line again.
+As each peer comes back, post the same line again with that peer marked, `✓` when it answered and `✗` when it died (a dead resume stays `…` while its retry runs):
+
+```
+⏳ *Consulting codex ✓ · agy …*
+```
+
+The line is all the user sees until every peer is back: none of its answer, since a half-answer from the first to return anchors the user on one view. If the user writes while the peers are still out, deal with what they said and end your reply with the current status line.
 
 Launch every peer at once, each in the background (`Bash(run_in_background: true)` in Claude Code, or your harness's background shell; with neither, one after another in the foreground). A peer is back when its `.exit` file exists: when your harness doesn't wake you as background work ends, check for the `.exit` files rather than end your turn. A background task that ended without an `.exit` file is a dead launch: its setup failed before the line ran (the task's own output says why), so count it dead with that error rather than wait. Each peer gets its resume line when its entry has a `session` and a `started` date (§2), its first-turn line otherwise. Judge each run by PEERS.md *Live when*:
 

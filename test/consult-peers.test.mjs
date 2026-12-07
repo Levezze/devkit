@@ -30,6 +30,10 @@ test('the skill reads its own machine-only config section', () => {
 test('the user sees only a working status until every peer is back, then one answer', () => {
   assert.match(skill, /^⏳ \*Consulting codex · agy …\*$/m);
   assert.match(skill, /every peer is back/i);
+  // D-21: the same line is posted again as each peer comes back, marking that peer only.
+  assert.match(skill, /^⏳ \*Consulting codex ✓ · agy …\*$/m);
+  assert.match(skill, /`✓`.*`✗`/);
+  assert.match(skill, /none of (its|a peer's) answer/i);
   for (const part of ['Agree', 'Disagree', 'Unique', 'Questions for you']) assert.match(skill, new RegExp(part));
 });
 
