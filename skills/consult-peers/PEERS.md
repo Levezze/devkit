@@ -18,7 +18,7 @@ Every consult from one host chat shares a directory under the repository's git c
 D=$(git rev-parse --path-format=absolute --git-common-dir) && D="$D/devkit/consult-peers/<host>" && mkdir -p "$D" && chmod 700 "$D" &&
 ```
 
-Before a consult's first write there, run it on its own as `… && chmod 700 "$D" && printf '%s\n' "$D"`, so the directory is private before it holds anything, and write every file into the absolute path it prints. It is owner-only, since it holds the user's quoted words and the peers' answers. It holds `sessions.json` and one file set per peer per consult, named by `<run>`: `<n>-<peer>`, or `<n>-<peer>-retry` for a retry. `<run>.md` is that peer's prompt, written with your file tool; `<run>.out`, `.err` and `.exit` are what the line writes. The repository's path is never pasted into a line: `$D` carries it as data. agy alone gets the prompt file's path as prompt text, which it opens with its file tool (*agy*).
+Before a consult's first write there, run it on its own as `… && chmod 700 "$D" && printf '%s\n' "$D"`, so the directory is private before it holds anything, and write every file into the absolute path it prints. It is owner-only, since it holds the user's quoted words and the peers' answers. It holds `sessions.json` and one file set per peer per consult, named by `<run>`: `<n>-<peer>`, or `<n>-<peer>-retry` for a retry. `<run>.md` is that peer's prompt, written with your file tool; `<run>.out`, `.err` and `.exit` are what the line writes; `<run>.timeout` is what the *Deadline* wrapper writes when the line outlives it (or you, with your file tool, when the wrapper itself was stopped). The repository's path is never pasted into a line: `$D` carries it as data. agy alone gets the prompt file's path as prompt text, which it opens with its file tool (*agy*).
 
 Placeholders, each filled before the line runs: `<n>` the consult's number, one more than the highest number already in the directory; `<uuid>` a fresh lowercase UUID (`uuidgen | tr A-F a-f`); `<id>` the peer's session id from `sessions.json`. Use an `<id>` only when it is letters, digits and `-`; anything else is a corrupt session file, so start that peer fresh.
 
@@ -73,19 +73,31 @@ Each peer has two lines, the first turn and the resume. Every line runs inside t
 
 ## Deadline
 
-Every launch runs inside this wrapper, in the background or, on a host with no background shell, in the foreground: put the peer's line, the whole `{ …; }` group, in place of `<line>`, after the setup line as before. It waits for the line, and when the line is still running after 900 seconds (15 minutes), it writes `<run>.timeout` first, then ends the line's process, the CLI and every process the CLI started: it stops the whole tree before it signals any of it, so no process can act on its parent's end, such as a script running its next command. A foreground launch therefore returns by the deadline, and a run that comes back later can never count.
+Every launch runs inside this wrapper, in the background or, on a host with no background shell, in the foreground: put the peer's line, the whole `{ …; }` group, in place of `<line>`, after the setup line as before. The line sits in a quoted here-document, so its quotes and `$` reach `sh` as written. It runs in its own process group (through `perl`, else `setsid`), and the wrapper waits for it. When the line is still running 900 seconds (15 minutes) of wall time after it started, the wrapper writes `<run>.timeout` first, then kills the whole group with `KILL`: the line's shell, the CLI and every process the CLI started. A CLI or child that ignores `TERM` can't survive that, and nothing gets a grace period, since the run is discarded anyway. With neither `perl` nor `setsid`, it lists the tree (`pgrep -P`) once, stops every process in it, then kills them; a process that leaves the tree (a daemon) escapes only that fallback. A foreground launch therefore returns by the deadline, and a run that comes back later can never count.
 
 ```bash
-{ <line> & P=$!; t=0
+{ L=$(cat <<'LINE'
+<line>
+LINE
+); S0=$(date +%s); G=
+  if command -v perl > /dev/null 2>&1; then G=perl; elif command -v setsid > /dev/null 2>&1; then G=setsid; fi
+  case $G in
+    perl) D=$D perl -e 'setpgrp(0, 0); exec @ARGV or exit 127' -- sh -c "$L" & ;;
+    setsid) D=$D setsid sh -c "$L" & ;;
+    *) D=$D sh -c "$L" & ;;
+  esac; P=$!
   while [ ! -f "$D/<run>.exit" ] && kill -0 "$P" 2> /dev/null; do
-    if [ "$t" -ge 900 ]; then
-      : > "$D/<run>.timeout"; tree() { printf '%s\n' "$1"; for c in $(pgrep -P "$1"); do tree "$c"; done; }
-      kill -STOP $(tree "$P") 2> /dev/null; kill -TERM $(tree "$P") 2> /dev/null; kill -CONT $(tree "$P") 2> /dev/null; break
+    if [ $(( $(date +%s) - S0 )) -ge 900 ]; then
+      : > "$D/<run>.timeout"
+      if [ -n "$G" ]; then kill -KILL -- "-$P" 2> /dev/null
+      else tree() { printf '%s\n' "$1"; for c in $(pgrep -P "$1" 2> /dev/null); do tree "$c"; done; }
+        T=$(tree "$P"); kill -STOP $(printf '%s\n' "$T") 2> /dev/null; kill -KILL $(printf '%s\n' "$T") 2> /dev/null; fi
+      break
     fi
-    sleep 1; t=$((t + 1))
-  done; wait "$P"; }
+    sleep 1
+  done; wait "$P" 2> /dev/null; }
 ```
 
 ## Live when
 
-A run counts when all hold: `.exit` is `0`; the session id is where its section says; the answer is non-empty (and, for agy, `status` is `SUCCESS`). Anything else is dead; `.err` usually says why (a login, a rejected model, a pruned session). A run with a `<run>.timeout` file is dead, whatever its `.exit` or `.out` say, then or later: the *Deadline* wrapper writes it when the line outlives 15 minutes. A peer still running after 15 minutes with no `.timeout` (its wrapper was stopped) is counted dead too: write its `<run>.timeout` with your file tool, stop its background task if your harness can, and ignore whatever it writes later.
+A run counts when all hold: `.exit` is `0`; the session id is where its section says; the answer is non-empty (and, for agy, `status` is `SUCCESS`). Anything else is dead; `.err` usually says why (a login, a rejected model, a pruned session). A run with a `<run>.timeout` file is dead, whatever its `.exit` or `.out` say, then or later: the *Deadline* wrapper writes it when the line outlives 15 minutes. A peer whose wrapper was stopped (its task ended with neither file) is counted dead, and so is one still running after 17 minutes with no `.timeout`, which gives the wrapper's own 15-minute deadline room to fire first: write its `<run>.timeout` with your file tool, stop its background task if your harness can, and ignore whatever it writes later.

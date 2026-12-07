@@ -189,28 +189,65 @@ for (const sh of shells) {
 }
 
 // The deadline wraps a launch line, so a foreground launch on a host with no background shell
-// ends at the deadline too. The stub leaves a child behind that would write late: the wrapper
-// must end the whole tree, and record the timeout durably so a late .exit can't count.
+// ends at the deadline too. Each stub leaves a child behind that would write late, and one also
+// ignores TERM: the wrapper must end the whole tree, through its own process group (perl or
+// setsid) or, with neither, by listing it, and record the timeout durably so a late .exit can't
+// count.
+// Each stub records the pid of itself and of every process it starts, so the test can check that
+// none of them is left alive, running or frozen.
+const stub = (d, trap) => `#!/bin/sh\n${trap}echo $$ >> "${d}/pids"\ncat > /dev/null\n( ${trap}sleep 5; echo late > "${d}/late" ) &\necho $! >> "${d}/pids"\nsleep 30 &\necho $! >> "${d}/pids"\nwait\n`;
+const STUBS = {
+  'a child that writes late': (d) => stub(d, ''),
+  'a CLI and child that ignore TERM': (d) => stub(d, "trap '' TERM; "),
+};
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+
+// A PATH with every tool the setup, the wrapper and the stubs need, but neither perl nor setsid,
+// so the wrapper falls back to listing the tree.
+function listingOnlyPath(w) {
+  const bin = path.join(w.d, 'minbin');
+  fs.mkdirSync(bin);
+  for (const tool of ['sh', 'bash', 'zsh', 'git', 'mkdir', 'chmod', 'date', 'sleep', 'cat', 'pgrep']) {
+    const r = spawnSync('sh', ['-c', `command -v ${tool}`], { encoding: 'utf8' });
+    if (r.status === 0) fs.symlinkSync(r.stdout.trim(), path.join(bin, tool));
+  }
+  for (const f of fs.readdirSync(path.join(w.d, 'bin'))) fs.symlinkSync(path.join(w.d, 'bin', f), path.join(bin, f));
+  return bin;
+}
+
 for (const sh of shells) {
-  test(`${sh}: the deadline ends a run that outlives it, child processes included, and records the timeout`, () => {
-    const w = world(sh);
-    fs.writeFileSync(path.join(w.d, 'bin', 'claude'), `#!/bin/sh\ncat > /dev/null\n( sleep 3; echo late > "${w.d}/late" ) &\nsleep 30\n`, { mode: 0o755 });
-    const [setup] = blocks(section(peers, 'Session directory'));
-    const [deadline] = blocks(section(peers, 'Deadline'));
-    assert.match(deadline, /<line>/);
-    assert.match(deadline, /\b900\b/, 'the deadline is 15 minutes');
-    w.run(`${setup} true`, VALUES);
-    const dir = path.join(w.repo, '.git', 'devkit', 'consult-peers', VALUES['<host>']);
-    fs.writeFileSync(path.join(dir, '1-claude.md'), PROMPT);
-    const [first] = blocks(section(peers, 'claude'));
-    const t0 = Date.now();
-    w.run(setup + deadline.replaceAll('<line>', first.trim()).replaceAll('900', '1'), { ...VALUES, '<run>': '1-claude' });
-    assert.ok(Date.now() - t0 < 10000, 'the wrapper returned at its deadline, not when the CLI would have');
-    assert.ok(fs.existsSync(path.join(dir, '1-claude.timeout')), 'the timeout is recorded');
-    spawnSync('sleep', ['4']);
-    assert.ok(!fs.existsSync(path.join(w.d, 'late')), 'a child of the timed-out CLI lived on and wrote');
-    assert.ok(!w.pwned(), 'the prompt or the repository path ran as shell');
-  });
+  for (const mode of ['process group', 'listing']) {
+    for (const [kind, stub] of Object.entries(STUBS)) {
+      test(`${sh}, ${mode}: the deadline ends a run that outlives it (${kind}) and records the timeout`, () => {
+        const w = world(sh);
+        fs.writeFileSync(path.join(w.d, 'bin', 'claude'), stub(w.d), { mode: 0o755 });
+        const [setup] = blocks(section(peers, 'Session directory'));
+        const [deadline] = blocks(section(peers, 'Deadline'));
+        assert.match(deadline, /<line>/);
+        assert.match(deadline, /\b900\b/, 'the deadline is 15 minutes');
+        w.run(`${setup} true`, VALUES);
+        const dir = path.join(w.repo, '.git', 'devkit', 'consult-peers', VALUES['<host>']);
+        fs.writeFileSync(path.join(dir, '1-claude.md'), PROMPT);
+        const [first] = blocks(section(peers, 'claude'));
+        let s = setup + deadline.replaceAll('<line>', first.trim()).replaceAll('900', '3');
+        for (const [k, v] of Object.entries({ ...VALUES, '<run>': '1-claude' })) s = s.replaceAll(k, v);
+        const PATH = mode === 'listing' ? listingOnlyPath(w) : `${w.d}/bin:${process.env.PATH}`;
+        const t0 = Date.now();
+        spawnSync(sh, ['-c', s], { cwd: w.repo, env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', PATH }, encoding: 'utf8', input: '' });
+        assert.ok(Date.now() - t0 < 15000, 'the wrapper returned at its deadline, not when the CLI would have');
+        assert.ok(fs.existsSync(path.join(dir, '1-claude.timeout')), 'the timeout is recorded');
+        spawnSync('sleep', ['5']);
+        assert.ok(fs.existsSync(path.join(w.d, 'pids')), 'the stub started before the deadline');
+        const pids = fs.readFileSync(path.join(w.d, 'pids'), 'utf8').trim().split('\n').map(Number);
+        const left = pids.filter(alive);
+        for (const pid of left) process.kill(pid, 'SIGKILL');
+        assert.deepEqual(left, [], 'a process of the timed-out run is still alive, running or frozen');
+        assert.ok(!fs.existsSync(path.join(w.d, 'late')), 'a process of the timed-out run lived on and wrote');
+        assert.ok(!fs.existsSync(path.join(dir, '1-claude.exit')), 'the line\'s own shell was ended too, so no late .exit');
+        assert.ok(!w.pwned(), 'the prompt or the repository path ran as shell');
+      });
+    }
+  }
 
   test(`${sh}: a run inside its deadline records no timeout, and a failed setup still launches nothing`, () => {
     const w = world(sh);
@@ -245,12 +282,12 @@ test('a timed-out run stays dead: its record outranks a later .exit or .out, in 
   assert.match(s2, /`\.out`[^\n]*(never|no)[^\n]*`\.timeout`|`\.timeout`[^\n]*never[^\n]*`\.out`/i);
   const s4 = skill.slice(skill.indexOf('## 4.'), skill.indexOf('## 5.'));
   assert.match(s4, /Deadline/);
-  assert.match(s4, /foreground/);
+  assert.match(s4, /foreground[^\n]*deadline|deadline[^\n]*foreground/i);
   assert.match(s4, /`\.timeout`/);
 });
 
-test('a background task that ended without an .exit file is a dead launch, never waited on', () => {
-  assert.match(skill, /ended without (an |a )?`\.exit`[^\n]*dead launch/i);
+test('a background task that ended with neither an .exit nor a .timeout file is a dead launch, never waited on', () => {
+  assert.match(skill, /ended with neither an `\.exit` nor a `\.timeout` file[^\n]*dead launch/i);
   assert.match(peers, /counted dead/);
   assert.doesNotMatch(peers, /is stopped and counted dead/);
 });
@@ -287,9 +324,10 @@ test('the session directory is made owner-only before the first file is written 
 });
 
 // The standalone setup prints the directory it made private, so the file tool writes into that
-// same absolute path rather than one the host works out on its own.
-for (const sh of ['bash', 'zsh'].filter((s) => spawnSync(s, ['-c', 'true']).status === 0)) {
-  test(`${sh}: the standalone setup line prints the owner-only directory it made`, () => {
+// same absolute path rather than one the host works out on its own. From a linked worktree that
+// path is under the shared git common dir, not the worktree's own .git file.
+for (const sh of shells) {
+  test(`${sh}: the standalone setup line prints the owner-only directory it made, from a linked worktree too`, () => {
     const s2 = skill.slice(skill.indexOf('## 2.'), skill.indexOf('## 3.'));
     const tail = `printf '%s\\n' "$D"`;
     assert.ok(s2.includes(tail), 'SKILL §2 names the printing tail');
@@ -297,22 +335,31 @@ for (const sh of ['bash', 'zsh'].filter((s) => spawnSync(s, ['-c', 'true']).stat
     const [setup] = blocks(section(peers, 'Session directory'));
     const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'consult-setup-')));
     try {
-      const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
-      spawnSync('git', ['init', '-q', d], { env });
-      const r = spawnSync(sh, ['-c', `${setup.replaceAll('<host>', 'claude-x')} ${tail}`], { cwd: d, env, encoding: 'utf8' });
-      assert.equal(r.status, 0, r.stderr);
-      const want = path.join(d, '.git', 'devkit', 'consult-peers', 'claude-x');
-      assert.equal(r.stdout, `${want}\n`);
-      assert.equal(fs.statSync(want).mode & 0o777, 0o700);
+      const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
+      const repo = path.join(d, 'repo');
+      spawnSync('git', ['init', '-q', repo], { env });
+      spawnSync('git', ['-C', repo, 'commit', '-q', '--allow-empty', '-m', 'x'], { env });
+      const linked = path.join(d, 'linked');
+      assert.equal(spawnSync('git', ['-C', repo, 'worktree', 'add', '-q', '--detach', linked], { env }).status, 0);
+      const want = path.join(repo, '.git', 'devkit', 'consult-peers', 'claude-x');
+      for (const cwd of [repo, linked]) {
+        const r = spawnSync(sh, ['-c', `${setup.replaceAll('<host>', 'claude-x')} ${tail}`], { cwd, env, encoding: 'utf8' });
+        assert.equal(r.status, 0, r.stderr);
+        assert.equal(r.stdout, `${want}\n`);
+        assert.equal(fs.statSync(want).mode & 0o777, 0o700);
+      }
     } finally {
       fs.rmSync(d, { recursive: true, force: true });
     }
   });
 }
 
-test('agy is the one CLI that gets the prompt file\'s path as text, and the docs say so', () => {
-  assert.doesNotMatch(skill, /each line in PEERS\.md reads the file/);
-  assert.match(section(peers, 'Session directory'), /agy[^\n]*path[^\n]*prompt text|prompt text[^\n]*agy/i);
+test('the session directory\'s file set names the timeout record, and the host\'s own fallback waits past the wrapper', () => {
+  const dir = section(peers, 'Session directory');
+  assert.match(dir, /`(<run>)?\.timeout`/);
+  const live = section(peers, 'Live when');
+  assert.match(live, /17 minutes/);
+  assert.match(section(peers, 'Deadline'), /date \+%s/, 'the wrapper measures wall time, not loop turns');
 });
 
 // D-22: naming the host's own CLI is not enough; the section must also say to run it anyway.

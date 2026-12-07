@@ -169,7 +169,7 @@ A re-review resumes each peer that reviewed the previous round, so it checks the
 C=$(git -C "<worktree>" rev-parse --path-format=absolute --git-common-dir) && mkdir -p "$C/devkit/review-sessions" && printf '%s\n' "$C/devkit/review-sessions"
 ```
 
-`review-sessions/<pr>.json` there, written with your file tool, one entry per round:
+`review-sessions/<pr>.json` there, written with your file tool, one entry per round (a review that ends `FAIL (peer shortfall)` records none):
 
 ```json
 {"repo": "<owner>/<name>", "pr": 7, "rounds": [
