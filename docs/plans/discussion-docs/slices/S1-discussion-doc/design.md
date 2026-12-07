@@ -14,7 +14,7 @@ Add one prose skill, `discussion-doc`, that owns how discussion documents are wr
 ## §3.1.2 Files
 *updated 2026-12-07*
 
-- `skills/discussion-doc/SKILL.md`: added. When to use it, where the document lives, levels, the index, links, dates, readability, the chat convention, and what a calling skill keeps for itself.
+- `skills/discussion-doc/SKILL.md` (D-4): added. When to use it, where the document lives, levels, the index, links, dates, readability, the chat convention, and what a calling skill keeps for itself.
 - `skills/discussion-doc/template.md`: added. The one document template: header (title, key, `Updated:`, `Up:`/`Down:`), sections with date lines, where diagrams and pseudocode go.
 - `skills/discussion-doc/agents/openai.yaml`: added, as every skill has.
 - `share/planner/numbering.md`: changed. Planner documents are a discussion-doc set whose keys are the existing §0–§4; section dates follow the skill.
@@ -43,17 +43,19 @@ None.
 ## §3.1.4 Functions and utilities
 *updated 2026-12-07*
 
-The rules the skill states (D-3–D-10, D-14, D-16, D-17):
+The rules the skill states, and where the planners keep their documents. The plan README cites this section for D-5–D-8, D-10 and D-12–D-15; the rules also carry D-3, and D-4, D-11, D-16 and D-17 are in §3.1.2:
 
-- **Levels.** Start with one document, key `1`. Add a level below when a part needs more detail than the reader of the level above wants: pseudocode, explorations, alternatives. The level above keeps a summary and a diagram of how the parts interact, and links down. A level added above later takes `0`.
-- **Index.** Key, then section: `## 2a.3 Title`, `### 2a.3.1`. Letters tell apart documents at one level. A new section takes the next free number; a removed one keeps its heading as `(removed)`. Never renumber. Across files or repos, cite the file too.
+- **Levels** (D-3, D-14). Start with one document, key `1`. Add a level below when a part needs more detail than the reader of the level above wants: pseudocode, explorations, alternatives. The level above keeps a summary and a diagram of how the parts interact, and links down. A level added above later takes `0`.
+- **Index** (D-3). Key, then section: `## 2a.3 Title`, `### 2a.3.1`. Letters tell apart documents at one level. A new section takes the next free number; a removed one keeps its heading as `(removed)`. Never renumber. Across files or repos, cite the file too.
+- **Location** (D-5). Where the user says; else `docs/discussions/<slug>/` in the repo the session runs in, matching an existing docs layout; outside a repo, `./<slug>/`. Committing is the user's call.
 - **Files.** `<key>-<name>.md` in one folder per discussion (`1-overview.md`, `2a-upload.md`).
 - **Links.** Header `Up:` and `Down:` lines. Relative paths on disk; `<repo>:<path>` as plain code, never a link target, when the other document lives in a repo that isn't checked out beside this one.
-- **Dates.** `Updated:` in the header, `*updated YYYY-MM-DD*` under each `##` heading, from `date`, changed whenever that section changes.
-- **Readable.** Short prose, mermaid with one plain line after it, short fenced pseudocode with a language tag, `path:line` links in place of pasted code, tables for comparisons.
+- **Dates** (D-6, D-12). `Updated:` in the header, `*updated YYYY-MM-DD*` under each `##` heading, from `date`, changed whenever that section changes. A plan's `slice.md` carries none: its body is also the published issue's, and git dates it.
+- **Template** (D-13). One template for every level; a level drops the sections it doesn't need.
+- **Readable** (D-7, D-10). Short prose, mermaid with one plain line after it, short fenced pseudocode with a language tag, `path:line` links in place of pasted code, tables for comparisons. Context maps stay local, so they may keep their code excerpts.
 - **Chat.** Content goes in the document. A message names what changed by index, then each question cites an index and quotes at most three lines in a blockquote.
 - **Record.** A dated record of the discussion, not documentation of the built system; nobody edits it after the work moves on.
-- **Called by a skill.** The caller decides the folder and may keep its own keys and files (the planner keeps §0–§4, its transcript and decision log); everything else comes from here.
+- **Called by a skill** (D-8, D-15). The caller decides the folder and may keep its own keys and files (the planner keeps §0–§4, its transcript and decision log); everything else comes from here. A planner's readable material goes in the PRD §1.6/§1.7 at plan level and in `design.md` under the § it explains at slice level, and moves a level down when it outgrows its section.
 
 ## §3.1.5 Refactors first
 *updated 2026-12-07*
