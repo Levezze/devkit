@@ -27,6 +27,15 @@ test('the verdict check accepts a bare verdict and the rubric form with a basis'
   ]) assert.ok(matches(line), line);
 });
 
+test('claude is checked exactly as agy is', () => {
+  assert.equal(peerBlocks('claude')[1], peerBlocks('agy')[1]);
+});
+
+test('claude is a fallback peer, skipped under Claude Code', () => {
+  assert.match(peers, /fallback order:\*\* `codex`, then `agy`, then `claude`/);
+  assert.match(peers, /`claude` under Claude Code/);
+});
+
 test('the verdict check rejects the unfilled template and near misses', () => {
   for (const line of [
     'Verdict: PASS | FAIL',
@@ -40,13 +49,13 @@ test('the verdict check rejects the unfilled template and near misses', () => {
 
 test('every launch line puts the exit sentinel on a line of its own', () => {
   const launches = peers.split('\n').filter((l) => l.includes('devkit-exit:') && l.includes('>> "<output-file>"'));
-  assert.ok(launches.length >= 2, 'codex and agy launch lines');
+  assert.ok(launches.length >= 3, 'codex, agy and claude launch lines');
   for (const l of launches) assert.match(l, /; printf '\\ndevkit-exit: %s\\n' "\$\?" >> "<output-file>"$/);
 });
 
 // A touched path comes from the PR, so a peer reads the copies pr-review made, never a path it pastes.
 test('every launch line hands the peer the touched-file copies and pastes no touched path', () => {
-  for (const name of ['codex', 'agy']) assert.match(peerBlocks(name)[0], /<files>/, name);
+  for (const name of ['codex', 'agy', 'claude']) assert.match(peerBlocks(name)[0], /<files>/, name);
   assert.doesNotMatch(peers, /<path>/);
   assert.match(peers, /^\| `<files>` \|/m);
 });
@@ -120,7 +129,10 @@ function filler() {
 }
 
 function peerBlocks(name) {
-  const section = peers.slice(peers.indexOf(`## ${name}`), name === 'codex' ? peers.indexOf('## agy') : peers.indexOf('## Why a run died'));
+  const start = peers.indexOf(`\n## ${name}\n`);
+  assert.ok(start >= 0, `PEERS.md has a ## ${name} section`);
+  const end = peers.indexOf('\n## ', start + 1);
+  const section = peers.slice(start, end < 0 ? undefined : end);
   return [...section.matchAll(/```bash\n([\s\S]*?)```/g)].map((m) => m[1]);
 }
 
@@ -137,7 +149,7 @@ function world(sh, name, { linked = false } = {}) {
   fs.mkdirSync(path.join(run, 'pr'), { recursive: true });
   for (const [k, v] of Object.entries({ WT: wt, BASE_OID: BASE, HEAD_OID: head })) fs.writeFileSync(path.join(run, 'pr', k), `${v}\n`);
   fs.mkdirSync(path.join(d, 'bin'));
-  for (const cli of ['codex', 'agy']) {
+  for (const cli of ['codex', 'agy', 'claude']) {
     fs.writeFileSync(path.join(d, 'bin', cli), `#!/bin/sh\n[ -z "$MOVE_LIVE" ] || git -C "$MOVE_LIVE" checkout -q --detach HEAD~1\nprintf '%s\\n' "$@" > "${d}/args"\npwd > "${d}/cwd"\ngit rev-parse HEAD > "${d}/seen"\nprintf 'workdir: %s\\ncodex\\nThe change looks fine.\\n' "$(pwd -P)"\n`, { mode: 0o755 });
   }
   // codex prints its workdir canonicalised; a snapshot reached through a symlink (macOS /tmp) differs.
@@ -464,7 +476,7 @@ for (const sh of shells) {
     assert.ok(!fs.existsSync(w.snapshot), 'a dead run removes the snapshot too');
   });
 
-  for (const name of ['codex', 'agy']) {
+  for (const name of ['codex', 'agy', 'claude']) {
     test(`${sh}: ${name} liveness counts a nonzero exit as dead, whatever the transcript says`, () => {
       const w = world(sh, name);
       const check = peerBlocks(name)[1];
@@ -482,6 +494,32 @@ for (const sh of shells) {
     w.exec(launch);
     assert.match(fs.readFileSync(path.join(w.d, 'args'), 'utf8'), new RegExp(`against ${BASE}`));
     assert.ok(!w.pwned(), 'the checkout path ran as shell');
+  });
+
+  test(`${sh}: the claude launch line takes a hostile checkout path as data and runs read-only`, () => {
+    const w = world(sh, 'claude');
+    const [launch] = peerBlocks('claude');
+    w.exec(launch);
+    const args = fs.readFileSync(path.join(w.d, 'args'), 'utf8').split('\n');
+    assert.match(args[args.indexOf('-p') + 1], new RegExp(`against ${BASE}`));
+    assert.equal(args[args.indexOf('--permission-mode') + 1], 'dontAsk');
+    const allowed = args[args.indexOf('--allowedTools') + 1].split(',');
+    for (const tool of allowed) assert.match(tool, /^(Read|Grep|Glob|Bash\(git (diff|log|show|rev-parse|status):\*\))$/, tool);
+    assert.equal(args[args.indexOf('--setting-sources') + 1], '');
+    assert.ok(args.includes('--strict-mcp-config'));
+    assert.equal(fs.readFileSync(path.join(w.d, 'cwd'), 'utf8').trim(), fs.realpathSync(w.wt));
+    assert.ok(!w.pwned(), 'the checkout path ran as shell');
+  });
+
+  test(`${sh}: claude liveness reads the first Reviewed HEAD line`, () => {
+    const w = world(sh, 'claude');
+    const check = peerBlocks('claude')[1];
+    fs.writeFileSync(w.out, `Reviewed HEAD: ${w.head}\nVerdict: FAIL — one P1\ndevkit-exit: 0\n`);
+    assert.equal(w.exec(check), '');
+    fs.writeFileSync(w.out, `Reviewed HEAD: ${BASE}\nVerdict: PASS\ndevkit-exit: 0\n`);
+    assert.match(w.exec(check), /dead: Reviewed HEAD is not/);
+    fs.writeFileSync(w.out, `Reviewed HEAD: ${w.head}\nVerdict: PASS | FAIL\ndevkit-exit: 0\n`);
+    assert.match(w.exec(check), /dead: no verdict line/);
   });
 
   test(`${sh}: agy liveness reads the first Reviewed HEAD line`, () => {

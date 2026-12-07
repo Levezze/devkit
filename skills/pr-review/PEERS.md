@@ -5,8 +5,10 @@
 ## Peers and tiers
 
 - **Peers per tier:** light 0, standard 1, deep 2.
-- **Peers in fallback order:** `codex`, then `agy`. A peer is available when its CLI is on PATH and it is not the harness running this review: skip `codex` under Codex and `agy` under Antigravity.
+- **Peers in fallback order:** `codex`, then `agy`, then `claude`. A peer is available when its CLI is on PATH and it is not the harness running this review: skip `codex` under Codex, `agy` under Antigravity and `claude` under Claude Code.
 - Launch each peer in the background: `Bash(run_in_background: true)` in Claude Code, or your harness's background shell. With neither, run it in the foreground. Invoke the raw CLIs, not slash commands.
+
+A configured `review-peers` section that lists only some of these never runs the others: `claude` is here so a review can use it, not so every review does.
 
 To run both peers on a standard review, put a `## review-peers` section in `~/.config/devkit/workflow.md` that says `Peers per tier: light 0, standard 2, deep 2.` and lists the two peers below.
 
@@ -33,7 +35,7 @@ L() { cat "<run>/pr/$1"; }; WT=$(L WT); BASE_OID=$(L BASE_OID); HEAD_OID=$(L HEA
 
 Every placeholder sits inside double quotes, so each expands once, as data.
 
-`<run>` is the review's private run directory under `/tmp` (pr-review step 0). Both peers' sandboxes can read `/tmp`, so every path a peer needs lives there.
+`<run>` is the review's private run directory under `/tmp` (pr-review step 0). Every peer's sandbox can read `/tmp`, so every path a peer needs lives there.
 
 Every launch line ends by appending `devkit-exit: <status>` to its output file, on a line of its own even when the CLI's output lacks a final newline. A run counts only when that is the file's last line and the status is 0, and it must pass its own checks too: a nonzero exit always means dead, but exit 0 alone proves nothing.
 
@@ -115,6 +117,31 @@ grep -q -E '^[#*_ ]*Verdict[*_]*:[*_ `]*(PASS|FAIL)[*_ `.]*( +(—|-) .*)?$' "$f
 
 Prints nothing for a live run.
 
+## claude
+
+A separate, headless Claude Code session. Its flags make it read-only at the tool, not by request: `dontAsk` refuses every tool the allowlist doesn't name, the allowlist names only reading tools and read-only git commands, and Claude Code refuses a git command that writes a file (`git diff --output=…`). `--setting-sources ""` and `--strict-mcp-config` load none of the user's settings, hooks, MCP servers or `CLAUDE.md`, so the peer sees only the prompt; its login still works. `--bare` is not used: it accepts only an API key.
+
+```bash
+cd "<worktree>" && claude -p "Perform a read-only PR review of this branch against <base> (run git diff <base>...<head>, then read each touched file in full from its copy: every line of <files> is a copy, a tab, and the path it came from. Never open a touched path on disk, since a symlink there can point anywhere, and never put one in a command, since its name can hold shell syntax; review a path with no copy from the diff). Do NOT edit any files or run mutating commands. Apply the review rubric in <rubric>; intent sources: <intent>. Flag bugs, regressions, edge cases, architectural/test smells, and missing coverage with file:line references and severity. Begin your answer with one line: 'Reviewed HEAD: ' then the output of git rev-parse HEAD. Before the verdict, give the rubric's Intent conformance and Questions blocks. End with a line 'Verdict: PASS' or 'Verdict: FAIL', optionally followed by ' — ' and the basis." \
+  --permission-mode dontAsk --allowedTools "Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git rev-parse:*),Bash(git status:*)" \
+  --setting-sources "" --strict-mcp-config \
+  > "<output-file>" 2>&1; printf '\ndevkit-exit: %s\n' "$?" >> "<output-file>"
+```
+
+- `claude -p` prints only its final answer, like `agy -p`, so the `Reviewed HEAD:` line is the only evidence of which checkout it read.
+- Pin a model with `--model <name>` before `-p`'s flags end, when the account's default isn't the one wanted.
+
+**Live when** the same three checks as agy hold: the last line is `devkit-exit: 0`; the first `Reviewed HEAD:` line names `<head>`; it has a verdict line.
+
+```bash
+f="<output-file>"
+[ "$(tail -n 1 "$f")" = "devkit-exit: 0" ] || echo "dead: $(tail -n 1 "$f")"
+[ "$(sed -n 's/^[#*_ ]*Reviewed HEAD[*_]*:[*_ `]*\([0-9a-f]*\).*/\1/p' "$f" | head -1)" = "<head>" ] || echo "dead: Reviewed HEAD is not <head>"
+grep -q -E '^[#*_ ]*Verdict[*_]*:[*_ `]*(PASS|FAIL)[*_ `.]*( +(—|-) .*)?$' "$f" || echo "dead: no verdict line"
+```
+
+Prints nothing for a live run.
+
 ## Why a run died
 
 Liveness is decided by the positive evidence above, never by finding an error string: a live review can quote any error message, at the start of a line, from the diff it read. Once a run is dead, these name the cause:
@@ -127,6 +154,8 @@ Liveness is decided by the positive evidence above, never by finding an error st
 | `Error: invalid model selection` | agy's model slug changed; check `agy models` |
 | `jetski: no output produced` | agy soft-denied its shell: `--dangerously-skip-permissions` is missing |
 | `authentication required`, `Failed to start:` | the CLI needs a login or failed to start |
+| `Not logged in`, `Invalid API key` | claude needs `claude` run once interactively to log in |
+| `Reviewed HEAD` missing and a line saying a tool or command was denied | claude's allowlist refused a command it needed; it reviews from the diff and the copies, so the prompt or the allowlist changed |
 | `refused: info/attributes can select a filter` | the repository's `info/attributes` (`git rev-parse --git-path info/attributes`) gives a path in the PR head a `filter` attribute, which would run on the PR's files, or git's attribute lookup failed; codex can't review this repository until neither holds |
 | `fatal: '<snapshot>' already exists`, or `invalid reference` | codex's snapshot couldn't be made: a leftover directory at `<snapshot>`, or `<head>` isn't in the checkout's repository |
 

@@ -124,7 +124,7 @@ The skill needs its config section first; the re-review unit waits on the live r
 | U1.7 | Live run: consult agy and codex, then resume both | US-1, US-2, US-3, US-5 | U1.4 | deep | AFK |
 | U1.8 | `pr-review` re-reviews resume the previous round's peers; ids in `<common>/devkit/review-sessions/<pr>.json` | US-6 | U1.3, U1.7 | deep | AFK |
 
-Built: U1.1
+Built: U1.1, U1.3
 
 Not in the PR: adding `claude` to the user's own `review-peers` order in `~/.config/devkit/workflow.md`, with their yes (R-6, Q-12).
 
