@@ -327,12 +327,12 @@ for (const sh of shells) {
 
   // Step 6 reruns the gate in the merge call itself, so a policy change during the build or the
   // wait for confirmation still stops the merge.
-  function merge(f, sh) {
+  function merge(f, sh, holds = 'none') {
     fs.writeFileSync(path.join(f.d, 'bin/gh'), `#!/bin/sh\ncase " $* " in *" merge "*) printf '%s\\n' "$*" >> "${f.d}/merged"; exit 0 ;; esac\nfor a in "$@"; do [ -f "${f.d}/gh.$a" ] && exec cat "${f.d}/gh.$a"; done\nexit 1\n`, { mode: 0o755 });
     const finalMd = writeFinal(f);
     const gateBlock = stepBlock(skill, '**Review passed on this head.**', '4. **Local production-build gate');
     const mergeLine = stepBlock(skill, '6. **Merge.**', '7. **Checkout main');
-    const out = runScript(f, sh, 'merge.sh', (gateBlock + mergeLine).replaceAll('<N>', '7').replaceAll('<final.md>', finalMd), f.g);
+    const out = runScript(f, sh, 'merge.sh', (gateBlock + mergeLine).replaceAll('<N>', '7').replaceAll('<final.md>', finalMd).replaceAll('<holds>', holds), f.g);
     const merged = path.join(f.d, 'merged');
     return { out, merged: fs.existsSync(merged) ? fs.readFileSync(merged, 'utf8') : '' };
   }
@@ -351,6 +351,84 @@ for (const sh of shells) {
     const { out, merged } = merge(f, sh);
     assert.match(out, /STOP: the base's review policy changed after the review/, out);
     assert.equal(merged, '', 'merged after the policy changed');
+  });
+
+  // A `Holds the merge:` line in the PR body is a question only the user can answer (step 5). The
+  // gate reads it however the body formats it, the review still stands, and step 6 merges nothing
+  // while the body holds a line step 5 did not put to the user.
+  const holdsOf = (out) => (out.match(/^holds: (\S+)$/m) || [])[1];
+
+  test(`${sh}: a PR body with no hold line prints holds: none`, () => {
+    const f = fixture();
+    const out = gate(f, sh);
+    accepted(out, f);
+    assert.equal(holdsOf(out), 'none', out);
+  });
+
+  for (const line of ['Holds the merge: rename the flag?', '- **Holds the merge:** rename the flag?', '  * holds the merge: rename the flag?', '> Holds the merge: rename the flag?', '1. __Holds the merge__: rename the flag?']) {
+    test(`${sh}: the gate reads a hold line written as ${JSON.stringify(line)}`, () => {
+      const f = fixture();
+      setGh(f, { body: `Works the deferred items.\r\n\r\n${line}\r\nTier: standard\r\n` });
+      const out = gate(f, sh);
+      accepted(out, f);
+      assert.match(out, /^HOLD: .*rename the flag\?$/m, out);
+      assert.match(holdsOf(out) || '', /^[0-9a-f]{40,64}$/, out);
+    });
+  }
+
+  test(`${sh}: a mention of the hold line inside a sentence holds nothing`, () => {
+    const f = fixture();
+    setGh(f, { body: 'Reads the `Holds the merge:` line in step 5.\n- the `Holds the merge:` check is fragile\nTier: standard\n' });
+    const out = gate(f, sh);
+    accepted(out, f);
+    assert.equal(holdsOf(out), 'none', out);
+  });
+
+  test(`${sh}: a PR body that can't be read is no proof of no hold`, () => {
+    const f = fixture();
+    fs.rmSync(path.join(f.d, 'gh.body'));
+    refused(gate(f, sh), /STOP: cannot read the PR body/);
+    const { out, merged } = merge(f, sh);
+    assert.match(out, /STOP: cannot read the PR body/, out);
+    assert.equal(merged, '', 'merged on a body it could not read');
+  });
+
+  test(`${sh}: step 6 does not merge when a hold line appeared after step 5`, () => {
+    const f = fixture();
+    assert.equal(holdsOf(gate(f, sh)), 'none');
+    setGh(f, { body: 'Fixes the thing.\n\n- Holds the merge: keep the old flag?\nTier: standard\n' });
+    const { out, merged } = merge(f, sh, 'none');
+    assert.match(out, /STOP: the PR body holds the merge/, out);
+    assert.equal(merged, '', 'merged past a hold line');
+  });
+
+  test(`${sh}: step 6 merges a held PR once the user said yes to the lines step 5 showed`, () => {
+    const f = fixture();
+    setGh(f, { body: 'Fixes the thing.\n\n- Holds the merge: keep the old flag?\nTier: standard\n' });
+    const shown = holdsOf(gate(f, sh));
+    assert.match(shown, /^[0-9a-f]{40,64}$/);
+    const { out, merged } = merge(f, sh, shown);
+    assert.doesNotMatch(out, /STOP/, out);
+    assert.match(merged, /pr merge 7 /, merged);
+  });
+
+  test(`${sh}: step 6 does not merge when the hold lines changed after the user's yes`, () => {
+    const f = fixture();
+    setGh(f, { body: 'Fixes the thing.\n\n- Holds the merge: keep the old flag?\nTier: standard\n' });
+    const shown = holdsOf(gate(f, sh));
+    setGh(f, { body: 'Fixes the thing.\n\n- Holds the merge: keep the old flag?\n- Holds the merge: drop the cache?\nTier: standard\n' });
+    const { out, merged } = merge(f, sh, shown);
+    assert.match(out, /STOP: the PR body holds the merge/, out);
+    assert.equal(merged, '', 'merged past a hold the user never saw');
+  });
+
+  test(`${sh}: step 6 merges once the answered hold line is removed`, () => {
+    const f = fixture();
+    setGh(f, { body: 'Fixes the thing.\n\n- Holds the merge: keep the old flag?\nTier: standard\n' });
+    const shown = holdsOf(gate(f, sh));
+    setGh(f, { body: 'Fixes the thing.\n\nTier: standard\n' });
+    const { merged } = merge(f, sh, shown);
+    assert.match(merged, /pr merge 7 /, merged);
   });
 
   test(`${sh}: with project review rules in place, an unrelated base commit keeps the review`, () => {
