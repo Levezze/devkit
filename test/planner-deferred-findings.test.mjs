@@ -287,3 +287,38 @@ test('a local scratch copy of a design counts as conversation-only in both plann
     assert.match(step, /local scratch copy is not a durable link/, name);
   }
 });
+
+// --- #65 (deferred from #62's round-3 review) ---
+
+const allDone = continueStep.slice(continueStep.indexOf('**Every slice is `done` or `dropped`**'), continueStep.indexOf('→ promote'));
+
+test('a plan kept outside the work\'s repository proves delivery by the merged PR, not by its own branch', () => {
+  assert.match(allDone, /shared docs repository[^.]*before the implementation PR merges/, 'a done row can land in the docs repo first');
+  assert.match(allDone, /hosted plan has no branch/);
+  assert.match(allDone, /merged in the repository that owns the slice/);
+  assert.match(allDone, /`MERGED`/, 'the state it has to read');
+  assert.match(allDone, /can't be verified[^.]*\*Next action\*[^.]*leave the plan open/);
+  assert.ok(allDone.indexOf('unmerged branch') < allDone.indexOf('shared docs repository'), 'the branch test comes first, for a plan in the work\'s own repository');
+});
+
+test('a design saved under docs: none cites no unsaved walkthrough or PRD', () => {
+  for (const [name, step] of [['plan-feature', section(planFeature, '## 5. Publish', '## 6. Tracking')], ['plan-implementation', section(planImpl, '## 5. Views', '## 6. Close')]]) {
+    const saved = step.slice(step.indexOf('A saved `design.md`'));
+    assert.ok(step.includes('A saved `design.md`'), `${name}: no rule for a saved design's own links`);
+    assert.match(saved, /`walkthrough\.md`[^.]*`\.\.\/\.\.\/prd\.md`/, `${name}: names both header links`);
+    assert.match(saved, /ask whether to save/, name);
+    assert.match(saved, /`walkthrough: conversation-only`/, name);
+    assert.match(saved, /`PRD: conversation-only`/, name);
+    assert.match(saved, /`\/implement` reads the walkthrough through its link/, `${name}: says why the link matters`);
+  }
+});
+
+test('a tracker in the plan folder is the shortcut only where a local plan folder exists', () => {
+  const tracking = section(views, '## Tracking', '## Publishing');
+  assert.match(tracking, /only for a local plan folder/);
+  assert.match(tracking, /`docs: none`[^.]*no `<plan>` folder/);
+  assert.match(tracking, /ask the user where to save/);
+  assert.match(tracking, /on a no[^.]*`tracking declined`/, 'a no is accepted and recorded');
+  const pending = continueStep.slice(continueStep.indexOf('**A view is pending**'), continueStep.indexOf('**Every slice is `done` or `dropped`**'));
+  assert.match(pending, /`tracking declined`/, 'resume does not ask again after a no');
+});
