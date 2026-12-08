@@ -102,6 +102,7 @@ for (const sh of shells) {
     assert.equal(saved(f, 'tiers'), 'standard\ndeep\nlight\ndeep\nstandard\n');
     assert.equal(saved(f, 'selectors'), `slice: docs/plans/A/slices/S1/slice.md\ndesign: docs/plans/A/slices/S1/Design.md\ndesign: _x\ndesign: _y\ndesign: z\ndesign: _w\nquestions file: docs/plans/A/questions.md\npart of: #9\npart of: https://example.invalid/wiki/slice-1\nissue: https://example.invalid/acme/plans/issues/5\nissue: https://example.invalid/acme/web/issues/5\nissue body: https://example.invalid/acme/plans/issues/5 not read\nissue body: https://example.invalid/acme/web/issues/5 ${digest('five')}\nissue body: #9 ${digest('nine')}\nissue body: https://example.invalid/wiki/slice-1 not read\n`, 'keys normalised, values kept as written, issues by URL and sorted, only base-repository issue bodies read');
     assert.deepEqual(['issue-1', 'issue-2', 'issue-3', 'issue-4'].map((n) => fs.existsSync(path.join(f.run, 'pr', n)) && saved(f, n)), [false, 'five\n', 'nine\n', false], 'only base-repository issues are saved for step 1');
+    assert.equal(saved(f, 'refs'), 'https://example.invalid/acme/plans/issues/5\nhttps://example.invalid/acme/web/issues/5\n#9\nhttps://example.invalid/wiki/slice-1\n', 'refs lists the closing issues, then the Part of references, in the order issue-<k> is numbered by');
     const policy = saved(f, 'POLICY');
     assert.match(policy, /^[0-9a-f]{40,64}\n$/);
     runScript(f, sh, 'capture.sh', capture, f.wt);
@@ -235,6 +236,31 @@ for (const sh of shells) {
     fs.rmSync(path.join(f.g, '.git/objects', oid.slice(0, 2), oid.slice(2)));
     fs.writeFileSync(path.join(f.run, 'pr/PLAN'), 'docs/plans/x\n');
     assert.match(runScript(f, sh, 'plan.sh', fill(planBlock(), f), f.wt), /STOP: cannot copy a plan file/);
+  });
+
+  // An issue in the PR's base repository is part of the policy: one that can't be read leaves the
+  // capture unfinished, however much of it was already written.
+  test(`${sh}: step 0's capture stops on a base-repository issue it can't read`, () => {
+    const WEB5 = 'https://example.invalid/acme/web/issues/5', WEB9 = 'https://example.invalid/acme/web/issues/9';
+    const f = fixture();
+    assert.doesNotMatch(setup(f, sh, f.wt), /STOP/);
+    setGh(f, { body: 'Tier: standard\nPart of #9' });
+    // `Part of #9` is read as the base repository's issue 9.
+    setIssues(f, { [WEB5]: 'five', [WEB9]: 'nine' }, [WEB5]);
+    const capture = fill(stepBlock(review, '0. **Set up.**', '1. **Intent sources.**', 1), f);
+    const issueFile = (url) => path.join(f.d, `gh.issue.${url.replace(/[^A-Za-z0-9]/g, '_')}`);
+    for (const [url, ref, k] of [[WEB5, WEB5, 1], [WEB9, '#9', 2]]) {
+      const body = fs.readFileSync(issueFile(url));
+      fs.rmSync(issueFile(url));
+      const out = runScript(f, sh, 'capture.sh', capture, f.wt);
+      assert.ok(out.includes(`STOP: cannot read issue ${ref}`), out);
+      assert.ok(!fs.existsSync(path.join(f.run, 'pr/CAPTURED')), `issue-${k} could not be read, and the capture is marked complete`);
+      fs.writeFileSync(issueFile(url), body);
+    }
+    assert.doesNotMatch(runScript(f, sh, 'capture.sh', capture, f.wt), /STOP/);
+    assert.ok(fs.existsSync(path.join(f.run, 'pr/CAPTURED')));
+    assert.equal(saved(f, 'refs'), `${WEB5}\n#9\n`);
+    assert.deepEqual([saved(f, 'issue-1'), saved(f, 'issue-2')], ['five\n', 'nine\n']);
   });
 
   // A resumed review must know each capture finished; a marker is written only on success.
