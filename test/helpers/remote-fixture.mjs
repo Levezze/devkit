@@ -1,8 +1,21 @@
 // Remote transports that misbehave, shared by every block that asks a remote (git-commit's
-// fallback, implement's resume block), so each caller is held to the same observable behaviour.
+// fallback, implement's resume block, afk-merge's P1 block), and the stub ssh they answer through,
+// so each caller is held to the same observable behaviour.
+import { after } from 'node:test';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+
+// Hosted-looking SSH URLs reach the local bare repositories through a stub ssh that runs the
+// remote command here: `git@example.invalid:<dir>/acme/web.git` names the repository acme/web and
+// serves <dir>/acme/web.git, with no URL rewrite that would hide the URL the block reads.
+export const sshBin = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'stub-ssh-')));
+after(() => fs.rmSync(sshBin, { recursive: true, force: true }));
+// `ssh -G [<user>@]<host>` prints the host's configuration the way ssh does: `hostname <host>`, or
+// the hostname an alias in $SSH_ALIASES (lines of `<alias> <hostname>`, `-` for one ssh can't
+// read) maps it to. With $SSH_G_LOG set, it appends the destination it was given there.
+fs.writeFileSync(path.join(sshBin, 'ssh'), '#!/bin/sh\nfor a; do [ "$a" != -G ] || g=1; last=$a; done\nif [ -n "$g" ]; then [ -z "$SSH_G_LOG" ] || printf \'%s\\n\' "$last" >> "$SSH_G_LOG"; k=${last##*@}; h=$(awk -v a="$k" \'$1 == a { print $2 }\' "${SSH_ALIASES:-/dev/null}"); [ "$h" != - ] || exit 255; printf \'hostname %s\\n\' "${h:-$k}"; exit 0; fi\nexec sh -c "$last"\n', { mode: 0o755 });
 
 // Writes an executable into <dir>/<bin> and returns that bin directory.
 function tool(dir, bin, name, body) {

@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { HOSTILE, shells } from './helpers/pr-fixture.mjs';
-import { skill, block, git, hostedUrl, fixture, state, build, push, tip, row } from './helpers/implement-resume-fixture.mjs';
+import { skill, block, git, hostedUrl, fixture, state, build, push, tip, row, sshBin } from './helpers/implement-resume-fixture.mjs';
 import { batchMode, credentialRemote, lateMarker, psWorks, quietHelper, recordingSetsid, recordingSsh, stallingSsh, waitUntil, withoutProcessGroups } from './helpers/remote-fixture.mjs';
 
 for (const sh of shells) {
@@ -745,8 +745,8 @@ for (const sh of shells) {
     assert.equal(s.line('head'), 'acme/web', s.out);
   });
 
-  // gh's base URL can carry a port (an enterprise host): its host is compared without it.
-  test(`${sh}: a base with a port matches a head on the same host`, () => {
+  // gh's base URL can carry a port (an enterprise host): a head on the same host and port is its head.
+  test(`${sh}: a base with a port matches a head on the same host and port`, () => {
     const fx = fixture();
     git(fx.r, 'checkout', '-qb', 'feat/S1-login');
     fs.writeFileSync(path.join(fx.d, 'gh.base'), 'https://ghe.invalid:8443/acme/web\n');
@@ -797,7 +797,7 @@ for (const sh of shells) {
   // GIT_SSH names the ssh program itself, not a command line. When it is OpenSSH (its file name is
   // `ssh`), it resolves an SSH host as git would connect; any other program resolves nothing.
   test(`${sh}: GIT_SSH naming an ssh program resolves an SSH host, as data`, () => {
-    const stub = fixture().env.PATH.split(':').map((p) => path.join(p, 'ssh')).find((f) => fs.existsSync(f));
+    const stub = path.join(sshBin, 'ssh');
     for (const dirName of ['gitssh', 'a b"; touch PWNED; "', '$(touch PWNED)']) {
       const fx = fixture();
       const dir = path.join(fx.d, dirName);

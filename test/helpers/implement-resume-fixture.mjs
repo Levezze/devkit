@@ -8,21 +8,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { gitIn, stepBlock } from './pr-fixture.mjs';
+import { sshBin } from './remote-fixture.mjs';
+
+export { sshBin };
 
 export const skill = fs.readFileSync(new URL('../../skills/implement/SKILL.md', import.meta.url), 'utf8');
 export const block = stepBlock(skill, '**Already built.**', '**Buildable units.**');
 const dirs = [];
 after(() => { for (const d of dirs) fs.rmSync(d, { recursive: true, force: true }); });
 
-// Hosted-looking SSH URLs reach the local bare repositories through a stub ssh that runs the
-// remote command here: `git@example.invalid:<dir>/acme/web.git` names the repository acme/web and
-// serves <dir>/acme/web.git, with no URL rewrite that would hide the URL the block reads.
-export const sshBin = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'implement-ssh-')));
-dirs.push(sshBin);
-// `ssh -G [<user>@]<host>` prints the host's configuration the way ssh does: `hostname <host>`, or
-// the hostname an alias in $SSH_ALIASES (lines of `<alias> <hostname>`, `-` for one ssh can't
-// read) maps it to. With $SSH_G_LOG set, it appends the destination it was given there.
-fs.writeFileSync(path.join(sshBin, 'ssh'), '#!/bin/sh\nfor a; do [ "$a" != -G ] || g=1; last=$a; done\nif [ -n "$g" ]; then [ -z "$SSH_G_LOG" ] || printf \'%s\\n\' "$last" >> "$SSH_G_LOG"; k=${last##*@}; h=$(awk -v a="$k" \'$1 == a { print $2 }\' "${SSH_ALIASES:-/dev/null}"); [ "$h" != - ] || exit 255; printf \'hostname %s\\n\' "${h:-$k}"; exit 0; fi\nexec sh -c "$last"\n', { mode: 0o755 });
 const baseEnv = { ...process.env, PATH: `${sshBin}:${process.env.PATH}`, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid' };
 for (const k of ['GIT_SSH', 'GIT_SSH_COMMAND', 'GIT_ASKPASS', 'SSH_ASKPASS', 'SSH_ASKPASS_REQUIRE']) delete baseEnv[k];
 export const git = gitIn(baseEnv);

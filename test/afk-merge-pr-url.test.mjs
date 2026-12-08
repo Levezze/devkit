@@ -11,7 +11,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { HOSTILE, gitIn, shells, stepBlock } from './helpers/pr-fixture.mjs';
 import { isolatedGitEnv } from './helpers/git-env.mjs';
-import { sshBin } from './helpers/implement-resume-fixture.mjs';
+import { sshBin } from './helpers/remote-fixture.mjs';
 
 const skill = fs.readFileSync(new URL('../skills/afk-merge/SKILL.md', import.meta.url), 'utf8');
 const implement = fs.readFileSync(new URL('../skills/implement/SKILL.md', import.meta.url), 'utf8');
@@ -209,6 +209,67 @@ for (const sh of shells) {
     const s = p1(sh, { ...fx, env: { ...fx.env, GIT_SSH_COMMAND: wrap } }, URL7);
     assert.match(s.out, /^STOP: /m, s.out);
     assert.ok(!fs.existsSync(path.join(fx.d, 'wrap.ran')), 'the wrapper ran');
+  });
+
+  // When ssh is what failed to place the host, the stop says so: "pushes to acme/web on
+  // example.invalid" beside a PR on example.invalid would read as a right destination called wrong.
+  test(`${sh}: an SSH push URL ssh didn't place on the PR's host is named as one`, () => {
+    const said = /^STOP: PR #7's head is acme\/web on example\.invalid, but this branch pushes to acme\/web on example\.invalid \(an SSH URL: ssh did not resolve its host to the PR's\); /m;
+    let fx = fixture();
+    const file = path.join(fx.d, 'ssh.aliases');
+    fs.writeFileSync(file, 'example.invalid elsewhere.invalid\n');
+    git(fx.r, 'remote', 'set-url', 'origin', 'git@example.invalid:acme/web.git');
+    fx.setPrs(fx.pr(URL7));
+    assert.match(p1(sh, { ...fx, env: { ...fx.env, SSH_ALIASES: file } }, URL7).out, said);
+    fx = fixture();
+    const wrap = path.join(fx.d, 'wrap');
+    fs.writeFileSync(wrap, '#!/bin/sh\nexit 255\n', { mode: 0o755 });
+    git(fx.r, 'remote', 'set-url', 'origin', 'git@example.invalid:acme/web.git');
+    fx.setPrs(fx.pr(URL7));
+    assert.match(p1(sh, { ...fx, env: { ...fx.env, GIT_SSH_COMMAND: wrap } }, URL7).out, said);
+    // An https URL elsewhere, after an SSH one that resolved, is still named plainly: the SSH note
+    // belongs to the URL that failed, and the loop goes on reading after ssh ran.
+    fx = fixture();
+    git(fx.r, 'config', '--add', 'remote.origin.pushurl', 'git@example.invalid:acme/web.git');
+    git(fx.r, 'config', '--add', 'remote.origin.pushurl', 'https://example.invalid/mallory/web.git');
+    fx.setPrs(fx.pr(URL7));
+    const s = p1(sh, fx, URL7);
+    assert.match(s.out, /^STOP: .*this branch pushes to mallory\/web on example\.invalid; /m, s.out);
+    assert.equal(s.line('pr'), undefined, s.out);
+  });
+
+  // GIT_SSH names the ssh program itself. Named `ssh`, it is asked as /implement asks it; any other
+  // program can't say what a host resolves to.
+  test(`${sh}: GIT_SSH naming an ssh program resolves the push URL's alias, and another program stops it`, () => {
+    for (const [name, ok] of [['ssh', true], ['plink', false]]) {
+      const fx = fixture();
+      const dir = path.join(fx.d, 'gitssh');
+      fs.mkdirSync(dir);
+      fs.copyFileSync(path.join(sshBin, 'ssh'), path.join(dir, name));
+      fs.chmodSync(path.join(dir, name), 0o755);
+      const file = path.join(fx.d, 'ssh.aliases');
+      fs.writeFileSync(file, 'work example.invalid\n');
+      git(fx.r, 'remote', 'set-url', 'origin', 'git@work:acme/web.git');
+      fx.setPrs(fx.pr(URL7));
+      // No ssh on PATH but the one GIT_SSH names: the answer can only have come from it.
+      const env = { ...fx.env, PATH: fx.env.PATH.split(':').filter((p) => p !== sshBin).join(':'), GIT_SSH: path.join(dir, name), SSH_ALIASES: file };
+      const s = p1(sh, { ...fx, env }, URL7);
+      if (ok) assert.equal(s.line('pr'), '7', s.out);
+      else assert.match(s.out, /^STOP: .*\(an SSH URL: ssh did not resolve its host to the PR's\)/m, s.out);
+    }
+  });
+
+  // No scratch file means no answer from ssh to read: it stops before anything else.
+  test(`${sh}: a scratch file it can't make stops it`, () => {
+    const fx = fixture();
+    const bin = path.join(fx.d, 'nomktemp');
+    fs.mkdirSync(bin);
+    fs.writeFileSync(path.join(bin, 'mktemp'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    fx.setPrs(fx.pr(URL7));
+    const s = p1(sh, { ...fx, env: { ...fx.env, PATH: `${bin}:${fx.env.PATH}` } }, URL7);
+    assert.match(s.out, /^STOP: cannot make a scratch file$/m, s.out);
+    assert.equal(s.line('pr'), undefined, s.out);
+    assert.doesNotMatch(s.out, /rm: /, s.out);
   });
 
   // An https port is part of the host: one hostname can serve two forges. `:443` reads as none.

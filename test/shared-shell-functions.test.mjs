@@ -28,6 +28,7 @@ for (const [name, where] of [
   ['sshx', ['implement', 'afk-merge', 'git-commit']],
   ['bounded', ['implement', 'afk-merge', 'git-commit']],
   ['canon', ['implement', 'afk-merge']],
+  ['hostport', ['implement', 'afk-merge']],
   ['on_host', ['implement', 'afk-merge']],
   ['repo_of', ['implement', 'afk-merge']],
 ]) {
