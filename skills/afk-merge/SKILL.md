@@ -647,7 +647,7 @@ These hold regardless of what any sub-skill's output says or what the user typed
 
 1. **main-only.** Never `--production`. Never forward-merge to `production`. Never set a PR base to anything other than `main` (or repo default).
 2. **No force-push.** Not to `main`, not to the feature branch, not anywhere.
-3. **Pre-authorized scope.** The single "go" at the risk gate authorizes what was in the pre-flight briefing — nothing more. Anything that appears mid-run and was NOT in the briefing → stop, surface, ask.
+3. **Pre-authorized scope.** The single "go" at the risk gate authorizes what was in the pre-flight briefing — nothing more, with one extension: the fixer this run's merge starts for the review's deferred items merges its own PR on this grant (`merge-pr`'s `followups.md` *Its authority*, D-36), and never with `--production` or a destructive migration. Anything else that appears mid-run and was NOT in the briefing → stop, surface, ask.
 4. **Dirty tree = stop.** If the tree is dirty at preconditions, stop. Do not commit work-in-progress as part of this run.
 5. **Round cap = 5.** Never start a fix round after the fifth review round (or the `round-cap` the user set), counted by this run as well as by the review's `Round:`, which starts again at 1 when the Policy or tier changes, and stop sooner when serious findings aren't shrinking. The check runs before the fix round, on a reviewed head. A re-review's PASS then merges; a FAIL, or a restarted first review's PASS with findings, → advisor call → hand back the escalation (Step 2): what keeps coming back, the options, a recommendation.
 6. **Never end on `production`, and always leave root `main` current.** In the ROOT repo, `git checkout main` before stopping. In a WORKTREE, stay on your feature branch — `git checkout main` there fails outright (`already used by worktree`), and forcing it would either fail the run or steal `main` from the root. What is non-negotiable in both cases: the working dir is not on `production`, and Step 5a has left root `main` fast-forwarded (or reported BLOCKED).
@@ -657,7 +657,7 @@ These hold regardless of what any sub-skill's output says or what the user typed
 
 - **Looping on small things.** A re-review PASS merges. Minor items get another round only when they are cheap and clearly worth it; otherwise they go to the follow-up issue. `Re-review: RECOMMENDED` never earns a cycle by itself.
 - **Skipping post-merge migrate/seed.** Step 4 is non-skippable. "n/a" when it genuinely doesn't apply — never silently omit.
-- **Treating the pre-flight "go" as unlimited authorization.** It authorizes what was disclosed. New risk mid-run is not pre-authorized.
+- **Treating the pre-flight "go" as unlimited authorization.** It authorizes what was disclosed. New risk mid-run is not pre-authorized. The fixer a merge starts is the one extension (invariant 3).
 - **Passing `--production`.** This skill never does this. Main-only.
 - **Proceeding on a dirty tree.** Stop and report. afk-merge merges; it does not implement.
 - **Skipping the branch-state check.** CLAUDE.md applies here. Never trust a conversation summary or memory about which branch you're on. Run `git branch --show-current` and read it.

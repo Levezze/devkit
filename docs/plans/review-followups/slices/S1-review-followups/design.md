@@ -1,6 +1,6 @@
 # S1 review-followups — Design
 
-Updated: 2026-12-07
+Updated: 2026-12-08
 Slice: [`slice.md`](slice.md) · walkthrough: [`walkthrough.md`](walkthrough.md) · PRD: [`../../prd.md`](../../prd.md)
 
 Tier: deep
@@ -39,11 +39,11 @@ None.
 **The fixer** (D-2 to D-5, D-7, D-8), in `followups.md`:
 
 - Who: a subagent of the session that merged, in the background where the harness has one, in its own worktree on a fresh branch off the updated default branch. With no subagent available, the report says the issue is waiting.
-- What it gets: the passing review's `Minor (deferrable):` list from the review file, never the issue body, which anyone can edit; the issue's number; the rule that it runs the whole loop; whether it has standing merge authority, which is the only kind it merges on (D-21, D-27). It runs no cleanup and stays on its branch; the session that started it clears what it left (D-28, D-34).
+- What it gets: the passing review's `Minor (deferrable):` list from the review file, never the issue body, which anyone can edit; the issue's number; the rule that it runs the whole loop; whether it may merge and on whose authority: any merge the session made passes on, a step-5 yes included (D-36, which replaces the standing-authority rule of D-21 and D-27). It runs no cleanup and stays on its branch; the session that started it clears what it left (D-28, D-34).
 - One at a time: while a fixer this session started is still running, send it the new items.
 - Stale items: it starts from the current default branch and drops what later work already fixed or removed, saying so.
-- Questions: a question about what the user meant stops that item, and the fixer goes on with the rest; one raised by its own review or fix round takes that item's change back out of the PR (D-28); any other is answered with the most reversible option and recorded as `assumed:`.
-- The end: its PR carries no closing keyword, and the fixer closes the issue itself once the PR has merged and nothing is left (D-20); with items left, it comments on the issue with what is left and why. Without standing authority it stops at its passing review, and the session that started it merges on the user's yes and closes the issue (D-27). It files no second issue. Then one report to its parent: the PR and merge, dropped items, questions. The parent tells the user.
+- Questions: the fixer asks the user only for a product decision or a change to how something that already works behaves; that question holds only the merge, written as a `Holds the merge:` line in the PR body, while the work goes on (D-36, D-37, replacing D-28's first sentence). When the starting run doesn't block on questions (`questions: do not block`), the fixer writes no such line and merges on its `assumed:` option. Everything else it decides itself, asking the peers when unsure, records as `assumed:`, and reports as decisions made.
+- The end: its PR carries no closing keyword, and the fixer closes the issue itself once the PR has merged and nothing is left (D-20); with items left, it comments on the issue with what is left and why. Without authority (a `none` brief or batch, or a project's grant gone at its base) it stops at its passing review, and the session that started it merges on the user's yes and closes the issue (D-27, D-36). It files no second issue. Then one report to its parent: the PR and merge, dropped items, questions. The parent tells the user.
 
 **The issue's mark** (D-9). Title `[DEFERRED] Follow-ups from #<N>`. Label `deferred`: created on first use, set when the agent may; the title alone when not. The append-to-existing check matches the new title, and the old one for issues filed before this change.
 
