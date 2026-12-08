@@ -150,6 +150,15 @@ test("afk-merge's grant names the fixer as its one extension", () => {
   assert.match(inv, /fixer/, "the invariant itself says the grant reaches the run's fixer");
   assert.match(inv, /followups\.md/);
   assert.match(inv, /`--production`/);
+  // Every place that states the grant states it the same way, the fixer extension included.
+  const step5 = afk.slice(afk.indexOf('- **`/merge-pr` step 5**'), afk.indexOf('\n', afk.indexOf('- **`/merge-pr` step 5**')));
+  assert.match(step5, /This run is that authority/);
+  assert.match(step5, /fixer[^.]*invariant 3/, "the sub-skill override names the grant's one extension");
+  const gate = afk.slice(afk.indexOf('Wait for explicit authorization.'), afk.indexOf('Once given:', afk.indexOf('Wait for explicit authorization.')));
+  assert.match(gate, /Authorization covers everything disclosed in this briefing/);
+  assert.match(gate, /fixer[^.]*invariant 3/, "the risk gate's grant names its one extension");
+  const briefing = afk.slice(afk.indexOf('AFK Merge — Pre-flight briefing'), afk.indexOf('Wait for explicit authorization.'));
+  assert.match(briefing, /the merge of the fixer it starts/, 'the user is told what their "go" reaches');
 });
 
 test('followups.md: each batch sent to a running fixer carries its own authority', () => {
