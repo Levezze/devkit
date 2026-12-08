@@ -202,6 +202,9 @@ const STUBS = {
   'a CLI and child that ignore TERM': (d) => stub(d, "trap '' TERM; "),
 };
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+// The pids a stub recorded. Never 0 or NaN from an empty or half-written file: process.kill(0, …)
+// signals the caller's own group, which is the test runner's.
+const pidsIn = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').map(Number).filter((n) => Number.isInteger(n) && n > 0) : []);
 const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
 // A PATH with every tool the setup, the wrapper and the stubs need, but neither perl nor setsid,
@@ -240,7 +243,7 @@ for (const sh of shells) {
         assert.ok(fs.existsSync(path.join(dir, '1-claude.timeout')), 'the timeout is recorded');
         spawnSync('sleep', ['5']);
         assert.ok(fs.existsSync(path.join(w.d, 'pids')), 'the stub started before the deadline');
-        const pids = fs.readFileSync(path.join(w.d, 'pids'), 'utf8').trim().split('\n').map(Number);
+        const pids = pidsIn(path.join(w.d, 'pids'));
         const left = pids.filter(alive);
         for (const pid of left) process.kill(pid, 'SIGKILL');
         assert.deepEqual(left, [], 'a process of the timed-out run is still alive, running or frozen');
@@ -316,7 +319,7 @@ for (const sh of shells) {
   });
 }
 
-// --- the deferred items of the wrapper's last review ---
+// --- the wrapper's stops, signals, branches and odd lines ---
 
 const ENV = (PATH) => ({ ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', PATH });
 // The session directory with <run>'s prompt in it, and the wrapper around `line` for that run.
@@ -338,14 +341,33 @@ function launch(w, sh, script, PATH) {
   const child = spawn(sh, ['-c', script], { cwd: w.repo, env: ENV(PATH), detached: true, stdio: 'ignore' });
   const exited = new Promise((resolve) => child.on('exit', resolve));
   const within = (ms) => Promise.race([exited.then(() => 'exited'), sleep(ms).then(() => 'still running')]);
-  const pidsFile = path.join(w.d, 'pids');
-  const pids = () => (fs.existsSync(pidsFile) ? fs.readFileSync(pidsFile, 'utf8').trim().split('\n').map(Number) : []);
+  const pids = () => pidsIn(path.join(w.d, 'pids'));
   const started = async () => { for (let i = 0; i < 300 && pids().length < 3; i += 1) await sleep(100); return pids(); };
   const gone = async (list) => { for (let i = 0; i < 50 && list.some(alive); i += 1) await sleep(100); return list.filter(alive); };
   const cleanup = () => { for (const pid of [...pids(), child.pid, -child.pid]) { try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ } } };
   return { child, within, started, gone, cleanup };
 }
 const TERM_DEAF = STUBS['a CLI and child that ignore TERM'];
+// The listing-only PATH with a pgrep that logs each pid it is asked about and stalls while
+// <d>/slow exists, so a test can tell when a walk of the tree has finished, and can land a signal
+// inside one. `walked` waits until a walk that reached the stub's last process is over: the next
+// walk has begun, so the finished one is what the wrapper holds.
+function loggingPgrep(w) {
+  const bin = listingOnlyPath(w);
+  const real = fs.realpathSync(path.join(bin, 'pgrep'));
+  fs.rmSync(path.join(bin, 'pgrep'));
+  fs.writeFileSync(path.join(bin, 'pgrep'), `#!/bin/sh\necho "$2" >> "${w.d}/walks"\nif [ -f "${w.d}/slow" ]; then : > "${w.d}/walking"; sleep 4; fi\nexec ${real} "$@"\n`, { mode: 0o755 });
+  const walked = async (pids) => {
+    for (let i = 0; i < 300; i += 1) {
+      const asked = pidsIn(path.join(w.d, 'walks'));
+      const last = asked.indexOf(pids[2]);
+      if (last >= 0 && asked.length > last + 1) return true;
+      await sleep(100);
+    }
+    return false;
+  };
+  return { bin, walked };
+}
 const withSetsid = (w) => {
   const perl = spawnSync('sh', ['-c', 'command -v perl'], { encoding: 'utf8' }).stdout.trim();
   if (!perl) return null;
@@ -372,8 +394,11 @@ for (const sh of shells) {
     const w = world(sh);
     const c = consult(w, '1-codex');
     const [first] = blocks(section(peers, 'codex'));
-    const aliased = `shopt -s expand_aliases 2> /dev/null\nalias cat='echo ALIASED'\n${c.wrap(first)}`;
+    // Sourced, so each shell parses the wrapper with the alias already defined (zsh parses a -c string before it runs any of it).
+    fs.writeFileSync(path.join(w.d, 'wrapped.sh'), `cat > '${w.d}/canary' < /dev/null\n${c.wrap(first)}\n`);
+    const aliased = `shopt -s expand_aliases 2> /dev/null\nalias cat='echo ALIASED'\n. '${w.d}/wrapped.sh'`;
     const r = spawnSync(sh, ['-c', aliased], { cwd: w.repo, env: ENV(`${w.d}/bin:${process.env.PATH}`), encoding: 'utf8', input: '' });
+    assert.equal(fs.readFileSync(path.join(w.d, 'canary'), 'utf8').trim(), 'ALIASED', 'the alias is in force in the shell the wrapper runs in');
     assert.equal(r.status, 0, r.stderr);
     assert.equal(fs.readFileSync(c.file('exit'), 'utf8').trim(), '0');
     assert.ok(fs.readFileSync(path.join(w.d, 'codex.stdin'), 'utf8').includes(PROMPT.trim()), 'codex got the prompt: the line ran as written');
@@ -384,13 +409,21 @@ for (const sh of shells) {
     test(`${sh}: ${cli}'s lines run inside the wrapper as they do bare, the path and prompt as data`, () => {
       const w = world(sh);
       const c = consult(w, `1-${cli}`);
-      for (const line of blocks(section(peers, cli)).slice(0, 2)) {
-        fs.rmSync(c.file('exit'), { force: true });
+      const lines = blocks(section(peers, cli)).slice(0, 2);
+      for (const line of lines) {
+        for (const f of [c.file('exit'), c.file('out'), path.join(w.d, `${cli}.args`), path.join(w.d, `${cli}.stdin`)]) fs.rmSync(f, { force: true });
         const r = spawnSync(sh, ['-c', c.wrap(line)], { cwd: w.repo, env: ENV(`${w.d}/bin:${process.env.PATH}`), encoding: 'utf8', input: '' });
         assert.equal(r.status, 0, r.stderr);
         assert.equal(fs.readFileSync(c.file('exit'), 'utf8').trim(), '0');
         assert.ok(fs.readFileSync(c.file('out'), 'utf8').includes('answer'));
         assert.ok(!fs.existsSync(c.file('timeout')));
+        const args = fs.readFileSync(path.join(w.d, `${cli}.args`), 'utf8');
+        if (cli === 'agy') {
+          assert.ok(!args.includes(PROMPT.trim()), 'agy\'s argv holds none of the prompt');
+          assert.ok(args.includes(c.file('md')), 'agy\'s argv names its prompt file');
+        } else assert.ok(fs.readFileSync(path.join(w.d, `${cli}.stdin`), 'utf8').includes(PROMPT.trim()), `${cli} got the prompt intact on stdin`);
+        if (line === lines[1]) assert.match(args, cli === 'agy' ? /--conversation/ : /resume/, 'the second line is the resume, flags intact');
+        if (cli === 'codex' && line === lines[1]) assert.ok(args.split('\n').includes('sandbox_mode="read-only"'), 'codex\'s quoted sandbox setting reached it as one argument');
       }
       assert.ok(!w.pwned(), 'the prompt or the repository path ran as shell');
     });
@@ -421,16 +454,40 @@ for (const sh of shells) {
     const w = world(sh);
     fs.writeFileSync(path.join(w.d, 'bin', 'claude'), TERM_DEAF(w.d), { mode: 0o755 });
     const c = consult(w, '1-claude');
-    const l = launch(w, sh, c.wrap(blocks(section(peers, 'claude'))[0]), listingOnlyPath(w));
+    const pg = loggingPgrep(w);
+    const l = launch(w, sh, c.wrap(blocks(section(peers, 'claude'))[0]), pg.bin);
     try {
       const pids = await l.started();
       assert.equal(pids.length, 3, 'the stub started its processes');
-      await sleep(1500); // one turn of the loop, so the listing holds the stub's processes
+      assert.ok(await pg.walked(pids), 'the wrapper listed the stub\'s processes');
       process.kill(-l.child.pid, 'SIGTERM');
       assert.equal(await l.within(15000), 'exited', 'the wrapper ended when it was stopped');
       assert.deepEqual(await l.gone(pids), [], 'a process of the stopped run is still alive, running or frozen');
       assert.ok(fs.existsSync(c.file('timeout')), 'the stopped run is recorded');
       assert.ok(!fs.existsSync(c.file('exit')), 'no late .exit');
+    } finally { l.cleanup(); }
+  });
+
+  // The signal can land while the wrapper is listing the tree: the listing in progress is cut
+  // short with the rest of the group, and must not replace the one before it.
+  test(`${sh}, listing: a group signal that lands during a listing does not lose the one before it`, { timeout: 60000 }, async () => {
+    const w = world(sh);
+    fs.writeFileSync(path.join(w.d, 'bin', 'claude'), TERM_DEAF(w.d), { mode: 0o755 });
+    const c = consult(w, '1-claude');
+    const pg = loggingPgrep(w);
+    const l = launch(w, sh, c.wrap(blocks(section(peers, 'claude'))[0]), pg.bin);
+    try {
+      const pids = await l.started();
+      assert.equal(pids.length, 3, 'the stub started its processes');
+      assert.ok(await pg.walked(pids), 'the wrapper listed the stub\'s processes');
+      fs.writeFileSync(path.join(w.d, 'slow'), '');
+      fs.rmSync(path.join(w.d, 'walking'), { force: true });
+      for (let i = 0; i < 100 && !fs.existsSync(path.join(w.d, 'walking')); i += 1) await sleep(50);
+      assert.ok(fs.existsSync(path.join(w.d, 'walking')), 'a listing is in progress');
+      process.kill(-l.child.pid, 'SIGTERM');
+      assert.equal(await l.within(15000), 'exited', 'the wrapper ended when it was stopped');
+      assert.deepEqual(await l.gone(pids), [], 'a process of the stopped run is still alive, running or frozen');
+      assert.ok(fs.existsSync(c.file('timeout')), 'the stopped run is recorded');
     } finally { l.cleanup(); }
   });
 
@@ -453,13 +510,14 @@ for (const sh of shells) {
 
   // A wrapper stopped after its line finished has a finished run: the record of its exit stays
   // and no timeout is written over it. The sleep is made long so the wrapper is still in its loop.
-  test(`${sh}: a wrapper stopped after its line finished keeps the run's exit and records no timeout`, { timeout: 60000 }, async () => {
+  for (const mode of ['process group', 'listing']) test(`${sh}, ${mode}: a wrapper stopped after its line finished keeps the run's exit and records no timeout`, { timeout: 60000 }, async () => {
     const w = world(sh);
     fs.writeFileSync(path.join(w.d, 'bin', 'claude'), `#!/bin/sh\ncat > /dev/null\nsleep 0.3\nprintf '%s' '{"type":"result","session_id":"11111111-2222-4333-8444-555555555555","result":"claude answer"}'\n`, { mode: 0o755 });
     const c = consult(w, '1-claude');
-    const l = launch(w, sh, c.wrap(blocks(section(peers, 'claude'))[0], (b) => b.replaceAll('sleep 1', 'sleep 8')), `${w.d}/bin:${process.env.PATH}`);
+    const l = launch(w, sh, c.wrap(blocks(section(peers, 'claude'))[0], (b) => b.replaceAll('sleep 1', 'sleep 8')), mode === 'listing' ? listingOnlyPath(w) : `${w.d}/bin:${process.env.PATH}`);
     try {
-      for (let i = 0; i < 100 && !fs.existsSync(c.file('exit')); i += 1) await sleep(100);
+      const written = () => fs.existsSync(c.file('exit')) && fs.readFileSync(c.file('exit'), 'utf8').endsWith('\n');
+      for (let i = 0; i < 100 && !written(); i += 1) await sleep(100);
       assert.equal(fs.readFileSync(c.file('exit'), 'utf8').trim(), '0', 'the line finished');
       assert.equal(l.child.exitCode, null, 'the wrapper is still in its loop when it is stopped');
       process.kill(l.child.pid, 'SIGTERM');
@@ -478,15 +536,34 @@ for (const sh of shells) {
     if (!PATH) { t.skip('no perl on this machine to build a setsid stub with'); return; }
     const c = consult(w, '1-claude');
     spawnSync(sh, ['-c', c.wrap(blocks(section(peers, 'claude'))[0], (b) => b.replaceAll('900', '3'))], { cwd: w.repo, env: ENV(PATH), encoding: 'utf8', input: '' });
-    assert.ok(fs.existsSync(path.join(w.d, 'setsid.ran')), 'the setsid branch ran');
-    assert.ok(fs.existsSync(c.file('timeout')), 'the timeout is recorded');
-    spawnSync('sleep', ['3']);
-    const pids = fs.readFileSync(path.join(w.d, 'pids'), 'utf8').trim().split('\n').map(Number);
-    const left = pids.filter(alive);
-    for (const pid of left) process.kill(pid, 'SIGKILL');
-    assert.deepEqual(left, [], 'a process of the timed-out run is still alive, running or frozen');
-    assert.ok(!fs.existsSync(path.join(w.d, 'late')));
-    assert.ok(!fs.existsSync(c.file('exit')));
+    try {
+      assert.ok(fs.existsSync(path.join(w.d, 'setsid.ran')), 'the setsid branch ran');
+      assert.ok(fs.existsSync(c.file('timeout')), 'the timeout is recorded');
+      spawnSync('sleep', ['3']);
+      const pids = pidsIn(path.join(w.d, 'pids'));
+      assert.equal(pids.length, 3, 'the stub started its processes');
+      assert.deepEqual(pids.filter(alive), [], 'a process of the timed-out run is still alive, running or frozen');
+      assert.ok(!fs.existsSync(path.join(w.d, 'late')));
+      assert.ok(!fs.existsSync(c.file('exit')));
+    } finally {
+      for (const pid of pidsIn(path.join(w.d, 'pids'))) { try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ } }
+    }
+  });
+
+  // The setsid branch's named limit, with a stub that forks as the real setsid does when its caller
+  // leads a process group: the wrapper holds a process that has already exited.
+  test(`${sh}, setsid: a setsid that forks leaves the wrapper with neither record while the line runs on`, { timeout: 30000 }, async () => {
+    const w = world(sh);
+    fs.writeFileSync(path.join(w.d, 'bin', 'claude'), `#!/bin/sh\ncat > /dev/null\nsleep 3\nprintf answer\n`, { mode: 0o755 });
+    const bin = listingOnlyPath(w);
+    fs.writeFileSync(path.join(bin, 'setsid'), '#!/bin/sh\n"$@" &\n', { mode: 0o755 });
+    const c = consult(w, '1-claude');
+    const r = spawnSync(sh, ['-c', c.wrap(blocks(section(peers, 'claude'))[0])], { cwd: w.repo, env: ENV(bin), stdio: 'ignore', timeout: 20000 });
+    assert.equal(r.status, 0, 'the wrapper returned');
+    assert.ok(!fs.existsSync(c.file('exit')) && !fs.existsSync(c.file('timeout')), 'the wrapper returned with neither record');
+    for (let i = 0; i < 100 && !fs.existsSync(c.file('exit')); i += 1) await sleep(100);
+    assert.ok(fs.existsSync(c.file('exit')), 'the line ran on, past a wrapper that no longer watches it');
+    assert.ok(!fs.existsSync(c.file('timeout')));
   });
 
   // With no pgrep either, only the line's own shell is in reach: the wrapper still returns at the
@@ -505,8 +582,7 @@ for (const sh of shells) {
       assert.ok(fs.existsSync(c.file('timeout')), 'the timeout is recorded');
       assert.ok(!fs.existsSync(c.file('exit')), 'the line\'s own shell was ended');
     } finally {
-      const pidsFile = path.join(w.d, 'pids');
-      for (const pid of (fs.existsSync(pidsFile) ? fs.readFileSync(pidsFile, 'utf8').trim().split('\n').map(Number) : [])) { try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ } }
+      for (const pid of pidsIn(path.join(w.d, 'pids'))) { try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ } }
     }
   });
 }
@@ -517,7 +593,11 @@ test('the skill says who writes the timeout record, and names what the wrapper c
   assert.match(dir, /you, with your file tool, when the wrapper was killed outright/);
   assert.doesNotMatch(dir, /when the wrapper itself was stopped/);
   const deadline = section(peers, 'Deadline');
-  assert.match(deadline, /keeps the loop's last listing/, 'the listing fallback when the wrapper is stopped through its group');
+  assert.match(deadline, /keeps the loop's last two listings/, 'the listing fallback when the wrapper is stopped through its group');
+  assert.match(deadline, /lists the tree \(`pgrep -P`\) each second/, 'the fallback no longer lists once');
+  assert.doesNotMatch(deadline, /lists the tree \(`pgrep -P`\) once/);
+  assert.match(deadline, /Apart from that `setsid` limit, only a wrapper killed outright/);
+  assert.match(skill, /its wrapper was killed outright, or `setsid` forked under job control/, 'SKILL.md names every cause of a task that ends with neither file');
   assert.match(deadline, /job control[^.]*`setsid` forks/, 'the setsid branch\'s limit is named');
 });
 
