@@ -21,11 +21,11 @@ This skill is `main`-only. It never passes `--production` to `/merge-pr`. For pr
 
 ## Authorization override — read this first
 
-This skill is an orchestrator. The agent executing it holds the instructions of this skill and each sub-skill in the same context. The sub-skills contain default stop-and-wait directives that **this skill explicitly overrides**. Each override is named so there is no ambiguity about which instruction governs:
+This skill is an orchestrator, and what it adds to the sub-skills is permission. The agent executing it holds the instructions of this skill and each sub-skill in the same context. The sub-skills already carry a change on from the open PR without ending the turn; this run supplies the one thing they would otherwise ask the user for. Each point is named so there is no ambiguity about which instruction governs:
 
-- **`/pr-review`** says "After presenting findings, stop and wait." Under `/afk-merge`, the orchestrator reads `Verdict`, `Round` and `Minor (deferrable)` programmatically from the output block and proceeds **without waiting for a human**. The sub-skill stays read-only (it writes nothing to the repo, only its run directory and one PR comment); the override is only on the stop. Two of its outcomes are not stops to override: `FAIL (peer shortfall)`, and a FAIL with a blocker question the no-block override didn't cover, end this run (Step 2).
-- **`/fix-pr-review`** says "STOP and wait for user decision on the pushback rows." Under `/afk-merge`, the invocation carries standing authorization "just go / do the rest" — which the sub-skill's own rules convert to `skip` for every unaddressed pushback row. No fix is applied that the sub-skill itself flagged as questionable; the `skip` outcome is safe.
-- **`/merge-pr` step 5** says "Confirm with the user: 'Merge PR #N to main?' Wait for explicit yes." Under `/afk-merge`, the invocation carries broad authorization "go" — which the sub-skill's own step-5 rule honors for non-destructive, non-production steps. That authorization was obtained upfront at the risk gate.
+- **`/pr-review`** ends at its findings only when it was asked for a review alone, and picks the next skill itself only in a run no skill orchestrates. Under `/afk-merge` it returns the verdict to this skill, and this skill's loop decides what runs next (Step 2): the orchestrator reads `Verdict`, `Round` and `Minor (deferrable)` programmatically from the output block and proceeds **without waiting for a human**. The sub-skill stays read-only (it writes nothing to the repo, only its run directory and one PR comment). Two of its outcomes do end this run (Step 2): `FAIL (peer shortfall)`, and a FAIL with a blocker question the no-block override didn't cover.
+- **`/fix-pr-review`** records a pushback and goes on; no fix is applied that the sub-skill itself flagged as questionable. It returns to this skill after its push, and when it committed nothing: this skill's loop decides the next step (Step 2), a failing review whose fix round committed nothing included. A blocker question it raises is on its summary's `Blocker questions:` line, plan folder or not: Step 2 reads that line after every fix round and treats a question there as it treats a review's blocker question.
+- **`/merge-pr` step 5** asks "Merge PR #N to main?" where the session has no merge authority. This run is that authority, for non-destructive, non-production steps: it was obtained upfront at the risk gate.
 
 The sub-skills' remaining hard gates are **NOT overridden** because they cannot be pre-authorized sight-unseen:
 - **Destructive migration**: disclosed and pre-authorized via the risk gate. If merge-pr encounters a destructive migration prompt, pass "destructive ok" — but only for migrations that appeared in the pre-flight briefing. Any migration not in the briefing is new information → stop.
@@ -146,7 +146,7 @@ Write the file with `status: ACTIVE`, `step: preflight`, `next-action: complete 
 
 ### P1 — PR existence
 
-Write the `<PR URL>` argument, or an empty line when there is none, with your file tool into a new `mktemp` file (`<args>`), write this run's run-state file path (the one P0 created, or the one P1 named once the file moved) the same way into a second new `mktemp` file (`<state args>`), and run this as one call. That path is data too: on a resume it comes from a `/tmp` file name, which anyone can choose. The URL is data and never goes into the block itself: it reaches `gh` only after it matches a pull-request URL's shape. With a URL, the block reads that PR; without one, it lists the open PRs from a branch of this name and takes the only one, provided its head commit is this checkout's `HEAD`. Either way it checks the PR is open and that this branch pushes to the PR's head, since fixes are pushed from here: the push remote (`branch.<branch>.pushRemote`, else `remote.pushDefault`, else the branch's remote, else the only remote, else `origin`) has the PR's host (lowercased, without a user or port, `ssh.github.com` read as `github.com`), owner and repository in every one of its push URLs, since git pushes to each, and the branch it pushes to (this one, or its upstream under `push.default=upstream`) is the PR's head branch. When that can't be established (a push remote of `.`, a local path, an SSH alias, a `remote.<name>.push` refspec, `push.default=matching`, a `remote.<name>.mirror` remote), it stops and says the push destination needs fixing. A same-named branch in another fork fails these checks. It then checks that `gh pr view <number>` in this checkout reads the same PR: `/pr-review` and `/merge-pr` take a number, and `gh` resolves a number in its default repository, which may be another fork. Last, it stops when the run-state path for this PR holds an `ACTIVE` file other than the one in `<state args>`: another run's, even for this PR. It prints `pr:`, `pr url:`, `base branch:` and `state file:`, or `pr: none`:
+Write the `<PR URL>` argument, or an empty line when there is none, with your file tool into a new `mktemp` file (`<args>`), write this run's run-state file path (the one P0 created, or the one P1 named once the file moved) the same way into a second new `mktemp` file (`<state args>`), and run this as one call. That path is data too: on a resume it comes from a `/tmp` file name, which anyone can choose. The URL is data and never goes into the block itself: it reaches `gh` only after it matches a pull-request URL's shape. With a URL, the block reads that PR; without one, it lists the open PRs from a branch of this name and takes the only one, provided its head commit is this checkout's `HEAD`. Either way it checks the PR is open and that this branch pushes to the PR's head, since fixes are pushed from here: the push remote (`branch.<branch>.pushRemote`, else `remote.pushDefault`, else the branch's remote, else the only remote, else `origin`) has the PR's host, owner and repository in every one of its push URLs, since git pushes to each, and the branch it pushes to (this one, or its upstream under `push.default=upstream`) is the PR's head branch. Hosts are compared as `/implement` compares them: lowercased, without a user, `ssh.github.com` read as `github.com`. An https push URL's port counts, `:443` read as none, so the same hostname on another port is another host. An SSH push URL is matched by the hostname your ssh configuration resolves it to (`ssh -G` given the URL's user and host, ended after about 10 seconds, never given a user or host that starts with `-`), so an alias for the PR's host is the PR's host; its port is not compared, since it is not the web port. When that can't be established (a push remote of `.`, a local path, an SSH host ssh can't resolve to one hostname, a `core.sshCommand`, `GIT_SSH_COMMAND` or `GIT_SSH` that isn't ssh, a scratch file it can't make, a `remote.<name>.push` refspec, `push.default=matching`, a `push.default=upstream` branch with no upstream, a `remote.<name>.mirror` remote), it stops and says the push destination needs fixing. A same-named branch in another fork fails these checks. It then checks that `gh pr view <number>` in this checkout reads the same PR: `/pr-review` and `/merge-pr` take a number, and `gh` resolves a number in its default repository, which may be another fork. Last, it stops when the run-state path for this PR holds an `ACTIVE` file other than the one in `<state args>`: another run's, even for this PR. It prints `pr:`, `pr url:`, `base branch:` and `state file:`, or `pr: none`:
 
 ```bash
 ARGS="<args>"
@@ -170,11 +170,79 @@ host_of() {
     /*|.*|~*) ;;
     *:*) case ${1%%:*} in */*) ;; *) HO=${1%%:*} ;; esac ;;
   esac
-  HO=${HO##*@}; HO=${HO%%:*}
-  printf '%s\n' "$HO" | awk 'NF { h = tolower($0); if (h == "ssh.github.com") h = "github.com"; print h }'
+  printf '%s\n' "${HO##*@}" | awk 'NF { print tolower($0) }'
+}
+sshx() {
+  BS=${GIT_SSH_COMMAND:-$(git config --get core.sshCommand 2>/dev/null)}
+  BX=""
+  [ -n "$BS" ] || [ -z "${GIT_SSH:-}" ] || return 0
+  BS=${BS:-ssh}; BW=${BS%%[[:space:]]*}
+  case ${BW##*/} in
+    ssh) BX="$BW -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=5 -o ServerAliveCountMax=2${BS#"$BW"}" ;;
+    *) return 1 ;;
+  esac
+}
+bounded() {
+  BO=$1; shift
+  BX=""
+  [ "$1" != git ] || sshx || { : > "$BO"; return 1; }
+  BG=""
+  if command -v setsid > /dev/null 2>&1; then BG=setsid
+  elif command -v perl > /dev/null 2>&1; then BG=perl
+  fi
+  ( [ -z "$BX" ] || { GIT_SSH_COMMAND=$BX; export GIT_SSH_COMMAND; }
+    GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never GIT_ASKPASS=false SSH_ASKPASS=false SSH_ASKPASS_REQUIRE=never
+    GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=10
+    export GIT_TERMINAL_PROMPT GCM_INTERACTIVE GIT_ASKPASS SSH_ASKPASS SSH_ASKPASS_REQUIRE GIT_HTTP_LOW_SPEED_LIMIT GIT_HTTP_LOW_SPEED_TIME
+    case $BG in
+      setsid) exec setsid "$@" > "$BO" 2>/dev/null ;;
+      perl) exec perl -e 'setpgrp(0, 0); exec @ARGV or exit 127' -- "$@" > "$BO" 2>/dev/null ;;
+      *) exec "$@" > "$BO" 2>/dev/null ;;
+    esac ) &
+  BP=$!
+  ( trap 'kill "$BZ" 2>/dev/null; exit 0' TERM
+    sleep 10 & BZ=$!
+    wait "$BZ"
+    trap '' TERM
+    [ -n "$BG" ] || BL=$(ps -A -o pid= -o ppid= | awk -v r="$BP" '{ k[$1] = $2 } END { t[r] = 1; do { c = 0; for (p in k) if (!(p in t) && (k[p] in t)) { t[p] = 1; c = 1 } } while (c); for (p in t) if (p != r) print p; print r }')
+    for s in TERM KILL; do
+      if [ -n "$BG" ]; then kill -"$s" -- -"$BP"; kill -CONT -- -"$BP"
+      else printf '%s\n' "$BL" | while read -r p; do kill -"$s" "$p"; kill -CONT "$p"; done
+      fi
+      [ "$s" = KILL ] || sleep 1
+    done ) > /dev/null 2>&1 &
+  BK=$!
+  wait "$BP" 2>/dev/null; BRC=$?
+  kill "$BK" 2>/dev/null; wait "$BK" 2>/dev/null
+  return "$BRC"
+}
+canon() { printf '%s\n' "$1" | awk '{ h = tolower($0); if (h == "ssh.github.com") h = "github.com"; print h }'; }
+hostport() { HP=""; case $1 in *:*) HP=${1#*:} ;; esac; [ "$HP" != 443 ] || HP=""; printf '%s%s\n' "$(canon "${1%%:*}")" "${HP:+:$HP}"; }
+on_host() {
+  OH=""; OS=""
+  case $1 in
+    [Ff][Ii][Ll][Ee]://*) return 1 ;;
+    [Ss][Ss][Hh]://*|[Gg][Ii][Tt]+[Ss][Ss][Hh]://*|[Ss][Ss][Hh]+[Gg][Ii][Tt]://*) OS=1; OH=${1#*://}; OH=${OH%%/*} ;;
+    *://*) OH=${1#*://}; OH=${OH%%/*} ;;
+    /*|.*|~*) return 1 ;;
+    *:*) case ${1%%:*} in */*) return 1 ;; esac; OS=1; OH=${1%%:*} ;;
+    *) return 1 ;;
+  esac
+  OU=""; case $OH in *@*) OU=${OH%@*}; OU=${OU%%:*}; OH=${OH##*@} ;; esac
+  OW=$OH; OH=${OH%%:*}; OD=${OU:+$OU@}$OH
+  case $OU in -*) return 1 ;; esac
+  case $OH in ''|-*) return 1 ;; esac
+  [ -n "$OS" ] || { [ "$(hostport "$OW")" = "$2" ]; return; }
+  [ -n "$F" ] && sshx || return 1
+  if [ -n "$BX" ]; then bounded "$F" sh -c "$BX -G \"\$1\"" sh "$OD" < /dev/null || return 1
+  else case ${GIT_SSH##*/} in ssh) bounded "$F" "$GIT_SSH" -G "$OD" < /dev/null || return 1 ;; *) return 1 ;; esac
+  fi
+  OH=$(awk '$1 == "hostname" { n++; h = $2 } END { if (n == 1) print h }' "$F")
+  [ -n "$OH" ] && [ "$(canon "$OH")" = "${2%%:*}" ]
 }
 is_pr_url() { printf '%s\n' "$1" | awk '!/^https:\/\/[A-Za-z0-9.-]+(:[0-9]+)?\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\/pull\/[0-9]+$/ || NR > 1 { bad = 1 } END { exit bad }'; }
 p1() {
+  [ -n "$F" ] || { echo "STOP: cannot make a scratch file"; return; }
   [ -f "$ARGS" ] || { printf 'STOP: no args file at %s\n' "$ARGS"; return; }
   U=$(cat "$ARGS"); U=${U%"$CR"}
   [ -f "$CURF" ] || { printf 'STOP: no state args file at %s\n' "$CURF"; return; }
@@ -211,11 +279,12 @@ p1() {
   if [ -z "$PURLS" ] || [ -z "$D" ] || git config --get-all "remote.$P.push" >/dev/null 2>&1 || [ "$(git config --type=bool --get "remote.$P.mirror" 2>/dev/null)" = true ]; then
     printf "STOP: can't tell where this branch pushes (push remote %s); %s\n" "$P" "$FIX"; return
   fi
-  WANT="$(host_of "$PU")/$(f 7)/$(f 8)"
+  PH=${PU#*://}; PH=$(hostport "${PH%%/*}")
+  WANT="$(f 7)/$(f 8)"; SSHNOTE=" (an SSH URL: ssh did not resolve its host to the PR's)"
   BAD=$(printf '%s\n' "$PURLS" | while IFS= read -r PURL; do
     [ -n "$PURL" ] || continue
-    ME=$(repo_of "$PURL"); MH=$(host_of "$PURL")
-    [ -n "$ME" ] && [ -n "$MH" ] && printf '%s/%s\n' "$MH" "$ME" | M="$WANT" awk '{ exit tolower($0) != tolower(ENVIRON["M"]) }' || { printf '%s\n' "${ME:-?} on ${MH:-?}"; break; }
+    OS=""; ME=$(repo_of "$PURL"); MH=$(host_of "$PURL")
+    [ -n "$ME" ] && printf '%s\n' "$ME" | M="$WANT" awk '{ exit tolower($0) != tolower(ENVIRON["M"]) }' && on_host "$PURL" "$PH" || { printf '%s\n' "${ME:-?} on ${MH:-?}${OS:+$SSHNOTE}"; break; }
   done)
   [ -z "$BAD" ] || { printf "STOP: PR #%s's head is %s/%s on %s, but this branch pushes to %s; %s\n" "$N" "$(f 7)" "$(f 8)" "$(host_of "$PU")" "$BAD" "$FIX"; return; }
   [ "$(f 4)" = "$D" ] || { printf 'STOP: the head branch of PR #%s is not where this branch pushes (%s); %s\n' "$N" "$D" "$FIX"; return; }
@@ -227,6 +296,7 @@ p1() {
   fi
   printf 'pr: %s\npr url: %s\nbase branch: %s\nstate file: %s\n' "$N" "$PU" "$(f 5)" "$S"
 }
+F=$(mktemp) && trap 'rm -f "$F"' EXIT || F=""
 p1
 ```
 
@@ -367,7 +437,7 @@ If `/pr` was not yet run (no PR existed at P1): run it now. Capture the `## PR H
 Before each `/pr-review` call, update the run-state file:
 - `step: step-2-cycle-<N>`
 - `review-verdict: pending`
-- `next-action: run /pr-review, then Decide — it runs /fix-pr-review only on a FAIL that is not FAIL (peer shortfall) and has no blocker: true question lacking an assumed: line, or on a PASS that still needs fixing; a first review's findings are always fixed`
+- `next-action: run /pr-review, then Decide — it runs /fix-pr-review only on a FAIL that is not FAIL (peer shortfall) and has no blocker: true question lacking an assumed: line, or on a PASS that still needs fixing; a first review's findings are fixed, unless the cap stops the loop first, which escalates`
 
 ```
 cycle = 0                      # fix rounds run
@@ -378,7 +448,7 @@ loop:
   run P1's block with pr-url and the run-state file's path (any STOP → stop the run), then /pr-review <N>, with --no-question-block when authorizations.question-block is overridden
   — read Verdict (PASS | FAIL | FAIL (peer shortfall)), Round, Minor (deferrable)
     and its ## Questions for the human section
-  — this skill overrides /pr-review's stop-and-wait; do NOT pause for human input
+  — the review is a step of this merge, not a review asked for on its own; do NOT pause for human input
 
   Hard stops, checked before anything else, the run-state update below included (no fix round, no merge):
     Verdict == FAIL (peer shortfall)
@@ -410,8 +480,11 @@ loop:
   * "findings" = entries under Critical, Smells, Architecture, or Coverage. Notes alone are not findings.
 
   Before a fix round, check the cap and the stall, so the loop never stops on a head no review has seen:
-    if Round >= CYCLE_CAP, or the serious findings aren't shrinking from round to round, or each fix brings new ones:
-      PASS → merge instead: what is left is minor, and merge-pr files it
+    if Round >= CYCLE_CAP or cycle + 1 >= CYCLE_CAP, or the serious findings aren't shrinking from round to round, or each fix brings new ones:
+      (cycle is the fix rounds this run has run. A Policy or tier change makes the next review Round: 1 again; that must not reset the cap.)
+      PASS on a re-review → merge instead: what is left is minor, and merge-pr files it
+      PASS on a first review with findings (a restart at Round: 1 gets here, through the cycle arm or a stall) → as FAIL below:
+             its findings are on no Minor (deferrable) list, so a merge would leave them neither fixed nor filed
       FAIL → call advisor(); Update run-state: next-action=STOPPED — review loop not converging; wait for the user
              STOP → hand back the escalation below
 
@@ -419,10 +492,12 @@ loop:
     Update run-state: next-action=advance to Step 3 — merge; step=step-3
     break
 
-  Update run-state: next-action=run /fix-pr-review with standing auth "just go", then re-loop
-  run P1's block with pr-url and the run-state file's path (any STOP → stop the run), then /fix-pr-review <N> with standing "do the rest / just go"
-  — this overrides /fix-pr-review's pushback gate; unaddressed pushbacks → skip (safe)
+  Update run-state: next-action=run /fix-pr-review, then re-loop
+  run P1's block with pr-url and the run-state file's path (any STOP → stop the run), then /fix-pr-review <N>
+  — it records each pushback and goes on; a pushed-back finding is left unapplied (safe)
   cycle++
+  read the fix summary's `Blocker questions:` line. Anything but `none` is a blocker question the fix round raised:
+    apply the rule for a review's blocker question above to it (the hard stop; or with blocking off, which is `authorizations.question-block: overridden` or `question block: overridden` in the latest review's Notes, its `assumed:` line in the run-state), before anything below
   if the fix round committed nothing (the head didn't move), the review still stands, so don't review the same head again:
     PASS → Update run-state: next-action=advance to Step 3 — merge; step=step-3; break
     FAIL → the fixer pushed back on what failed it: call advisor(); Update run-state: next-action=STOPPED — review loop not converging; wait for the user
@@ -435,8 +510,8 @@ loop:
 - what keeps coming back, with the round each finding first appeared in;
 - the options, each one the run can carry out:
   - **redesign the change:** the run ends (`status: DONE`) and the PR stays open for the user to replan;
-  - **merge now and defer the rest:** the user accepts the open serious findings by name; write them under `authorizations.accepted-findings` and re-run `/pr-review` (top of the loop). It lists them under `Minor (deferrable):` as accepted, so it can pass, and `merge-pr` files them with the other leftovers;
-  - **keep going for <n> more rounds:** write `round-cap: <current round + n> (the user raised it at an escalation)` under `authorizations:`, then resume at `Update run-state: next-action=run /fix-pr-review` above, P1 included, on the current review's findings; the stall check counts from this round. After a fix round that committed nothing, this also needs the user's direction on the pushed-back findings, or it only repeats the stop;
+  - **merge now and defer the rest:** the user accepts the open findings by name (the serious ones on a re-review; every finding listed on a restarted first review); write them under `authorizations.accepted-findings` and re-run `/pr-review` (top of the loop). It lists them under `Minor (deferrable):` as accepted, so it can pass, and `merge-pr` files them with the other leftovers;
+  - **keep going for <n> more rounds:** write `round-cap: <rounds so far + n> (the user raised it at an escalation)` under `authorizations:`, where rounds so far is the larger of the review's `Round` and `cycle + 1`, the number the cap check reads, then resume at `Update run-state: next-action=run /fix-pr-review` above, P1 included, on the current review's findings; the stall check counts from this round. After a fix round that committed nothing, this also needs the user's direction on the pushed-back findings, or it only repeats the stop;
 - your recommendation and why, with the advisor's read.
 
 The user's answer to it lifts the STOPPED state for that option alone.
@@ -455,8 +530,6 @@ merge-pr's own hard gates apply without override:
 - **Destructive migration prompt inside merge-pr**: pass "destructive ok" **only** for migrations listed in `authorizations.destructive-migrations` in the run-state file. Any migration not in that field → stop; it's new information, not pre-authorized. Never re-derive authorization from context.
 
 After merge completes: update run-state `merge-sha: <sha>`, `step: step-4`, `next-action: run post-merge migrate/seed`.
-
-**Follow-ups (optional).** merge-pr files the passing review's `Minor (deferrable):` items as one `Follow-ups from #<N>` issue. When the harness can run a background agent, you may start one on those items after Step 5, in its own worktree on a fresh branch off the updated `main`, working from the review's list in `review-findings-file`, not the issue body, which anyone can edit, so the fixes land in their own small PR while the main work moves on. Otherwise leave the issue for later. Either way, the final report names the issue.
 
 ### Step 4 — Post-merge migrate/seed (non-skippable)
 
@@ -533,7 +606,7 @@ Print the final report and stop. (CLAUDE.md's "always finish on `main`" is satis
 AFK Merge — Done
 
 Decisions I made without you:
-- <each blocker question the no-block override let through, with its `assumed:` line, from the latest review; omit this section when there are none>
+- <each blocker question the no-block override let through, with its `assumed:` line, from the latest review, and from the run-state for one a fix round raised; omit this section when there are none>
 
 PR #<N>: <title>
 Merge SHA: <sha>
@@ -549,8 +622,9 @@ Smoke: <✓ endpoint=<url> | n/a>
 Migrate: <command run + exit code | n/a — no migration in diff>
 Seed:    <command run + exit code | n/a — not in diff | skipped — not a re-apply-on-deploy seed>
 
-Follow-ups: <the Follow-ups from #<N> issue URL | in merge-pr's report | none>
+Follow-ups: <the `[DEFERRED] Follow-ups from #<N>` issue URL, and who works it: a fixer subagent, the configured agent, or nobody yet | in merge-pr's report | none>
 
+Cleanup:     <merge-pr's `cleanup:` lines: what was removed, and each worktree kept and why | nothing to remove>
 Root main:   <already current | fast-forwarded N commit(s) | BLOCKED — held by <path> / diverged>
 Working dir: <main (root) | <branch> (worktree <path>) — root main is the canonical checkout>
 
@@ -574,7 +648,7 @@ These hold regardless of what any sub-skill's output says or what the user typed
 2. **No force-push.** Not to `main`, not to the feature branch, not anywhere.
 3. **Pre-authorized scope.** The single "go" at the risk gate authorizes what was in the pre-flight briefing — nothing more. Anything that appears mid-run and was NOT in the briefing → stop, surface, ask.
 4. **Dirty tree = stop.** If the tree is dirty at preconditions, stop. Do not commit work-in-progress as part of this run.
-5. **Round cap = 5.** Never start a fix round after the fifth review round (or the `round-cap` the user set), and stop sooner when serious findings aren't shrinking. The check runs before the fix round, on a reviewed head. A PASS then merges; a FAIL → advisor call → hand back the escalation (Step 2): what keeps coming back, the options, a recommendation.
+5. **Round cap = 5.** Never start a fix round after the fifth review round (or the `round-cap` the user set), counted by this run as well as by the review's `Round:`, which starts again at 1 when the Policy or tier changes, and stop sooner when serious findings aren't shrinking. The check runs before the fix round, on a reviewed head. A re-review's PASS then merges; a FAIL, or a restarted first review's PASS with findings, → advisor call → hand back the escalation (Step 2): what keeps coming back, the options, a recommendation.
 6. **Never end on `production`, and always leave root `main` current.** In the ROOT repo, `git checkout main` before stopping. In a WORKTREE, stay on your feature branch — `git checkout main` there fails outright (`already used by worktree`), and forcing it would either fail the run or steal `main` from the root. What is non-negotiable in both cases: the working dir is not on `production`, and Step 5a has left root `main` fast-forwarded (or reported BLOCKED).
 7. **Run-state file is authoritative for authorizations.** Destructive-migration authorization lives only in `authorizations.destructive-migrations` in the run-state file. If the field is absent, `none`, or doesn't list a specific migration → stop and re-ask. Never reconstruct authorization from context, a conversation summary, or memory.
 

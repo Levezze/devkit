@@ -63,13 +63,13 @@ It prints `questions file ok: <file>`. Write `<plan dir>/<file>` with your file-
 
 The review's `Round:` line says which kind this is (see `pr-review` **Re-reviews**).
 
-- **First review:** fix everything worth fixing, small things included. It's cheap, and a PR fixed after one review beats deferring work and adding overhead to come back for it.
+- **First review:** fix everything worth fixing, small things included. It's cheap, and a PR fixed after one review beats deferring work and adding overhead to come back for it. The one exception is a finding the review marks `(accepted)`: the user deferred it, so it stays deferred.
 - **Re-review:** it's case by case. Every serious finding is fixed, or pushed back with a reason. The items under `Minor (deferrable):` are yours to judge:
   - If the PR is merge-ready and what's left is minor, defer the rest and let it merge.
   - If the review exposed many small, cheap items worth fixing before work continues, fix them in this round.
   - The more rounds have run, the less the main path should wait on minor items.
 
-A deferred item gets the verdict `defer` in the findings table, and the report names each one. A first review's findings are never deferred. Nothing else records it: the next review re-checks the previous one, so a deferred item stays on its `Minor (deferrable):` list, and `merge-pr` files that list as one follow-up issue after the merge.
+A deferred item gets the verdict `defer` in the findings table, and the report names each one. Nothing else records it: the next review re-checks the previous one, so a deferred item stays on its `Minor (deferrable):` list, and `merge-pr` files that list as one follow-up issue after the merge. A first review's findings are never deferred, except one the review marks `(accepted)`.
 
 ## Process
 
@@ -98,7 +98,7 @@ Merge findings from all reviews into one list. With only the internal `/pr-revie
 - **Source(s)**: which reviewer(s) raised it. Two reviewers raising the same point independently is strong signal.
 - **Claim**: what the reviewer says is wrong.
 - **Evidence**: file + line(s) the claim points at.
-- **Verdict** (yours, after scrutiny): `agree` / `pushback` / `clarify`, or on a re-review `defer` for a minor item (see **Re-reviews**).
+- **Verdict** (yours, after scrutiny): `agree` / `pushback` / `clarify`, or on a re-review `defer` for a minor item, and on any review `defer` for a finding marked `(accepted)` (see **Re-reviews**).
 - **Root cause** (if `agree`): the underlying reason, not just the symptom. Fixing the symptom without naming the cause produces hand-wave fixes.
 
 Deduplicate. If two reviewers describe the same issue at different abstraction levels, collapse into one row.
@@ -128,9 +128,9 @@ Pushback is NOT warranted for:
 
 If after scrutiny **every** finding either resolves to `agree` or is a trivially addressable nit, **do not pre-announce pushbacks just to look thorough.** Skip the pushback section and proceed to fixes.
 
-### 4. Voice pushbacks — only if non-empty
+### 4. Record pushbacks — only if non-empty
 
-If and only if the unified table contains `pushback` rows, present them to the user **before** any edits, in this shape:
+If and only if the unified table contains `pushback` rows, write them out **before** any edits, in this shape:
 
 ```
 Pushback on N finding(s):
@@ -143,9 +143,13 @@ Pushback on N finding(s):
 2. ...
 ```
 
-Then STOP and wait for user decision on the pushback rows. The user can override ("apply anyway"), accept the pushback ("skip"), or scope down ("apply just the rename, not the refactor"). Apply their decision, then proceed.
+A pushback doesn't wait for the user. Show the block, leave each pushed-back finding unapplied, and go on to step 5 with the rest. Each one is recorded where the next review reads it: a `Pushed back:` line in the commit (step 7) and in the summary (step 8). The next `/pr-review` weighs it: a reviewer who still disagrees raises the finding again, with your reason in front of them.
 
-The pushback gate halts execution even under auto mode — pushback means user input is required, by design. Do not "optimize" the gate away. If the user tells the skill to proceed without addressing pushback rows individually (e.g. "just go" / "do the rest"), treat each unaddressed pushback row as `skip` (accepted) and move on.
+A pushback that turns on what the user meant (is this out of scope, or was it asked for?) is a blocker question, not a pushback. Record it in the plan's open questions as **Open questions are not findings** says for a review's questions, marked `blocker: true` and raised by `fix-pr-review`; with no plan folder it goes in the summary. Either way it is also listed on the summary's `Blocker questions:` line, which is what a calling skill reads. Go on with the other findings meanwhile, and never settle it yourself; the one exception is the `assumed:` pick steps 7 and 8 record where the no-block override is set. Steps 7 and 8 end the turn on it.
+
+A `clarify` row is a smaller question about the finding itself: leave it unapplied, list it in the summary with what you need to know, and treat one whose answer decides whether the change meets the user's intent as a blocker question.
+
+The user can overrule a pushback at any point: "apply anyway", or scope it down ("apply just the rename, not the refactor"). Apply their decision.
 
 If the table contains zero `pushback` rows, do not produce this section at all. Move directly to step 5 with a one-line summary like: `Reconciled N findings across M reviews — no pushback. Applying fixes.`
 
@@ -192,13 +196,18 @@ A `STOP` → act on it as git-commit says. The plan's questions file (`README.md
 
 Commit message body should reference the review round and the load-bearing fixes — not enumerate every line touched. Example body line: `Addresses Codex + self-review on PR #N: dedup snapshot lookup, plug missing 404 path, add cascade-cycle test.` Add one line per finding pushed back on, `Pushed back: <file:line> — <finding> — <reason>`: the next re-review reads them from the commits, which survive a `/compact` where this conversation doesn't.
 
-If `/git-commit` reports nothing to commit (e.g. all findings resolved to pushback and the user accepted), stop here. Don't create empty commits.
+If `/git-commit` reports nothing to commit, don't create an empty commit, and don't push. The head didn't move, so the review still stands and another review of it would only repeat this one. First, when step 4 raised a blocker question that is still unanswered, print the summary (step 8's block, with `Commit:` and `Pushed:` as `none`) and end the turn with that question, whatever the verdict: the old PASS doesn't cover it. Under the no-block override (`pr-review` **Questions**), record your pick as its `assumed:` line and go on. Otherwise:
+
+- **The review was a PASS** (what was left was deferred or pushed back): when the enclosing request reaches the merge, go on to `/merge-pr`.
+- **The review was a FAIL** and nothing changed (every finding that failed it was pushed back, or an agreed fix turned out to change nothing): no fix can clear it and no commit carries your reasons, so put it to the user and end the turn. They can accept a finding by name (the next review then lists it as accepted, and can pass), overrule a pushback, or scope one down.
+
+Called by a skill that runs the loop itself (`/afk-merge`), do none of these: print the summary and return to it, and its loop decides.
 
 ### 8. Push
 
 Push the new commit(s) to the remote tracking branch. This updates the open PR. No `--force`, no `--no-verify`. If the push is rejected (remote has commits the local branch doesn't), stop and surface the situation — do not auto-rebase or auto-merge.
 
-After push, output a one-block summary:
+After push, output a one-block summary. Then the enclosing request decides, as it does in `/pr-review`: asked only to fix this round, end with the summary; as a step of getting a change merged, don't end the turn, and go back to `/pr-review` for the re-review. Two exceptions. When step 4 raised a blocker question that is still unanswered, end the turn with that question after the summary: a re-review can't answer it, and would only fail on it. Under the no-block override, record your pick as its `assumed:` line and go back to the review. And when a skill that runs the loop called this one (`/afk-merge`), return to it: its loop starts the next review.
 
 ```
 PR #<n> — Fix-Review summary
@@ -206,9 +215,11 @@ PR #<n> — Fix-Review summary
 (Do not include any leading slash-command token like `/fix-pr-review` in this output. The user pastes summary output back into other sessions and a leading slash would be re-interpreted as a skill invocation.)
 
 Reviews reconciled: <N>  (<sources>)
-Findings: <total> — applied <a> / pushed back <p> / deferred <d> / skipped per user <s>
+Findings: <total> — applied <a> / pushed back <p> / deferred <d> / to clarify <c> / skipped per user <s>
 Pushed back: <file:line — finding — reason, one per line | none>
 Deferred: <file:line — finding, one per line | none>
+To clarify: <file:line — finding — what you need to know, one per line | none>
+Blocker questions: <the question, one per line | none>
 Commit: <sha> <subject>
 Pushed: <branch> → origin
 Build: ✓   Test: ✓   Lint: ✓   E2E: ✓ | n/a
@@ -223,4 +234,4 @@ Open: <PR url>
 - **Patch-test cheating.** Loosening an assertion or deleting a test because the new behavior makes it red. The test was either right (your fix is wrong) or already bad (replace it, don't quietly mutate it).
 - **Stacking unrelated cleanups.** This commit addresses the review round. Don't fold in refactors, dependency bumps, or drive-by renames the reviewer didn't raise. Open a separate branch for those.
 - **Hard-coding verification commands.** This skill is global. Do not assume `pnpm`, Jest, Vitest, Biome, or e2e scripts exist. Detect and run the repo's actual gates.
-- **Silent stance flips.** If during fixes you discover the reviewer was wrong on something you initially marked `agree`, stop, surface it, and reconcile — don't silently downgrade it to `skip` mid-implementation.
+- **Silent stance flips.** If during fixes you discover the reviewer was wrong on something you initially marked `agree`, make it a recorded pushback (step 4: the `Pushed back:` line and the summary), and don't silently downgrade it to `skip` mid-implementation.

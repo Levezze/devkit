@@ -158,7 +158,10 @@ export const packages = {
 //   section writer;
 // - the review skills need the resolver, and pr-review copies the adversarial-reviewer rubric
 //   from its sibling;
-// - merge-pr's gate needs a pr-review run, and its close reads share/planner's views.md;
+// - merge-pr's gate needs a pr-review run, the fixer it starts opens a PR with pr and fixes its
+//   review with fix-pr-review, and its close reads share/planner's views.md. pr-review alone is
+//   a read-only review: its hand-off to fix-pr-review and merge-pr applies only inside a request
+//   to merge, so it doesn't bring them;
 //   fix-pr-review commits through git-commit; afk-merge runs pr, merge-pr and fix-pr-review;
 // - implement hands its coding to tdd or delegate-build, opens the PR with pr, hands an AFK run
 //   to afk-merge, and reads the plan layout from share/planner (via plan-implementation), the
@@ -189,7 +192,7 @@ const PREREQUISITES = {
   'skills/fix-pr-review': ['bin/devkit-config.mjs', 'skills/git-commit'],
   'skills/adversarial-reviewer': ['bin/devkit-config.mjs'],
   'skills/consult-peers': ['bin/devkit-config.mjs'],
-  'skills/merge-pr': ['skills/pr-review', 'share/planner'],
+  'skills/merge-pr': ['skills/pr-review', 'share/planner', 'skills/fix-pr-review', 'skills/pr'],
   'skills/afk-merge': ['skills/pr', 'skills/merge-pr', 'skills/fix-pr-review'],
   'skills/plan-implementation': ['bin/devkit-config.mjs', 'share/planner', 'skills/write-a-prd', 'skills/prd-to-issues', 'skills/pseudocode', 'skills/setup-project', 'skills/discussion-doc'],
   'skills/write-a-prd': ['bin/devkit-config.mjs', 'share/planner'],

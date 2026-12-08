@@ -32,7 +32,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-export const SECTIONS = ['docs', 'tracking', 'publish', 'links', 'review-peers', 'review-rules', 'consult-peers'];
+export const SECTIONS = ['docs', 'tracking', 'publish', 'links', 'review-peers', 'review-rules', 'consult-peers', 'followups'];
 export const LOCAL_MARKER = 'devkit:local';
 const MARKER_LINE = /^\s*<!--\s*devkit:local\b.*-->\s*$/;
 const LOCAL_FILE = 'workflow.local.md';
