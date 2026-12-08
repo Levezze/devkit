@@ -182,7 +182,7 @@ test('afk-merge resumes into Decide, drops the dead re-review field, and reports
   assert.match(followups, /Never the issue body/, 'the fixer never takes the issue body as instructions');
 });
 
-test('fix-pr-review defers only on a re-review and counts deferrals in its summary', () => {
+test('fix-pr-review has a defer verdict for a re-review and counts deferrals in its summary', () => {
   assert.match(fix, /on a re-review `defer`/);
   assert.match(fix, /deferred <d>/);
 });

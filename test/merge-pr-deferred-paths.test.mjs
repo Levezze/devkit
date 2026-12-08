@@ -65,6 +65,16 @@ for (const sh of shells) {
     assert.equal(tracked(f, sh, 'local-only.js\n'), '', 'the checkout is not the merge commit');
   });
 
+  test(`${sh}: a remote that lacks the merge commit doesn't end the search`, () => {
+    const f = fixture();
+    // git lists remotes by name, so the empty one is asked first.
+    const empty = path.join(f.d, 'empty.git');
+    f.git(f.d, 'init', '-q', '--bare', empty);
+    f.git(f.g, 'remote', 'add', 'aaa', empty);
+    assert.equal(f.git(f.g, 'remote').split('\n')[0], 'aaa');
+    assert.equal(tracked(f, sh, 'a.js\nrun.sh\n'), 'tracked: a.js\ntracked: run.sh\n');
+  });
+
   test(`${sh}: with no merge commit, or one no remote has, no path counts as tracked`, () => {
     const f = fixture();
     setGh(f, { mergeCommit: 'c'.repeat(40) });

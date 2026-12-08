@@ -109,22 +109,23 @@ The first review of a PR is the full audit, and everything worth fixing gets fix
 - Its head is an ancestor of the current head → a re-review, round = its round + 1, range `<its head>..<current head>`.
 - Not an ancestor (a force-push, a rebase) → a first review.
 
-The block applies the `Base:` and `Policy:` rule and the last three. The `PR:` and tier checks stay with you: neither is in `<run>/pr/`. When they leave a previous review standing, write its `final.md` path into `<run>/pr/PREV_REVIEW` with your file tool and run this at step 4. It prints this review's `Round:` line, and a `why:` line when that is a first review. On a re-review it also writes the range's start to `<run>/pr/PREV_HEAD` and builds `<run>/previous.md` (**Telling every reviewer**); on a first review it removes both, so nothing an earlier run of the block left can pass for a re-review. A `STOP` line → stop and show it.
+The block applies the `Base:` and `Policy:` rule and the last three. The `PR:` and tier checks stay with you: neither is in `<run>/pr/`. When they leave a previous review standing, write its `final.md` path into `<run>/pr/PREV_REVIEW` with your file tool and run this at step 4. It prints this review's `Round:` line, and a `why:` line when that is a first review. On a re-review it also writes the range's start to `<run>/pr/PREV_HEAD` and builds `<run>/previous.md` (**Telling every reviewer**); on a first review, and on a stop, it removes both, so nothing an earlier run of the block left can pass for a re-review. A `STOP` line → stop and show it.
 
 ```bash
 L() { cat "<run>/pr/$1"; }; F=$(L PREV_REVIEW); H=$(L HEAD_OID); WT=$(L WT); PREV=; OLD=; LINE=; T="<run>/pr/previous.tmp"
 field() { grep -m1 "^$1: " "$F" | sed "s/^$1: //"; }
 full() { case $1 in *[!0-9a-f]*) return 1 ;; esac; [ "${#1}" = 40 ] || [ "${#1}" = 64 ]; }
 first() { rm -f "<run>/previous.md" "<run>/pr/PREV_HEAD"; printf 'Round: 1 — first review\nwhy: %s\n' "$1"; }
+stop() { rm -f "<run>/previous.md" "<run>/pr/PREV_HEAD"; echo "STOP: $1"; }
 R=$(field 'Reviewed head'); ROUND=$(field Round); N=${ROUND%%[!0-9]*}; N=${N:-1}; B=$(field Base)
-if ! full "$R"; then echo "STOP: the previous review names no reviewed head"
-elif ! git -C "$WT" cat-file -e "$H^{commit}" 2> /dev/null; then echo "STOP: the PR head is not in this checkout"
+if ! full "$R"; then stop "the previous review names no reviewed head"
+elif ! git -C "$WT" cat-file -e "$H^{commit}" 2> /dev/null; then stop "the PR head is not in this checkout"
 elif [ "${B%% @ *}" != "$(L BASE)" ]; then first "the previous review was against another base branch"
 elif [ "$(field Policy)" != "$(L POLICY)" ]; then first "the review policy changed since the previous review"
 elif [ "$R" = "$H" ]; then
   PREV=$(printf '%s\n' "$ROUND" | sed -n 's/^[0-9][0-9]* — re-review since \([0-9a-f][0-9a-f]*\)[[:space:]]*$/\1/p'); OLD=$(dirname "$F")/previous.md
   if [ -z "$PREV" ]; then first "a first review run again"
-  elif ! full "$PREV"; then PREV=; echo "STOP: the previous review's Round line names no full commit id"
+  elif ! full "$PREV"; then PREV=; first "the review being run again names no full commit id for its range"
   elif [ ! -f "$OLD" ]; then PREV=; first "the review being run again has lost its previous.md"
   else LINE="Round: $N — re-review since $PREV"; fi
 elif ! git -C "$WT" cat-file -e "$R^{commit}" 2> /dev/null; then first "the previous head is not in this repository"
@@ -133,7 +134,7 @@ else
   case $? in
     0) PREV=$R; LINE="Round: $((N + 1)) — re-review since $R" ;;
     1) first "the previous head is not an ancestor of this one" ;;
-    *) echo "STOP: cannot compare the two heads" ;;
+    *) stop "cannot compare the two heads" ;;
   esac
 fi
 if [ -n "$PREV" ]; then
@@ -145,7 +146,7 @@ if [ -n "$PREV" ]; then
 fi
 ```
 
-A head counts only when it is written in full: a short one could name a branch or a tag, and would miss the same head.
+A head counts only when it is written in full: a short one could name a branch or a tag, and would miss the same head. A previous review whose `Reviewed head:` is short stops the block; a rerun whose `Round:` line gives a short id for its range is a first review, since it names no range to trust.
 
 **The range.** Step 4 writes it to `<run>/delta.diff`, since not every reviewer can run git. When the range holds a merge from the base, it also carries the base's own changes, which this PR didn't make: keep only the hunks in the PR's own files (the block does that), and of those only lines the PR's own diff (`MERGE_BASE..HEAD`) also changes. The PR's own files are two lists together. One is what its first-parent commits in the range touched, where a merge commit counts for what it changed itself: a conflict it resolved, whichever side it took, and any edit made inside it. `--remerge-diff` lists those; it needs git 2.36 or later, so the block passes it only when the range holds a merge, and an older git stops there. The other is `<run>/pr/changed`, the files of the PR's whole diff, so a branch merged into the PR is read too, wherever its commits sit. A file a fix round reverted or deleted stays in, and so does one whose PR change a conflict resolution dropped: keep every hunk of those, since the PR's own diff no longer shows them.
 
@@ -338,7 +339,7 @@ Each review then records its round in the file, so the file is the PR's review t
    case $PREV in *[!0-9a-f]*|'') echo "STOP: PREV_HEAD is not a commit id" ;; *)
      [ -z "$(git -C "$(L WT)" rev-list --first-parent --merges "$PREV..$(L HEAD_OID)" 2>&1)" ] || M=--remerge-diff
      git -C "$(L WT)" log --first-parent $M --no-renames --name-only -z --format= "$PREV..$(L HEAD_OID)" > "<run>/pr/delta-paths" &&
-     cat "<run>/pr/delta-paths" "<run>/pr/changed" | LC_ALL=C sort -z -u > "<run>/pr/delta-all" &&
+     LC_ALL=C sort -z -u "<run>/pr/delta-paths" "<run>/pr/changed" > "<run>/pr/delta-all" &&
      xargs -0 sh -c '[ $# -gt 3 ] || exit 0; w=$1 a=$2 b=$3; shift 3; GIT_LITERAL_PATHSPECS=1 git -C "$w" diff --no-renames "$a" "$b" -- "$@"' sh "$(L WT)" "$PREV" "$(L HEAD_OID)" < "<run>/pr/delta-all" > "<run>/delta.diff" || echo "STOP: cannot diff the re-review range" ;;
    esac
    ```

@@ -417,6 +417,8 @@ for (const sh of shells) {
     first('rewritten', [`Reviewed head: ${rewritten}`, `Round: 3 — re-review since ${f.mb}`], 'not an ancestor');
     first('gone', [`Reviewed head: ${'e'.repeat(40)}`, `Round: 3 — re-review since ${f.mb}`], 'not in this repository');
     first('lost', [`Reviewed head: ${head}`, `Round: 2 — re-review since ${f.mb}`], 'lost its previous.md');
+    // A review written before the range's start was always a full id: no range to trust, so the full audit.
+    first('short-since', [`Reviewed head: ${head}`, `Round: 2 — re-review since ${f.mb.slice(0, 12)}`], 'no full commit id');
     first('other-base', [`Reviewed head: ${f.mb}`, 'Round: 2 — re-review since x', `Base: production @ ${f.mb}`], 'base');
     first('other-policy', [`Reviewed head: ${f.mb}`, `Policy: ${'b'.repeat(40)}`], 'policy');
     first('no-policy', [`Reviewed head: ${f.mb}`, 'Policy:'], 'policy');
@@ -427,9 +429,12 @@ for (const sh of shells) {
     const head = heads(f);
     for (const lines of [['Round: 2 — re-review since $(touch PWNED)'], ['Reviewed head: $(touch PWNED)', 'Round: $(touch PWNED)'], [`Reviewed head: ${head.slice(0, 12)}`, `Round: 2 — re-review since ${f.mb}`]]) {
       previous(f, 'wt$(touch${IFS}PWNED)', lines);
+      fs.writeFileSync(path.join(f.run, 'previous.md'), 'left over\n');
+      fs.writeFileSync(path.join(f.run, 'pr/PREV_HEAD'), `${f.mb}\n`);
       assert.match(which(f), /STOP: the previous review names no reviewed head/, 'an id not written in full is no id: it could name a ref, or miss the same head');
+      assert.equal(written(f, 'previous.md'), null, 'a stop leaves no earlier run\'s previous.md');
+      assert.equal(written(f, 'pr/PREV_HEAD'), null, 'nor its range');
     }
-    assert.equal(written(f, 'previous.md'), null);
     assert.ok(!pwned(f));
   });
 
@@ -437,6 +442,9 @@ for (const sh of shells) {
     const f = fixture();
     const head = heads(f);
     const stops = (lines, older, message) => {
+      // What an earlier run of the block left must not outlive a stop either: a peer would read it as this round's.
+      fs.writeFileSync(path.join(f.run, 'previous.md'), 'left over\n');
+      fs.writeFileSync(path.join(f.run, 'pr/PREV_HEAD'), `${f.mb}\n`);
       previous(f, 'run-2', lines, older);
       const out = which(f);
       assert.match(out, message, out);
@@ -445,7 +453,6 @@ for (const sh of shells) {
       assert.equal(written(f, 'pr/PREV_HEAD'), null);
     };
     stops([`Reviewed head: ${head}`, `Round: 2 — re-review since ${'e'.repeat(40)}`], 'the review of round 1\n', /STOP: cannot build previous\.md/);
-    stops([`Reviewed head: ${head}`, `Round: 2 — re-review since ${f.mb.slice(0, 12)}`], 'the review of round 1\n', /STOP: the previous review's Round line names no full commit id/);
     fs.writeFileSync(path.join(f.run, 'pr/HEAD_OID'), `${'e'.repeat(40)}\n`);
     stops([`Reviewed head: ${f.mb}`], undefined, /STOP: the PR head is not in this checkout/);
   });
@@ -478,6 +485,8 @@ for (const sh of shells) {
     out = delta();
     assert.doesNotMatch(out, /STOP/, out);
     assert.equal(fs.readFileSync(path.join(f.run, 'delta.diff'), 'utf8'), '', 'an empty range never means the whole repository');
+    fs.rmSync(path.join(f.run, 'pr/changed'));
+    assert.match(delta(), /STOP: cannot diff the re-review range/, 'a changed-file list that can\'t be read is not an empty one');
     assert.ok(!pwned(f));
   });
 

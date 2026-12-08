@@ -264,7 +264,7 @@ Before doing anything, sniff the repo to know which commands map to which gates.
     N=<N>; F="<pathsfile>"; TAB=$(printf '\t')
     SHA=$(gh pr view "$N" --json mergeCommit -q .mergeCommit.oid 2>/dev/null)
     have() { git cat-file -e "$SHA^{commit}" 2>/dev/null; }
-    [ -z "$SHA" ] || have || git remote | while IFS= read -r rem; do git fetch -q "$rem" "$SHA" 2>/dev/null && break; done
+    [ -z "$SHA" ] || have || git remote | while IFS= read -r rem; do git fetch -q "$rem" "$SHA" 2>/dev/null < /dev/null && break; done
     if [ -z "$SHA" ]; then echo "STOP: no merge commit for the PR"
     elif ! have; then echo "STOP: cannot fetch the merge commit from a remote of this checkout"
     else
