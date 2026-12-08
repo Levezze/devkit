@@ -376,6 +376,42 @@ for (const sh of shells) {
     });
   }
 
+  test(`${sh}: a hold line written as a task-list item still holds`, () => {
+    const f = fixture();
+    setGh(f, { body: 'Works the items.\n\n- [ ] Holds the merge: rename the flag?\nTier: standard\n' });
+    const out = gate(f, sh);
+    assert.match(out, /^HOLD: .*rename the flag\?$/m, out);
+    assert.match(holdsOf(out) || '', /^[0-9a-f]{40,64}$/, out);
+  });
+
+  test(`${sh}: a hold line holding shell syntax is printed as data, never run`, () => {
+    const f = fixture();
+    setGh(f, { body: 'Fixes it.\n\n- Holds the merge: $(touch PWNED) `touch PWNED`; touch PWNED\nTier: standard\n' });
+    const out = gate(f, sh);
+    assert.match(out, /^HOLD: - Holds the merge: \$\(touch PWNED\) `touch PWNED`; touch PWNED$/m, out);
+    const { merged } = merge(f, sh, holdsOf(out));
+    assert.match(merged, /pr merge 7 /, merged);
+    assert.ok(!pwned(f), 'the hold line ran as shell');
+  });
+
+  test(`${sh}: a body it can't read prints no holds value`, () => {
+    const f = fixture();
+    fs.rmSync(path.join(f.d, 'gh.body'));
+    const out = gate(f, sh);
+    assert.doesNotMatch(out, /^holds: none$/m, 'an unread body is not a body with no hold');
+    assert.match(out, /^holds: unread$/m, out);
+  });
+
+  for (const [what, value] of [['left unfilled', '<holds>'], ['filled with something other than none or a digest', 'none $(touch PWNED)'], ['filled with a whole HOLD line', 'HOLD: - Holds the merge: x'], ['empty', '']]) {
+    test(`${sh}: step 6 merges nothing when <holds> is ${what}`, () => {
+      const f = fixture();
+      const { out, merged } = merge(f, sh, value);
+      assert.match(out, /STOP: the holds value is neither none nor a digest/, out);
+      assert.equal(merged, '', 'merged on a holds value step 5 never gave');
+      assert.ok(!pwned(f), 'the holds value ran as shell');
+    });
+  }
+
   test(`${sh}: a mention of the hold line inside a sentence holds nothing`, () => {
     const f = fixture();
     setGh(f, { body: 'Reads the `Holds the merge:` line in step 5.\n- the `Holds the merge:` check is fragile\nTier: standard\n' });
