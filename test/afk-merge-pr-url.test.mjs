@@ -11,6 +11,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { HOSTILE, gitIn, shells, stepBlock } from './helpers/pr-fixture.mjs';
 import { isolatedGitEnv } from './helpers/git-env.mjs';
+import { sshBin } from './helpers/implement-resume-fixture.mjs';
 
 const skill = fs.readFileSync(new URL('../skills/afk-merge/SKILL.md', import.meta.url), 'utf8');
 const implement = fs.readFileSync(new URL('../skills/implement/SKILL.md', import.meta.url), 'utf8');
@@ -26,7 +27,9 @@ const URL7 = 'https://example.invalid/acme/web/pull/7';
 // A checkout on `branch` and a stub gh. `gh pr view <ref>` answers from prs.json, keyed by URL,
 // with a number resolved through gh's default repository (gh.default, else acme/web);
 // `gh pr list --head` prints the urls in gh.list. Every call is logged to gh.log. The checkout's
-// origin is acme/web, and a PR's head repository is acme/web unless it says otherwise.
+// origin is acme/web, and a PR's head repository is acme/web unless it says otherwise. `ssh -G` is
+// answered by the stub ssh implement's tests use ($SSH_ALIASES maps an alias to its hostname), so no
+// test reads the developer's own ssh configuration.
 function fixture(branch = 'feat/x') {
   const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'afk-p1-')));
   dirs.push(d);
@@ -55,7 +58,7 @@ else console.log([pr.number, pr.url, pr.state, pr.headRefName, pr.baseRefName, p
 `, { mode: 0o755 });
   const pr = (url, extra = {}) => ({ number: Number(url.split('/').pop()), url, state: 'OPEN', headRefName: branch, baseRefName: 'main', headRefOid: head, ...extra });
   const setPrs = (...list) => fs.writeFileSync(path.join(d, 'prs.json'), JSON.stringify(Object.fromEntries(list.map((p) => [p.url, p]))));
-  return { d, r, head, pr, setPrs, env: { ...baseEnv, PATH: `${bin}:${baseEnv.PATH}` }, log: () => (fs.existsSync(path.join(d, 'gh.log')) ? fs.readFileSync(path.join(d, 'gh.log'), 'utf8') : '') };
+  return { d, r, head, pr, setPrs, env: { ...baseEnv, PATH: `${bin}:${sshBin}:${baseEnv.PATH}` }, log: () => (fs.existsSync(path.join(d, 'gh.log')) ? fs.readFileSync(path.join(d, 'gh.log'), 'utf8') : '') };
 }
 
 // Run-state files go to <d>/state instead of /tmp. `cur` is the run-state file this run is
@@ -171,6 +174,100 @@ for (const sh of shells) {
     fs.writeFileSync(path.join(upper.d, 'gh.default'), 'https://EXAMPLE.invalid/Acme/Web\n');
     upper.setPrs(upper.pr(U7));
     assert.equal(path.basename(p1(sh, upper, U7).line('state file') || ''), 'afk-merge-example.invalid~acme~web-PR7.md');
+  });
+
+  // An SSH push URL is whatever ssh's configuration makes of its host, as /implement reads it: an
+  // alias for the PR's host is the PR's host, and one that goes elsewhere, or that ssh can't
+  // resolve, stops the run.
+  test(`${sh}: an SSH alias in the push URL is resolved to its host`, () => {
+    for (const [url, aliases, ok] of [
+      ['git@work:acme/web.git', 'work example.invalid', true],
+      ['ssh://git@work:2222/acme/web.git', 'work example.invalid', true],
+      ['git@work:acme/web.git', 'work elsewhere.invalid', false],
+      ['git@work:acme/web.git', 'work -', false],
+      ['git@example.invalid:acme/web.git', 'example.invalid elsewhere.invalid', false],
+      ['git@-oProxyCommand=x:acme/web.git', '', false],
+    ]) {
+      const fx = fixture();
+      const file = path.join(fx.d, 'ssh.aliases');
+      const log = path.join(fx.d, 'ssh-g.log');
+      fs.writeFileSync(file, `${aliases}\n`);
+      git(fx.r, 'remote', 'set-url', 'origin', url);
+      fx.setPrs(fx.pr(URL7));
+      const s = p1(sh, { ...fx, env: { ...fx.env, SSH_ALIASES: file, SSH_G_LOG: log } }, URL7);
+      if (ok) { assert.doesNotMatch(s.out, /STOP/, `${url} (${aliases}): ${s.out}`); assert.equal(s.line('pr'), '7', `${url}: ${s.out}`); }
+      else { assert.match(s.out, /^STOP: .*this branch pushes to/m, `${url} (${aliases}): ${s.out}`); assert.equal(s.line('pr'), undefined, s.out); }
+      const asked = fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '';
+      assert.doesNotMatch(asked, /ProxyCommand|2222/, `${url}: ${asked}`);
+    }
+    // A wrapper ssh command can't be asked what a host resolves to, and isn't run to ask.
+    const fx = fixture();
+    const wrap = path.join(fx.d, 'wrap');
+    fs.writeFileSync(wrap, `#!/bin/sh\ntouch "${fx.d}/wrap.ran"\nexit 255\n`, { mode: 0o755 });
+    git(fx.r, 'remote', 'set-url', 'origin', 'git@example.invalid:acme/web.git');
+    fx.setPrs(fx.pr(URL7));
+    const s = p1(sh, { ...fx, env: { ...fx.env, GIT_SSH_COMMAND: wrap } }, URL7);
+    assert.match(s.out, /^STOP: /m, s.out);
+    assert.ok(!fs.existsSync(path.join(fx.d, 'wrap.ran')), 'the wrapper ran');
+  });
+
+  // An https port is part of the host: one hostname can serve two forges. `:443` reads as none.
+  // The state file is named for the host with its port, the `:` written `_`.
+  test(`${sh}: an https push URL must be on the PR's port, and the state file is named for it`, () => {
+    const P7 = 'https://ghe.invalid:8443/acme/web/pull/7';
+    const run = (pr, url) => {
+      const fx = fixture();
+      git(fx.r, 'remote', 'set-url', 'origin', url);
+      fs.writeFileSync(path.join(fx.d, 'gh.default'), `${pr.replace(/\/pull\/7$/, '')}\n`);
+      fx.setPrs(fx.pr(pr));
+      return { ...p1(sh, fx, pr), fx };
+    };
+    for (const [pr, url] of [[P7, 'https://ghe.invalid/acme/web.git'], [P7, 'https://ghe.invalid:9443/acme/web.git'], ['https://ghe.invalid/acme/web/pull/7', 'https://ghe.invalid:8443/acme/web.git']]) {
+      const s = run(pr, url);
+      assert.match(s.out, /^STOP: .*this branch pushes to/m, `${pr} <- ${url}: ${s.out}`);
+    }
+    for (const [pr, url, file] of [
+      [P7, 'https://u@ghe.invalid:8443/acme/web.git', 'afk-merge-ghe.invalid_8443~acme~web-PR7.md'],
+      [P7, 'git@ghe.invalid:acme/web.git', 'afk-merge-ghe.invalid_8443~acme~web-PR7.md'],
+      ['https://ghe.invalid/acme/web/pull/7', 'https://ghe.invalid:443/acme/web.git', 'afk-merge-ghe.invalid~acme~web-PR7.md'],
+      ['https://GHE.invalid:8443/Acme/web/pull/7', 'https://ghe.invalid:8443/acme/web.git', 'afk-merge-ghe.invalid_8443~acme~web-PR7.md'],
+    ]) {
+      const s = run(pr, url);
+      assert.doesNotMatch(s.out, /STOP/, `${pr} <- ${url}: ${s.out}`);
+      assert.equal(s.line('state file'), `${s.fx.d}/state/${file}`, s.out);
+    }
+    // Another run's active file for the PR on that port stops this one; the same PR on the
+    // hostname's other port is another PR, with another file.
+    const fx = fixture();
+    git(fx.r, 'remote', 'set-url', 'origin', 'https://ghe.invalid:8443/acme/web.git');
+    fs.writeFileSync(path.join(fx.d, 'gh.default'), 'https://ghe.invalid:8443/acme/web\n');
+    fx.setPrs(fx.pr(P7));
+    fs.mkdirSync(path.join(fx.d, 'state'), { recursive: true });
+    fs.writeFileSync(path.join(fx.d, 'state', 'afk-merge-ghe.invalid~acme~web-PR7.md'), 'status: ACTIVE\n');
+    assert.equal(p1(sh, fx, P7).line('pr'), '7');
+    fs.writeFileSync(path.join(fx.d, 'state', 'afk-merge-ghe.invalid_8443~acme~web-PR7.md'), 'status: ACTIVE\n');
+    assert.match(p1(sh, fx, P7).out, /^STOP: .*active run/m);
+  });
+
+  // Under push.default=upstream git pushes to the branch's upstream. A branch with none has no
+  // push destination to check, whatever its remote.
+  test(`${sh}: push.default=upstream with no upstream stops it`, () => {
+    for (const setup of [() => {}, (fx) => git(fx.r, 'config', 'branch.feat/x.remote', 'origin')]) {
+      const fx = fixture();
+      git(fx.r, 'config', 'push.default', 'upstream');
+      setup(fx);
+      fx.setPrs(fx.pr(URL7));
+      const s = p1(sh, fx, URL7);
+      assert.match(s.out, /^STOP: can't tell where this branch pushes \(push remote origin\)/m, s.out);
+      assert.equal(s.line('pr'), undefined, s.out);
+    }
+    // With an upstream named like the PR's head branch, it is the PR's branch.
+    const fx = fixture();
+    git(fx.r, 'config', 'push.default', 'upstream');
+    git(fx.r, 'config', 'branch.feat/x.remote', 'origin');
+    git(fx.r, 'config', 'branch.feat/x.merge', 'refs/heads/feat/x');
+    fx.setPrs(fx.pr(URL7));
+    assert.equal(p1(sh, fx, URL7).line('pr'), '7');
   });
 
   // gh's default repository is a sibling, where #7 is another PR: /pr-review 7 would review it.

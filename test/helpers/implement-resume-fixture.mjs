@@ -17,7 +17,7 @@ after(() => { for (const d of dirs) fs.rmSync(d, { recursive: true, force: true 
 // Hosted-looking SSH URLs reach the local bare repositories through a stub ssh that runs the
 // remote command here: `git@example.invalid:<dir>/acme/web.git` names the repository acme/web and
 // serves <dir>/acme/web.git, with no URL rewrite that would hide the URL the block reads.
-const sshBin = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'implement-ssh-')));
+export const sshBin = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'implement-ssh-')));
 dirs.push(sshBin);
 // `ssh -G [<user>@]<host>` prints the host's configuration the way ssh does: `hostname <host>`, or
 // the hostname an alias in $SSH_ALIASES (lines of `<alias> <hostname>`, `-` for one ssh can't

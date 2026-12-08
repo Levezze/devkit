@@ -260,8 +260,9 @@ for (const sh of shells) {
 
   // The head is the push remote's owner and name, read from its URL in any hosted form; the API host
   // comes from gh's base, never from the transport. ssh.github.com is GitHub's SSH endpoint on port
-  // 443, so it is the github.com host; a user and a port are not part of the host.
-  for (const [url, base] of [['git@example.invalid:acme/web.git'], ['ssh://git@ssh.github.com:443/acme/web.git', 'github.com'], ['git://example.invalid/acme/web.git'], ['HTTPS://EXAMPLE.INVALID/acme/web'], ['https://example.invalid/acme/web/'], ['https://u@example.invalid:8443/acme/web'], ['https://x-access-token:secret@example.invalid/acme/web.git'], ['ssh://git:pw@example.invalid:2222/acme/web.git']]) {
+  // 443, so it is the github.com host; a user is not part of the host, and neither is an SSH port.
+  // An https port is: the head on :8443 is the base's only when the base is on :8443 too.
+  for (const [url, base] of [['git@example.invalid:acme/web.git'], ['ssh://git@ssh.github.com:443/acme/web.git', 'github.com'], ['git://example.invalid/acme/web.git'], ['HTTPS://EXAMPLE.INVALID/acme/web'], ['https://example.invalid/acme/web/'], ['https://u@example.invalid:8443/acme/web', 'example.invalid:8443'], ['https://x-access-token:secret@example.invalid/acme/web.git'], ['ssh://git:pw@example.invalid:2222/acme/web.git']]) {
     test(`${sh}: the head is read from ${url}`, () => {
       const fx = fixture();
       git(fx.r, 'checkout', '-qb', 'feat/S1-login');
@@ -754,6 +755,87 @@ for (const sh of shells) {
     const s = state(sh, fx);
     assert.equal(s.line('head'), 'acme/web', s.out);
     assert.equal(s.line('open PR'), '#7', s.out);
+  });
+
+  // Two https servers on one hostname and different ports are different hosts. `:443` is https's own
+  // port, so it reads as none. An ssh port is not the web port, so an SSH URL is matched by hostname.
+  test(`${sh}: an https head on another port than the base is unknown`, () => {
+    for (const [base, pushurl, head] of [
+      ['https://ghe.invalid:8443/acme/web', 'https://ghe.invalid/acme/web.git', 'unknown'],
+      ['https://ghe.invalid:8443/acme/web', 'https://ghe.invalid:9443/acme/web.git', 'unknown'],
+      ['https://ghe.invalid/acme/web', 'https://ghe.invalid:8443/acme/web.git', 'unknown'],
+      ['https://ghe.invalid/acme/web', 'https://u@ghe.invalid:443/acme/web.git', 'acme/web'],
+      ['https://ghe.invalid:443/acme/web', 'https://ghe.invalid/acme/web.git', 'acme/web'],
+      ['https://ghe.invalid:8443/acme/web', 'git@ghe.invalid:acme/web.git', 'acme/web'],
+      ['https://ghe.invalid:8443/acme/web', 'ssh://git@ghe.invalid:2222/acme/web.git', 'acme/web'],
+    ]) {
+      const fx = fixture();
+      git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+      fs.writeFileSync(path.join(fx.d, 'gh.base'), `${base}\n`);
+      git(fx.r, 'config', 'remote.origin.pushurl', pushurl);
+      fs.writeFileSync(path.join(fx.d, 'gh.prs'), row(7, 'acme', 'feat/S1-login'));
+      const s = state(sh, fx);
+      assert.equal(s.line('head'), head, `${base} <- ${pushurl}: ${s.out}`);
+      assert.equal(s.line('open PR'), head === 'unknown' ? 'unknown' : '#7', `${base} <- ${pushurl}: ${s.out}`);
+    }
+  });
+
+  // The base's remote is matched the same way. The branch's own remote is the base's host on
+  // another https port, which answers nothing here: taken for the base's remote, it would be the one
+  // fetched and counted against.
+  test(`${sh}: a remote on another https port than the base is not the base's remote`, () => {
+    const fx = fixture();
+    git(fx.r, 'remote', 'add', 'mirror', 'https://example.invalid:8443/acme/web.git');
+    git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+    build(fx.r, 'U1.1', 'U1.1');
+    git(fx.r, 'config', 'branch.feat/S1-login.remote', 'mirror');
+    const s = state(sh, fx);
+    assert.doesNotMatch(s.out, /STOP|warning/, s.out);
+    assert.equal(s.line('unshipped'), '1', s.out);
+  });
+
+  // GIT_SSH names the ssh program itself, not a command line. When it is OpenSSH (its file name is
+  // `ssh`), it resolves an SSH host as git would connect; any other program resolves nothing.
+  test(`${sh}: GIT_SSH naming an ssh program resolves an SSH host, as data`, () => {
+    const stub = fixture().env.PATH.split(':').map((p) => path.join(p, 'ssh')).find((f) => fs.existsSync(f));
+    for (const dirName of ['gitssh', 'a b"; touch PWNED; "', '$(touch PWNED)']) {
+      const fx = fixture();
+      const dir = path.join(fx.d, dirName);
+      fs.mkdirSync(dir);
+      fs.copyFileSync(stub, path.join(dir, 'ssh'));
+      const log = path.join(fx.d, 'ssh-g.log');
+      git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+      fs.writeFileSync(path.join(fx.d, 'gh.prs'), row(7, 'acme', 'feat/S1-login'));
+      const s = state(sh, { ...fx, env: { ...fx.env, GIT_SSH: path.join(dir, 'ssh'), SSH_G_LOG: log } });
+      assert.equal(s.line('head'), 'acme/web', `${dirName}: ${s.out}`);
+      assert.equal(s.line('open PR'), '#7', `${dirName}: ${s.out}`);
+      assert.match(fs.readFileSync(log, 'utf8'), /^git@example\.invalid$/m, dirName);
+      for (const where of [fx.r, fx.d]) assert.ok(!fs.existsSync(path.join(where, 'PWNED')), `${dirName}: the GIT_SSH path ran as shell`);
+    }
+
+    // An alias is resolved through it too.
+    let fx = fixture();
+    let dir = path.join(fx.d, 'gitssh');
+    fs.mkdirSync(dir);
+    fs.copyFileSync(stub, path.join(dir, 'ssh'));
+    fs.writeFileSync(path.join(fx.d, 'ssh.aliases'), 'work example.invalid\n');
+    git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+    git(fx.r, 'config', 'remote.origin.pushurl', 'git@work:acme/web.git');
+    fs.writeFileSync(path.join(fx.d, 'gh.prs'), row(7, 'acme', 'feat/S1-login'));
+    let s = state(sh, { ...fx, env: { ...fx.env, GIT_SSH: path.join(dir, 'ssh'), SSH_ALIASES: path.join(fx.d, 'ssh.aliases') } });
+    assert.equal(s.line('head'), 'acme/web', s.out);
+
+    // Another program (plink and the like) can't be asked what a host resolves to, and isn't run to ask.
+    fx = fixture();
+    dir = path.join(fx.d, 'gitssh');
+    fs.mkdirSync(dir);
+    fs.writeFileSync(path.join(dir, 'plink'), `#!/bin/sh\nfor a; do [ "$a" != -G ] || touch "${fx.d}/plink.g"; done\nexit 255\n`, { mode: 0o755 });
+    git(fx.r, 'checkout', '-qb', 'feat/S1-login');
+    fs.writeFileSync(path.join(fx.d, 'gh.prs'), row(7, 'acme', 'feat/S1-login'));
+    s = state(sh, { ...fx, env: { ...fx.env, GIT_SSH: path.join(dir, 'plink') } });
+    assert.equal(s.line('head'), 'unknown', s.out);
+    assert.equal(s.line('open PR'), 'unknown', s.out);
+    assert.ok(!fs.existsSync(path.join(fx.d, 'plink.g')), 'a program that is not ssh was asked with -G');
   });
 
   // The head is unknown (the branch pushes to `.`), but the base still comes from gh: unshipped
