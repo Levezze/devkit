@@ -6,34 +6,43 @@ Up: [`design.md`](design.md)
 ## §4.1.3 U1.3 Worktree cleanup
 *updated 2026-12-07*
 
-Runs after merge-pr's root refresh, from anywhere in the repository. Branch names and paths are data: read into variables, expanded only in double quotes, never pasted.
+Runs after merge-pr's root refresh. Branch names and paths are data: read into variables, expanded only in double quotes, never pasted.
 
 ```sh
-ROOT  = the main checkout (parent of the git common dir)
-HERE  = the worktree the session stands in (git rev-parse --show-toplevel)
-for each worktree in `git worktree list --porcelain -z` (path, branch, locked, detached):
-  path == ROOT            -> skip silently
-  detached                -> "kept (detached)"
-  locked                  -> "kept (locked)"
-  path == HERE            -> "kept (this session's own)"
-  status --porcelain (untracked included) not empty -> "kept (dirty)"
-  tip = rev-parse refs/heads/<branch>
-  merged = gh pr list --state merged --head <branch> --json headRefOid   # may list several
-  tip not among merged    -> "kept (no merged PR at this commit)"
-  gh failed               -> "kept (could not ask the host)"
+ROOT    = the main checkout (parent of the git common dir)
+HERE    = the worktree the block runs from (git rev-parse --show-toplevel)
+merged  = gh pr list --state merged --limit 1000   # one call: head commit, head branch, base branch
+          gh failed -> "skipped", nothing removed
+for each worktree in `git worktree list --porcelain -z` (path, branch, locked, bare):
+  bare, or path == ROOT   -> skip silently
+  directory missing       -> "kept: its directory is missing"
+  path == HERE            -> "kept: this session's own"
+  locked                  -> "kept: locked"
+  no branch               -> "kept: detached HEAD"
+  branch is the default, or a base branch in `merged` -> "kept: PRs merge into this branch"
+  status --porcelain (untracked included) not empty   -> "kept: uncommitted or untracked files"
+  (tip, branch) not in `merged`                       -> "kept: no merged PR at its commit"
   else: git worktree remove <path>  (no --force)
         git branch -D <branch>      (safe: tip is a merged PR's head)
         -> "removed <path> (<branch>)"
-then: git worktree prune
+for each local branch no worktree holds:
+  same two tests (not long-lived, (tip, branch) in `merged`) -> git branch -D, "removed branch <branch>"
 ```
 
 What the walk exposed:
 
 - A squash merge leaves the branch unmerged in git's eyes, so `git branch -d` refuses it. The test "tip is a merged PR's head" is what makes `-D` safe: every commit on the branch was in that PR.
 - A branch name reused after its PR merged has a new tip, so it is kept.
-- The session's own worktree can't be removed from under it. It is kept and named; the next merge from any other checkout sweeps it.
-- `gh pr list --head` matches by branch name across forks, so a fork's same-named PR could be listed. The tip check covers it: a different commit is not this branch.
+- The session's own worktree can't be removed from under it. It is kept and named; the next merge from any other checkout sweeps it. merge-pr says to run the block from the root checkout when the session doesn't live in the worktree.
+- The host lists PRs by branch name across forks, so a fork's same-named PR could be listed. The tip check covers it: a different commit is not this branch.
 - No `--force` on `worktree remove`: git itself refuses a dirty or locked worktree, a second guard behind the block's own checks.
+
+Changed while building:
+
+- **One host call, not one per branch.** The block reads the last 1000 merged PRs once and matches locally. A leftover older than that is kept, which errs the safe way.
+- **Long-lived branches are kept.** A `main` → `production` promotion by PR makes `main`'s tip a merged PR's head. The block keeps the default branch and every branch a listed PR merged into.
+- **Branches without a worktree are swept too.** A PR built in the root checkout leaves only a local branch, and US-3 names the branch as well as the worktree.
+- **No `git worktree prune`.** Pruning at once would drop the registration of a worktree on a volume that is not mounted. git's own gc prunes after its grace period.
 
 ## §4.1.4 U1.4 Keep going
 *updated 2026-12-07*

@@ -47,7 +47,7 @@ None.
 
 **The issue's mark** (D-9). Title `[DEFERRED] Follow-ups from #<N>`. Label `deferred`: created on first use, set when the agent may; the title alone when not. The append-to-existing check matches the new title, and the old one for issues filed before this change.
 
-**Cleanup** (D-6, D-15), a block in merge-pr after the root refresh. A worktree is removed when all hold: it is not the main checkout, not the one the session stands in, not locked, on a branch, clean (untracked files count as dirty), and its branch tip is the head commit of a merged PR for that branch. Then the local branch is deleted. Everything else is left and named with the reason. No remote branch is touched. The walkthrough has the block.
+**Cleanup** (D-6, D-15), a block in merge-pr after the root refresh. A worktree is removed when all hold: it is not the main checkout, not the one the session stands in, not locked, on a branch, clean (untracked files count as dirty), and its branch tip is the head commit of a merged PR for that branch. Then the local branch is deleted, and on the same test a merged local branch no worktree holds. The default branch and any branch PRs merge into are kept (D-17). Everything else is left and named with the reason. No remote branch is touched. The walkthrough has the block.
 
 **Keep going** (D-11, D-13, D-14). One rule, said where each skill used to stop:
 
@@ -99,7 +99,7 @@ U1.2 reads the setting U1.1 adds; U1.3 and U1.4 stand alone.
 | U1.3 | merge-pr removes merged worktrees and branches | US-3 | — | deep | AFK |
 | U1.4 | The skills keep the agent going and name what ends the turn | US-7 | — | deep | AFK |
 
-Built: U1.1, U1.2
+Built: U1.1, U1.2, U1.3
 
 ## §3.1.10 PRD and slice delta
 *updated 2026-12-07*

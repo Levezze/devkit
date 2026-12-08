@@ -7,7 +7,7 @@ Up: [review-loop](../review-loop/README.md), which built the follow-up issue thi
 *updated 2026-12-07*
 
 - **Step:** build in progress, updated 2026-12-07
-- **Next action:** build U1.3. Resume with `/plan-implementation resume review-followups`.
+- **Next action:** build U1.4. Resume with `/plan-implementation resume review-followups`.
 - **Waiting on:** nothing
 - **Slices still needing a design:** none
 - **Views:** none (tracking and publish are default)
@@ -80,6 +80,7 @@ One slice, in Now, no date.
 | D-13 | What still ends the turn: a blocker question, the merge confirmation where the session has no merge authority, red CI, a destructive migration or a production promotion not yet authorized, and the round-5 escalation. A request that asked only for a review still ends with the findings. (agent's call) | design §3.1.4 | 2026-12-07 |
 | D-14 | A pushback no longer waits for the user. fix-pr-review records it in the commit and its summary, and the next review weighs it. A pushback that turns on what the user meant is a blocker question. (agent's call) | design §3.1.4 | 2026-12-07 |
 | D-15 | Cleanup removes a worktree only when it is clean, not locked, not the one the session stands in, and its branch tip is the head commit of a merged PR. It deletes the local branch on the same test, and never touches a remote branch. (agent's call) | design §3.1.4 | 2026-12-07 |
+| D-17 | Cleanup also deletes a merged local branch no worktree holds, keeps the default branch and any branch PRs merge into, asks the host once (the last 1000 merged PRs), and does not run `git worktree prune`. (agent's call) | walkthrough §4.1.3 | 2026-12-07 |
 | D-16 | The fixer's rules live in a new `skills/merge-pr/followups.md`, so merge-pr's own file grows by one short paragraph. (agent's call) | design §3.1.2 | 2026-12-07 |
 
 ## §0.6 Open questions

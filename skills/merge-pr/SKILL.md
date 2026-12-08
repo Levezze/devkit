@@ -139,6 +139,66 @@ Before doing anything, sniff the repo to know which commands map to which gates.
 
    Report the one-line result in the final report either way.
 
+   **Then remove what merged.** A merged PR's worktree and local branch are clutter from the moment it merges: this PR's, and any an earlier merge left behind. Run the block as one shell call, from the root checkout when your session's own working directory is not the worktree being removed (`cd` there in the same call). It keeps the worktree it is run from, since a shell can't delete the directory it stands in, and names it; the next merge from any other checkout removes it.
+
+   It removes a worktree only when all of these hold: it is not the root checkout, not locked, not detached and not the one the block runs from; it has no uncommitted or untracked file; and its branch's tip is the head commit of a merged PR, so every commit on the branch was in that PR. That last test is what makes deleting a squash-merged branch safe, where `git branch -d` would refuse. It then deletes the local branch, and on the same test any local branch no worktree holds. It keeps the default branch and any branch PRs merge into, whatever merged from them. It never touches a remote branch and never forces a removal: git's own refusal is a second guard. Branch names and paths are data here, read into variables and expanded only in double quotes. It asks the host once, for the last 1000 merged PRs; an older one's leftovers are kept. It exits 0 in every case.
+
+   ```bash
+   T=$(mktemp -d) && trap 'rm -rf "$T"' EXIT || T=""
+   ROOT=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
+   DEFAULT=$(git -C "$ROOT" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||'); DEFAULT=${DEFAULT:-main}
+   phys() { [ -n "$1" ] && [ -d "$1" ] && (cd "$1" 2>/dev/null && pwd -P); }
+   say() { f=$1; shift; printf "cleanup: $f\n" "$@"; }
+   HERE=$(phys "$(git rev-parse --show-toplevel 2>/dev/null)"); RP=$(phys "$ROOT")
+   long_lived() { [ "$1" = "$DEFAULT" ] && return 0; printf '%s\n' "$1" > "$T/want"; grep -qxFf "$T/want" "$T/bases"; }
+   merged_at() {
+     TIP=$(git -C "$ROOT" rev-parse -q --verify "refs/heads/$1^{commit}" 2>/dev/null) || return 1
+     printf '%s\t%s\n' "$TIP" "$1" > "$T/want"; grep -qxFf "$T/want" "$T/pairs"
+   }
+   judge() {
+     P=$(phys "$W")
+     case " $FLAG " in *" bare "*) return 0 ;; esac
+     [ -z "$P" ] || [ "$P" != "$RP" ] || return 0
+     if [ -z "$P" ]; then say 'kept %s: its directory is missing' "$W"
+     elif [ "$P" = "$HERE" ]; then say "kept %s (%s): this session's own; a merge from another checkout removes it" "$W" "${B:-detached}"
+     elif case " $FLAG " in *" locked "*) true ;; *) false ;; esac; then say 'kept %s: locked' "$W"
+     elif [ -z "$B" ]; then say 'kept %s: detached HEAD' "$W"
+     elif long_lived "$B"; then say 'kept %s (%s): PRs merge into this branch' "$W" "$B"
+     elif ! S=$(git -C "$W" status --porcelain --untracked-files=all 2>/dev/null); then say 'kept %s (%s): cannot read its status' "$W" "$B"
+     elif [ -n "$S" ]; then say 'kept %s (%s): uncommitted or untracked files' "$W" "$B"
+     elif ! merged_at "$B"; then say 'kept %s (%s): no merged PR at its commit' "$W" "$B"
+     elif ! git -C "$ROOT" worktree remove "$W" 2>/dev/null; then say 'kept %s (%s): git refused to remove it' "$W" "$B"
+     elif git -C "$ROOT" branch -q -D -- "$B" 2>/dev/null; then say 'removed %s (%s)' "$W" "$B"
+     else say 'removed %s; kept its branch %s: git refused to delete it' "$W" "$B"
+     fi
+   }
+   if [ -z "$T" ] || [ -z "$RP" ]; then say 'skipped: no scratch directory, or no root checkout'
+   elif ! git -C "$ROOT" worktree list --porcelain -z > "$T/raw" 2>/dev/null; then say 'skipped: cannot list the worktrees'
+   elif [ "$(tr -cd '\n' < "$T/raw" | wc -c | tr -d ' ')" != 0 ]; then say 'skipped: a worktree path holds a newline'
+   elif ! gh pr list --state merged --limit 1000 --json headRefOid,headRefName,baseRefName -q '.[] | [.headRefOid, .headRefName, .baseRefName] | @tsv' > "$T/merged" 2>/dev/null < /dev/null; then say 'skipped: the host did not say which PRs merged'
+   else
+     cut -f1,2 "$T/merged" > "$T/pairs"; cut -f3 "$T/merged" > "$T/bases"; : > "$T/held"
+     { tr '\0' '\n' < "$T/raw"; echo; } > "$T/list"
+     W=""; B=""; FLAG=""
+     while IFS= read -r line <&3; do
+       case $line in
+         "worktree "*) W=${line#worktree } ;;
+         "branch refs/heads/"*) B=${line#branch refs/heads/}; printf '%s\n' "$B" >> "$T/held" ;;
+         bare|locked|"locked "*) FLAG="$FLAG ${line%% *}" ;;
+         "") [ -z "$W" ] || judge; W=""; B=""; FLAG="" ;;
+       esac
+     done 3< "$T/list"
+     git -C "$ROOT" for-each-ref --format='%(refname)' refs/heads > "$T/branches" 2>/dev/null
+     while IFS= read -r B <&3; do
+       B=${B#refs/heads/}; printf '%s\n' "$B" > "$T/want"
+       if grep -qxFf "$T/want" "$T/held" || long_lived "$B" || ! merged_at "$B"; then continue; fi
+       if git -C "$ROOT" branch -q -D -- "$B" 2>/dev/null; then say 'removed branch %s (no worktree held it)' "$B"; fi
+     done 3< "$T/branches"
+   fi
+   ```
+
+   Report every `cleanup:` line. A `kept` line is not an error: it names live work, or a worktree someone must look at. Never clear one by force (`--force`, `rm -rf`, deleting a branch by hand): a dirty or unmerged worktree may be another agent's work in progress.
+
 8. **Detect post-merge work.**
 
    The PR's diff is the source of truth. `gh pr diff <N> --name-only` then map paths to actions:
@@ -174,7 +234,7 @@ Before doing anything, sniff the repo to know which commands map to which gates.
     - **E2E** (if a deployed e2e harness exists): run it. Detection: `make test-e2e` / `make e2e` target, `pnpm test:e2e:deployed` script, `pytest tests/e2e`, `playwright test --config=e2e.deployed.config.ts`. **State of dev server**: if the e2e harness expects a local dev server, restart it cleanly first (`pnpm kill && pnpm dev` or equivalent) — stale dev servers run old code on hot-reload frameworks (tsx watch, Next dev) and produce false greens.
     - If no e2e harness exists, smoke is the gate. Say so explicitly: "no e2e harness configured, smoke = `curl /health` = OK".
 
-11. **Final state.** Kill any background dev server. **Confirm working dir is on the default branch** (`git rev-parse --abbrev-ref HEAD`). Report the merge SHA, the deploy ID (Cloud Build / Actions run / Vercel deployment), the smoke/e2e result, and the **step-7 root-refresh line** (`already current` / `fast-forwarded N` / `BLOCKED — …`). A BLOCKED root-refresh is a reportable finding, not a footnote — it means every future branch off this repo starts from a stale base until someone clears it.
+11. **Final state.** Kill any background dev server. **Confirm working dir is on the default branch** (`git rev-parse --abbrev-ref HEAD`). Report the merge SHA, the deploy ID (Cloud Build / Actions run / Vercel deployment), the smoke/e2e result, and the **step-7 root-refresh line** (`already current` / `fast-forwarded N` / `BLOCKED — …`). Add step 7's `cleanup:` lines: what was removed, and each worktree kept and why. A BLOCKED root-refresh is a reportable finding, not a footnote — it means every future branch off this repo starts from a stale base until someone clears it.
 
     Then list the review's `## Questions for the human` for the user, under two headings: **Decisions made without you** (blocker questions the no-block override let through, each with its `assumed:` line) first, then **Non-blocking questions** (`blocker: false`). These are asked in hindsight: the code is merged, so an answer that changes it becomes a follow-up PR. Skip a heading with nothing under it.
 

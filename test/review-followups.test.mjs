@@ -5,7 +5,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { shells, gitIn, stepBlock, HOSTILE, HOSTILE_DIR } from './helpers/pr-fixture.mjs';
 import { devkitConfigFixtures, write, body, source } from './helpers/devkit-config-fixtures.mjs';
 
 const read = (p) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
@@ -100,4 +103,156 @@ test('afk-merge no longer carries its own follow-ups rule', () => {
   assert.doesNotMatch(afk, /Follow-ups \(optional\)/);
   assert.doesNotMatch(afk, /you may start one/);
   assert.match(afk, /^Follow-ups: /m, 'the final report still names the issue');
+});
+
+// --- U1.3: merged worktrees and branches are removed ---
+
+const gitEnv = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid' };
+const cleanup = () => stepBlock(merge, '**Then remove what merged', '8. **Detect post-merge work.**');
+
+// A root checkout on main with one commit, and a stub gh that answers `gh pr list --state merged`
+// from the file gh.merged (head commit, head branch, base branch per line), or fails when gh.fail
+// exists. Any other gh call fails.
+function cleanupFixture() {
+  const git = gitIn(gitEnv);
+  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cleanup-')));
+  const root = path.join(d, 'root');
+  git(d, 'init', '-q', '-b', 'main', root);
+  fs.writeFileSync(path.join(root, 'a'), 'a\n');
+  git(root, 'add', '-A'); git(root, 'commit', '-qm', 'A');
+  fs.mkdirSync(path.join(d, 'bin'));
+  fs.writeFileSync(path.join(d, 'bin/gh'), `#!/bin/sh\n[ -f "${d}/gh.fail" ] && exit 1\ncase "$*" in "pr list --state merged "*) cat "${d}/gh.merged"; exit 0 ;; esac\nexit 1\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(d, 'gh.merged'), '');
+  const f = { d, root, git, merged: [] };
+  // A worktree on a new branch with one commit of its own. `merged` records a merged PR whose
+  // head is that commit, into `base`.
+  f.worktree = (name, branch, { merged = true, base = 'main' } = {}) => {
+    const wt = path.join(d, name);
+    git(root, 'worktree', 'add', '-q', '-b', branch, wt, 'main');
+    fs.writeFileSync(path.join(wt, 'work'), `${name}\n`);
+    git(wt, 'add', '-A'); git(wt, 'commit', '-qm', name);
+    if (merged) f.mergedPr(git(wt, 'rev-parse', 'HEAD'), branch, base);
+    return wt;
+  };
+  f.mergedPr = (oid, branch, base = 'main') => {
+    f.merged.push(`${oid}\t${branch}\t${base}`);
+    fs.writeFileSync(path.join(d, 'gh.merged'), `${f.merged.join('\n')}\n`);
+  };
+  f.run = (sh, cwd = root) => {
+    const file = path.join(d, 'cleanup.sh');
+    fs.writeFileSync(file, cleanup());
+    const r = spawnSync(sh, [file], { cwd, env: { ...gitEnv, PATH: `${d}/bin:${gitEnv.PATH}` }, encoding: 'utf8' });
+    return { out: `${r.stdout}${r.stderr}`, status: r.status };
+  };
+  f.branches = () => git(root, 'for-each-ref', '--format=%(refname)', 'refs/heads').split('\n');
+  f.registered = (wt) => git(root, 'worktree', 'list', '--porcelain').split('\n').includes(`worktree ${wt}`);
+  f.pwned = () => [d, root].some((p) => fs.existsSync(path.join(p, 'PWNED')));
+  return f;
+}
+
+for (const sh of shells) {
+  test(`cleanup (${sh}): a clean worktree whose branch tip is a merged PR's head goes, with its branch`, () => {
+    const f = cleanupFixture();
+    const wt = f.worktree('done', 'feat/done');
+    const r = f.run(sh);
+    assert.equal(r.status, 0, r.out);
+    assert.equal(fs.existsSync(wt), false, r.out);
+    assert.equal(f.registered(wt), false, r.out);
+    assert.equal(f.branches().includes('refs/heads/feat/done'), false, r.out);
+    assert.match(r.out, /^cleanup: removed .*\/done \(feat\/done\)$/m);
+    assert.deepEqual(f.branches(), ['refs/heads/main'], 'main is never touched');
+  });
+
+  test(`cleanup (${sh}): live work is kept and named`, () => {
+    const f = cleanupFixture();
+    const dirty = f.worktree('dirty', 'feat/dirty');
+    fs.writeFileSync(path.join(dirty, 'untracked'), 'x\n');
+    const edited = f.worktree('edited', 'feat/edited');
+    fs.writeFileSync(path.join(edited, 'work'), 'changed\n');
+    const locked = f.worktree('locked', 'feat/locked');
+    f.git(f.root, 'worktree', 'lock', locked);
+    const unmerged = f.worktree('unmerged', 'feat/unmerged', { merged: false });
+    const moved = f.worktree('moved', 'feat/moved');
+    fs.writeFileSync(path.join(moved, 'more'), 'more\n');
+    f.git(moved, 'add', '-A'); f.git(moved, 'commit', '-qm', 'after the merge');
+    const detached = path.join(f.d, 'detached');
+    f.git(f.root, 'worktree', 'add', '-q', '--detach', detached, 'main');
+    const r = f.run(sh);
+    assert.equal(r.status, 0, r.out);
+    for (const wt of [dirty, edited, locked, unmerged, moved, detached]) {
+      assert.equal(fs.existsSync(wt), true, `${wt} was removed\n${r.out}`);
+      assert.equal(f.registered(wt), true, `${wt} was unregistered\n${r.out}`);
+    }
+    for (const b of ['dirty', 'edited', 'locked', 'unmerged', 'moved']) assert.ok(f.branches().includes(`refs/heads/feat/${b}`), `feat/${b} was deleted\n${r.out}`);
+    assert.match(r.out, /^cleanup: kept .*\/dirty \(feat\/dirty\): .*(uncommitted|untracked)/m);
+    assert.match(r.out, /^cleanup: kept .*\/edited \(feat\/edited\): .*(uncommitted|untracked)/m);
+    assert.match(r.out, /^cleanup: kept .*\/locked.*: locked/m);
+    assert.match(r.out, /^cleanup: kept .*\/unmerged \(feat\/unmerged\): no merged PR/m);
+    assert.match(r.out, /^cleanup: kept .*\/moved \(feat\/moved\): no merged PR/m);
+    assert.match(r.out, /^cleanup: kept .*\/detached.*: detached/m);
+    assert.doesNotMatch(r.out, /cleanup: removed/);
+  });
+
+  test(`cleanup (${sh}): the worktree the block runs from is kept, and one that takes PRs is never removed`, () => {
+    const f = cleanupFixture();
+    const own = f.worktree('own', 'feat/own');
+    const other = f.worktree('other', 'feat/other');
+    // A long-lived branch: its tip is the head of a merged PR into main, and PRs merge into it.
+    const staging = f.worktree('staging', 'staging');
+    f.mergedPr(f.git(f.root, 'rev-parse', 'main'), 'feat/older', 'staging');
+    const r = f.run(sh, own);
+    assert.equal(r.status, 0, r.out);
+    assert.equal(fs.existsSync(own), true, r.out);
+    assert.match(r.out, /^cleanup: kept .*\/own \(feat\/own\): .*session/m);
+    assert.equal(fs.existsSync(other), false, 'a sibling is still swept from inside a worktree');
+    assert.equal(fs.existsSync(staging), true, r.out);
+    assert.ok(f.branches().includes('refs/heads/staging'), r.out);
+    assert.match(r.out, /^cleanup: kept .*\/staging \(staging\): .*PRs merge into/m);
+  });
+
+  test(`cleanup (${sh}): a merged branch with no worktree goes too, and the default branch never does`, () => {
+    const f = cleanupFixture();
+    const wt = f.worktree('gone', 'feat/gone');
+    f.git(f.root, 'worktree', 'remove', wt);
+    f.git(f.root, 'branch', 'feat/open', 'main');
+    // main's own tip as the head of a merged PR (a main -> production promotion by PR).
+    f.mergedPr(f.git(f.root, 'rev-parse', 'main'), 'main', 'production');
+    f.mergedPr(f.git(f.root, 'rev-parse', 'main'), 'feat/open-other-name', 'main');
+    const r = f.run(sh);
+    assert.equal(r.status, 0, r.out);
+    assert.deepEqual(f.branches(), ['refs/heads/feat/open', 'refs/heads/main'], r.out);
+    assert.match(r.out, /^cleanup: removed branch feat\/gone/m);
+  });
+
+  test(`cleanup (${sh}): with no answer from the host, nothing is removed`, () => {
+    const f = cleanupFixture();
+    const wt = f.worktree('done', 'feat/done');
+    fs.writeFileSync(path.join(f.d, 'gh.fail'), '');
+    const r = f.run(sh);
+    assert.equal(r.status, 0, r.out);
+    assert.equal(fs.existsSync(wt), true, r.out);
+    assert.ok(f.branches().includes('refs/heads/feat/done'), r.out);
+    assert.match(r.out, /^cleanup: skipped: .*host/m);
+  });
+
+  test(`cleanup (${sh}): a hostile branch name and directory are data`, () => {
+    const f = cleanupFixture();
+    const wt = f.worktree(HOSTILE_DIR, HOSTILE);
+    const kept = f.worktree(`${HOSTILE_DIR}-kept`, `${HOSTILE}-kept`, { merged: false });
+    const r = f.run(sh);
+    assert.equal(r.status, 0, r.out);
+    assert.equal(f.pwned(), false, r.out);
+    assert.equal(fs.existsSync(wt), false, r.out);
+    assert.equal(fs.existsSync(kept), true, r.out);
+    assert.deepEqual(f.branches(), [`refs/heads/${HOSTILE}-kept`, 'refs/heads/main'], r.out);
+    assert.ok(r.out.includes(`cleanup: removed ${wt} (${HOSTILE})`), r.out);
+  });
+}
+
+test('merge-pr says where the cleanup runs and what it reports', () => {
+  const step = merge.slice(merge.indexOf('**Then remove what merged'), merge.indexOf('8. **Detect post-merge work.**'));
+  assert.match(step, /root checkout/);
+  assert.match(step, /never .*remote branch/i);
+  assert.doesNotMatch(cleanup(), /--force|push|worktree prune/, 'no forced removal, no remote change, no prune');
+  assert.match(merge.slice(merge.indexOf('11. **Final state.**')), /cleanup/, 'the report carries the cleanup lines');
 });
