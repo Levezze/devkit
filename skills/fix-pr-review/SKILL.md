@@ -69,7 +69,7 @@ The review's `Round:` line says which kind this is (see `pr-review` **Re-reviews
   - If the review exposed many small, cheap items worth fixing before work continues, fix them in this round.
   - The more rounds have run, the less the main path should wait on minor items.
 
-A deferred item gets the verdict `defer` in the findings table, and the report names each one. A first review's findings are never deferred. Nothing else records it: the next review re-checks the previous one, so a deferred item stays on its `Minor (deferrable):` list, and `merge-pr` files that list as one follow-up issue after the merge.
+A deferred item gets the verdict `defer` in the findings table, and the report names each one. A first review's findings are never deferred, except one the review marks `(accepted)`: the user deferred that one. Nothing else records it: the next review re-checks the previous one, so a deferred item stays on its `Minor (deferrable):` list, and `merge-pr` files that list as one follow-up issue after the merge.
 
 ## Process
 

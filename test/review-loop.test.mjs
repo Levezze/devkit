@@ -244,6 +244,16 @@ test('a same-head rerun keeps the original range, and accepted findings reach ev
   assert.match(review, /outside `<run>\/delta\.diff` and the code it touches/);
 });
 
+test('accepted findings reach every reviewer of a first review too, and the fixer leaves them deferred', () => {
+  const rr = section(review, '## Re-reviews');
+  assert.match(rr, /first review has no `previous\.md`[^\n]*`<run>\/rubric\.md`/, 'with no previous.md, the list rides in the rubric copy every reviewer reads');
+  assert.match(rr, /^> Accepted findings\./m, 'the paragraph a first review prepends');
+  const step4 = review.slice(review.indexOf('4. **Peers.**'), review.indexOf('5. **Read the diff'));
+  const at = step4.indexOf('accepted-findings paragraph');
+  assert.ok(at >= 0 && at < step4.indexOf("Launch the tier's peer count"), 'written before any peer launches');
+  assert.match(section(fix, '## Re-reviews'), /first review's findings are never deferred[^\n]*\(accepted\)/, 'an accepted finding is the user\'s deferral, on a first review too');
+});
+
 test('merge now merges, and keep going re-enters the loop through the run-state and P1', () => {
   const loop = afk.slice(afk.indexOf('### Step 2'), afk.indexOf('### Step 3'));
   assert.match(loop, /PASS after[^\n]*merge now[^\n]*→ merge/i);

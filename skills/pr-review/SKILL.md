@@ -140,7 +140,10 @@ fi
 
 Each review then records its round in the file, so the file is the PR's review trail, round by round. A review run again at the same head replaces that round's entry rather than adding a second. A review that ends `FAIL (peer shortfall)` records nothing: it judged nothing, and a rerun's shortfall would otherwise replace the round it reran with one whose peers never reviewed.
 
-**Accepted findings.** On any review, a first one included, a serious finding the user accepted by name (an escalation's "merge now"), in this conversation or under `accepted-findings` in this PR's `/afk-merge` run-state, goes under `Minor (deferrable):` with `(accepted)`, so it no longer fails and still reaches the follow-up issue.
+**Accepted findings.** On any review, a first one included, a serious finding the user accepted by name (an escalation's "merge now"), in this conversation or under `accepted-findings` in this PR's `/afk-merge` run-state, goes under `Minor (deferrable):` with `(accepted)`, so it no longer fails and still reaches the follow-up issue. Every reviewer is told, not only the synthesis. On a re-review the list is `## Accepted` in `<run>/previous.md`. A first review has no `previous.md`, so step 4 puts this at the top of `<run>/rubric.md` instead, before any reviewer starts, with one line per accepted finding:
+
+> Accepted findings. The user accepted each finding below by name. List it under `Minor (deferrable):` marked `(accepted)`; it never fails the verdict.
+> - <finding>
 
 **Round 5.** From round 5, or sooner when the serious findings aren't shrinking from round to round or each fix brings new ones, the loop is probably not working. Say so in Notes, and in an interactive run put it to the user before another fix round: what keeps coming back, the options (redesign the change, merge and defer the rest, or keep going), and your recommendation.
 
@@ -318,7 +321,7 @@ Each review then records its round in the file, so the file is the PR's review t
    esac
    ```
 
-   When the range holds a merge from the base, delete from `<run>/delta.diff` the hunks the PR's own diff doesn't change (**The range**). Then put the re-review paragraph at the top of `<run>/rubric.md` before anything below runs, so every reviewer launched here reads it. Record the `Round:` line in `main.md`.
+   When the range holds a merge from the base, delete from `<run>/delta.diff` the hunks the PR's own diff doesn't change (**The range**). Then put the re-review paragraph at the top of `<run>/rubric.md` before anything below runs, so every reviewer launched here reads it. Record the `Round:` line in `main.md`. On a first review with accepted findings, put the accepted-findings paragraph there instead (**Accepted findings**).
 
    Then run this on every tier:
 
