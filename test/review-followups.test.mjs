@@ -196,7 +196,8 @@ test("followups.md: a by-hand removal first checks the branch and devkit's ignor
   fs.writeFileSync(path.join(holds, 'docs/plans/x/links.local.md'), 'only copy\n');
   fs.writeFileSync(path.join(holds, 'code.map.md'), 'only copy\n');
   const ask = (wt, extra = {}) => spawnSync('sh', ['-c', check[1].replace('<path>', '"$1"'), 'sh', wt], { env: { ...gitEnv, ...extra }, encoding: 'utf8' });
-  for (const extra of [{}, { GIT_LITERAL_PATHSPECS: '1' }]) {
+  assert.match(y, /exits 0 and prints nothing/, 'a check that failed also prints nothing');
+  for (const extra of [{}, ...PATHSPEC_SETTINGS]) {
     const r = ask(holds, extra);
     assert.equal(r.status, 0, r.stderr);
     assert.deepEqual(r.stdout.trim().split('\n').sort(), ['code.map.md', 'docs/plans/x/links.local.md'], JSON.stringify(extra));
@@ -235,6 +236,9 @@ const REAL_GIT = spawnSync('sh', ['-c', 'command -v git'], { env: gitEnv, encodi
 const scratch = [];
 after(() => { for (const d of scratch) fs.rmSync(d, { recursive: true, force: true }); isolated.cleanup(); });
 const cleanup = () => stepBlock(merge, '**Then remove what merged', '8. **Detect post-merge work.**');
+// Git's environment settings that change how a pathspec is read. A check for `*.local.md` must
+// find a nested file under each: noglob reads the star literally, glob stops it at a slash.
+const PATHSPEC_SETTINGS = [{ GIT_LITERAL_PATHSPECS: '1' }, { GIT_NOGLOB_PATHSPECS: '1' }, { GIT_GLOB_PATHSPECS: '1' }, { GIT_ICASE_PATHSPECS: '1' }];
 
 // A root checkout on main with one commit, and a stub gh. `gh pr list --state merged` answers from
 // the file gh.merged: head commit, head branch, PR number and `old` or `fresh` (merged within the
@@ -297,10 +301,10 @@ exit $rc
   };
   f.takesPrs = (branch) => fs.writeFileSync(path.join(d, `gh.base.${branch.replace(/[^A-Za-z0-9]/g, '_')}`), '');
   // Runs the block as merge-pr hands it over: `<N>` filled with the PR this merge just merged.
-  f.run = (sh, cwd = root, pr = '', opts = []) => {
+  f.run = (sh, cwd = root, pr = '', opts = [], extra = {}) => {
     const file = path.join(d, 'cleanup.sh');
     fs.writeFileSync(file, cleanup().replace('<N>', String(pr)));
-    const r = spawnSync(sh, [...opts, file], { cwd, env: { ...gitEnv, PATH: `${d}/bin:${gitEnv.PATH}` }, encoding: 'utf8' });
+    const r = spawnSync(sh, [...opts, file], { cwd, env: { ...gitEnv, ...extra, PATH: `${d}/bin:${gitEnv.PATH}` }, encoding: 'utf8' });
     return { out: `${r.stdout}${r.stderr}`, status: r.status };
   };
   f.branches = () => git(root, 'for-each-ref', '--format=%(refname)', 'refs/heads').split('\n');
@@ -476,6 +480,22 @@ for (const sh of shells) {
     assert.match(r.out, /^cleanup: kept .*\/map \(feat\/map\): .*local files/m);
   });
 
+  test(`cleanup (${sh}): devkit's ignored files are found whatever git's pathspec setting`, () => {
+    for (const extra of PATHSPEC_SETTINGS) {
+      const f = cleanupFixture();
+      fs.appendFileSync(path.join(f.root, '.git/info/exclude'), '*.local.md\n*.map.md\n');
+      const plan = f.worktree('plan', 'feat/plan');
+      fs.mkdirSync(path.join(plan, 'docs/plans/x'), { recursive: true });
+      fs.writeFileSync(path.join(plan, 'docs/plans/x/links.local.md'), 'only copy\n');
+      const map = f.worktree('map', 'feat/map');
+      fs.writeFileSync(path.join(map, 'ctx.map.md'), 'only copy\n');
+      const r = f.run(sh, f.root, '', [], extra);
+      assert.equal(r.status, 0, r.out);
+      assert.equal(fs.existsSync(path.join(plan, 'docs/plans/x/links.local.md')), true, `${JSON.stringify(extra)}: ${r.out}`);
+      assert.equal(fs.existsSync(path.join(map, 'ctx.map.md')), true, `${JSON.stringify(extra)}: ${r.out}`);
+    }
+  });
+
   test(`cleanup (${sh}): a worktree whose directory is gone is named, and its branch stays`, () => {
     const f = cleanupFixture();
     const gone = f.worktree('gone-dir', 'feat/gone-dir');
@@ -635,6 +655,7 @@ test('merge-pr says where the cleanup runs and what it reports', () => {
   assert.doesNotMatch(cleanup(), /git-common-dir/, 'the root is not guessed from the git directory');
   assert.ok(merge.indexOf('11. **Final state.**') > 0);
   assert.match(merge.slice(merge.indexOf('11. **Final state.**')), /`cleanup:` lines?/, 'the report carries the cleanup lines');
+  assert.match(merge.slice(merge.indexOf('11. **Final state.**')), /Confirm working dir is on the default branch\*\*[^.]*a fixer's own worktree stays on its branch/, 'step 11 agrees with the rule that keeps a fixer on its branch');
   assert.doesNotMatch(cleanup(), /"\$T\/(want|held)"/, 'no scratch file is rewritten per branch: no-clobber would freeze it');
   assert.doesNotMatch(cleanup(), /\|\s*grep -q/, 'no pipeline whose reader can leave early: under pipefail that reads as no match');
   assert.match(step, /A fixer doesn't run it/, 'the session that started a fixer clears what it left');
