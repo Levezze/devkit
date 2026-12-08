@@ -647,6 +647,42 @@ for (const sh of shells) {
     });
   }
 
+  // macOS's mktemp -d ignores TMPDIR, so the test above looks at an empty directory there. With a
+  // mktemp that makes the scratch directory where the test looks, the files' modes are seen on
+  // every platform: the caller's umask is 022, and they are still owner-only.
+  const scratchRun = (mktempBody) => {
+    const { d, r } = repo();
+    const tmp = path.join(d, 'tmp'); fs.mkdirSync(tmp);
+    const bin = path.join(path.dirname(d), `${path.basename(d)}-bin`); fs.mkdirSync(bin); dirs.push(bin);
+    const rec = path.join(bin, 'rec');
+    const real = (name) => spawnSync('sh', ['-c', `command -v ${name}`], { encoding: 'utf8' }).stdout.trim();
+    fs.writeFileSync(path.join(bin, 'mktemp'), `#!/bin/sh\n[ "$1" = -d ] || exec ${real('mktemp')} "$@"\n${mktempBody(tmp)}\n`, { mode: 0o755 });
+    fs.writeFileSync(path.join(bin, 'wc'), `#!/bin/sh\n{ ls "${tmp}/scratch" | sed 's/^/seen: /'; find "${tmp}" -perm -004 ! -type d; find "${tmp}" -perm -040 ! -type d; } >> "${rec}" 2>&1\nexec ${real('wc')} "$@"\n`, { mode: 0o755 });
+    const list = path.join(d, 'list'); const msg = path.join(d, 'msg');
+    fs.writeFileSync(list, 'a\n'); fs.writeFileSync(msg, 'fix: change a\n');
+    const script = path.join(d, 'commit.sh');
+    fs.writeFileSync(script, `umask 022\n${block.replaceAll('<list>', list).replaceAll('<msg>', msg)}`);
+    const res = spawnSync(sh, [script], { cwd: r, env: { ...env, PATH: `${bin}:${process.env.PATH}` }, encoding: 'utf8' });
+    return { r, tmp, out: `${res.stdout}${res.stderr}`, rec: fs.existsSync(rec) ? fs.readFileSync(rec, 'utf8') : null };
+  };
+
+  test(`${sh}: scratch files are owner-only under a wider umask, wherever mktemp puts them`, () => {
+    const s = scratchRun((tmp) => `mkdir -m 700 "${tmp}/scratch" && echo "${tmp}/scratch"`);
+    assert.equal(commits(s.r), 2, s.out);
+    assert.ok(s.rec !== null, `the scan never ran: ${s.out}`);
+    const seen = s.rec.split('\n').filter((l) => l.startsWith('seen: '));
+    assert.ok(seen.includes('seen: changed') && seen.includes('seen: staged'), `the scratch files weren't where the test looked: ${s.rec}`);
+    assert.deepEqual(s.rec.split('\n').filter((l) => l && !l.startsWith('seen: ')), [], 'a scratch file was readable by group or others');
+    assert.deepEqual(fs.readdirSync(s.tmp), [], 'the scratch directory was left behind');
+  });
+
+  test(`${sh}: a scratch directory it can't write to stops it, and is removed`, () => {
+    const s = scratchRun((tmp) => `mkdir -m 500 "${tmp}/scratch" && echo "${tmp}/scratch"`);
+    assert.match(s.out, /^STOP: cannot make a private scratch directory$/m, s.out);
+    assert.equal(commits(s.r), 1, 'nothing is committed');
+    assert.deepEqual(fs.readdirSync(s.tmp), [], 'the scratch directory was left behind');
+  });
+
   test(`${sh}: hostile branch and file names are committed, never run`, () => {
     const { d, r } = repo(HOSTILE);
     fs.writeFileSync(path.join(r, HOSTILE_FILE), 'x\n');
