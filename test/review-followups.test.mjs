@@ -2,17 +2,18 @@
 // settings section, what merge-pr does with a review's deferred items, the cleanup of merged
 // worktrees, and the rule that the review, fix and merge skills keep the agent going.
 // Run: node --test test/review-followups.test.mjs
-import { test } from 'node:test';
+import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { shells, gitIn, stepBlock, HOSTILE, HOSTILE_DIR } from './helpers/pr-fixture.mjs';
+import { isolatedGitEnv } from './helpers/git-env.mjs';
 import { devkitConfigFixtures, write, body, source } from './helpers/devkit-config-fixtures.mjs';
 
 const read = (p) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
-const { sandbox, repo, run } = devkitConfigFixtures();
+const { sandbox, repo, run, git: cfgGit } = devkitConfigFixtures();
 
 // --- U1.1: the followups setting ---
 
@@ -39,10 +40,26 @@ test('followups resolves from the machine and from a committed project file, and
   assert.doesNotMatch(run(dir, home, '--doctor').out + run(dir, home, '--doctor').err, /unknown section "## followups"/);
 });
 
+test('followups --project-ref reads the committed setting, not a worktree still on an older branch', () => {
+  const { root, home } = sandbox();
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(dir, '.devkit', 'workflow.md'), '## followups\nnone\n');
+  cfgGit(dir, 'add', '.'); cfgGit(dir, 'commit', '-q', '-m', 'followups: none');
+  const sha = cfgGit(dir, 'rev-parse', 'HEAD').trim();
+  cfgGit(dir, 'checkout', '-q', '-b', 'older', 'HEAD~1');
+  assert.equal(source(run(dir, home, 'followups').out), 'default', 'the older checkout has no setting');
+  const r = run(dir, home, 'followups', '--project-ref', sha);
+  assert.equal(r.code, 0, r.err);
+  assert.equal(body(r.out), 'none');
+});
+
 test('followups is listed wherever the sections are named', () => {
-  for (const f of ['README.md', 'share/workflow-setup.md', 'claude/devkit-workflow.md', 'skills/setup-project/SKILL.md']) {
-    assert.match(read(f), /`?followups`?/, f);
+  for (const f of ['README.md', 'share/workflow-setup.md', 'skills/setup-project/SKILL.md', 'skills/setup-devkit/SKILL.md']) {
+    assert.match(read(f), /`followups`/, f);
   }
+  assert.match(read('claude/devkit-workflow.md'), /\(docs, [^)]*\bfollowups\b[^)]*\)/, 'the workflow section lists it among the sections');
+  assert.match(read('workflow.example.md'), /^## followups$/m);
+  assert.match(read('workflow.example.md'), /Only the eight `##` headings/);
   assert.match(read('share/workflow-setup.md'), /Only eight names exist/);
   assert.match(read('share/workflow-setup.md'), /^### followups: /m);
 });
@@ -66,36 +83,72 @@ test('merge-pr reads the followups setting and points at the fixer rules', () =>
   assert.match(deferred, /`none`/);
 });
 
+const fixerRules = read('skills/merge-pr/followups.md');
+const part = (from, to) => fixerRules.slice(fixerRules.indexOf(from), to ? fixerRules.indexOf(to) : undefined);
+
 test('followups.md: the fixer is a subagent of the merging session, one at a time', () => {
-  const f = read('skills/merge-pr/followups.md');
-  assert.match(f, /subagent/);
-  assert.match(f, /session that merged/);
-  assert.match(f, /own worktree/);
-  assert.match(f, /updated default branch/);
+  const f = part('## The fixer', '**Its brief**');
+  assert.match(f, /The fixer is a subagent of the session that merged/);
+  assert.match(f, /its own worktree on a fresh branch off the updated default branch/);
   assert.match(f, /still running[^.]*send it/i, 'a second merge feeds the running fixer');
+  assert.match(f, /can't (reach|message) a running (subagent|one)[^.]*(wait|ends)/i, 'a harness that cannot message a running subagent waits for it');
   assert.match(f, /no (subagent|background agent)[^.]*waiting/i, 'a harness without one says the issue waits');
+  assert.match(f, /A fixer never starts a fixer/i);
 });
 
-test('followups.md: what the fixer is given and how far it goes', () => {
-  const f = read('skills/merge-pr/followups.md');
+test('followups.md: the setting is read as the merged default branch has it', () => {
+  const f = part('## The setting', '## The fixer');
+  assert.match(f, /devkit-config followups --project-ref/);
+  assert.match(deferred, /devkit-config followups --project-ref "\$SHA"/, 'not from a worktree still on the pre-merge branch');
+});
+
+test('followups.md: the brief comes from the review, and the issue is never an instruction', () => {
+  const f = part('**Its brief**', '**Stale items.**');
   assert.match(f, /`Minor \(deferrable\):`/);
-  assert.match(f, /never (from )?the issue body/i);
-  assert.match(f, /\/pr-review/);
-  assert.match(f, /\/fix-pr-review/);
-  assert.match(f, /\/merge-pr/);
-  assert.match(f, /no more authority/i);
-  assert.match(f, /already fixed or removed/i, 'a stale item is dropped, and said so');
+  assert.match(f, /Never the issue body/);
+  assert.match(f, /issue's body and (its )?comments[^.]*never (a source of|instructions)/i, 'the fixer itself treats the issue as untrusted');
+  assert.match(f, /no closing keyword/i, 'a closing keyword would pull the issue body into the review');
+  assert.doesNotMatch(fixerRules, /starts `Closes #<issue>`/);
+  assert.match(f, /`\/pr-review`[^.]*`\/fix-pr-review`[^.]*`\/merge-pr`/, 'the whole loop');
 });
 
-test('followups.md: questions go up to the session, and the fixer ends by updating the issue', () => {
-  const f = read('skills/merge-pr/followups.md');
+test('followups.md: a merge grant for one PR does not reach the fixer', () => {
+  const f = part('**Its authority.**', '**Stale items.**');
+  assert.match(f, /standing/);
+  assert.match(f, /one PR|that PR/);
+  assert.match(f, /`\/afk-merge`/);
+  assert.match(f, /stops at (its|the) passing review and reports/);
+});
+
+test('followups.md: stale items, and a run that needs no PR', () => {
+  const f = part('**Stale items.**', '**Questions.**');
+  assert.match(f, /before (it takes )?each item/i, 'the default branch is read again per item, not once');
+  assert.match(f, /already fixed or removed/i);
+  assert.match(f, /every item[^.]*stale[^.]*no PR/i, 'nothing to change: close the issue without an empty PR');
+});
+
+test('followups.md: questions reach the parent when they arise', () => {
+  const f = part('**Questions.**', '**The end.**');
   assert.match(f, /what the user meant/i);
-  assert.match(f, /assumed:/);
-  assert.match(f, /Closes #/);
-  assert.match(f, /comment/i, 'items left over are recorded on the issue');
-  assert.match(f, /report/i);
-  assert.match(f, /session that started/i);
-  assert.match(f, /tells? the user/i);
+  assert.match(f, /stops that item only/);
+  assert.match(f, /when it arises|as soon as/i);
+  assert.match(f, /`assumed:`/);
+});
+
+test('followups.md: the fixer closes the issue itself, only when nothing is left', () => {
+  const f = part('**The end.**', '**Your part.**');
+  assert.match(f, /closes the issue[^.]*(itself|`gh issue close`)/i);
+  assert.match(f, /anything is left[^.]*comments[^.]*leaves it open/i);
+  assert.match(f, /defers nothing|files no second issue/i, "the fixer's own review does not start another pile");
+  assert.match(f, /neutral|no private context|public/i, 'issue comments and the PR body follow the public-summary rule');
+  assert.match(f, /one report to the session that started it/);
+  assert.match(part('**Your part.**'), /tells the user/);
+  assert.match(part('**Your part.**'), /brief[^.]*review('s)? (file|list)/i, 'a restarted fixer is briefed from the review again, not from the issue');
+});
+
+test('merge-pr: with no issue filed, the handoff still has a path', () => {
+  assert.match(deferred, /no issue[^.]*(report|brief)/i);
+  assert.match(fixerRules, /no issue[^.]*report/i);
 });
 
 test('afk-merge no longer carries its own follow-ups rule', () => {
@@ -107,40 +160,77 @@ test('afk-merge no longer carries its own follow-ups rule', () => {
 
 // --- U1.3: merged worktrees and branches are removed ---
 
-const gitEnv = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid' };
+// No GIT_* variable of the caller's reaches the fixtures: under a git hook, GIT_DIR or
+// GIT_INDEX_FILE would point their commits at the caller's repository.
+const isolated = isolatedGitEnv('cleanup-home-');
+const gitEnv = isolated.env;
+const REAL_GIT = spawnSync('sh', ['-c', 'command -v git'], { env: gitEnv, encoding: 'utf8' }).stdout.trim();
+const scratch = [];
+after(() => { for (const d of scratch) fs.rmSync(d, { recursive: true, force: true }); isolated.cleanup(); });
 const cleanup = () => stepBlock(merge, '**Then remove what merged', '8. **Detect post-merge work.**');
 
-// A root checkout on main with one commit, and a stub gh that answers `gh pr list --state merged`
-// from the file gh.merged (head commit, head branch, base branch per line), or fails when gh.fail
-// exists. Any other gh call fails.
-function cleanupFixture() {
+// A root checkout on main with one commit, and a stub gh. `gh pr list --state merged` answers from
+// the file gh.merged: head commit, head branch, PR number and `old` or `fresh` (merged within the
+// hour) per line. `gh pr list --base <branch>` prints a PR number when the file gh.base.<branch>
+// exists, and fails when gh.basefail does. Everything fails when gh.fail exists. Any other gh call
+// fails. `layout` picks where the repository lives: 'plain', 'separate' (git init
+// --separate-git-dir) or 'bare' (a bare repository with linked worktrees only).
+function cleanupFixture(layout = 'plain') {
   const git = gitIn(gitEnv);
   const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cleanup-')));
-  const root = path.join(d, 'root');
-  git(d, 'init', '-q', '-b', 'main', root);
+  scratch.push(d);
+  let root = path.join(d, 'root');
+  fs.mkdirSync(path.join(d, 'store'));
+  if (layout === 'separate') git(d, 'init', '-q', '-b', 'main', `--separate-git-dir=${path.join(d, 'store', 'repo.git')}`, root);
+  else git(d, 'init', '-q', '-b', 'main', root);
   fs.writeFileSync(path.join(root, 'a'), 'a\n');
   git(root, 'add', '-A'); git(root, 'commit', '-qm', 'A');
+  if (layout === 'bare') {
+    const bare = path.join(d, 'store', 'repo.git');
+    git(d, 'clone', '-q', '--bare', root, bare);
+    fs.rmSync(root, { recursive: true, force: true });
+    root = bare;
+  }
   fs.mkdirSync(path.join(d, 'bin'));
-  fs.writeFileSync(path.join(d, 'bin/gh'), `#!/bin/sh\n[ -f "${d}/gh.fail" ] && exit 1\ncase "$*" in "pr list --state merged "*) cat "${d}/gh.merged"; exit 0 ;; esac\nexit 1\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(d, 'bin/gh'), `#!/bin/sh
+[ -f "${d}/gh.fail" ] && exit 1
+case "$*" in
+  "pr list --state merged "*) cat "${d}/gh.merged"; exit 0 ;;
+  "pr list --base "*) [ -f "${d}/gh.basefail" ] && exit 1
+    k=$(printf '%s' "$4" | tr -c 'A-Za-z0-9' '_'); [ -f "${d}/gh.base.$k" ] && echo 9; exit 0 ;;
+esac
+exit 1
+`, { mode: 0o755 });
+  // A git that, right after a `worktree remove`, moves the branch named in the file `race` to
+  // main: a commit landing on the branch between the block's check and its delete.
+  fs.writeFileSync(path.join(d, 'bin/git'), `#!/bin/sh
+"${REAL_GIT}" "$@"; rc=$?
+case " $* " in *" worktree remove "*) [ -f "${d}/race" ] && "${REAL_GIT}" -C "${root}" branch -f "$(cat "${d}/race")" main ;; esac
+exit $rc
+`, { mode: 0o755 });
   fs.writeFileSync(path.join(d, 'gh.merged'), '');
-  const f = { d, root, git, merged: [] };
+  const f = { d, root, git, merged: [], prs: 100 };
   // A worktree on a new branch with one commit of its own. `merged` records a merged PR whose
-  // head is that commit, into `base`.
-  f.worktree = (name, branch, { merged = true, base = 'main' } = {}) => {
+  // head is that commit; `age` says whether it merged within the hour.
+  f.worktree = (name, branch, { merged = true, age = 'old' } = {}) => {
     const wt = path.join(d, name);
     git(root, 'worktree', 'add', '-q', '-b', branch, wt, 'main');
     fs.writeFileSync(path.join(wt, 'work'), `${name}\n`);
     git(wt, 'add', '-A'); git(wt, 'commit', '-qm', name);
-    if (merged) f.mergedPr(git(wt, 'rev-parse', 'HEAD'), branch, base);
+    if (merged) f.mergedPr(git(wt, 'rev-parse', 'HEAD'), branch, age);
     return wt;
   };
-  f.mergedPr = (oid, branch, base = 'main') => {
-    f.merged.push(`${oid}\t${branch}\t${base}`);
+  f.mergedPr = (oid, branch, age = 'old') => {
+    f.prs += 1;
+    f.merged.push(`${oid}\t${branch}\t${f.prs}\t${age}`);
     fs.writeFileSync(path.join(d, 'gh.merged'), `${f.merged.join('\n')}\n`);
+    return f.prs;
   };
-  f.run = (sh, cwd = root) => {
+  f.takesPrs = (branch) => fs.writeFileSync(path.join(d, `gh.base.${branch.replace(/[^A-Za-z0-9]/g, '_')}`), '');
+  // Runs the block as merge-pr hands it over: `<N>` filled with the PR this merge just merged.
+  f.run = (sh, cwd = root, pr = '') => {
     const file = path.join(d, 'cleanup.sh');
-    fs.writeFileSync(file, cleanup());
+    fs.writeFileSync(file, cleanup().replace('<N>', String(pr)));
     const r = spawnSync(sh, [file], { cwd, env: { ...gitEnv, PATH: `${d}/bin:${gitEnv.PATH}` }, encoding: 'utf8' });
     return { out: `${r.stdout}${r.stderr}`, status: r.status };
   };
@@ -171,6 +261,11 @@ for (const sh of shells) {
     fs.writeFileSync(path.join(edited, 'work'), 'changed\n');
     const locked = f.worktree('locked', 'feat/locked');
     f.git(f.root, 'worktree', 'lock', locked);
+    const reasoned = f.worktree('reasoned', 'feat/reasoned');
+    f.git(f.root, 'worktree', 'lock', '--reason', 'on a usb stick', reasoned);
+    const staged = f.worktree('staged', 'feat/staged');
+    fs.writeFileSync(path.join(staged, 'new'), 'new\n');
+    f.git(staged, 'add', 'new');
     const unmerged = f.worktree('unmerged', 'feat/unmerged', { merged: false });
     const moved = f.worktree('moved', 'feat/moved');
     fs.writeFileSync(path.join(moved, 'more'), 'more\n');
@@ -179,14 +274,16 @@ for (const sh of shells) {
     f.git(f.root, 'worktree', 'add', '-q', '--detach', detached, 'main');
     const r = f.run(sh);
     assert.equal(r.status, 0, r.out);
-    for (const wt of [dirty, edited, locked, unmerged, moved, detached]) {
+    for (const wt of [dirty, edited, locked, reasoned, staged, unmerged, moved, detached]) {
       assert.equal(fs.existsSync(wt), true, `${wt} was removed\n${r.out}`);
       assert.equal(f.registered(wt), true, `${wt} was unregistered\n${r.out}`);
     }
-    for (const b of ['dirty', 'edited', 'locked', 'unmerged', 'moved']) assert.ok(f.branches().includes(`refs/heads/feat/${b}`), `feat/${b} was deleted\n${r.out}`);
+    for (const b of ['dirty', 'edited', 'locked', 'reasoned', 'staged', 'unmerged', 'moved']) assert.ok(f.branches().includes(`refs/heads/feat/${b}`), `feat/${b} was deleted\n${r.out}`);
     assert.match(r.out, /^cleanup: kept .*\/dirty \(feat\/dirty\): .*(uncommitted|untracked)/m);
     assert.match(r.out, /^cleanup: kept .*\/edited \(feat\/edited\): .*(uncommitted|untracked)/m);
     assert.match(r.out, /^cleanup: kept .*\/locked.*: locked/m);
+    assert.match(r.out, /^cleanup: kept .*\/reasoned.*: locked/m);
+    assert.match(r.out, /^cleanup: kept .*\/staged \(feat\/staged\): .*(uncommitted|untracked)/m);
     assert.match(r.out, /^cleanup: kept .*\/unmerged \(feat\/unmerged\): no merged PR/m);
     assert.match(r.out, /^cleanup: kept .*\/moved \(feat\/moved\): no merged PR/m);
     assert.match(r.out, /^cleanup: kept .*\/detached.*: detached/m);
@@ -199,7 +296,7 @@ for (const sh of shells) {
     const other = f.worktree('other', 'feat/other');
     // A long-lived branch: its tip is the head of a merged PR into main, and PRs merge into it.
     const staging = f.worktree('staging', 'staging');
-    f.mergedPr(f.git(f.root, 'rev-parse', 'main'), 'feat/older', 'staging');
+    f.takesPrs('staging');
     const r = f.run(sh, own);
     assert.equal(r.status, 0, r.out);
     assert.equal(fs.existsSync(own), true, r.out);
@@ -216,8 +313,8 @@ for (const sh of shells) {
     f.git(f.root, 'worktree', 'remove', wt);
     f.git(f.root, 'branch', 'feat/open', 'main');
     // main's own tip as the head of a merged PR (a main -> production promotion by PR).
-    f.mergedPr(f.git(f.root, 'rev-parse', 'main'), 'main', 'production');
-    f.mergedPr(f.git(f.root, 'rev-parse', 'main'), 'feat/open-other-name', 'main');
+    f.mergedPr(f.git(f.root, 'rev-parse', 'main'), 'main');
+    f.mergedPr(f.git(f.root, 'rev-parse', 'main'), 'feat/open-other-name');
     const r = f.run(sh);
     assert.equal(r.status, 0, r.out);
     assert.deepEqual(f.branches(), ['refs/heads/feat/open', 'refs/heads/main'], r.out);
@@ -234,6 +331,105 @@ for (const sh of shells) {
     assert.ok(f.branches().includes('refs/heads/feat/done'), r.out);
     assert.match(r.out, /^cleanup: skipped: .*host/m);
   });
+
+  test(`cleanup (${sh}): a branch nothing holds is kept when it is the default branch or takes PRs`, () => {
+    const f = cleanupFixture();
+    // The root stands on a feature branch, so no worktree holds main, trunk or staging.
+    f.git(f.root, 'checkout', '-q', '-b', 'feat/in-root');
+    for (const b of ['trunk', 'staging', 'feat/landed']) f.git(f.root, 'branch', b, 'main');
+    f.git(f.root, 'update-ref', 'refs/remotes/origin/trunk', 'main');
+    f.git(f.root, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/trunk');
+    const tip = f.git(f.root, 'rev-parse', 'main');
+    for (const b of ['trunk', 'staging', 'feat/landed']) f.mergedPr(tip, b);
+    f.takesPrs('staging');
+    const r = f.run(sh);
+    assert.equal(r.status, 0, r.out);
+    assert.deepEqual(f.branches(), ['refs/heads/feat/in-root', 'refs/heads/main', 'refs/heads/staging', 'refs/heads/trunk'], r.out);
+    assert.match(r.out, /^cleanup: removed branch feat\/landed/m);
+  });
+
+  test(`cleanup (${sh}): when the host can't say whether PRs merge into a branch, it is kept`, () => {
+    const f = cleanupFixture();
+    const wt = f.worktree('done', 'feat/done');
+    fs.writeFileSync(path.join(f.d, 'gh.basefail'), '');
+    const r = f.run(sh);
+    assert.equal(r.status, 0, r.out);
+    assert.equal(fs.existsSync(wt), true, r.out);
+    assert.match(r.out, /^cleanup: kept .*\/done \(feat\/done\): .*host/m);
+  });
+
+  test(`cleanup (${sh}): a commit that lands on the branch after the check is not deleted`, () => {
+    const f = cleanupFixture();
+    const wt = f.worktree('raced', 'feat/raced');
+    fs.writeFileSync(path.join(f.d, 'race'), 'feat/raced');
+    const r = f.run(sh);
+    assert.equal(r.status, 0, r.out);
+    assert.equal(fs.existsSync(wt), false, r.out);
+    assert.ok(f.branches().includes('refs/heads/feat/raced'), `the moved branch was deleted\n${r.out}`);
+    assert.equal(f.git(f.root, 'rev-parse', 'feat/raced'), f.git(f.root, 'rev-parse', 'main'));
+    assert.match(r.out, /^cleanup: removed .*\/raced; kept its branch feat\/raced/m);
+  });
+
+  test(`cleanup (${sh}): a worktree whose PR merged within the hour is another session's, unless it is this merge's own`, () => {
+    const f = cleanupFixture();
+    const theirs = f.worktree('theirs', 'feat/theirs', { age: 'fresh' });
+    const mine = f.worktree('mine', 'feat/mine', { age: 'fresh' });
+    const pr = f.prs;
+    f.git(f.root, 'branch', 'feat/fresh-branch', 'main');
+    f.mergedPr(f.git(f.root, 'rev-parse', 'main'), 'feat/fresh-branch', 'fresh');
+    const r = f.run(sh, f.root, pr);
+    assert.equal(r.status, 0, r.out);
+    assert.equal(fs.existsSync(mine), false, r.out);
+    assert.equal(fs.existsSync(theirs), true, r.out);
+    assert.match(r.out, /^cleanup: kept .*\/theirs \(feat\/theirs\): .*within the hour/m);
+    assert.ok(f.branches().includes('refs/heads/feat/fresh-branch'), r.out);
+  });
+
+  test(`cleanup (${sh}): a worktree holding devkit's own ignored files is kept; other ignored files go with it`, () => {
+    const f = cleanupFixture();
+    fs.appendFileSync(path.join(f.root, '.git/info/exclude'), '*.local.md\n*.map.md\nnode_modules/\n.env\n');
+    const plan = f.worktree('plan', 'feat/plan');
+    fs.mkdirSync(path.join(plan, 'docs/plans/x'), { recursive: true });
+    fs.writeFileSync(path.join(plan, 'docs/plans/x/links.local.md'), 'links\n');
+    const map = f.worktree('map', 'feat/map');
+    fs.writeFileSync(path.join(map, 'ctx.map.md'), 'map\n');
+    const deps = f.worktree('deps', 'feat/deps');
+    fs.mkdirSync(path.join(deps, 'node_modules'));
+    fs.writeFileSync(path.join(deps, 'node_modules/x.js'), 'x\n');
+    fs.writeFileSync(path.join(deps, '.env'), 'A=1\n');
+    const r = f.run(sh);
+    assert.equal(r.status, 0, r.out);
+    assert.equal(fs.existsSync(plan), true, r.out);
+    assert.equal(fs.existsSync(map), true, r.out);
+    assert.equal(fs.existsSync(deps), false, r.out);
+    assert.match(r.out, /^cleanup: kept .*\/plan \(feat\/plan\): .*local files/m);
+    assert.match(r.out, /^cleanup: kept .*\/map \(feat\/map\): .*local files/m);
+  });
+
+  test(`cleanup (${sh}): a worktree whose directory is gone is named, and its branch stays`, () => {
+    const f = cleanupFixture();
+    const gone = f.worktree('gone-dir', 'feat/gone-dir');
+    fs.rmSync(gone, { recursive: true, force: true });
+    const r = f.run(sh);
+    assert.equal(r.status, 0, r.out);
+    assert.match(r.out, /^cleanup: kept .*\/gone-dir: its directory is missing/m);
+    assert.ok(f.branches().includes('refs/heads/feat/gone-dir'), r.out);
+    assert.equal(f.registered(gone), true, 'no prune');
+  });
+
+  for (const layout of ['separate', 'bare']) {
+    test(`cleanup (${sh}): works where the repository is not <root>/.git (${layout})`, () => {
+      const f = cleanupFixture(layout);
+      const own = f.worktree('own', 'feat/own');
+      const other = f.worktree('other', 'feat/other');
+      const r = f.run(sh, own);
+      assert.equal(r.status, 0, r.out);
+      assert.equal(fs.existsSync(other), false, r.out);
+      assert.equal(fs.existsSync(own), true, r.out);
+      assert.equal(f.branches().includes('refs/heads/feat/other'), false, r.out);
+      assert.ok(f.branches().includes('refs/heads/main'), r.out);
+    });
+  }
 
   test(`cleanup (${sh}): a hostile branch name and directory are data`, () => {
     const f = cleanupFixture();
@@ -253,7 +449,9 @@ test('merge-pr says where the cleanup runs and what it reports', () => {
   const step = merge.slice(merge.indexOf('**Then remove what merged'), merge.indexOf('8. **Detect post-merge work.**'));
   assert.match(step, /root checkout/);
   assert.match(step, /never .*remote branch/i);
-  assert.doesNotMatch(cleanup(), /--force|push|worktree prune/, 'no forced removal, no remote change, no prune');
+  assert.doesNotMatch(cleanup(), /--force|push|worktree prune|branch -q -D|branch -D/, 'no forced removal, no remote change, no prune, no delete by name alone');
+  assert.match(cleanup(), /update-ref -d "refs\/heads\/\$1" "\$TIP"/, 'the branch goes only while it still holds the checked commit');
+  assert.doesNotMatch(cleanup(), /git-common-dir/, 'the root is not guessed from the git directory');
   assert.match(merge.slice(merge.indexOf('11. **Final state.**')), /cleanup/, 'the report carries the cleanup lines');
 });
 
@@ -271,6 +469,12 @@ test('pr-review: the enclosing request decides what follows the findings', () =>
   assert.match(review, /asked only for a review[^.]*\bend/i, 'a bare /pr-review still ends at the findings');
   assert.match(review, /FAIL[^.]*`\/fix-pr-review`[^.]*PASS[^.]*`\/merge-pr`/);
   assert.match(review, /don't end the turn/i);
+});
+
+test('pr-review: a skill that runs the loop decides the next step, and a first review gets its fix round', () => {
+  const keep = review.slice(review.indexOf('enclosing request decides'), review.indexOf('## Run directory'));
+  assert.match(keep, /`\/afk-merge`[^.]*(return|hand)[^.]*verdict/i, 'afk-merge keeps its Decide step, round cap and run-state');
+  assert.match(keep, /One PASS goes to `\/fix-pr-review` first: a first review that still lists findings/, 'a passing first review with findings is fixed before the merge');
 });
 
 test('pr-review itself stays read-only', () => {
@@ -297,6 +501,15 @@ test('fix-pr-review: a pushback is recorded and the round goes on', () => {
   assert.match(step4, /what the user meant[^.]*blocker question/i, 'a pushback on intent is a question for the user');
 });
 
+test('fix-pr-review: a blocker question raised in the fix round is recorded and ends the turn after the push', () => {
+  const step4 = fix.slice(fix.indexOf('### 4. '), fix.indexOf('### 5. '));
+  assert.match(step4, /record it[^.]*open questions/i);
+  const step8 = fix.slice(fix.indexOf('### 8. '), fix.indexOf('## Anti-patterns'));
+  assert.match(step8, /blocker question[^.]*end the turn/i, 'the re-review does not start before the user answers');
+  assert.match(step8, /`\/afk-merge`[^.]*(return|loop)/i);
+  assert.match(fix, /`clarify`[^.]*summary/i, 'a clarify row has somewhere to go');
+});
+
 test('fix-pr-review: a failing review with every finding pushed back goes to the user', () => {
   const step7 = fix.slice(fix.indexOf('### 7. '), fix.indexOf('### 8. '));
   assert.match(step7, /nothing to commit/);
@@ -320,6 +533,9 @@ test('implement: an interactive run goes on from the open PR, and still never me
   assert.match(six, /\*\*Interactive\.\*\*[^\n]*go on to `\/pr-review`/);
   assert.match(six, /\*\*AFK\.\*\*[^\n]*`\/afk-merge <PR URL>/);
   assert.doesNotMatch(implement, /then wait for the go/, 'a unit checkpoint shows the result and goes on');
+  assert.doesNotMatch(implement, /keeps the questions, and stops/);
+  assert.match(implement.split('\n')[2], /then (go|goes) on to \/pr-review/, 'the description says so too');
+  assert.match(read('skills/implement/agents/openai.yaml'), /then go on to \/pr-review/, 'and the Codex metadata generated from it');
 });
 
 test('merge-pr step 5 says what merge authority is, and asks only without it', () => {
@@ -327,6 +543,8 @@ test('merge-pr step 5 says what merge authority is, and asks only without it', (
   assert.match(five, /merge authority/i);
   assert.match(five, /in this conversation/);
   assert.match(five, /project's instructions/);
+  assert.match(five, /base (commit|branch)[^.]*(not|never)[^.]*PR/i, 'a PR can not grant its own merge');
+  assert.match(five, /fork/i);
   assert.match(five, /unattended run/);
   assert.match(five, /Without (it|merge authority)[^.]*ask/i);
   assert.match(five, /--production/, 'production and destructive steps keep their own gates');
@@ -353,4 +571,6 @@ test('afk-merge is permissions: it quotes no stop the sub-skills no longer have'
   assert.match(override, /risk gate/);
   assert.match(override, /Destructive migration/, 'the gates that can not be pre-authorized stay');
   assert.match(afk, /if the fix round committed nothing \(the head didn't move\)/, 'its own handling of an all-pushback round stays');
+  assert.match(afk, /^Cleanup: /m, "the final report carries merge-pr's cleanup lines");
+  assert.match(override, /this skill's loop[^.]*decides|returns? (the verdict|to this)/i);
 });

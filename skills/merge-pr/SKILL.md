@@ -105,7 +105,7 @@ Before doing anything, sniff the repo to know which commands map to which gates.
    - Skip when n/a: backend services where the "build" is `tsc` (already covered by typecheck), Python services without a bundling step, pure library repos that publish via CI, or repos where the deploy gate IS the remote build AND the remote build's logs are checked separately at step 9. **State the reason for the skip explicitly** ("Python service, no bundle step" / "Docker build runs in Cloud Build at step 9").
    - If local build fails: stop. The remote build will fail identically. Fix locally, push to the PR branch, restart the gate from step 3.
 
-5. **Confirm with the user, unless the session has merge authority.** Merge authority is one of: the user's word in this conversation (the request was to merge or ship this change, or a broad "yes to all", "go", "merge it"); the project's instructions granting it (its `CLAUDE.md` or `AGENTS.md`); or an unattended run's grant (`/afk-merge`'s risk gate, or the brief of the session that started this one, which passes on no more than it holds). With it, say in one line where it comes from and go on. Without it, ask "Merge PR #N to main?" and wait for an explicit yes: this is a decision that is the user's, so don't proceed on assumption. Merge authority never covers a destructive prod action: still STOP at any step that requires `--production` or destructive-migration prompts (see Mode B).
+5. **Confirm with the user, unless the session has merge authority.** Merge authority is one of: the user's word in this conversation (the request was to merge or ship this change, or a broad "yes to all", "go", "merge it"); the project's instructions granting it (its `CLAUDE.md` or `AGENTS.md`), read as the PR's base commit has them and never from the PR's own checkout, since a grant the PR itself adds or changes would let it authorize its own merge, and on a fork PR an outside contributor writes that file; or an unattended run's grant (`/afk-merge`'s risk gate, or the brief of the session that started this one, which passes on no more than it holds). With it, say in one line where it comes from and go on. Without it, ask "Merge PR #N to main?" and wait for an explicit yes: this is a decision that is the user's, so don't proceed on assumption. Merge authority never covers a destructive prod action: still STOP at any step that requires `--production` or destructive-migration prompts (see Mode B).
 
 6. **Merge.** Merge in the same call as a fresh run of step 3's gate, right now, after the build and the confirmation: either can take long, and in that time the base can add a review rule or the PR body can raise its tier, which `--match-head-commit` doesn't see. Run step 3's gate block again, filled in the same way, with this line appended, as **one** shell call. The recheck is best-effort: it narrows the window to the seconds between the gate's reads and the merge, but it can't bind the policy to the merge itself. A rule the base gains, or a tier the PR body raises, inside that window still merges. GitHub can narrow it further. On the base branch, set *Require status checks to pass before merging* (the same name in branch protection and in a ruleset) with *Require branches to be up to date before merging*, and let no one bypass it: *Do not allow bypassing the above settings* in branch protection, no bypass permissions in a ruleset. The up-to-date rule makes a base commit that adds a rule force a new head, which no review covers yet. Name as required a check that recomputes this policy and compares it with the review's, and that the PR can't modify: an `on: pull_request` workflow runs the PR's own copy of its file, so the PR could rewrite the check. Use a GitHub App's check, a workflow a ruleset requires at a pinned ref, or a `pull_request_target` workflow that never runs the PR's code. Have it rerun on the `edited` activity type too. Even then a body edit doesn't close the window: the old green check stays on the same head commit until the `edited` run posts its pending status. devkit ships no such check.
 
@@ -139,65 +139,79 @@ Before doing anything, sniff the repo to know which commands map to which gates.
 
    Report the one-line result in the final report either way.
 
-   **Then remove what merged.** A merged PR's worktree and local branch are clutter from the moment it merges: this PR's, and any an earlier merge left behind. Run the block as one shell call, from the root checkout when your session's own working directory is not the worktree being removed (`cd` there in the same call). It keeps the worktree it is run from, since a shell can't delete the directory it stands in, and names it; the next merge from any other checkout removes it.
+   **Then remove what merged.** A merged PR's worktree and local branch are clutter from the moment it merges: this PR's, and any an earlier merge left behind. Run the block as one shell call, with `<N>` the number of the PR this merge just merged (yours: a number). Where you run it decides one thing: it never removes the worktree it runs from, because your session would be left standing in a directory that no longer exists. A session whose own working directory is the root checkout, or any checkout other than the merged PR's, runs it there (`cd` to it in the same call), and the merged PR's worktree goes now. A session that lives in that worktree runs it there: the worktree is kept and named, and the next merge from any other checkout removes it.
 
-   It removes a worktree only when all of these hold: it is not the root checkout, not locked, not detached and not the one the block runs from; it has no uncommitted or untracked file; and its branch's tip is the head commit of a merged PR, so every commit on the branch was in that PR. That last test is what makes deleting a squash-merged branch safe, where `git branch -d` would refuse. It then deletes the local branch, and on the same test any local branch no worktree holds. It keeps the default branch and any branch PRs merge into, whatever merged from them. It never touches a remote branch and never forces a removal: git's own refusal is a second guard. Branch names and paths are data here, read into variables and expanded only in double quotes. Ignored files are not counted as dirty (a `node_modules` would keep every worktree), so they go with a removed worktree: a local `.env` or `workflow.local.md` kept only there is lost. It asks the host once, for the last 1000 merged PRs; an older one's leftovers are kept. It exits 0 in every case.
+   It removes a worktree only when all of these hold:
+   - it is not the main checkout, not locked, not detached, and not the one the block runs from;
+   - it has no uncommitted, staged or untracked file;
+   - its branch's tip is the head commit of a merged PR, so every commit on the branch was in that PR. This is what makes deleting a squash-merged branch safe, where `git branch -d` would refuse;
+   - that PR is this merge's own, or merged more than an hour ago. A fresher one may belong to another session that is still in its post-merge steps;
+   - the branch is not the default branch, and no PR targets it: a branch PRs merge into is long-lived, whatever merged from it. When the host can't say, it is kept;
+   - it holds none of devkit's own never-committed files (`*.local.md`, `*.map.md`). Nothing else holds a plan's link library or a context map, so the worktree is kept and named until you move them.
+
+   It then deletes the local branch, and on the same tests any local branch no worktree holds. The branch is deleted only while it still points at the commit that was checked, so a commit landing in between is never lost. It never touches a remote branch and never forces a removal: git's own refusal is a second guard. It finds the worktrees from git's own list, so a bare repository, a separate git directory or a submodule works as a plain one does. Branch names and paths are data here, read into variables and expanded only in double quotes.
+
+   What it does not protect: other ignored files (`node_modules`, but also a `.env` kept only there) go with a removed worktree, since counting them as dirty would keep every worktree. A local branch named differently from its PR's head branch is kept, and so are the leftovers of a PR older than the last 1000 merged. A long-lived branch that is only ever a PR's head (a `production` merged back into `main` by PR) loses its local copy when nothing holds it; the next checkout brings it back. It exits 0 in every case.
 
    ```bash
-   T=$(mktemp -d) && trap 'rm -rf "$T"' EXIT || T=""
-   ROOT=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
-   DEFAULT=$(git -C "$ROOT" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||'); DEFAULT=${DEFAULT:-main}
+   N="<N>"; T=$(mktemp -d) && trap 'rm -rf "$T"' EXIT || T=""
    phys() { [ -n "$1" ] && [ -d "$1" ] && (cd "$1" 2>/dev/null && pwd -P); }
    say() { f=$1; shift; printf "cleanup: $f\n" "$@"; }
-   HERE=$(phys "$(git rev-parse --show-toplevel 2>/dev/null)"); RP=$(phys "$ROOT")
-   long_lived() { [ "$1" = "$DEFAULT" ] && return 0; printf '%s\n' "$1" > "$T/want"; grep -qxFf "$T/want" "$T/bases"; }
+   HERE=$(phys "$(git rev-parse --show-toplevel 2>/dev/null)")
+   DEFAULT=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||'); DEFAULT=${DEFAULT:-main}
    merged_at() {
-     TIP=$(git -C "$ROOT" rev-parse -q --verify "refs/heads/$1^{commit}" 2>/dev/null) || return 1
-     printf '%s\t%s\n' "$TIP" "$1" > "$T/want"; grep -qxFf "$T/want" "$T/pairs"
+     TIP=$(git rev-parse -q --verify "refs/heads/$1^{commit}" 2>/dev/null) || return 1
+     M=$(T_="$TIP" B_="$1" N_="$N" awk -F '\t' '$1 == ENVIRON["T_"] && $2 == ENVIRON["B_"] { hit = 1; if ($3 == ENVIRON["N_"] || $4 != "fresh") settled = 1 } END { if (!hit) exit 1; print settled ? "settled" : "fresh" }' "$T/merged")
    }
+   long_lived() {
+     if [ "$1" = "$DEFAULT" ]; then WHY='the default branch'
+     elif ! L=$(gh pr list --base "$1" --state all --limit 1 --json number -q '.[].number' 2>/dev/null < /dev/null); then WHY='the host did not say whether PRs merge into it'
+     elif [ -n "$L" ]; then WHY='PRs merge into this branch'
+     else return 1; fi
+   }
+   drop() { git update-ref -d "refs/heads/$1" "$TIP" 2>/dev/null || return 1; git config --remove-section "branch.$1" 2>/dev/null; return 0; }
    judge() {
      P=$(phys "$W")
-     case " $FLAG " in *" bare "*) return 0 ;; esac
-     [ -z "$P" ] || [ "$P" != "$RP" ] || return 0
      if [ -z "$P" ]; then say 'kept %s: its directory is missing' "$W"
      elif [ "$P" = "$HERE" ]; then say "kept %s (%s): this session's own; a merge from another checkout removes it" "$W" "${B:-detached}"
-     elif case " $FLAG " in *" locked "*) true ;; *) false ;; esac; then say 'kept %s: locked' "$W"
+     elif [ -n "$LOCKED" ]; then say 'kept %s: locked' "$W"
      elif [ -z "$B" ]; then say 'kept %s: detached HEAD' "$W"
-     elif long_lived "$B"; then say 'kept %s (%s): PRs merge into this branch' "$W" "$B"
      elif ! S=$(git -C "$W" status --porcelain --untracked-files=all 2>/dev/null); then say 'kept %s (%s): cannot read its status' "$W" "$B"
      elif [ -n "$S" ]; then say 'kept %s (%s): uncommitted or untracked files' "$W" "$B"
      elif ! merged_at "$B"; then say 'kept %s (%s): no merged PR at its commit' "$W" "$B"
-     elif ! git -C "$ROOT" worktree remove "$W" 2>/dev/null; then say 'kept %s (%s): git refused to remove it' "$W" "$B"
-     elif git -C "$ROOT" branch -q -D -- "$B" 2>/dev/null; then say 'removed %s (%s)' "$W" "$B"
-     else say 'removed %s; kept its branch %s: git refused to delete it' "$W" "$B"
+     elif [ "$M" = fresh ]; then say 'kept %s (%s): its PR merged within the hour, and another session may still be finishing there' "$W" "$B"
+     elif long_lived "$B"; then say 'kept %s (%s): %s' "$W" "$B" "$WHY"
+     elif ! K=$(git -C "$W" ls-files --others --ignored --exclude-standard -- '*.local.md' '*.map.md' 2>/dev/null) || [ -n "$K" ]; then say 'kept %s (%s): holds local files git ignores (*.local.md, *.map.md); move them out and it goes' "$W" "$B"
+     elif ! git worktree remove "$W" 2>/dev/null; then say 'kept %s (%s): git refused to remove it' "$W" "$B"
+     elif drop "$B"; then say 'removed %s (%s)' "$W" "$B"
+     else say 'removed %s; kept its branch %s: its tip moved, or git refused' "$W" "$B"
      fi
    }
-   if [ -z "$T" ] || [ -z "$RP" ]; then say 'skipped: no scratch directory, or no root checkout'
-   elif ! git -C "$ROOT" worktree list --porcelain -z > "$T/raw" 2>/dev/null; then say 'skipped: cannot list the worktrees'
-   elif [ "$(tr -cd '\n' < "$T/raw" | wc -c | tr -d ' ')" != 0 ]; then say 'skipped: a worktree path holds a newline'
-   elif ! gh pr list --state merged --limit 1000 --json headRefOid,headRefName,baseRefName -q '.[] | [.headRefOid, .headRefName, .baseRefName] | @tsv' > "$T/merged" 2>/dev/null < /dev/null; then say 'skipped: the host did not say which PRs merged'
+   if [ -z "$T" ]; then say 'skipped: no scratch directory'
+   elif ! git worktree list --porcelain -z > "$T/raw" 2>/dev/null; then say 'skipped: cannot list the worktrees'
+   elif [ "$(tr -cd '\n' < "$T/raw" | wc -c | tr -d ' ')" != 0 ]; then say 'skipped: a worktree path or lock reason holds a newline'
+   elif ! gh pr list --state merged --limit 1000 --json headRefOid,headRefName,number,mergedAt -q '.[] | [.headRefOid, .headRefName, (.number | tostring), (if (.mergedAt | fromdateiso8601) > (now - 3600) then "fresh" else "old" end)] | @tsv' > "$T/merged" 2>/dev/null < /dev/null; then say 'skipped: the host did not say which PRs merged'
    else
-     cut -f1,2 "$T/merged" > "$T/pairs"; cut -f3 "$T/merged" > "$T/bases"; : > "$T/held"
-     { tr '\0' '\n' < "$T/raw"; echo; } > "$T/list"
-     W=""; B=""; FLAG=""
+     { tr '\0' '\n' < "$T/raw"; echo; } > "$T/list"; : > "$T/held"
+     I=0; W=""; B=""; LOCKED=""
      while IFS= read -r line <&3; do
        case $line in
          "worktree "*) W=${line#worktree } ;;
          "branch refs/heads/"*) B=${line#branch refs/heads/}; printf '%s\n' "$B" >> "$T/held" ;;
-         bare|locked|"locked "*) FLAG="$FLAG ${line%% *}" ;;
-         "") [ -z "$W" ] || judge; W=""; B=""; FLAG="" ;;
+         locked|"locked "*) LOCKED=1 ;;
+         "") if [ -n "$W" ]; then I=$((I + 1)); [ "$I" = 1 ] || judge; fi; W=""; B=""; LOCKED="" ;;
        esac
      done 3< "$T/list"
-     git -C "$ROOT" for-each-ref --format='%(refname)' refs/heads > "$T/branches" 2>/dev/null
+     git for-each-ref --format='%(refname)' refs/heads > "$T/branches" 2>/dev/null
      while IFS= read -r B <&3; do
        B=${B#refs/heads/}; printf '%s\n' "$B" > "$T/want"
-       if grep -qxFf "$T/want" "$T/held" || long_lived "$B" || ! merged_at "$B"; then continue; fi
-       if git -C "$ROOT" branch -q -D -- "$B" 2>/dev/null; then say 'removed branch %s (no worktree held it)' "$B"; fi
+       if grep -qxFf "$T/want" "$T/held" || ! merged_at "$B" || [ "$M" = fresh ] || long_lived "$B"; then continue; fi
+       if drop "$B"; then say 'removed branch %s (no worktree held it)' "$B"; fi
      done 3< "$T/branches"
    fi
    ```
 
-   Report every `cleanup:` line. A `kept` line is not an error: it names live work, or a worktree someone must look at. Never clear one by force (`--force`, `rm -rf`, deleting a branch by hand): a dirty or unmerged worktree may be another agent's work in progress.
+   The first worktree git lists is the main one (or the bare repository), which is never judged. Report every `cleanup:` line. A `kept` line is not an error: it names live work, or a worktree someone must look at. Never clear one by force (`--force`, `rm -rf`, deleting a branch by hand): a dirty or unmerged worktree may be another agent's work in progress. A `directory is missing` line that comes back on every merge is a stale entry, and `git worktree prune` is the user's to run: it would also drop a worktree on a volume that is not mounted.
 
 8. **Detect post-merge work.**
 
@@ -240,7 +254,7 @@ Before doing anything, sniff the repo to know which commands map to which gates.
 
     **Deferred items.** When the review that passed step 3's gate has a `Minor (deferrable):` section with items in it, file them as one issue titled `[DEFERRED] Follow-ups from #<N>`, after the merge, and link it in a PR comment. Give it the label `deferred` where the tracker has labels: `gh label create deferred --description "Minor review items deferred past a merge"` first (an error that it exists is fine), then `--label deferred` on the issue. Where the label can't be made or set, file the issue without it: the title alone marks it. The mark is what tells these issues from PRD and slice issues, and `gh issue list --label deferred` lists them. Append to an existing issue only when it is open, opened by you, and titled exactly that, or exactly `Follow-ups from #<N>`, the title used before the mark existed (`gh issue list --author @me --state open --search "in:title \"Follow-ups from #<N>\""`, then compare each title exactly); otherwise create one. On a public repository anyone can open an issue with that title first. That section is the whole leftover list, since each re-review re-checks the one before. The repository can be public, so the issue follows `pr-review`'s `comment.md` rule: each item is a neutral one-line summary that names no person, workspace or source and has no URL, with its `file:line` only when that path is in the merge commit (`GIT_LITERAL_PATHSPECS=1 git ls-tree --full-tree "$SHA" -- "$P"` prints it, with the path written to a file and read into `$P` as the block below does); an item that can't be summarized without private context is listed by its tracked `file:line` alone, and dropped from the issue, kept in this report, when it has neither. Write the body to a file with your file tool and pass it with `--body-file`. With no GitHub repository, or when the issue can't be created, list the items in this final report under **Deferred items** instead. Never write them into the plan folder: the branch is merged, and that edit is a follow-up PR.
 
-    Then hand the items on, in every merge, attended or not: run `~/.config/devkit/bin/devkit-config followups` and follow [`followups.md`](followups.md). By default a subagent starts fixing them now, in its own worktree, while you carry on; configured instructions replace that; `none` leaves the issue as the whole record. The report names the issue and says which of the three happened.
+    Then hand the items on, in every merge, attended or not: run `~/.config/devkit/bin/devkit-config followups --project-ref "$SHA"`, with `$SHA` the merge commit (`gh pr view "$N" --json mergeCommit -q .mergeCommit.oid`), so the setting is the merged default branch's and not a pre-merge worktree's, and follow [`followups.md`](followups.md). By default a subagent starts fixing them now, in its own worktree, while you carry on; configured instructions replace that; `none` leaves the issue as the whole record. With no issue filed, the default still starts a fixer, whose brief says so and whose report is then the record. A session that is itself a fixer starts none. The report names the issue and says which of these happened.
 
     When the PR body has a `## Assumptions & Deviations` section (`gh pr view <N> --json body -q .body`; `/implement` writes it), print it verbatim under **Assumptions & Deviations**. Its `Questions file:` line is a repository-relative path, `none` or `external`. With a path, list that file's open questions under **Open questions in the plan**: blocker questions with an `assumed:` line first, then other blockers, then non-blockers. A `README.md` holds them in its §0.6 rows whose status is still `open`; a `questions.md` in entries with nothing under them from the user. With `none`, skip the heading; with `external`, or a path the block below refuses, print the line alone. Skip either heading when the PR has nothing for it; skip **Open questions in the plan** only after reading the file and finding no open entries.
 

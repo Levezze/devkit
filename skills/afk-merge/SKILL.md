@@ -23,8 +23,8 @@ This skill is `main`-only. It never passes `--production` to `/merge-pr`. For pr
 
 This skill is an orchestrator, and what it adds to the sub-skills is permission. The agent executing it holds the instructions of this skill and each sub-skill in the same context. The sub-skills already carry a change on from the open PR without ending the turn; this run supplies the one thing they would otherwise ask the user for. Each point is named so there is no ambiguity about which instruction governs:
 
-- **`/pr-review`** ends at its findings only when it was asked for a review alone. Under `/afk-merge` it is a step of a merge: the orchestrator reads `Verdict`, `Round` and `Minor (deferrable)` programmatically from the output block and proceeds **without waiting for a human**. The sub-skill stays read-only (it writes nothing to the repo, only its run directory and one PR comment). Two of its outcomes do end this run (Step 2): `FAIL (peer shortfall)`, and a FAIL with a blocker question the no-block override didn't cover.
-- **`/fix-pr-review`** records a pushback and goes on; no fix is applied that the sub-skill itself flagged as questionable. Its one stop, a failing review whose fix round committed nothing, is handled by this run's own loop (Step 2).
+- **`/pr-review`** ends at its findings only when it was asked for a review alone, and picks the next skill itself only in a run no skill orchestrates. Under `/afk-merge` it returns the verdict to this skill, and this skill's loop decides what runs next (Step 2): the orchestrator reads `Verdict`, `Round` and `Minor (deferrable)` programmatically from the output block and proceeds **without waiting for a human**. The sub-skill stays read-only (it writes nothing to the repo, only its run directory and one PR comment). Two of its outcomes do end this run (Step 2): `FAIL (peer shortfall)`, and a FAIL with a blocker question the no-block override didn't cover.
+- **`/fix-pr-review`** records a pushback and goes on; no fix is applied that the sub-skill itself flagged as questionable. It returns to this skill after its push, and when it committed nothing: this skill's loop decides the next step (Step 2), a failing review whose fix round committed nothing included. A blocker question it raises is recorded in the plan's open questions, where the next review finds it: Step 2's hard stop applies to it as to any other.
 - **`/merge-pr` step 5** asks "Merge PR #N to main?" where the session has no merge authority. This run is that authority, for non-destructive, non-production steps: it was obtained upfront at the risk gate.
 
 The sub-skills' remaining hard gates are **NOT overridden** because they cannot be pre-authorized sight-unseen:
@@ -549,6 +549,7 @@ Seed:    <command run + exit code | n/a — not in diff | skipped — not a re-a
 
 Follow-ups: <the `[DEFERRED] Follow-ups from #<N>` issue URL, and who works it: a fixer subagent, the configured agent, or nobody yet | in merge-pr's report | none>
 
+Cleanup:     <merge-pr's `cleanup:` lines: what was removed, and each worktree kept and why | nothing to remove>
 Root main:   <already current | fast-forwarded N commit(s) | BLOCKED — held by <path> / diverged>
 Working dir: <main (root) | <branch> (worktree <path>) — root main is the canonical checkout>
 

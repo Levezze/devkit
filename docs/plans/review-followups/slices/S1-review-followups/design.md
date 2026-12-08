@@ -20,11 +20,11 @@ Three gaps in the path from an open PR to finished work, closed in prose, with o
 - `bin/devkit-config.mjs`: changed. `followups` joins `SECTIONS` (D-10). Not machine-only.
 - `skills/merge-pr/followups.md`: added (D-16). What the setting chooses, the fixer's brief, one fixer per session, how it ends.
 - `skills/merge-pr/SKILL.md`: changed. *Deferred items* takes the new title and label and points at `followups.md`; a cleanup step follows the root refresh in step 7; step 5 says what counts as merge authority.
-- `skills/afk-merge/SKILL.md`: changed. The *Follow-ups (optional)* paragraph goes (D-1); the three override bullets quote the sub-skills' new wording.
+- `skills/afk-merge/SKILL.md`: changed. The *Follow-ups (optional)* paragraph goes (D-1); the three override bullets name the permission the run supplies and say that its own loop decides the next step; its final report gains a `Cleanup:` line.
 - `skills/pr-review/SKILL.md`, `skills/fix-pr-review/SKILL.md`, `skills/implement/SKILL.md`: changed. The keep-going rule (D-11, D-13, D-14).
 - `claude/devkit-workflow.md`: changed. *After the PR opens* states the rule; *Config* lists `followups`.
 - `README.md` and any doc that lists the settings sections: changed, to list `followups`.
-- `test/review-followups.test.mjs`: added. `test/devkit-config.test.mjs`, `test/review-loop.test.mjs` and the wording tests that pin the changed sentences: changed.
+- `test/review-followups.test.mjs`: added. `test/review-loop.test.mjs`: two assertions repointed to where the fixer rule now lives.
 
 ## §3.1.3 Types
 *updated 2026-12-07*
@@ -47,7 +47,7 @@ None.
 
 **The issue's mark** (D-9). Title `[DEFERRED] Follow-ups from #<N>`. Label `deferred`: created on first use, set when the agent may; the title alone when not. The append-to-existing check matches the new title, and the old one for issues filed before this change.
 
-**Cleanup** (D-6, D-15), a block in merge-pr after the root refresh. A worktree is removed when all hold: it is not the main checkout, not the one the session stands in, not locked, on a branch, clean (untracked files count as dirty), and its branch tip is the head commit of a merged PR for that branch. Then the local branch is deleted, and on the same test a merged local branch no worktree holds. The default branch and any branch PRs merge into are kept (D-17). Everything else is left and named with the reason. No remote branch is touched. The walkthrough has the block.
+**Cleanup** (D-6, D-15), a block in merge-pr after the root refresh. A worktree is removed when all hold: it is not the main checkout, not the one the session stands in, not locked, on a branch, clean (untracked files count as dirty), and its branch tip is the head commit of a merged PR for that branch. Then the local branch is deleted, and on the same test a merged local branch no worktree holds. The default branch and any branch PRs merge into are kept (D-17). After the first review: a PR merged within the hour that is not this merge's own, and a worktree holding devkit's own ignored files, are kept too, and a branch is deleted only while it still holds the checked commit (D-22). Everything else is left and named with the reason. No remote branch is touched. The walkthrough has the block.
 
 **Keep going** (D-11, D-13, D-14). One rule, said where each skill used to stop:
 

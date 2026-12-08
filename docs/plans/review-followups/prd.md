@@ -33,7 +33,7 @@ The implementing agent:
 
 The fixer agent:
 - **US-5** As the fixer agent, when I take a follow-up item, I want to work from the current main and the review's own list, so I fix what is still wrong and skip what later work already changed.
-- **US-6** As the fixer agent, when my items are done or nothing more can move, I want to close the issue through my PR or leave its status on it, then end with one report to the session that started me: the PR and its merge, each item I dropped and why, and every question, so that session can tell the developer.
+- **US-6** As the fixer agent, when my items are done or nothing more can move, I want to close the issue once my PR has merged, or leave its status on it, then end with one report to the session that started me: the PR and its merge, each item I dropped and why, and every question, so that session can tell the developer.
 
 ## §1.4 Outcome
 *updated 2026-12-07 · revised from R-1, R-2*

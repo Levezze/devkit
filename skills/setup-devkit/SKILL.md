@@ -41,13 +41,13 @@ Then ask the same of **`consult-peers`**, the agents `/consult-peers` asks for a
 
 ## 3. Other machine-wide defaults
 
-For `docs`, `tracking`, `publish`, `links` and `review-rules`, ask whether the user wants one default for every project. Most people leave these to `/setup-project`, since a project's own value replaces this one. For each section:
+For `docs`, `tracking`, `publish`, `links`, `review-rules` and `followups`, ask whether the user wants one default for every project. Most people leave these to `/setup-project`, since a project's own value replaces this one. For each section:
 
 - a default: offer the shapes from the reference and take the user's words;
 - `none`: switched off everywhere the project does not set it;
 - no answer: leave the section out, so skills use their built-in default.
 
-`links` is machine-only, so this file or a personal project file is its only home. Done when each of the five is set, `none`, or deliberately left out.
+`links` is machine-only, so this file or a personal project file is its only home. `followups` says who works the minor items a passing review deferred: left out, the merging session starts a subagent on them; `none` leaves the filed issue as the whole record; a machine with a long-running agent says so here in the reference's `followups` shape. Done when each of the six is set, `none`, or deliberately left out.
 
 ## 4. Write and verify
 

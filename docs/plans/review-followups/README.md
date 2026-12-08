@@ -84,11 +84,17 @@ One slice, in Now, no date.
 | D-17 | Cleanup also deletes a merged local branch no worktree holds, keeps the default branch and any branch PRs merge into, asks the host once (the last 1000 merged PRs), and does not run `git worktree prune`. (agent's call) | walkthrough §4.1.3 | 2026-12-07 |
 | D-18 | A failing review whose fix round pushed back every finding and committed nothing goes to the user: no commit carries the pushbacks and the head doesn't move, so another review would repeat itself. A passing one goes on to the merge. (agent's call) | walkthrough §4.1.4 | 2026-12-07 |
 | D-19 | `implement`'s unit checkpoint shows the result and goes on; only a blocker question waits. Same rule as D-11, one step earlier. (agent's call) | walkthrough §4.1.4 | 2026-12-07 |
+| D-20 | The fixer's PR carries no closing keyword and no `Part of` line. The fixer closes the issue itself when nothing is left, or comments what is left; with every item stale it opens no PR. Revises D-8's "through its PR": a closing keyword closed the issue on a partial fix and pulled the issue's body into the fixer's review. (agent's call, review round 1) | PR #76 review | 2026-12-07 |
+| D-21 | Merge authority from a project's instructions is read as the PR's base commit has them, never from the PR's checkout. A fixer merges only on standing authority; a grant given for one PR, an `/afk-merge` run's included, does not reach it. (agent's call, review round 1) | PR #76 review | 2026-12-07 |
+| D-22 | Cleanup keeps a worktree whose PR merged within the hour unless that PR is this merge's own, and one holding devkit's own never-committed files (`*.local.md`, `*.map.md`). It deletes a branch only while it still holds the checked commit, asks the host per candidate whether PRs target the branch, and finds worktrees from git's own list. Revises D-17's "any branch PRs merge into" test. (agent's call, review round 1) | PR #76 review | 2026-12-07 |
+| D-23 | `followups` is read at the merge commit, so a worktree still on the pre-merge branch can't supply a stale setting. (agent's call, review round 1) | PR #76 review | 2026-12-07 |
+| D-24 | A skill that runs the loop itself (`/afk-merge`) gets the verdict back and decides the next step; pr-review and fix-pr-review pick it only in a run no skill orchestrates. A passing first review that still lists findings gets its fix round before the merge. (agent's call, review round 1) | PR #76 review | 2026-12-07 |
+| D-25 | A blocker question raised in a fix round is recorded in the plan's open questions and ends the turn after the push. (agent's call, review round 1) | PR #76 review | 2026-12-07 |
 
 ## §0.6 Open questions
 *updated 2026-12-07*
 
-None open. The questions as asked, and the answers, are in [`transcript.md`](transcript.md) R-1 and R-2.
+Q-11 to Q-16 came from the first review of PR #76 and are open: none blocks, and each carries the option the fix round assumed. The earlier questions as asked, and the answers, are in [`transcript.md`](transcript.md) R-1 and R-2.
 
 | ID | Question | Asked in | Status |
 |---|---|---|---|
@@ -102,6 +108,12 @@ None open. The questions as asked, and the answers, are in [`transcript.md`](tra
 | Q-8 | The `deferred` label and the `[DEFERRED]` title | R-2 | → D-9 |
 | Q-9 | The setting | R-2 | → D-10 |
 | Q-10 | "Skills don't end the turn": in this slice, or its own? | R-2 | → D-11, P-1 |
+| Q-11 | A removed worktree takes its ignored files with it. Acceptable? (blocker: false; options: remove anyway / keep a worktree holding devkit's own local files / move those files to the root first; assumed: keep a worktree holding `*.local.md` or `*.map.md`, let other ignored files go, D-22) | pr-review, PR #76 | open |
+| Q-12 | Does merge authority given for one PR also let the fixer merge its follow-up PR? (blocker: false; options: yes / no, only standing authority; assumed: no, D-21) | pr-review, PR #76 | open |
+| Q-13 | Can a project's `CLAUDE.md` / `AGENTS.md` grant merge authority, and read from where? (blocker: false; options: from the PR's base commit / from the checkout / not at all; assumed: from the base commit, D-21) | pr-review, PR #76 | open |
+| Q-14 | How is a session's own worktree protected from another session's cleanup? (blocker: false; options: as first built / an hour's grace unless it is this merge's own PR / lock it during the post-merge steps; assumed: the hour's grace, D-22) | pr-review, PR #76 | open |
+| Q-15 | What does a fixer do with items its own review defers? (blocker: false; options: fix or report them, no second issue / file another issue; assumed: fix or report, D-20) | pr-review, PR #76 | open |
+| Q-16 | Does a passing first review that still lists findings get a fix round before the merge? (blocker: false; options: straight to merge / fix first, as `/afk-merge` does; assumed: fix first, D-24) | pr-review, PR #76 | open |
 
 ## §0.7 Deferred on purpose
 *updated 2026-12-07*

@@ -27,7 +27,8 @@ A peer that reviews a checkout gets a detached worktree of the PR head inside th
 **What follows the findings: the enclosing request decides**, not this skill.
 
 - **Asked only for a review** (a bare `/pr-review`, "review this PR"): present the findings and end there. The user decides what to fix. "Fix all", "address P1 and P2", "implement the cascade test" in chat is the green light; silence, "thanks", or "noted" is not.
-- **A step of getting a change merged** (the request was to build, fix or ship something; the workflow's review, fix and merge loop; `/afk-merge`; a fixer's brief): present the findings and don't end the turn. On a FAIL go on to `/fix-pr-review`, and on a PASS to `/merge-pr`. Saying what comes next and then stopping is the failure this rule exists to prevent.
+- **A step of getting a change merged** (the request was to build, fix or ship something; the workflow's review, fix and merge loop; a fixer's brief): present the findings and don't end the turn. On a FAIL go on to `/fix-pr-review`, and on a PASS to `/merge-pr`. One PASS goes to `/fix-pr-review` first: a first review that still lists findings, since the first review fixes everything worth fixing (**Re-reviews**) and `merge-pr` files only the `Minor (deferrable):` list. Saying what comes next and then stopping is the failure this rule exists to prevent.
+- **Called by a skill that runs the loop itself** (`/afk-merge`): return the verdict to it and pick nothing. Its loop decides the next step, with its own round cap, stops and run-state.
 
 Either way this skill stays read-only: fixes are `/fix-pr-review`'s, never applied from here.
 

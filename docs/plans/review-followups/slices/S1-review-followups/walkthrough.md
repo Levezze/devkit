@@ -9,24 +9,26 @@ Up: [`design.md`](design.md)
 Runs after merge-pr's root refresh. Branch names and paths are data: read into variables, expanded only in double quotes, never pasted.
 
 ```sh
-ROOT    = the main checkout (parent of the git common dir)
 HERE    = the worktree the block runs from (git rev-parse --show-toplevel)
-merged  = gh pr list --state merged --limit 1000   # one call: head commit, head branch, base branch
+N       = the PR this merge just merged
+merged  = gh pr list --state merged --limit 1000   # one call: head commit, head branch, number, fresh|old
           gh failed -> "skipped", nothing removed
-for each worktree in `git worktree list --porcelain -z` (path, branch, locked, bare):
-  bare, or path == ROOT   -> skip silently
+for each worktree in `git worktree list --porcelain -z` (path, branch, locked):
+  the first one (the main checkout, or the bare repository) -> never judged
   directory missing       -> "kept: its directory is missing"
   path == HERE            -> "kept: this session's own"
   locked                  -> "kept: locked"
   no branch               -> "kept: detached HEAD"
-  branch is the default, or a base branch in `merged` -> "kept: PRs merge into this branch"
   status --porcelain (untracked included) not empty   -> "kept: uncommitted or untracked files"
   (tip, branch) not in `merged`                       -> "kept: no merged PR at its commit"
+  its PR merged within the hour and is not N          -> "kept: another session may still be finishing there"
+  branch is the default, or `gh pr list --base <branch>` lists one or fails -> "kept: PRs merge into this branch"
+  holds *.local.md or *.map.md that git ignores       -> "kept: holds local files"
   else: git worktree remove <path>  (no --force)
-        git branch -D <branch>      (safe: tip is a merged PR's head)
+        git update-ref -d refs/heads/<branch> <tip>   (only while the branch still holds the checked commit)
         -> "removed <path> (<branch>)"
 for each local branch no worktree holds:
-  same two tests (not long-lived, (tip, branch) in `merged`) -> git branch -D, "removed branch <branch>"
+  the same tests on the branch -> git update-ref -d, "removed branch <branch>"
 ```
 
 What the walk exposed:
@@ -42,6 +44,7 @@ Changed while building:
 - **One host call, not one per branch.** The block reads the last 1000 merged PRs once and matches locally. A leftover older than that is kept, which errs the safe way.
 - **Long-lived branches are kept.** A `main` → `production` promotion by PR makes `main`'s tip a merged PR's head. The block keeps the default branch and every branch a listed PR merged into.
 - **Branches without a worktree are swept too.** A PR built in the root checkout leaves only a local branch, and US-3 names the branch as well as the worktree.
+- **After the first review of PR #76 (D-22).** The root is no longer guessed from the git directory; the branch is deleted by ref and expected commit instead of by name; the base-branch test asks the host per candidate; a worktree whose PR merged within the hour is left to the session that may still be in it; and a worktree holding devkit's own ignored files is kept.
 - **No `git worktree prune`.** Pruning at once would drop the registration of a worktree on a volume that is not mounted. git's own gc prunes after its grace period.
 
 ## §4.1.4 U1.4 Keep going
@@ -58,6 +61,9 @@ Prose only. Each sentence that told the agent to stop, and what replaces it:
 | `merge-pr` step 5 | "Wait for explicit yes" | Unchanged for a session without merge authority; says what authority is. |
 | workflow section | lists the steps | Adds: run them without ending the turn; the list of what ends it. |
 | `fix-pr-review` step 7 | "nothing to commit … stop here" | PASS: go on to `/merge-pr`. FAIL with every finding pushed back: put the pushbacks to the user (D-18). |
+| `pr-review`, `fix-pr-review` under `/afk-merge` | (first built: each picked the next skill) | They return to the skill that runs the loop, which decides (D-24). |
+| `pr-review`, a passing first review with findings | (first built: straight to `/merge-pr`) | One `/fix-pr-review` round first (D-24). |
+| `fix-pr-review` step 4, an intent pushback | (first built: "put it to the user", with no stop) | Recorded in the plan's open questions; step 8 ends the turn on it (D-25). |
 | `implement` §4 checkpoint | "then wait for the go" | Show the unit's result and go on; only a blocker question waits (D-19). |
 
 What the walk exposed:

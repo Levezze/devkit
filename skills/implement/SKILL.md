@@ -1,11 +1,11 @@
 ---
 name: implement
-description: "Build a designed slice of a plan, or a tiny fix with no plan, up to an open PR: load the slice contract (design doc, US-n, D-n, walkthrough), hand the coding to /tdd or /delegate-build, record blocker questions, and with --afk hand off to /afk-merge. Use when asked to implement, build or ship a planned slice, or a small fix."
+description: "Build a designed slice of a plan, or a tiny fix with no plan, up to an open PR, then go on to /pr-review: load the slice contract (design doc, US-n, D-n, walkthrough), hand the coding to /tdd or /delegate-build, record blocker questions, and with --afk hand off to /afk-merge. Use when asked to implement, build or ship a planned slice, or a small fix."
 ---
 
 # Implement
 
-The builder at the bottom of the planning ladder. It turns a contract into commits and an open PR, and leaves no decision silent: every open choice becomes a question in the plan, and the PR body says how the change meets the user's intent. The coding itself belongs to `/tdd` and `/delegate-build`; this skill orders the work, keeps the questions, and stops.
+The builder at the bottom of the planning ladder. It turns a contract into commits and an open PR, and leaves no decision silent: every open choice becomes a question in the plan, and the PR body says how the change meets the user's intent. The coding itself belongs to `/tdd` and `/delegate-build`; this skill orders the work, keeps the questions, and hands the open PR on to the review.
 
 Invocations:
 
@@ -357,4 +357,4 @@ One closing commit, then the PR:
 
 **AFK.** Read `gh pr view <PR URL> --json isCrossRepository -q .isCrossRepository`, with the URL §5 step 3 handed off, so it reads this PR and not a same-named branch's PR in `gh`'s default repository. Run `/afk-merge <PR URL> --no-question-block` when the plan line can't reach the review: no plan folder, a plan outside the PR's repository, or a fork PR (`true`, or no answer). Otherwise run `/afk-merge <PR URL>`. Always pass the URL: `/afk-merge` then works on exactly this PR, and never looks it up again by branch name, which a same-named branch in another fork also matches. It records the questions file from the PR body in its run-state and prints it in its final report.
 
-**Close.** Report the PR URL, the units built and not built, every question with its id and status, the docs line, any link kept local, and README §0.1's next action (or, for a plan without a planner README, the plan edits it still needs).
+**Close.** Before going on (interactive) or handing off (AFK), report the PR URL, the units built and not built, every question with its id and status, the docs line, any link kept local, and README §0.1's next action (or, for a plan without a planner README, the plan edits it still needs).
