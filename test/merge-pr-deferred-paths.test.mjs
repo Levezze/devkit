@@ -45,6 +45,16 @@ function tracked(f, sh, text) {
   return runScript(f, sh, 'deferred-paths.sh', block.replaceAll('<N>', '7').replaceAll('<pathsfile>', path.join(f.d, 'paths')), f.g);
 }
 
+// The path check sits between the filing paragraph and the hand-on, so the skip a fixer's merge
+// takes has to name all three: "the next" alone would stop at the path check and let a fixer start a fixer.
+test('a fixer\'s merge skips the path check and the hand-on along with the filing', () => {
+  const from = skill.indexOf('**Deferred items.**');
+  const paths = skill.indexOf('The paths are the reviewers\' text.', from);
+  const handOn = skill.indexOf('Then hand the items on', from);
+  assert.ok(from < paths && paths < handOn && handOn < skill.indexOf('**Plan files from the PR body.**'), 'filing, then the path check, then the hand-on');
+  assert.match(skill.slice(from, paths), /skip this paragraph and the next two, the path check and the hand-on:/);
+});
+
 for (const sh of shells) {
   test(`${sh}: only the paths in the merge commit come back, fetched when the checkout lacks it`, () => {
     const f = fixture();
