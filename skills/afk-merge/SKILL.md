@@ -21,11 +21,11 @@ This skill is `main`-only. It never passes `--production` to `/merge-pr`. For pr
 
 ## Authorization override — read this first
 
-This skill is an orchestrator. The agent executing it holds the instructions of this skill and each sub-skill in the same context. The sub-skills contain default stop-and-wait directives that **this skill explicitly overrides**. Each override is named so there is no ambiguity about which instruction governs:
+This skill is an orchestrator, and what it adds to the sub-skills is permission. The agent executing it holds the instructions of this skill and each sub-skill in the same context. The sub-skills already carry a change on from the open PR without ending the turn; this run supplies the one thing they would otherwise ask the user for. Each point is named so there is no ambiguity about which instruction governs:
 
-- **`/pr-review`** says "After presenting findings, stop and wait." Under `/afk-merge`, the orchestrator reads `Verdict`, `Round` and `Minor (deferrable)` programmatically from the output block and proceeds **without waiting for a human**. The sub-skill stays read-only (it writes nothing to the repo, only its run directory and one PR comment); the override is only on the stop. Two of its outcomes are not stops to override: `FAIL (peer shortfall)`, and a FAIL with a blocker question the no-block override didn't cover, end this run (Step 2).
-- **`/fix-pr-review`** says "STOP and wait for user decision on the pushback rows." Under `/afk-merge`, the invocation carries standing authorization "just go / do the rest" — which the sub-skill's own rules convert to `skip` for every unaddressed pushback row. No fix is applied that the sub-skill itself flagged as questionable; the `skip` outcome is safe.
-- **`/merge-pr` step 5** says "Confirm with the user: 'Merge PR #N to main?' Wait for explicit yes." Under `/afk-merge`, the invocation carries broad authorization "go" — which the sub-skill's own step-5 rule honors for non-destructive, non-production steps. That authorization was obtained upfront at the risk gate.
+- **`/pr-review`** ends at its findings only when it was asked for a review alone, and picks the next skill itself only in a run no skill orchestrates. Under `/afk-merge` it returns the verdict to this skill, and this skill's loop decides what runs next (Step 2): the orchestrator reads `Verdict`, `Round` and `Minor (deferrable)` programmatically from the output block and proceeds **without waiting for a human**. The sub-skill stays read-only (it writes nothing to the repo, only its run directory and one PR comment). Two of its outcomes do end this run (Step 2): `FAIL (peer shortfall)`, and a FAIL with a blocker question the no-block override didn't cover.
+- **`/fix-pr-review`** records a pushback and goes on; no fix is applied that the sub-skill itself flagged as questionable. It returns to this skill after its push, and when it committed nothing: this skill's loop decides the next step (Step 2), a failing review whose fix round committed nothing included. A blocker question it raises is on its summary's `Blocker questions:` line, plan folder or not: Step 2 reads that line after every fix round and treats a question there as it treats a review's blocker question.
+- **`/merge-pr` step 5** asks "Merge PR #N to main?" where the session has no merge authority. This run is that authority, for non-destructive, non-production steps: it was obtained upfront at the risk gate.
 
 The sub-skills' remaining hard gates are **NOT overridden** because they cannot be pre-authorized sight-unseen:
 - **Destructive migration**: disclosed and pre-authorized via the risk gate. If merge-pr encounters a destructive migration prompt, pass "destructive ok" — but only for migrations that appeared in the pre-flight briefing. Any migration not in the briefing is new information → stop.
@@ -378,7 +378,7 @@ loop:
   run P1's block with pr-url and the run-state file's path (any STOP → stop the run), then /pr-review <N>, with --no-question-block when authorizations.question-block is overridden
   — read Verdict (PASS | FAIL | FAIL (peer shortfall)), Round, Minor (deferrable)
     and its ## Questions for the human section
-  — this skill overrides /pr-review's stop-and-wait; do NOT pause for human input
+  — the review is a step of this merge, not a review asked for on its own; do NOT pause for human input
 
   Hard stops, checked before anything else, the run-state update below included (no fix round, no merge):
     Verdict == FAIL (peer shortfall)
@@ -422,10 +422,12 @@ loop:
     Update run-state: next-action=advance to Step 3 — merge; step=step-3
     break
 
-  Update run-state: next-action=run /fix-pr-review with standing auth "just go", then re-loop
-  run P1's block with pr-url and the run-state file's path (any STOP → stop the run), then /fix-pr-review <N> with standing "do the rest / just go"
-  — this overrides /fix-pr-review's pushback gate; unaddressed pushbacks → skip (safe)
+  Update run-state: next-action=run /fix-pr-review, then re-loop
+  run P1's block with pr-url and the run-state file's path (any STOP → stop the run), then /fix-pr-review <N>
+  — it records each pushback and goes on; a pushed-back finding is left unapplied (safe)
   cycle++
+  read the fix summary's `Blocker questions:` line. Anything but `none` is a blocker question the fix round raised:
+    apply the rule for a review's blocker question above to it (the hard stop; or with blocking off, which is `authorizations.question-block: overridden` or `question block: overridden` in the latest review's Notes, its `assumed:` line in the run-state), before anything below
   if the fix round committed nothing (the head didn't move), the review still stands, so don't review the same head again:
     PASS → Update run-state: next-action=advance to Step 3 — merge; step=step-3; break
     FAIL → the fixer pushed back on what failed it: call advisor(); Update run-state: next-action=STOPPED — review loop not converging; wait for the user
@@ -458,8 +460,6 @@ merge-pr's own hard gates apply without override:
 - **Destructive migration prompt inside merge-pr**: pass "destructive ok" **only** for migrations listed in `authorizations.destructive-migrations` in the run-state file. Any migration not in that field → stop; it's new information, not pre-authorized. Never re-derive authorization from context.
 
 After merge completes: update run-state `merge-sha: <sha>`, `step: step-4`, `next-action: run post-merge migrate/seed`.
-
-**Follow-ups (optional).** merge-pr files the passing review's `Minor (deferrable):` items as one `Follow-ups from #<N>` issue. When the harness can run a background agent, you may start one on those items after Step 5, in its own worktree on a fresh branch off the updated `main`, working from the review's list in `review-findings-file`, not the issue body, which anyone can edit, so the fixes land in their own small PR while the main work moves on. Otherwise leave the issue for later. Either way, the final report names the issue.
 
 ### Step 4 — Post-merge migrate/seed (non-skippable)
 
@@ -536,7 +536,7 @@ Print the final report and stop. (CLAUDE.md's "always finish on `main`" is satis
 AFK Merge — Done
 
 Decisions I made without you:
-- <each blocker question the no-block override let through, with its `assumed:` line, from the latest review; omit this section when there are none>
+- <each blocker question the no-block override let through, with its `assumed:` line, from the latest review, and from the run-state for one a fix round raised; omit this section when there are none>
 
 PR #<N>: <title>
 Merge SHA: <sha>
@@ -552,8 +552,9 @@ Smoke: <✓ endpoint=<url> | n/a>
 Migrate: <command run + exit code | n/a — no migration in diff>
 Seed:    <command run + exit code | n/a — not in diff | skipped — not a re-apply-on-deploy seed>
 
-Follow-ups: <the Follow-ups from #<N> issue URL | in merge-pr's report | none>
+Follow-ups: <the `[DEFERRED] Follow-ups from #<N>` issue URL, and who works it: a fixer subagent, the configured agent, or nobody yet | in merge-pr's report | none>
 
+Cleanup:     <merge-pr's `cleanup:` lines: what was removed, and each worktree kept and why | nothing to remove>
 Root main:   <already current | fast-forwarded N commit(s) | BLOCKED — held by <path> / diverged>
 Working dir: <main (root) | <branch> (worktree <path>) — root main is the canonical checkout>
 

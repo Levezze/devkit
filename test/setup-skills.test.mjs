@@ -170,6 +170,15 @@ test('picking merge-pr alone brings pr-review and, through it, the resolver and 
   }
 });
 
+test('picking merge-pr alone brings the skills its fixer runs; pr-review alone stays a review', () => {
+  for (const env of ['claude', 'codex', 'cursor', 'antigravity']) {
+    const merge = withSetupPrerequisites(getAllItems([env]).filter(item => item.src === 'skills/merge-pr'));
+    for (const src of ['skills/fix-pr-review', 'skills/pr']) assert.equal(merge.filter(f => f.src === src).length, 1, `merge-pr alone does not bring ${src} for ${env}`);
+    const review = withSetupPrerequisites(getAllItems([env]).filter(item => item.src === 'skills/pr-review'));
+    for (const src of ['skills/fix-pr-review', 'skills/merge-pr']) assert.equal(review.filter(f => f.src === src).length, 0, `pr-review alone brings ${src} for ${env}`);
+  }
+});
+
 test('picking afk-merge alone brings the skills it runs and, through them, the resolver and rubric', () => {
   const files = withSetupPrerequisites(getAllItems(['claude']).filter(item => item.src === 'skills/afk-merge'));
   for (const src of ['skills/pr', 'skills/merge-pr', 'skills/fix-pr-review', 'skills/git-commit', 'skills/pr-review', 'bin/devkit-config.mjs', 'skills/adversarial-reviewer']) {
@@ -259,12 +268,16 @@ test('the shared planner docs are their own install target', () => {
 });
 
 test('picking merge-pr alone brings the shared planner docs and no planner skill or setup-project', () => {
-  for (const [env, count] of [['claude', 6], ['cursor', 6], ['codex', 5], ['antigravity', 5]]) {
+  // The fixer merge-pr starts opens a PR (pr) and fixes its review (fix-pr-review, which commits
+  // through git-commit and its agent), so those come too. Still no planner skill and no setup-project.
+  for (const [env, count] of [['claude', 10], ['cursor', 10], ['codex', 8], ['antigravity', 8]]) {
     const files = picked(env, 'merge-pr');
     assert.deepEqual(files.map(f => f.src).sort(), [
       'bin/devkit-config.mjs', 'share/planner', 'skills/adversarial-reviewer', 'skills/merge-pr', 'skills/pr-review',
-      ...(count === 6 ? ['claude/agents/code-reviewer.md'] : []),
+      'skills/pr', 'skills/fix-pr-review', 'skills/git-commit',
+      ...(count === 10 ? ['claude/agents/code-reviewer.md', 'claude/agents/git-master.md'] : []),
     ].sort(), env);
+    for (const src of PLANNER_SKILLS) assert.ok(!files.some(f => f.src === src), `${env}: merge-pr brought ${src}`);
     assert.equal(files.length, count, env);
   }
 });

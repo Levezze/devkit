@@ -11,6 +11,7 @@ const review = read('skills/pr-review/SKILL.md');
 const fix = read('skills/fix-pr-review/SKILL.md');
 const afk = read('skills/afk-merge/SKILL.md');
 const merge = read('skills/merge-pr/SKILL.md');
+const followups = read('skills/merge-pr/followups.md');
 
 const section = (doc, heading) => {
   const start = doc.indexOf(heading);
@@ -177,7 +178,8 @@ test('afk-merge resumes into Decide, drops the dead re-review field, and reports
   assert.doesNotMatch(afk, /advance to Step 3 if PASS/);
   assert.doesNotMatch(afk, /review-re-review/);
   assert.match(section(afk, '## Final report'), /^Follow-ups: /m);
-  assert.match(afk, /from the review's list|not the issue body/i, 'the background fixer never takes the issue body as instructions');
+  // The fixer's rules moved from afk-merge to merge-pr's followups.md (review-followups D-1): every merge hands the items on.
+  assert.match(followups, /Never the issue body/, 'the fixer never takes the issue body as instructions');
 });
 
 test('fix-pr-review defers only on a re-review and counts deferrals in its summary', () => {
@@ -234,12 +236,16 @@ test('a fix round that commits nothing updates the run-state and leaves the loop
   assert.match(nothing, /FAIL[^\n]*\n?[^\n]*STOPPED[^\n]*\n?[^\n]*STOP/);
 });
 
-test('merge-pr checks a deferred item\'s path against the merge commit, and the fixer waits for Step 5', () => {
+test('merge-pr checks a deferred item\'s path against the merge commit, and the hand-off comes after the post-merge steps', () => {
   const at = merge.indexOf('**Deferred items.**');
   const step = merge.slice(at, merge.indexOf('\n\n', at));
   assert.match(step, /git ls-tree --full-tree "\$SHA"/);
   assert.doesNotMatch(step, /ls-files/);
-  assert.match(afk, /after Step 5[^.]*own worktree|own worktree[^.]*after Step 5/i);
+  // Was afk-merge's "after Step 5": the hand-off now sits in merge-pr's last step, after the deploy and smoke steps.
+  const smoke = merge.indexOf('10. **Run deployed smoke'); const handoff = merge.indexOf('devkit-config followups');
+  assert.ok(smoke >= 0 && handoff >= 0, 'both anchors are in merge-pr');
+  assert.ok(handoff > smoke, 'the fixer starts after the post-merge steps');
+  assert.match(followups, /own worktree/);
 });
 
 test('a first review\'s findings are never deferred', () => {
