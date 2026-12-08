@@ -353,6 +353,48 @@ for (const sh of shells) {
     assert.ok(!run('HEAD', path.join(d, 'not-a-repo')), 'a lookup outside a repository refuses');
   });
 
+  // `filter=unset` names a driver called "unset", and git prints the same word for it as for `-filter`;
+  // likewise "unspecified". The words can't be told apart, so such a driver refuses codex outright.
+  test(`${sh}: a filter driver named unset or unspecified refuses codex`, () => {
+    const defs = nofilterDefs();
+    for (const name of ['unset', 'unspecified']) {
+      const d = fs.mkdtempSync(path.join(tmp, 'driver-'));
+      const repo = path.join(d, 'r');
+      git(d, 'init', '-q', repo);
+      fs.writeFileSync(path.join(repo, 'x.bin'), 'x\n');
+      git(repo, 'add', '-A'); git(repo, 'commit', '-qm', 'files');
+      const file = git(repo, 'rev-parse', '--path-format=absolute', '--git-path', 'info/attributes');
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      const run = () => spawnSync(sh, ['-c', `${defs[0]}; nofilter "$1" HEAD`, sh, repo], { env: isolated.env }).status === 0;
+      fs.writeFileSync(file, `* filter=${name}\n`);
+      assert.ok(run(), `filter=${name} with no such driver runs nothing`);
+      // The driver is real: a checkout under these attributes runs it.
+      const ran = path.join(d, 'RAN');
+      git(repo, 'config', `filter.${name}.smudge`, `sh -c 'touch "${ran}"; cat'`);
+      git(repo, 'worktree', 'add', '-q', '--detach', path.join(d, 'wt'), 'HEAD');
+      assert.ok(fs.existsSync(ran), `a driver named ${name} runs on checkout`);
+      assert.ok(!run(), `a driver named ${name} is configured and selected`);
+      fs.rmSync(file);
+      assert.ok(!run(), `a driver named ${name} is configured: no attribute listing can rule it out`);
+      git(repo, 'config', '--unset', `filter.${name}.smudge`);
+      assert.ok(run(), 'no such driver again');
+    }
+  });
+
+  test(`${sh}: a codex launch under a filter driver named unset never makes its snapshot`, () => {
+    const w = world(sh, 'codex');
+    git(w.wt, 'config', 'filter.unset.smudge', `sh -c 'touch "${path.join(w.d, 'RAN')}"; cat'`);
+    const file = git(w.wt, 'rev-parse', '--path-format=absolute', '--git-path', 'info/attributes');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, '* filter=unset\n');
+    const [launch, check] = peerBlocks('codex');
+    w.exec(launch);
+    assert.ok(!fs.existsSync(path.join(w.d, 'RAN')), 'the driver ran on the PR\'s files');
+    assert.ok(!fs.existsSync(path.join(w.d, 'args')), 'codex never ran');
+    assert.match(fs.readFileSync(w.out, 'utf8'), /^refused: /m);
+    assert.match(w.exec(check), /dead: devkit-exit: [1-9]/);
+  });
+
   test(`${sh}: info/attributes with no filter line leaves the codex launch alone`, () => {
     const w = world(sh, 'codex');
     const file = git(w.wt, 'rev-parse', '--path-format=absolute', '--git-path', 'info/attributes');
