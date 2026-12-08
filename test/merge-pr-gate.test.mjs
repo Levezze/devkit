@@ -2,6 +2,7 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { isolatedGitEnv } from './helpers/git-env.mjs';
 import { prFixture, setGh, setIssues, pushCommit, runScript, pwned, shells, stepBlock, upperSchemeRemote, installDevkitConfig, HOSTILE } from './helpers/pr-fixture.mjs';
 
@@ -400,6 +401,28 @@ for (const sh of shells) {
     const out = gate(f, sh);
     assert.doesNotMatch(out, /^holds: none$/m, 'an unread body is not a body with no hold');
     assert.match(out, /^holds: unread$/m, out);
+  });
+
+  // A grep that fails reading the hold lines (exit 2) is no proof of no hold: the gate stops.
+  test(`${sh}: hold lines it can't read stop the gate and the merge`, () => {
+    const f = fixture();
+    const real = spawnSync('sh', ['-c', 'command -v grep'], { encoding: 'utf8' }).stdout.trim();
+    fs.writeFileSync(path.join(f.d, 'bin/grep'), `#!/bin/sh\nfor a in "$@"; do case $a in *'holds the merge'*) exit 2 ;; esac; done\nexec "${real}" "$@"\n`, { mode: 0o755 });
+    const out = gate(f, sh);
+    refused(out, /STOP: cannot read the PR body's hold lines/);
+    assert.match(out, /^holds: unread$/m, out);
+    const { out: mout, merged } = merge(f, sh);
+    assert.match(mout, /STOP: cannot read the PR body's hold lines/, mout);
+    assert.equal(merged, '', 'merged on hold lines it could not read');
+  });
+
+  test(`${sh}: an invalid <holds> on a held PR prints only its own stop`, () => {
+    const f = fixture();
+    setGh(f, { body: 'Fixes the thing.\n\n- Holds the merge: keep the old flag?\nTier: standard\n' });
+    const { out, merged } = merge(f, sh, 'garbage');
+    assert.equal(out.match(/^STOP: /gm)?.length, 1, out);
+    assert.match(out, /STOP: the holds value is neither none nor a digest/, out);
+    assert.equal(merged, '');
   });
 
   for (const [what, value] of [['left unfilled', '<holds>'], ['filled with something other than none or a digest', 'none $(touch PWNED)'], ['filled with a whole HOLD line', 'HOLD: - Holds the merge: x'], ['empty', '']]) {

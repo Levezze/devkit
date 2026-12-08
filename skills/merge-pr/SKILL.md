@@ -117,7 +117,7 @@ Before doing anything, sniff the repo to know which commands map to which gates.
 
    ```bash
    H='<holds>'; case $H in none) ;; ''|*[!0-9a-f]*) H=; stop "the holds value is neither none nor a digest" ;; esac
-   [ -z "$HOLDS" ] || [ "$HOLDS" = none ] || [ "$HOLDS" = "$H" ] || stop "the PR body holds the merge with lines step 5 did not put to the user"
+   [ -z "$H" ] || [ -z "$HOLDS" ] || [ "$HOLDS" = none ] || [ "$HOLDS" = "$H" ] || stop "the PR body holds the merge with lines step 5 did not put to the user"
    [ -z "$STOPPED" ] && [ -n "$HEAD_OID" ] && gh pr merge "$N" --squash --match-head-commit "$HEAD_OID"
    ```
 

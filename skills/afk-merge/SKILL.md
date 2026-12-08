@@ -529,7 +529,7 @@ Run P1's block with the run-state's `pr-url` and the run-state file's path in `<
 merge-pr's own hard gates apply without override:
 
 - **Red CI at merge time**: if CI was green at pre-flight but went red after fix commits, merge-pr will stop. Report clearly with the run URL. This is legitimate — something changed.
-- **A hold line in the PR body**: merge-pr's gate prints each `Holds the merge:` line as `HOLD:`, and "go" never answers it, so step 6's `<holds>` stays `none` and the merge stops. Stop the run and put the `HOLD:` lines to the user, verbatim; the merge waits until their answer is applied and the line removed.
+- **A hold line in the PR body**: merge-pr's gate prints each `Holds the merge:` line as `HOLD:`, and "go" never answers it, so step 6's `<holds>` stays `none` and the merge stops. Stop the run as soon as the gate prints one, before merge-pr's step-4 build, with `next-action: STOPPED — the PR body holds the merge; wait for the user`, and put the `HOLD:` lines to the user, verbatim; the merge waits until their answer is applied and the line removed.
 - **Destructive migration prompt inside merge-pr**: pass "destructive ok" **only** for migrations listed in `authorizations.destructive-migrations` in the run-state file. Any migration not in that field → stop; it's new information, not pre-authorized. Never re-derive authorization from context.
 
 After merge completes: update run-state `merge-sha: <sha>`, `step: step-4`, `next-action: run post-merge migrate/seed`.

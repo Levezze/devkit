@@ -164,6 +164,7 @@ test("afk-merge's grant names the fixer as its one extension", () => {
   const merge = afk.slice(afk.indexOf('### Step 3 — Merge'), afk.indexOf('After merge completes'));
   assert.match(merge, /clears its step-5 confirmation, except/);
   assert.match(merge, /- \*\*A hold line in the PR body\*\*[^\n]*`<holds>` stays `none`/, 'the hold is one of the gates the run never overrides');
+  assert.match(merge, /- \*\*A hold line in the PR body\*\*[^\n]*before (its|merge-pr's) step-4 build/, 'a held run stops before it spends a build');
   assert.match(step5, /holds the merge[^.]*exception/i, "the override says where the run's authority stops");
 });
 
