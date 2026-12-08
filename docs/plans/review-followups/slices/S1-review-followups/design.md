@@ -39,7 +39,7 @@ None.
 **The fixer** (D-2 to D-5, D-7, D-8), in `followups.md`:
 
 - Who: a subagent of the session that merged, in the background where the harness has one, in its own worktree on a fresh branch off the updated default branch. With no subagent available, the report says the issue is waiting.
-- What it gets: the passing review's `Minor (deferrable):` list from the review file, never the issue body, which anyone can edit; the issue's number; the rule that it runs the whole loop; whether it has standing merge authority, which is the only kind it merges on (D-21, D-27); and the directory of the session that started it, which its cleanup never removes (D-28).
+- What it gets: the passing review's `Minor (deferrable):` list from the review file, never the issue body, which anyone can edit; the issue's number; the rule that it runs the whole loop; whether it has standing merge authority, which is the only kind it merges on (D-21, D-27). It runs no cleanup and stays on its branch; the session that started it clears what it left (D-28, D-34).
 - One at a time: while a fixer this session started is still running, send it the new items.
 - Stale items: it starts from the current default branch and drops what later work already fixed or removed, saying so.
 - Questions: a question about what the user meant stops that item, and the fixer goes on with the rest; one raised by its own review or fix round takes that item's change back out of the PR (D-28); any other is answered with the most reversible option and recorded as `assumed:`.

@@ -98,11 +98,12 @@ One slice, in Now, no date.
 | D-31 | A manual install of `merge-pr` alone also brings `pr` and `fix-pr-review`, which the fixer it starts runs. `pr-review` alone stays a read-only review and brings neither. (agent's call, review round 2) | PR #76 review | 2026-12-07 |
 | D-32 | `implement`'s interactive hand-off checks that the PR number resolves to the URL it just opened before the review starts. (agent's call, review round 2) | PR #76 review | 2026-12-07 |
 | D-33 | With no issue filed, the default still starts a fixer, whose report is the record. Items that reach a fixer after its PR is open go in a second PR. `fix-pr-review` lists a `clarify` row in its summary, and treats one that decides intent as a blocker question. (agent's calls, recorded in review round 3) | PR #76 review | 2026-12-07 |
+| D-34 | A fixer's brief is a ceiling on its merge authority: a grant from the project's instructions is read again at the fixer's own PR's base commit. The fixer leaves its worktree on its branch (no default-branch checkout there). The starting session clears what it left from a checkout of that PR's repository, once the PR has merged; a worktree no cleanup matches is removed by hand only after checking its branch and devkit's ignored files, since `git worktree remove` takes ignored files with it. (agent's calls, recorded in review round 4) | PR #76 review | 2026-12-07 |
 
 ## §0.6 Open questions
 *updated 2026-12-07*
 
-Q-11 to Q-19 came from the reviews of PR #76 and are open: none blocks, and each carries the option the fix round assumed. The earlier questions as asked, and the answers, are in [`transcript.md`](transcript.md) R-1 and R-2.
+Q-11 to Q-20 came from the reviews of PR #76 and are open: none blocks, and each carries the option the fix round assumed. The earlier questions as asked, and the answers, are in [`transcript.md`](transcript.md) R-1 and R-2.
 
 | ID | Question | Asked in | Status |
 |---|---|---|---|
@@ -125,6 +126,7 @@ Q-11 to Q-19 came from the reviews of PR #76 and are open: none blocks, and each
 | Q-17 | When the merging session lives in the merged PR's worktree, that worktree and its branch survive the merge until another checkout merges at least an hour later. Acceptable? (blocker: false; options: as built / remove the session's own worktree as merge-pr's very last act, from the root, and say the directory is gone / as built, plus the exact removal command in the report; assumed: as built, D-15) | pr-review, PR #76 | open |
 | Q-18 | Should `followups` be read at the PR's base commit instead of the merge commit, so a PR cannot set the instructions its own merge then follows? (blocker: false; options: the base commit, a change applies from the next merge / the merge commit / the merge commit, honouring only `none` or the default from the project layer; assumed: the base commit, D-26) | pr-review, PR #76 | open |
 | Q-19 | What counts as standing merge authority for a fixer: only a sentence that grants it in so many words, or also the installed workflow line that says review, fix and merge run one after the other? (blocker: false; options: only an explicit grant / the workflow line counts / add an explicit grant to the user's own instructions; assumed: only an explicit grant, D-27) | pr-review, PR #76 | open |
+| Q-20 | Is a phrase in the PR body enough to mark a PR as a fixer's, so that its merge files no issue and starts no fixer? (blocker: false; options: as built / also require that the merging account opened the PR and that the issue it names is its own open `[DEFERRED]` issue / session memory only, and a session that lost it files a new issue; assumed: as built) | pr-review, PR #76 | open |
 
 ## §0.7 Deferred on purpose
 *updated 2026-12-07*

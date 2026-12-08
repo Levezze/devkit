@@ -164,11 +164,53 @@ test('followups.md: the fixer closes the issue itself, only when nothing is left
   assert.match(f, /defers nothing|files no second issue/i, "the fixer's own review does not start another pile");
   assert.match(f, /neutral one-line summaries/, 'issue comments and the PR body follow the public-summary rule');
   assert.match(f, /skips `merge-pr`'s cleanup/, 'it still stands in its worktree for the steps after the merge');
-  assert.match(part('**Your part.**'), /step 7's cleanup from your own directory with the fixer's PR as `<N>`/, 'the starting session clears what the fixer left');
+  assert.match(part('**Your part.**'), /step 7's cleanup with the fixer's PR as `<N>`/, 'the starting session clears what the fixer left');
+  assert.match(f, /skips step 7's checkout of the default branch in its own worktree/, "a worktree that left its branch is one the starting session's cleanup can't match");
   assert.match(part('**Your part.**'), /opened no PR[^.]*no cleanup will match/);
   assert.match(f, /one report to the session that started it/);
   assert.match(part('**Your part.**'), /tells the user/);
   assert.match(part('**Your part.**'), /brief[^.]*review('s)? (file|list)/i, 'a restarted fixer is briefed from the review again, not from the issue');
+});
+
+test("followups.md: clearing a fixer's leftovers sweeps the right repository, and only after the merge", () => {
+  const y = part('**Your part.**');
+  assert.match(y, /from a checkout of the repository that PR is in/, 'the block sweeps the repository it runs in, so a session that moved on must go back');
+  assert.doesNotMatch(y, /from your own directory/, 'the directory a session stands in can be another repository by then');
+  assert.match(y, /prints `MERGED`/, 'a fixer that stopped for the merge left nothing to sweep yet');
+});
+
+test("followups.md: a by-hand removal first checks the branch and devkit's ignored files", () => {
+  const y = part('**Your part.**');
+  assert.match(y, /still on the branch the report named/);
+  assert.match(y, /takes ignored files with it/, '`git worktree remove` refuses dirty work, not ignored files');
+  assert.doesNotMatch(y, /both refuse anything dirty/);
+  const check = y.match(/`(git -C <path> [^`]*ls-files[^`]*)`/);
+  assert.ok(check, 'the check is a command, not a description');
+  // The command as written sees what `git worktree remove` would take, whatever the caller's
+  // pathspec setting.
+  const f = cleanupFixture();
+  const holds = f.worktree('holds', 'fix/holds', { merged: false });
+  const empty = f.worktree('empty', 'fix/empty', { merged: false });
+  fs.appendFileSync(path.join(f.git(f.root, 'rev-parse', '--path-format=absolute', '--git-common-dir'), 'info/exclude'), '*.local.md\n*.map.md\n');
+  fs.mkdirSync(path.join(holds, 'docs/plans/x'), { recursive: true });
+  fs.writeFileSync(path.join(holds, 'docs/plans/x/links.local.md'), 'only copy\n');
+  fs.writeFileSync(path.join(holds, 'code.map.md'), 'only copy\n');
+  const ask = (wt, extra = {}) => spawnSync('sh', ['-c', check[1].replace('<path>', '"$1"'), 'sh', wt], { env: { ...gitEnv, ...extra }, encoding: 'utf8' });
+  for (const extra of [{}, { GIT_LITERAL_PATHSPECS: '1' }]) {
+    const r = ask(holds, extra);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(r.stdout.trim().split('\n').sort(), ['code.map.md', 'docs/plans/x/links.local.md'], JSON.stringify(extra));
+    assert.equal(ask(empty, extra).stdout, '', 'a worktree with none prints nothing');
+  }
+  assert.equal(f.git(holds, 'status', '--porcelain'), '', 'git calls that worktree clean, which is why the check exists');
+});
+
+test("followups.md: the brief's authority is a ceiling, and a project's grant is read again", () => {
+  const a = part('**Its authority.**', '**Stale items.**');
+  assert.match(a, /ceiling/);
+  assert.match(a, /again at its own PR's base commit/, "a grant the default branch dropped while the fixer worked no longer merges");
+  const step5 = merge.slice(merge.indexOf('5. **Confirm with the user'), merge.indexOf('6. **Merge.**'));
+  assert.match(step5, /for a fixer the standing authority its brief names and nothing more, with a project's grant read again as above/);
 });
 
 test('merge-pr: with no issue filed, the handoff still has a path', () => {
