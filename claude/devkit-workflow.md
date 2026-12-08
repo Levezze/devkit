@@ -8,7 +8,7 @@ These skills come from devkit. Use them for every code change without waiting to
 - Several slices, or the intent is still foggy → `/plan-feature`, then `/plan-implementation` per slice, then `/implement`.
 - A slice that is already designed → `/implement <plan> S<n>`.
 
-**After the PR opens:** `/pr-review` → `/fix-pr-review` until it passes → `/merge-pr`. `/implement --afk` runs all of it through `/afk-merge`.
+**After the PR opens:** `/pr-review` → `/fix-pr-review` until it passes → `/merge-pr`, run one after the other without ending the turn. The turn ends only for a decision that is the user's, such as a blocker question or a merge where the session has no merge authority, and at the gates each skill names. A request that asked only for a review ends with the findings. `/implement --afk` runs all of it through `/afk-merge`.
 
 **Questions** are `blocker: true` when it's unclear the change meets the user's intent, else `blocker: false`. Interactive runs ask a blocker before building on it. Unattended runs (`--afk`, `--no-question-block`) never stop for a question: they take the most reversible option, record it as `assumed:`, and report every question at the end. The skills' own approval gates still stop them, such as `/afk-merge`'s pre-flight risk gate and a destructive migration that gate did not disclose.
 

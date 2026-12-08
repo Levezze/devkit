@@ -57,9 +57,12 @@ Prose only. Each sentence that told the agent to stop, and what replaces it:
 | `implement` §6 | "Stop at the open PR… Suggest `/pr-review`." | Show the PR and go on to `/pr-review`. |
 | `merge-pr` step 5 | "Wait for explicit yes" | Unchanged for a session without merge authority; says what authority is. |
 | workflow section | lists the steps | Adds: run them without ending the turn; the list of what ends it. |
+| `fix-pr-review` step 7 | "nothing to commit … stop here" | PASS: go on to `/merge-pr`. FAIL with every finding pushed back: put the pushbacks to the user (D-18). |
+| `implement` §4 checkpoint | "then wait for the go" | Show the unit's result and go on; only a blocker question waits (D-19). |
 
 What the walk exposed:
 
 - afk-merge quotes the first two sentences in its override list. Those bullets are reworded to quote the new text; its behaviour doesn't change.
 - A blocker question already fails the review, so "blocker question" as a stop needs no new machinery.
 - The developer's own global instructions name the sub-skills' stop defaults in their resume block. That file is theirs; this slice doesn't edit it, and nothing in it becomes false.
+- D-13's list is not closed: each skill keeps the gates it names (no CI, a merge queue, a blocked root refresh, a peer shortfall). The workflow section says "such as" for that reason.

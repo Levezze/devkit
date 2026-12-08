@@ -340,7 +340,7 @@ Setting `tracking` to GitHub as project management (an issue per slice on a proj
 
 ### Review rounds
 
-The first review of a PR is the full audit, and its fixes cover everything worth fixing, small things included. A later review of the same PR is a re-review: it first re-checks what the previous review found, then reads only what changed since, and fails only on a serious issue (a broken story or missed intent, a real bug, security or data loss, red CI, a broken exported contract). Everything else goes under `Minor (deferrable):` and never fails it. A re-review resumes the claude and agy peers that reviewed the previous round, so each checks the fixes against its own findings; codex, whose review mode keeps no session, starts fresh. The ids sit in `.git/devkit/review-sessions/<pr>.json`, one entry per round, which doubles as the PR's review trail. A re-review that passes merges; `merge-pr` files what is left as one `Follow-ups from #<N>` issue. `/afk-merge` stops at five rounds, or sooner when serious findings stop shrinking, and hands you what keeps coming back, the options and a recommendation.
+The first review of a PR is the full audit, and its fixes cover everything worth fixing, small things included. A later review of the same PR is a re-review: it first re-checks what the previous review found, then reads only what changed since, and fails only on a serious issue (a broken story or missed intent, a real bug, security or data loss, red CI, a broken exported contract). Everything else goes under `Minor (deferrable):` and never fails it. A re-review resumes the claude and agy peers that reviewed the previous round, so each checks the fixes against its own findings; codex, whose review mode keeps no session, starts fresh. The ids sit in `.git/devkit/review-sessions/<pr>.json`, one entry per round, which doubles as the PR's review trail. A re-review that passes merges; `merge-pr` files what is left as one `[DEFERRED] Follow-ups from #<N>` issue, labelled `deferred`, and a subagent starts on it (the `followups` section can change that). After the merge it also removes the worktree and local branch of every merged PR, and leaves anything dirty, locked or unmerged alone. Once a PR is open the agent runs review, fixes, re-review and merge in one go: it comes back to you only for a decision that is yours, such as a blocker question or a merge it has no authority for, or when you asked only for a review. `/afk-merge` stops at five rounds, or sooner when serious findings stop shrinking, and hands you what keeps coming back, the options and a recommendation.
 
 ### Review questions
 
@@ -385,7 +385,7 @@ Agents install for Claude Code and Cursor. In Manual mode, every picked skill br
 | `/grilling` | Stress-test a plan through a structured interview |
 | `/grill-with-docs` | Grill a plan while recording ADRs and a glossary (runs `grilling` + `domain-modeling`) |
 | `/handoff` | Write a handoff document for another team, repo, or agent |
-| `/implement` | Build a designed slice, or a tiny fix, up to an open PR; with `--afk`, hand it to `/afk-merge` |
+| `/implement` | Build a designed slice, or a tiny fix, up to an open PR, then go on to `/pr-review`; with `--afk`, hand it to `/afk-merge` |
 | `/improve-codebase-architecture` | Find module-deepening architecture improvements |
 | `/plan-feature` | Plan multi-slice work: living PRD with user stories, Now/Next/Later roadmap, slices |
 | `/plan-implementation` | Plan one slice down to the code: context map, code plan, walkthrough, design doc |

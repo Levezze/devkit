@@ -256,3 +256,101 @@ test('merge-pr says where the cleanup runs and what it reports', () => {
   assert.doesNotMatch(cleanup(), /--force|push|worktree prune/, 'no forced removal, no remote change, no prune');
   assert.match(merge.slice(merge.indexOf('11. **Final state.**')), /cleanup/, 'the report carries the cleanup lines');
 });
+
+// --- U1.4: the skills keep the agent going ---
+
+const review = read('skills/pr-review/SKILL.md');
+const fix = read('skills/fix-pr-review/SKILL.md');
+const implement = read('skills/implement/SKILL.md');
+const afk = read('skills/afk-merge/SKILL.md');
+const workflow = read('claude/devkit-workflow.md');
+
+test('pr-review: the enclosing request decides what follows the findings', () => {
+  assert.doesNotMatch(review, /stop and wait/i);
+  assert.match(review, /enclosing request decides/);
+  assert.match(review, /asked only for a review[^.]*\bend/i, 'a bare /pr-review still ends at the findings');
+  assert.match(review, /FAIL[^.]*`\/fix-pr-review`[^.]*PASS[^.]*`\/merge-pr`/);
+  assert.match(review, /don't end the turn/i);
+});
+
+test('pr-review itself stays read-only', () => {
+  assert.match(review, /^## Read-only — NEVER apply fixes$/m);
+  assert.match(review, /Do NOT edit code, tests, configs, or documentation in response to findings\./);
+  assert.match(review, /Do NOT delegate fixes to subagents\./);
+  assert.match(review, /fixes are `\/fix-pr-review`'s/i, 'going on means handing over, not fixing from here');
+});
+
+test('pr-review names the outcomes that still end the turn', () => {
+  const keep = review.slice(review.indexOf('enclosing request decides'), review.indexOf('## Run directory'));
+  assert.match(keep, /blocker question/);
+  assert.match(keep, /peer shortfall/);
+  assert.match(keep, /round[- ]5/i);
+});
+
+test('fix-pr-review: a pushback is recorded and the round goes on', () => {
+  assert.doesNotMatch(fix, /STOP and wait for user decision/);
+  assert.doesNotMatch(fix, /halts execution even under auto mode/);
+  const step4 = fix.slice(fix.indexOf('### 4. '), fix.indexOf('### 5. '));
+  assert.match(step4, /doesn't wait for the user/i);
+  assert.match(step4, /`Pushed back:`/);
+  assert.match(step4, /next (`\/pr-review`|review) weighs/i);
+  assert.match(step4, /what the user meant[^.]*blocker question/i, 'a pushback on intent is a question for the user');
+});
+
+test('fix-pr-review: a failing review with every finding pushed back goes to the user', () => {
+  const step7 = fix.slice(fix.indexOf('### 7. '), fix.indexOf('### 8. '));
+  assert.match(step7, /nothing to commit/);
+  assert.match(step7, /head (didn't|did not|doesn't) move/i);
+  assert.match(step7, /FAIL[^.]*(put|goes?)[^.]*to the user/i, 'another review of the same head would only repeat this one');
+  assert.match(step7, /PASS[^.]*`\/merge-pr`/, 'a passing review with nothing left to fix goes on to the merge');
+  assert.match(step7, /accept/i, 'the user can accept a finding by name');
+});
+
+test('fix-pr-review: after the push it goes back to the review', () => {
+  const step8 = fix.slice(fix.indexOf('### 8. '), fix.indexOf('## Anti-patterns'));
+  assert.match(step8, /`\/pr-review`/);
+  assert.match(step8, /enclosing request/);
+  assert.match(step8, /don't end the turn/i);
+});
+
+test('implement: an interactive run goes on from the open PR, and still never merges', () => {
+  assert.doesNotMatch(implement, /stop at the open PR/i);
+  assert.match(implement, /\*\*This skill never merges\*\*/);
+  const six = implement.slice(implement.indexOf('## 6. '));
+  assert.match(six, /\*\*Interactive\.\*\*[^\n]*go on to `\/pr-review`/);
+  assert.match(six, /\*\*AFK\.\*\*[^\n]*`\/afk-merge <PR URL>/);
+  assert.doesNotMatch(implement, /then wait for the go/, 'a unit checkpoint shows the result and goes on');
+});
+
+test('merge-pr step 5 says what merge authority is, and asks only without it', () => {
+  const five = merge.slice(merge.indexOf('5. **Confirm'), merge.indexOf('6. **Merge.**'));
+  assert.match(five, /merge authority/i);
+  assert.match(five, /in this conversation/);
+  assert.match(five, /project's instructions/);
+  assert.match(five, /unattended run/);
+  assert.match(five, /Without (it|merge authority)[^.]*ask/i);
+  assert.match(five, /--production/, 'production and destructive steps keep their own gates');
+});
+
+test('the workflow section: after the PR opens the loop runs without ending the turn', () => {
+  const line = workflow.split('\n').find((l) => l.startsWith('**After the PR opens:**'));
+  assert.ok(line, 'the After the PR opens line');
+  assert.match(line, /without ending the turn/);
+  assert.match(line, /decision that is the user's/);
+  assert.match(line, /blocker question/);
+  assert.match(line, /merge authority/);
+  assert.match(line, /gates? (each|the) skills? names?/, 'the list is not closed: each skill keeps its own gates');
+  assert.match(line, /asked only for a review/i);
+});
+
+test('afk-merge is permissions: it quotes no stop the sub-skills no longer have', () => {
+  assert.doesNotMatch(afk, /After presenting findings, stop and wait/);
+  assert.doesNotMatch(afk, /STOP and wait for user decision on the pushback rows/);
+  assert.doesNotMatch(afk, /pushback gate/);
+  assert.doesNotMatch(afk, /"just go/);
+  const override = afk.slice(afk.indexOf('## Authorization override'), afk.indexOf('## Run-state file'));
+  assert.match(override, /merge authority/);
+  assert.match(override, /risk gate/);
+  assert.match(override, /Destructive migration/, 'the gates that can not be pre-authorized stay');
+  assert.match(afk, /if the fix round committed nothing \(the head didn't move\)/, 'its own handling of an all-pushback round stays');
+});

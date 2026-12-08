@@ -24,9 +24,14 @@ A peer that reviews a checkout gets a detached worktree of the PR head inside th
 
 `fix-pr-review` may record those questions in the plan. A blocker question fails the review, which is what keeps `merge-pr` from merging (see **Questions**).
 
-After presenting findings, **stop and wait**. The user decides what to fix and explicitly authorizes any subsequent work. "Fix all", "address P1 and P2", "implement the cascade test" in chat is the green light. Silence, "thanks", or "noted" is not.
+**What follows the findings: the enclosing request decides**, not this skill.
 
-If the user's invocation message itself contains explicit fix authorization (e.g. `/pr-review and fix anything you find`), you may proceed to fixes after presenting findings — but the default for a bare `/pr-review` invocation is read-only.
+- **Asked only for a review** (a bare `/pr-review`, "review this PR"): present the findings and end there. The user decides what to fix. "Fix all", "address P1 and P2", "implement the cascade test" in chat is the green light; silence, "thanks", or "noted" is not.
+- **A step of getting a change merged** (the request was to build, fix or ship something; the workflow's review, fix and merge loop; `/afk-merge`; a fixer's brief): present the findings and don't end the turn. On a FAIL go on to `/fix-pr-review`, and on a PASS to `/merge-pr`. Saying what comes next and then stopping is the failure this rule exists to prevent.
+
+Either way this skill stays read-only: fixes are `/fix-pr-review`'s, never applied from here.
+
+Three outcomes end the turn whatever the request, because only the user can move them: a FAIL on a blocker question (**Questions**), `FAIL (peer shortfall)` (**Tiers**), and the round-5 escalation in an interactive run (**Re-reviews**).
 
 ## Run directory (append-as-you-go, not write-at-end)
 

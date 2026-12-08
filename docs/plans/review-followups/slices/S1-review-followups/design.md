@@ -99,7 +99,7 @@ U1.2 reads the setting U1.1 adds; U1.3 and U1.4 stand alone.
 | U1.3 | merge-pr removes merged worktrees and branches | US-3 | — | deep | AFK |
 | U1.4 | The skills keep the agent going and name what ends the turn | US-7 | — | deep | AFK |
 
-Built: U1.1, U1.2, U1.3
+Built: U1.1, U1.2, U1.3, U1.4
 
 ## §3.1.10 PRD and slice delta
 *updated 2026-12-07*

@@ -16,7 +16,7 @@ Invocations:
 Two hard lines, in every mode:
 
 - **Frozen scope is never built** (D-10).
-- **This skill never merges** (D-15). Interactive runs stop at the open PR; AFK runs hand the PR to `/afk-merge`, which owns the merge.
+- **This skill never merges** (D-15). Interactive runs go on from the open PR to `/pr-review`, and `/merge-pr` owns the merge and its confirmation; AFK runs hand the PR to `/afk-merge`, which owns the merge.
 
 **Clean handoffs.** The tree is committed clean (`git status --porcelain` prints nothing) before every `/delegate-build`, `/pr` and `/afk-merge`: each of them reads committed state, and pr-review stops on a dirty tracked file.
 
@@ -318,7 +318,7 @@ For each buildable unit in order:
 1. **Hand off the coding.** Default `/tdd`. Use `/delegate-build` only for a unit that is voluminous but mechanical (its own gate decides), and only in Claude Code; elsewhere use `/tdd`. With a plan, the design doc and walkthrough are tdd's approved plan (its step 1): interfaces from §3.n.3–§3.n.4, behaviours from §3.n.8 and the walkthrough's *Test cases*. Anything they leave open is a question (§2), not a new approval round. Skipping TDD for one of its exceptions (trivial, visual) is stated in one line.
 2. **AFK stand-ins.** Neither sub-skill stops the run. Where `/tdd` asks for approval, the contract stands in. Where `/delegate-build`'s preconditions would ask (effort unknown, agent missing), use `/tdd` instead.
 3. **Commit** through `/git-commit`, citing the unit and stories (`U2.3`, `US-4`); where the `git-master` agent can't be dispatched (Codex, Antigravity, an install without it), use its *Without git-master* fallback, which runs the same branch and staging checks. Before committing, add the unit's ID to the design doc's `Built:` line under §3.n.9 (`Built: U2.1, U2.3`; add the line if missing); with no plan files here, add it to the run-local `Built:` record instead (line 3 of the *Already built* block's `<args>`), never to the hosted plan, and list it in the close report. The design doc's line goes in the unit commit itself, so the record survives a squash merge. Set README §0.1's next action to the next unit, so the plan edits (§0.1, §0.3, §0.6, `questions.md`) land in the same commit when the plan lives in this repo. A plan in another repo is committed by that repo's workflow, and you tell the user.
-4. **Checkpoint.** Interactive: show the unit's result, any deviation from the design doc, and the unit's new questions (blockers first), then wait for the go. AFK: continue.
+4. **Checkpoint.** Interactive: show the unit's result, any deviation from the design doc, and the unit's new questions (blockers first), then go on to the next unit. Only a blocker question waits (§2). AFK: continue.
 
 A deviation from the design doc (a changed signature, a moved file, a test the walkthrough didn't name) is recorded for the PR body. A deviation that changes a story or a `D-n` is a blocker question.
 
@@ -351,9 +351,9 @@ One closing commit, then the PR:
 
 3. **Open it yourself.** If an open PR already exists for this head and base (the block's `open PR: #<n>` and `PR URL:`; on `unknown`, ask `gh pr list --repo <base> --head <branch> --base <base branch> --state open --json number,url,headRepositoryOwner,headRepository` yourself, with the block's `base:`, and keep only a PR whose head owner and repository name are the block's `head:`; when either is `unknown`, ask the user which repositories), update its body with `gh pr edit <PR URL> --body-file <file>`, by URL so it can't land on a same-numbered PR in another repository, and hand off that URL. Otherwise open it through `/pr` against the block's `base branch` in its `base` repository, never through `/afk-merge`'s bare `/pr`, with the body [`pr-body.md`](pr-body.md) describes. A partial slice with a published issue references it as `Part of`, which `/pr` keeps; one with none says `No slice issue` ([`pr-body.md`](pr-body.md) *Slice issue*).
 
-## 6. Stop, or hand off
+## 6. Go on, or hand off
 
-**Interactive.** Stop at the open PR. Show its URL, the body's `## Assumptions & Deviations` and `## Not built` sections, and the plan's open questions, blockers first. Suggest `/pr-review`.
+**Interactive.** Show the PR's URL, the body's `## Assumptions & Deviations` and `## Not built` sections, and the plan's open questions, blockers first, then go on to `/pr-review` in the same turn. From there the review, fix and merge skills carry the change on, and `/merge-pr` asks before merging where the session has no merge authority. An open blocker question is the one thing that waits here: ask it before the review.
 
 **AFK.** Read `gh pr view <PR URL> --json isCrossRepository -q .isCrossRepository`, with the URL §5 step 3 handed off, so it reads this PR and not a same-named branch's PR in `gh`'s default repository. Run `/afk-merge <PR URL> --no-question-block` when the plan line can't reach the review: no plan folder, a plan outside the PR's repository, or a fork PR (`true`, or no answer). Otherwise run `/afk-merge <PR URL>`. Always pass the URL: `/afk-merge` then works on exactly this PR, and never looks it up again by branch name, which a same-named branch in another fork also matches. It records the questions file from the PR body in its run-state and prints it in its final report.
 

@@ -128,9 +128,9 @@ Pushback is NOT warranted for:
 
 If after scrutiny **every** finding either resolves to `agree` or is a trivially addressable nit, **do not pre-announce pushbacks just to look thorough.** Skip the pushback section and proceed to fixes.
 
-### 4. Voice pushbacks — only if non-empty
+### 4. Record pushbacks — only if non-empty
 
-If and only if the unified table contains `pushback` rows, present them to the user **before** any edits, in this shape:
+If and only if the unified table contains `pushback` rows, write them out **before** any edits, in this shape:
 
 ```
 Pushback on N finding(s):
@@ -143,9 +143,11 @@ Pushback on N finding(s):
 2. ...
 ```
 
-Then STOP and wait for user decision on the pushback rows. The user can override ("apply anyway"), accept the pushback ("skip"), or scope down ("apply just the rename, not the refactor"). Apply their decision, then proceed.
+A pushback doesn't wait for the user. Show the block, leave each pushed-back finding unapplied, and go on to step 5 with the rest. Each one is recorded where the next review reads it: a `Pushed back:` line in the commit (step 7) and in the summary (step 8). The next `/pr-review` weighs it: a reviewer who still disagrees raises the finding again, with your reason in front of them.
 
-The pushback gate halts execution even under auto mode — pushback means user input is required, by design. Do not "optimize" the gate away. If the user tells the skill to proceed without addressing pushback rows individually (e.g. "just go" / "do the rest"), treat each unaddressed pushback row as `skip` (accepted) and move on.
+A pushback that turns on what the user meant (is this out of scope, or was it asked for?) is a blocker question, not a pushback. Put it to the user as one, and go on with the other findings meanwhile. Never settle it yourself (**Open questions are not findings**).
+
+The user can overrule a pushback at any point: "apply anyway", or scope it down ("apply just the rename, not the refactor"). Apply their decision.
 
 If the table contains zero `pushback` rows, do not produce this section at all. Move directly to step 5 with a one-line summary like: `Reconciled N findings across M reviews — no pushback. Applying fixes.`
 
@@ -192,13 +194,16 @@ A `STOP` → act on it as git-commit says. The plan's questions file (`README.md
 
 Commit message body should reference the review round and the load-bearing fixes — not enumerate every line touched. Example body line: `Addresses Codex + self-review on PR #N: dedup snapshot lookup, plug missing 404 path, add cascade-cycle test.` Add one line per finding pushed back on, `Pushed back: <file:line> — <finding> — <reason>`: the next re-review reads them from the commits, which survive a `/compact` where this conversation doesn't.
 
-If `/git-commit` reports nothing to commit (e.g. all findings resolved to pushback and the user accepted), stop here. Don't create empty commits.
+If `/git-commit` reports nothing to commit, don't create an empty commit, and don't push. The head didn't move, so the review still stands and another review of it would only repeat this one:
+
+- **The review was a PASS** (what was left was deferred or pushed back): when the enclosing request reaches the merge, go on to `/merge-pr`.
+- **The review was a FAIL** and every finding that failed it was pushed back: no fix can clear it and no commit carries your reasons, so put the pushbacks to the user and end the turn. They can accept a finding by name (the next review then lists it as accepted, and can pass), overrule a pushback, or scope one down.
 
 ### 8. Push
 
 Push the new commit(s) to the remote tracking branch. This updates the open PR. No `--force`, no `--no-verify`. If the push is rejected (remote has commits the local branch doesn't), stop and surface the situation — do not auto-rebase or auto-merge.
 
-After push, output a one-block summary:
+After push, output a one-block summary. Then the enclosing request decides, as it does in `/pr-review`: asked only to fix this round, end with the summary; as a step of getting a change merged, don't end the turn, and go back to `/pr-review` for the re-review.
 
 ```
 PR #<n> — Fix-Review summary
