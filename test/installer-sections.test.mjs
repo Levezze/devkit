@@ -668,7 +668,7 @@ function copyWithBrokenWorkflow() {
 // With no terminal a symlinked file is skipped before any write is tried, so the skip is the only
 // place left to name a fault in devkit's own source. It is a failure there too, as it is for a
 // regular file, and no instructions are given for a block that can't be built.
-test('a broken section source is named for a symlinked file skipped without a terminal, and fails the run', () => {
+test('a broken section source behind a symlinked file, with no terminal, is named and fails the run', () => {
   const copy = copyWithBrokenWorkflow();
   const home = freshHome();
   const real = path.join(home, 'dotfiles', 'AGENTS.md');

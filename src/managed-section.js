@@ -456,14 +456,30 @@ function resolveTarget(file, roots = [homeRoot()]) {
   return { path: file };
 }
 
-// Where a dangling link leads: the first path along its chain of links that is not there.
+// Where a dangling link leads: the path its chain of links ends at that is not there. The path is
+// walked a name at a time, the way the kernel reads it: a link's target is taken from the
+// directory the link is really in, so `..` in a link reached through a linked directory names the
+// right place, and a directory on the way that is itself a dangling link is followed too.
 function missingTarget(file) {
-  let at = file;
-  for (let hops = 0; hops < 40; hops++) {
+  const names = p => p.split(path.sep).filter(name => name !== '' && name !== '.');
+  const full = path.resolve(file);
+  let at = path.parse(full).root;
+  let rest = names(full.slice(at.length));
+  for (let hops = 0; rest.length > 0;) {
+    const name = rest.shift();
+    if (name === '..') { at = path.dirname(at); continue; }
+    const next = path.join(at, name);
+    let st;
+    try { st = fs.lstatSync(next); } catch { return path.join(next, ...rest); }
+    if (!st.isSymbolicLink()) { at = next; continue; }
     let to;
-    try { to = fs.readlinkSync(at); } catch { return at; }
-    at = path.resolve(path.dirname(at), to);
-    try { fs.lstatSync(at); } catch { return at; }
+    try { to = fs.readlinkSync(next); } catch { return next; }
+    if (++hops > 40) return next;
+    if (path.isAbsolute(to)) {
+      at = path.parse(to).root;
+      to = to.slice(at.length);
+    }
+    rest = [...names(to), ...rest];
   }
   return at;
 }
@@ -692,10 +708,11 @@ export async function applySectionToFile(file, { id, body, url, confirmSymlink, 
 // edit made while the user was asked about a later section could leave an earlier one in and the
 // later one refused. Returns a Map from id to the result applySectionToFile would give for that
 // section: the first one written into a new file is `created` and the rest `updated`, one already
-// in place is `unchanged`, and a refusal of the file is each section's own `failed`.
+// in place is `unchanged`, and a refusal of the file is the `failed` of each section it was going
+// to write.
 // `confirmSymlink` also gets the ids of the sections that would change. `alongside` is as for
 // applySectionToFile: sections going into the same file under another name, checked and not written.
-export function applySectionsToFile(file, { sections, confirmSymlink, prefix = '', roots, approvedPath, alongside }) {
+export async function applySectionsToFile(file, { sections, confirmSymlink, prefix = '', roots, approvedPath, alongside }) {
   const check = [...(alongside ?? []).filter(s => !sections.some(w => w.id === s.id)), ...sections];
   return applySections(file, { write: sections, check, confirmSymlink, prefix, roots, approvedPath });
 }
@@ -763,31 +780,45 @@ async function applySections(file, { write, check, confirmSymlink, prefix, roots
   }
   const unchanged = { status: 'unchanged', path: t.path };
   if (after === before) return all(unchanged);
+  // The sections this pass set out to write. One already in place was never going to be written
+  // and is never asked about: whatever happens from here, it is `unchanged`, as it is when each
+  // section is written on its own.
+  const stale = changed;
+  const only = (result, also = []) => each(s => stale.has(s.id) || also.includes(s.id) ? result(s) : unchanged);
   if (t.link) {
-    if (!(await confirmSymlink(t.link, t.path, ids.filter(id => changed.has(id))))) {
-      return each(s => changed.has(s.id) ? { status: 'skipped-symlink', path: t.link, resolved: t.path, existing: existing.get(s.id) } : unchanged);
+    if (!(await confirmSymlink(t.link, t.path, ids.filter(id => stale.has(id))))) {
+      return only(s => ({ status: 'skipped-symlink', path: t.link, resolved: t.path, existing: existing.get(s.id) }));
     }
     // The answer can take a while: an edit made meanwhile is kept, and the change is worked out
     // again from the file as it now stands. A link moved meanwhile is not followed.
     try {
       const elsewhere = moved(file, t, roots, undefined);
-      if (elsewhere) return each(s => elsewhere.retargeted ? { ...elsewhere, existing: existing.get(s.id) } : elsewhere);
+      if (elsewhere) return only(s => elsewhere.retargeted ? { ...elsewhere, existing: existing.get(s.id) } : elsewhere);
       const now = readText(t.path);
       if (now !== before) {
-        ({ out: after, changed } = recompute(t.path, now, current => {
+        const next = recompute(t.path, now, current => {
           checkSections(current, check);
           return put(current);
-        }));
+        });
+        // The yes covers the sections the prompt named. An edit that would have another one
+        // written too is not covered by it: nothing is written, and a re-run asks about them all.
+        const more = ids.filter(id => next.changed.has(id) && !stale.has(id));
+        if (more.length > 0) {
+          const named = `the devkit ${more.join(' and ')} section${more.length > 1 ? 's' : ''}`;
+          const error = new Error(`changed while waiting for the answer, and now ${named} would change too; re-run to be asked about ${more.length > 1 ? 'them' : 'it'}`);
+          return only(s => failed(file, t, error, 'paste', s.id), more);
+        }
+        ({ out: after, changed } = next);
         if (after === now) return all(unchanged);
       }
     } catch (error) {
-      return fail(t, error);
+      return only(s => failed(file, t, error, 'paste', s.id));
     }
   }
   try {
     replaceFile(t.path, after);
   } catch (error) {
-    return fail(t, error);
+    return only(s => failed(file, t, error, 'paste', s.id));
   }
   return each(s => changed.has(s.id) ? { status: 'updated', path: t.path } : unchanged);
 }

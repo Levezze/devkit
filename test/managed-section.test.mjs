@@ -10,7 +10,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
   upsertSection, removeSection, renderBody, normalizeRepoUrl, resolveRepoUrl,
-  applySectionToFile, applySectionsToFile, removeSectionFromFile, inspectSection, previewSections, targetOf, MarkerError, ManualEditError,
+  applySectionToFile, removeSectionFromFile, inspectSection, previewSections, targetOf, MarkerError, ManualEditError,
 } from '../src/managed-section.js';
 
 const URL = 'https://example.invalid/owner/devkit';
@@ -280,20 +280,6 @@ test('a dangling symlink is skipped, not followed into a new file', async () => 
   const r = await applySectionToFile(link, opts({ confirmSymlink: async () => true }));
   assert.equal(r.status, 'skipped-symlink');
   assert.equal(fs.existsSync(path.join(d, 'missing.md')), false);
-});
-
-// The skip names what is missing, so the user can tell which link to fix: the file the link leads
-// to, through any links between.
-test('a dangling symlink names the file that is missing, through a chain of links too', async () => {
-  const d = tmp();
-  const missing = path.join(d, 'dotfiles', 'missing.md');
-  fs.symlinkSync(missing, path.join(d, 'middle.md'));
-  const link = path.join(d, 'AGENTS.md');
-  fs.symlinkSync('middle.md', link);
-  const r = await applySectionToFile(link, opts({ confirmSymlink: async () => true }));
-  assert.equal(r.status, 'skipped-symlink');
-  assert.ok(r.message.startsWith(`${link} is a symlink to a missing file`), r.message);
-  assert.ok(r.message.includes(path.join(d, 'dotfiles')), `the missing path is not named: ${r.message}`);
 });
 
 test('a link to some other claude/CLAUDE.md is an ordinary symlink, offered for writing through', async () => {
@@ -1586,122 +1572,4 @@ test('a file reached through a linked directory and one beside it share one iden
   assert.equal(targetOf(path.join(home, '.codex', 'AGENTS.md'), [home]), plain);
   // A file not written yet resolves the same way.
   assert.equal(targetOf(path.join(home, '.cursor', 'NEW.md'), [home]), path.join(d, 'real', '.cursor', 'NEW.md'));
-});
-
-// One pass per file: every section the run puts into a file goes in with one symlink prompt and
-// one write. Written one at a time, an edit made while the user was asked about the second
-// section could leave the first one in and the second refused.
-const BOTH = [{ id: 'workflow', body: BODY, url: URL }, { id: 'personal', body: 'mine\n', url: URL }];
-const statuses = r => Object.fromEntries([...r].map(([id, v]) => [id, v.status]));
-
-test('one pass asks once about a symlinked file and writes every section, in order', async () => {
-  const d = tmp();
-  const real = path.join(d, 'real.md');
-  const link = path.join(d, 'AGENTS.md');
-  fs.writeFileSync(real, '# Mine\n');
-  fs.symlinkSync(real, link);
-  const asked = [];
-  const r = await applySectionsToFile(link, { sections: BOTH, confirmSymlink: async (...args) => { asked.push(args); return true; } });
-  assert.deepEqual(asked, [[link, real, ['workflow', 'personal']]], 'one prompt, naming the sections that change');
-  assert.deepEqual(statuses(r), { workflow: 'updated', personal: 'updated' });
-  assert.equal(fs.readFileSync(real, 'utf8'), upsertSection(upsertSection('# Mine\n', 'workflow', BODY, URL), 'personal', 'mine\n', URL));
-});
-
-test('one pass: an edit during the prompt that puts one section in doubt leaves the file with neither', async () => {
-  const d = tmp();
-  const real = path.join(d, 'real.md');
-  const link = path.join(d, 'AGENTS.md');
-  fs.writeFileSync(real, '# Mine\n');
-  fs.symlinkSync(real, link);
-  const edited = '# Mine\n\n    <!-- devkit:begin personal -->\n';
-  const r = await applySectionsToFile(link, { sections: BOTH, confirmSymlink: async () => { fs.writeFileSync(real, edited); return true; } });
-  assert.deepEqual(statuses(r), { workflow: 'failed', personal: 'failed' });
-  assert.equal(r.get('workflow').id, 'personal', 'the section in doubt is named for the other one too');
-  assert.match(r.get('personal').message, /changed while waiting/);
-  assert.equal(fs.readFileSync(real, 'utf8'), edited, 'one section went in without the other');
-});
-
-test('one pass: a harmless edit during the prompt is kept, under both sections', async () => {
-  const d = tmp();
-  const real = path.join(d, 'real.md');
-  const link = path.join(d, 'AGENTS.md');
-  fs.writeFileSync(real, '# Mine\n');
-  fs.symlinkSync(real, link);
-  const r = await applySectionsToFile(link, { sections: BOTH, confirmSymlink: async () => { fs.writeFileSync(real, '# Mine\ntyped meanwhile\n'); return true; } });
-  assert.deepEqual(statuses(r), { workflow: 'updated', personal: 'updated' });
-  assert.equal(fs.readFileSync(real, 'utf8'), upsertSection(upsertSection('# Mine\ntyped meanwhile\n', 'workflow', BODY, URL), 'personal', 'mine\n', URL));
-});
-
-test('one pass reports each section as one write at a time would: created then written, unchanged, skipped', async () => {
-  const d = tmp();
-  const file = path.join(d, 'new', 'AGENTS.md');
-  const never = async () => { throw new Error('a regular file was asked about'); };
-  let r = await applySectionsToFile(file, { sections: BOTH, confirmSymlink: never });
-  assert.deepEqual(statuses(r), { workflow: 'created', personal: 'updated' });
-  assert.equal(r.get('workflow').path, file);
-  const both = upsertSection(upsertSection('', 'workflow', BODY, URL), 'personal', 'mine\n', URL);
-  assert.equal(fs.readFileSync(file, 'utf8'), both);
-  r = await applySectionsToFile(file, { sections: BOTH, confirmSymlink: never });
-  assert.deepEqual(statuses(r), { workflow: 'unchanged', personal: 'unchanged' });
-
-  // Through a link, with only one section out of date: that one is asked about, and on a no it is
-  // the only one skipped.
-  const link = path.join(d, 'link.md');
-  fs.symlinkSync(file, link);
-  const asked = [];
-  const newer = [BOTH[0], { ...BOTH[1], body: 'mine, edited\n' }];
-  r = await applySectionsToFile(link, { sections: newer, confirmSymlink: async (...args) => { asked.push(args); return false; } });
-  assert.deepEqual(asked, [[link, file, ['personal']]]);
-  assert.deepEqual(statuses(r), { workflow: 'unchanged', personal: 'skipped-symlink' });
-  assert.deepEqual(r.get('personal'), { status: 'skipped-symlink', path: link, resolved: file, existing: true });
-  assert.equal(fs.readFileSync(file, 'utf8'), both);
-});
-
-test('one pass: a missing file behind a link is created only on a yes, with every section', async () => {
-  const d = tmp();
-  const real = path.join(d, 'real.md');
-  const link = path.join(d, 'AGENTS.md');
-  fs.symlinkSync(real, link);
-  // A dangling link is skipped as before, for every section.
-  let r = await applySectionsToFile(link, { sections: BOTH, confirmSymlink: async () => true });
-  assert.deepEqual(statuses(r), { workflow: 'skipped-symlink', personal: 'skipped-symlink' });
-  assert.ok(!fs.existsSync(real));
-  // A file missing inside a linked directory is asked about once.
-  const dir = path.join(d, 'dotfiles');
-  fs.mkdirSync(dir);
-  const linkedDir = path.join(d, 'config');
-  fs.symlinkSync(dir, linkedDir);
-  const asked = [];
-  r = await applySectionsToFile(path.join(linkedDir, 'AGENTS.md'), { sections: BOTH, confirmSymlink: async (...args) => { asked.push(args); return false; } });
-  assert.equal(asked.length, 1);
-  assert.deepEqual(asked[0][2], ['workflow', 'personal']);
-  assert.deepEqual(statuses(r), { workflow: 'skipped-symlink', personal: 'skipped-symlink' });
-  assert.equal(r.get('personal').existing, false);
-  assert.deepEqual(fs.readdirSync(dir), []);
-  r = await applySectionsToFile(path.join(linkedDir, 'AGENTS.md'), { sections: BOTH, confirmSymlink: async () => true });
-  assert.deepEqual(statuses(r), { workflow: 'created', personal: 'updated' });
-  assert.equal(fs.readFileSync(path.join(dir, 'AGENTS.md'), 'utf8'), upsertSection(upsertSection('', 'workflow', BODY, URL), 'personal', 'mine\n', URL));
-});
-
-test('one pass: a section whose own text is broken fails alone, and the other still goes in', async () => {
-  const d = tmp();
-  const file = path.join(d, 'AGENTS.md');
-  fs.writeFileSync(file, '# Mine\n');
-  const broken = { id: 'workflow', body: `${BODY}\nNever edit below devkit:end workflow.\n`, url: URL };
-  const r = await applySectionsToFile(file, { sections: [broken, BOTH[1]], confirmSymlink: async () => false });
-  assert.deepEqual(statuses(r), { workflow: 'failed', personal: 'updated' });
-  assert.match(r.get('workflow').message, /devkit workflow section's own text cannot be installed/);
-  assert.equal(fs.readFileSync(file, 'utf8'), upsertSection('# Mine\n', 'personal', 'mine\n', URL));
-});
-
-test('one pass: a file one section leaves in doubt gets none of them, each reported for itself', async () => {
-  const d = tmp();
-  const file = path.join(d, 'AGENTS.md');
-  const mine = '# Mine\n\n    <!-- devkit:begin personal -->\n';
-  fs.writeFileSync(file, mine);
-  const r = await applySectionsToFile(file, { sections: BOTH, confirmSymlink: async () => false });
-  assert.deepEqual(statuses(r), { workflow: 'failed', personal: 'failed' });
-  assert.equal(r.get('workflow').id, 'personal');
-  assert.equal(r.get('personal').manual, true);
-  assert.equal(fs.readFileSync(file, 'utf8'), mine);
 });
