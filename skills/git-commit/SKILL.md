@@ -32,6 +32,7 @@ Codex and Antigravity have no agent to dispatch, a manual install can lack it, a
 ```bash
 LIST="<list>"; MSG="<msg>"
 W=$(mktemp -d) && trap 'rm -rf "$W"' EXIT || W=""
+[ -z "$W" ] || ( umask 077; for f in staged changed nl known unknown dirs head nul; do : > "$W/$f" || exit 1; done ) || { rm -rf "$W"; W=""; }
 AI='claude|anthropic|codex|openai|chatgpt|gemini|antigravity|copilot|cursor|\[bot\]'
 ROOT=$(git rev-parse --show-toplevel 2>/dev/null) && cd "$ROOT" || ROOT=""
 BRANCH=$(git symbolic-ref --quiet HEAD 2>/dev/null) || BRANCH=""
