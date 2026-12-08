@@ -18,7 +18,7 @@ Every consult from one host chat shares a directory under the repository's git c
 D=$(git rev-parse --path-format=absolute --git-common-dir) && D="$D/devkit/consult-peers/<host>" && mkdir -p "$D" && chmod 700 "$D" &&
 ```
 
-Before a consult's first write there, run it on its own as `… && chmod 700 "$D" && printf '%s\n' "$D"`, so the directory is private before it holds anything, and write every file into the absolute path it prints. It is owner-only, since it holds the user's quoted words and the peers' answers. It holds `sessions.json` and one file set per peer per consult, named by `<run>`: `<n>-<peer>`, or `<n>-<peer>-retry` for a retry. `<run>.md` is that peer's prompt, written with your file tool; `<run>.out`, `.err` and `.exit` are what the line writes; `<run>.timeout` is what the *Deadline* wrapper writes when the line outlives it (or you, with your file tool, when the wrapper itself was stopped). The repository's path is never pasted into a line: `$D` carries it as data. agy alone gets the prompt file's path as prompt text, which it opens with its file tool (*agy*).
+Before a consult's first write there, run it on its own as `… && chmod 700 "$D" && printf '%s\n' "$D"`, so the directory is private before it holds anything, and write every file into the absolute path it prints. It is owner-only, since it holds the user's quoted words and the peers' answers. It holds `sessions.json` and one file set per peer per consult, named by `<run>`: `<n>-<peer>`, or `<n>-<peer>-retry` for a retry. `<run>.md` is that peer's prompt, written with your file tool; `<run>.out`, `.err` and `.exit` are what the line writes; `<run>.timeout` is what the *Deadline* wrapper writes when the line outlives it or the wrapper is stopped (or you, with your file tool, when the wrapper was killed outright). The repository's path is never pasted into a line: `$D` carries it as data. agy alone gets the prompt file's path as prompt text, which it opens with its file tool (*agy*).
 
 Placeholders, each filled before the line runs: `<n>` the consult's number, one more than the highest number already in the directory; `<uuid>` a fresh lowercase UUID (`uuidgen | tr A-F a-f`); `<id>` the peer's session id from `sessions.json`. Use an `<id>` only when it is letters, digits and `-`; anything else is a corrupt session file, so start that peer fresh.
 
@@ -73,20 +73,20 @@ Each peer has two lines, the first turn and the resume. Every line runs inside t
 
 ## Deadline
 
-Every launch runs inside this wrapper, in the background or, on a host with no background shell, in the foreground: put the peer's line, the whole `{ …; }` group, in place of `<line>`, after the setup line as before. The line sits in a quoted here-document, so its quotes and `$` reach `sh` as written. It runs in its own process group (through `perl`, else `setsid`), and the wrapper waits for it. When the line is still running 900 seconds (15 minutes) of wall time after it started, the wrapper writes `<run>.timeout` first, then kills the whole group with `KILL`: the line's shell, the CLI and every process the CLI started. A CLI or child that ignores `TERM` can't survive that, and nothing gets a grace period, since the run is discarded anyway. With neither `perl` nor `setsid`, it lists the tree (`pgrep -P`) once, stops every process in it, then kills them; a process that leaves the tree (a daemon), one forked between the listing and the stop, or the whole tree below the line's shell on a machine with no `pgrep` either, escapes only that fallback. A foreground launch therefore returns by the deadline, and a run that comes back later can never count.
+Every launch runs inside this wrapper, in the background or, on a host with no background shell, in the foreground: put the peer's line, the whole `{ …; }` group, in place of `<line>`, after the setup line as before. The line sits in a quoted here-document, so its quotes and `$` reach `sh` as written; the here-document feeds the read from outside its `$( … )`, since an old shell (bash 3.2) can't parse a `case` or a lone quote inside one. It runs in its own process group (through `perl`, else `setsid`), and the wrapper waits for it. When the line is still running 900 seconds (15 minutes) of wall time after it started, the wrapper writes `<run>.timeout` first, then kills the whole group with `KILL`: the line's shell, the CLI and every process the CLI started. A CLI or child that ignores `TERM` can't survive that, and nothing gets a grace period, since the run is discarded anyway. With neither `perl` nor `setsid`, it lists the tree (`pgrep -P`) once, stops every process in it, then kills them; a process that leaves the tree (a daemon), one forked between the listing and the stop, or the whole tree below the line's shell on a machine with no `pgrep` either, escapes only that fallback. One more limit, of the `setsid` branch alone: in a shell with job control on, `setsid` forks, the wrapper is left holding a process that has already exited and returns at once with neither record, and the line runs on with no deadline. *Live when* counts that launch dead; run the wrapper from a shell without job control, as a tool call's shell is. A foreground launch therefore returns by the deadline, and a run that comes back later can never count.
 
-The line's own group is out of reach of a signal sent to the wrapper's, so the wrapper ends the line the same way when it is itself stopped with `TERM`, `INT` or `HUP` (a tool call that reaches your harness's own limit, a stopped background task): it writes `<run>.timeout` unless the line already finished, kills the line, and exits. Only a wrapper killed outright (`KILL`) leaves its line running and no record, which *Live when* covers. The wrapper is pasted into your own shell, aliases included, so it reads the line with `command cat` and its helpers carry names no command has.
+The line's own group is out of reach of a signal sent to the wrapper's, so the wrapper ends the line the same way when it is itself stopped with `TERM`, `INT` or `HUP` (a tool call that reaches your harness's own limit, a stopped background task): it writes `<run>.timeout` unless the line already finished, kills the line, and exits. It waits on its one-second sleep, so the signal is handled at once and not when the sleep ends. With neither `perl` nor `setsid` the line shares the wrapper's group, so the same signal also ends the line's own shell, and what that shell started can no longer be listed from it: the wrapper keeps the loop's last listing and stops those processes too, so only one started in the loop's last second escapes. Only a wrapper killed outright (`KILL`) leaves its line running and no record, which *Live when* covers. The wrapper is pasted into your own shell, aliases included, so it reads the line with `command cat` and its helpers carry names no command has.
 
 ```bash
-{ L=$(command cat <<'LINE'
+{ { L=$(command cat); } <<'LINE'
 <line>
 LINE
-); S0=$(date +%s); G=
+  S0=$(date +%s); G=; T=
   if command -v perl > /dev/null 2>&1; then G=perl; elif command -v setsid > /dev/null 2>&1; then G=setsid; fi
   dl_kin() { printf '%s\n' "$1"; for c in $(pgrep -P "$1" 2> /dev/null); do dl_kin "$c"; done; }
   dl_reap() { [ -f "$D/<run>.exit" ] || : > "$D/<run>.timeout"
     if [ -n "$G" ]; then kill -KILL -- "-$P" 2> /dev/null
-    else T=$(dl_kin "$P"); kill -STOP $(printf '%s\n' "$T") 2> /dev/null; kill -KILL $(printf '%s\n' "$T") 2> /dev/null; fi; }
+    else T="$T $(dl_kin "$P")"; kill -STOP $(printf '%s\n' "$T") 2> /dev/null; kill -KILL $(printf '%s\n' "$T") 2> /dev/null; fi; }
   case $G in
     perl) D=$D perl -e 'setpgrp(0, 0); exec @ARGV or exit 127' -- sh -c "$L" & ;;
     setsid) D=$D setsid sh -c "$L" & ;;
@@ -94,7 +94,8 @@ LINE
   esac; P=$!; trap 'dl_reap; exit 143' TERM INT HUP
   while [ ! -f "$D/<run>.exit" ] && kill -0 "$P" 2> /dev/null; do
     if [ $(( $(date +%s) - S0 )) -ge 900 ]; then dl_reap; break; fi
-    sleep 1
+    [ -n "$G" ] || T=$(dl_kin "$P")
+    sleep 1 & wait "$!"
   done; wait "$P" 2> /dev/null; trap - TERM INT HUP; }
 ```
 
