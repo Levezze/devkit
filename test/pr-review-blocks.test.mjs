@@ -261,6 +261,10 @@ for (const sh of shells) {
     assert.ok(fs.existsSync(path.join(f.run, 'pr/CAPTURED')));
     assert.equal(saved(f, 'refs'), `${WEB5}\n#9\n`);
     assert.deepEqual([saved(f, 'issue-1'), saved(f, 'issue-2')], ['five\n', 'nine\n']);
+    // A capture that finished earlier doesn't vouch for a later one that didn't.
+    fs.rmSync(issueFile(WEB9));
+    assert.ok(runScript(f, sh, 'capture.sh', capture, f.wt).includes('STOP: cannot read issue #9'));
+    assert.ok(!fs.existsSync(path.join(f.run, 'pr/CAPTURED')), 'the earlier capture\'s mark outlived a failed one');
   });
 
   // A resumed review must know each capture finished; a marker is written only on success.

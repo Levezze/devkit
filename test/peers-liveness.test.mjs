@@ -378,6 +378,25 @@ for (const sh of shells) {
       assert.ok(!run(), `a driver named ${name} is configured: no attribute listing can rule it out`);
       git(repo, 'config', '--unset', `filter.${name}.smudge`);
       assert.ok(run(), 'no such driver again');
+      // The driver can live in any configuration git reads for the checkout, under any spelling
+      // of the section name; only the driver's own name is case-sensitive.
+      const globalFile = isolated.env.GIT_CONFIG_GLOBAL;
+      const before = fs.readFileSync(globalFile, 'utf8');
+      try {
+        fs.writeFileSync(globalFile, `${before}[FILTER "${name}"]\n\tClean = cat\n`);
+        assert.ok(!run(), `a driver named ${name} in the user's configuration`);
+        fs.writeFileSync(globalFile, `${before}[filter "${name.toUpperCase()}"]\n\tclean = cat\n`);
+        assert.ok(run(), `a driver named ${name.toUpperCase()} is another driver, and git prints its name as written`);
+      } finally { fs.writeFileSync(globalFile, before); }
+      // A driver whose name only starts with the word is another driver: git prints its own name.
+      for (const other of [`${name}tled`, `${name}.x`]) {
+        git(repo, 'config', `filter.${other}.smudge`, 'cat');
+        assert.ok(run(), `a driver named ${other} is not ${name}`);
+        fs.writeFileSync(file, `* filter=${other}\n`);
+        assert.ok(!run(), `a selected driver named ${other} is refused by its own name`);
+        fs.rmSync(file);
+        git(repo, 'config', '--unset', `filter.${other}.smudge`);
+      }
     }
   });
 
@@ -425,6 +444,20 @@ for (const sh of shells) {
     fs.utimesSync(path.join(w.snapshot, 'one'), new Date(), new Date(Date.now() + 5000));
     assert.match(w.exec(peerBlocks('codex')[1]), /dead: .*info\/attributes/);
     assert.ok(!fs.existsSync(path.join(w.d, 'FILTERED')), 'a filter ran while checking the snapshot');
+    removed(w);
+  });
+
+  // The driver can be defined while codex works: the check asks again, and says what it found.
+  test(`${sh}: a filter driver named unset that appears during the review fails the codex check, unrun`, () => {
+    const w = world(sh, 'codex');
+    liveTranscript(w);
+    const file = git(w.wt, 'rev-parse', '--path-format=absolute', '--git-path', 'info/attributes');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    git(w.wt, 'config', 'filter.unset.clean', `touch "${w.d}/FILTERED"; cat`);
+    fs.writeFileSync(file, '* filter=unset\n');
+    fs.utimesSync(path.join(w.snapshot, 'one'), new Date(), new Date(Date.now() + 5000));
+    assert.match(w.exec(peerBlocks('codex')[1]), /dead: .*info\/attributes.*a filter driver is named unset or unspecified/);
+    assert.ok(!fs.existsSync(path.join(w.d, 'FILTERED')), 'the driver ran while checking the snapshot');
     removed(w);
   });
 
