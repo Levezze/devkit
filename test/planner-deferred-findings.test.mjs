@@ -287,3 +287,76 @@ test('a local scratch copy of a design counts as conversation-only in both plann
     assert.match(step, /local scratch copy is not a durable link/, name);
   }
 });
+
+// --- #65 (deferred from #62's round-3 review) ---
+
+const allDone = continueStep.slice(continueStep.indexOf('**Every slice is `done` or `dropped`**'), continueStep.indexOf('→ promote'));
+
+test('a plan kept outside the work\'s repository proves delivery by the merged PR, not by its own branch', () => {
+  assert.match(allDone, /shared docs repository[^.]*before the implementation PR merges/, 'a done row can land in the docs repo first');
+  assert.match(allDone, /hosted plan has no branch/);
+  assert.match(allDone, /merged in the repository that owns the slice/);
+  assert.match(allDone, /`MERGED`/, 'the state it has to read');
+  assert.match(allDone, /can't be verified[^.]*\*Next action\*[^.]*leave the plan open/);
+  assert.ok(allDone.indexOf('unmerged branch') < allDone.indexOf('shared docs repository'), 'the branch test comes first, for a plan in the work\'s own repository');
+});
+
+// The check has to be one an agent in a later session can carry out: which slices it is for, where
+// the owning repository and the PR come from, and an action for each state it can read.
+test('the merged-PR check says which slices, where the PR is found, and what each state means', () => {
+  const ext = allDone.slice(allDone.indexOf('shared docs repository'), allDone.indexOf('A `dropped` slice'));
+  assert.match(ext, /a multi-repo plan holds slices other repositories own/, 'per slice, not per plan');
+  assert.match(ext, /README §0\.2 \*Repos\* names it/, 'where the owning repository comes from');
+  assert.match(ext, /every PR that delivered the slice reads `MERGED`/, 'a slice delivered in parts');
+  assert.match(ext, /default branch and none is open/);
+  assert.match(ext, /published issue \(`S<n>` in the link library\)/, 'a durable source for the PR');
+  assert.match(ext, /tracker item \(`S<n> tracker`\)/);
+  assert.match(ext, /--head <branch> --state all/, 'a merged PR is not in the default listing');
+  assert.match(ext, /ask the user for the PR URL/);
+  assert.match(ext, /open, or closed without merging → record its delivery[^.]*\*Next action\*[^.]*leave the plan open/, 'verified and not delivered has its own action');
+  assert.ok(ext.indexOf('closed without merging') < ext.indexOf("can't be verified"));
+});
+
+test('a design saved under docs: none cites no unsaved walkthrough or PRD', () => {
+  for (const [name, step] of [['plan-feature', section(planFeature, '## 5. Publish', '## 6. Tracking')], ['plan-implementation', section(planImpl, '## 5. Views', '## 6. Close')]]) {
+    const saved = step.slice(step.indexOf('A saved `design.md`'));
+    assert.ok(step.includes('A saved `design.md`'), `${name}: no rule for a saved design's own links`);
+    assert.match(saved, /`walkthrough\.md`[^.]*`\.\.\/\.\.\/prd\.md`/, `${name}: names both header links`);
+    assert.match(saved, /ask whether to save/, name);
+    assert.match(saved, /`walkthrough: conversation-only`/, name);
+    assert.match(saved, /`PRD: conversation-only`/, name);
+    assert.match(saved, /`\/implement` reads the walkthrough through its link/, `${name}: says why the link matters`);
+    assert.match(saved, /`slice\.md`, `walkthrough\.md` and `\.\.\/\.\.\/prd\.md`/, `${name}: names every header link`);
+    assert.match(saved, /`walkthrough: none` line is not one: leave it/, `${name}: a slice with no walkthrough keeps its line`);
+    assert.match(saved, /already saved → point the link at where it was saved/, `${name}: no second copy, no false conversation-only`);
+    assert.match(saved, /ask whether to save it, and where/, `${name}: the user picks the place`);
+    assert.match(saved, /approved durable link under `PRD`, else `PRD: conversation-only`/, `${name}: a published PRD is linked, not called conversation-only`);
+  }
+  const rule = (step) => step.slice(step.indexOf('A saved `design.md`'), step.indexOf('Saved slices without a saved `prd.md`'));
+  assert.equal(rule(section(planFeature, '## 5. Publish', '## 6. Tracking')), rule(section(planImpl, '## 5. Views', '## 6. Close')), 'both planners carry the rule in the same words');
+});
+
+test('a tracker in the plan folder is the shortcut only where a local plan folder exists', () => {
+  const tracking = section(views, '## Tracking', '## Publishing');
+  assert.match(tracking, /only for a local plan folder/);
+  assert.match(tracking, /`docs: none`[^.]*no `<plan>` folder/);
+  assert.match(tracking, /ask the user where to save/);
+  assert.match(tracking, /on a no[^.]*`tracking declined`/, 'a no is accepted and recorded');
+  const pending = continueStep.slice(continueStep.indexOf('**A view is pending**'), continueStep.indexOf('**Every slice is `done` or `dropped`**'));
+  assert.match(pending, /`tracking declined`/, 'resume does not ask again after a no');
+});
+
+// The hook runs at every checkpoint, close and promotion, not only on resume: the no has to hold
+// where the hook is, or it is asked again at the next one.
+test('a declined tracker settles every tracking row, and only a tracker kept as a local file', () => {
+  const tracking = section(views, '## Tracking', '## Publishing');
+  assert.match(tracking, /recorded `tracking declined` in README §0\.1 \*Views\* settles every row of the table/);
+  assert.ok(tracking.indexOf('settles every row of the table') < tracking.indexOf('| When | What |'), 'said before the table it governs');
+  assert.match(tracking, /until the user asks for one/);
+  assert.match(tracking, /instructions name a service[^.]*follow them/, 'a no to a local file is not a no to a tracker configured later');
+  assert.match(tracking, /unattended run[^.]*writes none[^.]*says so in its report/);
+  assert.match(tracking, /`docs: none` or a hosted plan/);
+  assert.match(tracking, /scratch README[^.]*holds for this run/, 'docs: none has no plan to resume');
+  const pending = continueStep.slice(continueStep.indexOf('**A view is pending**'), continueStep.indexOf('**Every slice is `done` or `dropped`**'));
+  assert.match(pending, /`tracking declined`, which settles it \(\[`views\.md`\]\(views\.md\) \*Tracking\*\)/, 'resume points at the rule, it does not carry its own');
+});

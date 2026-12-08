@@ -15,6 +15,8 @@ Run `~/.config/devkit/bin/devkit-config tracking` at each point below:
 - `# source: default`, or a body of `none` → no tracker. README §0.1 is the status; do nothing outside the folder.
 - Exit 2 or any other failure → stop and show the error.
 
+A recorded `tracking declined` in README §0.1 *Views* settles every row of the table below: ask nothing and write no tracker, at a checkpoint, a close, a promotion or a resume, until the user asks for one. It is a no to a tracker kept as a local file, the only kind that is asked about: when the `tracking` instructions name a service, follow them.
+
 | When | What |
 |---|---|
 | start card approved | per plan: create the plan's item, linking to README.md, and record its key in README §0.1 *Views*; per slice: nothing yet |
@@ -23,7 +25,7 @@ Run `~/.config/devkit/bin/devkit-config tracking` at each point below:
 
 Recording a key puts the link in `links.local.md` ([`plan-folder.md`](plan-folder.md) *Link library*); an item counts as missing only when neither the cell nor the library has it, and with no library, ask or search as that section says. The config decides per plan or per slice; the planners' tracking steps only run the hook and follow this table. When publishing and tracking both put a slice's issue in the same repo, one issue serves both, in either order: whichever step runs second reuses the issue the first created, recording the same link under its own key (`S<n>` or `S<n> tracker`), and tracking adds it to the board. Updating an existing item first passes the destination check in [`publishing.md`](../../skills/write-a-prd/publishing.md) *Updating*.
 
-A tracker item links into the plan folder, so the link must resolve for its readers, as [`publishing.md`](../../skills/write-a-prd/publishing.md) step 2 checks. Until it does, record `tracking pending — plan not pushed` in README §0.1. A tracker kept in the plan folder itself, such as `<plan>/STATUS.md`, needs no push and no connector: write it now, never holding it pending.
+A tracker item links into the plan folder, so the link must resolve for its readers, as [`publishing.md`](../../skills/write-a-prd/publishing.md) step 2 checks. Until it does, record `tracking pending — plan not pushed` in README §0.1. A tracker kept in the plan folder itself, such as `<plan>/STATUS.md`, needs no push and no connector: write it now, never holding it pending. That shortcut is only for a local plan folder. With `docs: none` or a hosted plan there is no `<plan>` folder to write into, and a scratch copy is not one: ask the user where to save the tracker file, and on a no write none and record `tracking declined` in README §0.1 *Views*, so it is asked once. Under `docs: none` that is the scratch README, so the no holds for this run, which is all such a plan has. An unattended run can't ask: it writes none, records nothing, and says so in its report.
 
 The configured tool needs a live connector or CLI in this session. Without one, tell the user and record `tracking pending — <tool> unavailable` in README §0.1, so the next session catches up.
 
