@@ -1,6 +1,6 @@
 # Review follow-ups and merged-worktree cleanup
 
-Updated: 2026-12-07
+Updated: 2026-12-08
 Up: [review-loop](../review-loop/README.md), which built the follow-up issue this plan puts an agent on
 
 ## §0.1 Where we are

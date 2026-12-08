@@ -27,12 +27,16 @@ test("followups.md: what the starting session clears, and what it only reports",
   const y = part('**Your part.**');
   assert.match(y, /that PR's repository as `<repo>`/, 'the cleanup is told which repository merged the PR');
   assert.match(y, /second clone[^.]*none of its worktrees/, 'a second clone of the repository cannot see the worktree');
-  assert.match(y, /once for each/, 'the block takes one PR, and a fixer can merge two');
+  assert.match(y, /more than one merged PR[^.]*once for each/, 'the block takes one PR, and a fixer can merge several');
   assert.match(y, /closed without merging[^.]*no merged PR/i, 'a closed PR is neither the cleanup\'s case nor the by-hand one');
   assert.match(y, /died without a report[^.]*named no worktree/, 'the starting session finds it by what it started');
   assert.match(y, /Otherwise keep the worktree and tell the user/);
-  assert.match(y, /Keep (both|them) and tell the user/, 'no path here ends in a forced removal');
-  assert.doesNotMatch(y, /--force|branch -D\b(?!`[^.]*never)/);
+  assert.match(y, /keep its worktree and branch and tell the user/, 'a closed PR ends with nothing removed');
+  assert.match(y, /with a merged PR on its branch the cleanup above applies[^.]*otherwise keep it and tell the user/, 'a dead fixer ends in the cleanup or in nothing');
+  assert.doesNotMatch(y, /--force|branch -D\b/);
+  assert.match(y, /commands? it held back/, 'the fixer hands post-merge commands over, so this session has to be told what to do with them');
+  assert.match(y, /`git merge-base --is-ancestor <merge sha> HEAD`/, 'they run only from a tree that holds the merge');
+  assert.match(y, /no such checkout[^.]*tell the user/i);
   assert.match(part('**The end.**', '**Your part.**'), /the root refresh still runs/);
 });
 
@@ -40,7 +44,9 @@ test("followups.md: what the starting session clears, and what it only reports",
 test('followups.md: the by-hand branch delete is refused from a root behind the base, until the root is refreshed', () => {
   const y = part('**Your part.**');
   assert.match(y, /`git branch -d`[^.]*upstream[^.]*`HEAD`/, 'what "merged" is read against');
-  assert.match(y, /root refresh first[^.]*never[^.]*`-D`/);
+  assert.match(y, /Before the two commands, run step 7's root refresh/, 'the refresh comes before the delete it makes possible');
+  assert.match(y, /never answer a refusal with `-D`/);
+  assert.ok(y.indexOf('Otherwise keep the worktree and tell the user') < y.indexOf('Before the two commands'), '"Otherwise" still answers the check, not the refresh');
   const f = cleanupFixture();
   // The default branch moved on at the remote; the root checkout has not been refreshed.
   const ahead = path.join(f.d, 'ahead');
@@ -51,17 +57,20 @@ test('followups.md: the by-hand branch delete is refused from a root behind the 
   f.git(f.root, 'worktree', 'add', '-q', '--no-track', '-b', 'fix/none', fixer, 'newbase');
   f.git(f.root, 'worktree', 'remove', fixer);
   const del = () => spawnSync(REAL_GIT, ['-C', f.root, 'branch', '-d', 'fix/none'], { env: gitEnv, encoding: 'utf8' });
-  assert.notEqual(del().status, 0, 'a branch with no commit of its own is refused while the root is behind its base');
+  const refused = del();
+  assert.notEqual(refused.status, 0, 'a branch with no commit of its own is refused while the root is behind its base');
+  assert.match(refused.stderr, /not fully merged/, refused.stderr);
   f.git(f.root, 'merge', '-q', '--ff-only', 'newbase');
   assert.equal(del().status, 0, 'and goes once the root is current');
 });
 
 test("followups.md: the fixer can tell whether its tree is the merged one", () => {
   const e = part('**The end.**', '**Your part.**');
-  const check = e.match(/`(git diff --quiet HEAD [^`]*)`/);
+  const check = e.match(/`(\[ "\$\(git rev-parse [^`]*<merge sha>\^\{tree\}[^`]*\])`/);
   assert.ok(check, 'the comparison is a command, not a description');
+  assert.match(merge, /\[ "\$\(git rev-parse HEAD\^\{tree\}\)" = /, "the same idiom merge-pr's own promotion gate uses");
   assert.match(e, /never moves its own branch/, "a moved branch is one the starting session's cleanup can't match");
-  const ask = (wt, sha) => spawnSync('sh', ['-c', check[1].replace('<merge sha>', '"$1"'), 'sh', sha], { cwd: wt, env: gitEnv, encoding: 'utf8' }).status;
+  const ask = (wt, sha) => spawnSync('sh', ['-c', check[1].replace('<merge sha>', sha)], { cwd: wt, env: gitEnv, encoding: 'utf8' }).status;
   // A squash merge onto an unmoved default branch has the fixer's own tree.
   const same = cleanupFixture();
   const a = same.worktree('fixer', 'fix/a', { merged: false });
@@ -79,12 +88,15 @@ test("followups.md: the fixer can tell whether its tree is the merged one", () =
 test('merge-pr and followups.md: a fixer started with no issue still has a PR its merge can recognise', () => {
   assert.match(part('**No issue.**', '**Its brief**'), /for which no issue was filed/, 'the PR body has words for it');
   assert.match(deferred, /for which no issue was filed/, 'and step 11 reads those words too');
+  assert.match(part('**Its brief**', '**Its authority.**'), /with no issue, the wording \*No issue\* gives/, 'a brief built from the bullets carries the right words');
 });
 
 test('merge-pr: a project grant is read again after a build, and the fixer sentence says who does what', () => {
   const step5 = merge.slice(merge.indexOf('5. **Confirm with the user'), merge.indexOf('6. **Merge.**'));
   assert.match(step5, /read it once more right before step 6/, 'a grant the base dropped during the build no longer merges');
   assert.match(step5, /narrows/, 'and the text does not claim the window is closed');
+  assert.match(step5, /`git fetch -q <remote> <that commit>`/, 'a base that moved during the build is not in the local store until it is fetched');
+  assert.match(step5, /neither is a base that can't be fetched or read/, 'a failed read is not "no change"');
   const step = merge.slice(merge.indexOf('**Then remove what merged'), merge.indexOf('8. **Detect post-merge work.**'));
   assert.match(step, /skips the checkout and pull above in its own worktree/);
   assert.match(step, /nobody runs that checkout for the fixer/, 'the old sentence read as if the starting session did');
@@ -97,8 +109,11 @@ test('the docs say when a followups change applies, and whose worktree the hour 
   const readme = read('README.md');
   assert.match(readme, /`\/merge-pr` reads `followups`[^.]*\.[^.]*base commit[^.]*next merge/);
   assert.match(readme, /within the hour[^,;.]*never this merge's own/);
+  assert.match(readme, /With no `followups` section, they are filed as one issue/);
   const example = read('workflow.example.md');
-  assert.match(example.slice(example.indexOf('## followups')), /committed[^.]*`review-rules`/, 'a committed section is instructions an agent follows');
+  const preamble = example.slice(0, example.indexOf('\n## '));
+  assert.match(preamble, /^- A committed `followups` section[^\n]*`review-rules`/m, 'advice to the author sits in the preamble, which no agent is handed');
+  assert.doesNotMatch(example.slice(example.indexOf('## followups')), /deserves/, 'a section body is followed whole, so it holds instructions only');
 });
 
 test('afk-merge: an assumption a fix round records has a field in the run-state', () => {
@@ -133,8 +148,16 @@ for (const sh of shells) {
     assert.match(r.out, /^cleanup: kept .*\/release \(release\): PRs merge into this branch/m);
   });
 
+  test(`cleanup (${sh}): a repository named with its host is asked as that repository`, () => {
+    const f = cleanupFixture();
+    const done = f.worktree('done', 'feat/done');
+    const r = f.run(sh, f.root, '', [], { GH_REPO: 'other/repo' }, 'ghe.example.com/o/r');
+    assert.equal(r.status, 0, r.out);
+    assert.equal(fs.existsSync(done), false, r.out);
+  });
+
   test(`cleanup (${sh}): with no repository filled in, nothing is removed`, () => {
-    for (const repo of [null, '', 'no-slash', 'o/r; touch PWNED', '-R/x']) {
+    for (const repo of [null, '', 'no-slash', 'o/r; x', '-R/x', '/o/r', 'o/r/', 'o//r', 'a/b/c/d', 'ghe.example.com:8443/o/r']) {
       const f = cleanupFixture();
       const done = f.worktree('done', 'feat/done');
       f.git(f.root, 'branch', 'feat/unheld', 'main');
@@ -143,8 +166,7 @@ for (const sh of shells) {
       assert.equal(r.status, 0, r.out);
       assert.equal(fs.existsSync(done), true, `${JSON.stringify(repo)}: ${r.out}`);
       assert.ok(f.branches().includes('refs/heads/feat/unheld'), `${JSON.stringify(repo)}: ${r.out}`);
-      assert.match(r.out, /^cleanup: skipped: .*repository/m, JSON.stringify(repo));
-      assert.equal(f.pwned(), false, JSON.stringify(repo));
+      assert.match(r.out, /^cleanup: skipped: the merged PR's repository was not given as OWNER\/NAME$/m, JSON.stringify(repo));
     }
   });
 
