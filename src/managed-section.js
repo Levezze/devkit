@@ -445,7 +445,7 @@ function resolveTarget(file, roots = [homeRoot()]) {
       target = fs.statSync(real);
     } catch (error) {
       if (!isAbsent(error)) return lookupFailed(file, error);
-      return { stop: { status: 'skipped-symlink', path: file, message: `${file} is a symlink to a missing file` } };
+      return { stop: { status: 'skipped-symlink', path: file, message: `${file} is a symlink to a missing file (${missingTarget(file)})` } };
     }
     if (!target.isFile()) {
       return { stop: { status: 'failed', path: file, message: `${file} links to ${real}, which is not a regular file` } };
@@ -454,6 +454,34 @@ function resolveTarget(file, roots = [homeRoot()]) {
   }
   if (!st.isFile()) return { stop: { status: 'failed', path: file, message: `${file} is not a regular file` } };
   return { path: file };
+}
+
+// Where a dangling link leads: the path its chain of links ends at that is not there. The path is
+// walked a name at a time, the way the kernel reads it: a link's target is taken from the
+// directory the link is really in, so `..` in a link reached through a linked directory names the
+// right place, and a directory on the way that is itself a dangling link is followed too.
+function missingTarget(file) {
+  const names = p => p.split(path.sep).filter(name => name !== '' && name !== '.');
+  const full = path.resolve(file);
+  let at = path.parse(full).root;
+  let rest = names(full.slice(at.length));
+  for (let hops = 0; rest.length > 0;) {
+    const name = rest.shift();
+    if (name === '..') { at = path.dirname(at); continue; }
+    const next = path.join(at, name);
+    let st;
+    try { st = fs.lstatSync(next); } catch { return path.join(next, ...rest); }
+    if (!st.isSymbolicLink()) { at = next; continue; }
+    let to;
+    try { to = fs.readlinkSync(next); } catch { return next; }
+    if (++hops > 40) return next;
+    if (path.isAbsolute(to)) {
+      at = path.parse(to).root;
+      to = to.slice(at.length);
+    }
+    rest = [...names(to), ...rest];
+  }
+  return at;
 }
 
 // The file's text, refusing bytes that would not survive a round trip through UTF-8: rewriting
@@ -670,70 +698,129 @@ export function previewSections(file, sections, roots) {
 // `alongside`: every section ({ id, body, url }) going into this file in the same run, this one
 // among them. None is written when any is in doubt, checked again after the symlink prompt.
 export async function applySectionToFile(file, { id, body, url, confirmSymlink, prefix = '', roots, approvedPath, alongside }) {
-  // A fault in devkit's own block is reported as that, whether or not the file is written.
-  try { block(id, body, url, '\n'); } catch (error) { return failed(file, {}, error, 'paste', id); }
-  const sections = [...(alongside ?? []).filter(s => s.id !== id), { id, body, url }];
+  const write = [{ id, body, url }];
+  const check = [...(alongside ?? []).filter(s => s.id !== id), ...write];
+  return (await applySections(file, { write, check, confirmSymlink, prefix, roots, approvedPath })).get(id);
+}
+
+// Every section in `sections` ({ id, body, url }, in the order they are written) put into the file
+// in one pass: one symlink prompt, one write. Written one at a time, each with its own prompt, an
+// edit made while the user was asked about a later section could leave an earlier one in and the
+// later one refused. Returns a Map from id to the result applySectionToFile would give for that
+// section: the first one written into a new file is `created` and the rest `updated`, one already
+// in place is `unchanged`, and a refusal of the file is the `failed` of each section it was going
+// to write.
+// `confirmSymlink` also gets the ids of the sections that would change. `alongside` is as for
+// applySectionToFile: sections going into the same file under another name, checked and not written.
+export async function applySectionsToFile(file, { sections, confirmSymlink, prefix = '', roots, approvedPath, alongside }) {
+  const check = [...(alongside ?? []).filter(s => !sections.some(w => w.id === s.id)), ...sections];
+  return applySections(file, { write: sections, check, confirmSymlink, prefix, roots, approvedPath });
+}
+
+// `write` goes in, in order; every section in `check` must be sound on the file for any to.
+async function applySections(file, { write, check, confirmSymlink, prefix, roots, approvedPath }) {
+  const results = new Map();
+  const sound = [];
+  for (const s of write) {
+    // A fault in devkit's own block is reported as that, whether or not the file is written.
+    try { block(s.id, s.body, s.url, '\n'); sound.push(s); } catch (error) { results.set(s.id, failed(file, {}, error, 'paste', s.id)); }
+  }
+  if (sound.length === 0) return results;
+  const each = result => {
+    for (const s of sound) results.set(s.id, result(s));
+    return results;
+  };
+  const all = result => each(() => result);
+  const fail = (t, error) => each(s => failed(file, t, error, 'paste', s.id));
+  // The text with every section in, and the ids of those that changed it.
+  const put = text => {
+    const changed = new Set();
+    let out = text;
+    for (const s of sound) {
+      const next = upsertSection(out, s.id, s.body, s.url);
+      if (next !== out) changed.add(s.id);
+      out = next;
+    }
+    return { out, changed };
+  };
+  const ids = sound.map(s => s.id);
   const t = resolveTarget(file, roots);
-  if (t.stop) return t.stop;
-  if (approvedPath !== undefined && t.path !== approvedPath) return retargeted(file, t.path, undefined);
-  if (t.missing && t.link && !(await confirmSymlink(t.link, t.path))) {
-    return { status: 'skipped-symlink', path: t.link, resolved: t.path, existing: false };
+  if (t.stop) return all(t.stop);
+  if (approvedPath !== undefined && t.path !== approvedPath) return all(retargeted(file, t.path, undefined));
+  if (t.missing && t.link && !(await confirmSymlink(t.link, t.path, ids))) {
+    return all({ status: 'skipped-symlink', path: t.link, resolved: t.path, existing: false });
   }
   let before;
   let after;
+  let changed;
   let existing;
   try {
     if (t.missing) {
-      checkSections(prefix, sections);
-      const text = upsertSection(prefix, id, body, url);
+      checkSections(prefix, check);
+      const text = put(prefix).out;
       // Created at the path the user approved, not by following the link again.
       if (t.link) {
         const elsewhere = moved(file, t, roots, false);
-        if (elsewhere) return elsewhere;
+        if (elsewhere) return all(elsewhere);
       }
       fs.mkdirSync(path.dirname(t.path), { recursive: true });
       if (t.link) {
         const elsewhere = moved(file, t, roots, false);
-        if (elsewhere) return elsewhere;
+        if (elsewhere) return all(elsewhere);
       }
       createFile(t.path, text);
-      return { status: 'created', path: t.path };
+      return each(s => ({ status: s === sound[0] ? 'created' : 'updated', path: t.path }));
     }
     before = readText(t.path);
-    checkSections(before, sections);
-    after = upsertSection(before, id, body, url);
-    existing = findSection(before, id) !== null;
+    checkSections(before, check);
+    ({ out: after, changed } = put(before));
+    existing = new Map(sound.map(s => [s.id, findSection(before, s.id) !== null]));
   } catch (error) {
-    return failed(file, t, error, 'paste', id);
+    return fail(t, error);
   }
-  if (after === before) return { status: 'unchanged', path: t.path };
+  const unchanged = { status: 'unchanged', path: t.path };
+  if (after === before) return all(unchanged);
+  // The sections this pass set out to write. One already in place was never going to be written
+  // and is never asked about: whatever happens from here, it is `unchanged`, as it is when each
+  // section is written on its own.
+  const stale = changed;
+  const only = (result, also = []) => each(s => stale.has(s.id) || also.includes(s.id) ? result(s) : unchanged);
   if (t.link) {
-    if (!(await confirmSymlink(t.link, t.path))) {
-      return { status: 'skipped-symlink', path: t.link, resolved: t.path, existing };
+    if (!(await confirmSymlink(t.link, t.path, ids.filter(id => stale.has(id))))) {
+      return only(s => ({ status: 'skipped-symlink', path: t.link, resolved: t.path, existing: existing.get(s.id) }));
     }
     // The answer can take a while: an edit made meanwhile is kept, and the change is worked out
     // again from the file as it now stands. A link moved meanwhile is not followed.
     try {
-      const elsewhere = moved(file, t, roots, existing);
-      if (elsewhere) return elsewhere;
+      const elsewhere = moved(file, t, roots, undefined);
+      if (elsewhere) return only(s => elsewhere.retargeted ? { ...elsewhere, existing: existing.get(s.id) } : elsewhere);
       const now = readText(t.path);
       if (now !== before) {
-        after = recompute(t.path, now, current => {
-          checkSections(current, sections);
-          return upsertSection(current, id, body, url);
+        const next = recompute(t.path, now, current => {
+          checkSections(current, check);
+          return put(current);
         });
-        if (after === now) return { status: 'unchanged', path: t.path };
+        // The yes covers the sections the prompt named. An edit that would have another one
+        // written too is not covered by it: nothing is written, and a re-run asks about them all.
+        const more = ids.filter(id => next.changed.has(id) && !stale.has(id));
+        if (more.length > 0) {
+          const named = `the devkit ${more.join(' and ')} section${more.length > 1 ? 's' : ''}`;
+          const error = new Error(`changed while waiting for the answer, and now ${named} would change too; re-run to be asked about ${more.length > 1 ? 'them' : 'it'}`);
+          return only(s => failed(file, t, error, 'paste', s.id), more);
+        }
+        ({ out: after, changed } = next);
+        if (after === now) return all(unchanged);
       }
     } catch (error) {
-      return failed(file, t, error, 'paste', id);
+      return only(s => failed(file, t, error, 'paste', s.id));
     }
   }
   try {
     replaceFile(t.path, after);
   } catch (error) {
-    return failed(file, t, error, 'paste', id);
+    return only(s => failed(file, t, error, 'paste', s.id));
   }
-  return { status: 'updated', path: t.path };
+  return each(s => changed.has(s.id) ? { status: 'updated', path: t.path } : unchanged);
 }
 
 // The change applied again to a file that moved while the user was asked, or a conflict saying

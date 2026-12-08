@@ -32,6 +32,7 @@ Codex and Antigravity have no agent to dispatch, a manual install can lack it, a
 ```bash
 LIST="<list>"; MSG="<msg>"
 W=$(mktemp -d) && trap 'rm -rf "$W"' EXIT || W=""
+[ -z "$W" ] || ( umask 077; for f in staged changed nl known unknown dirs head nul; do : > "$W/$f" || exit 1; done ) || { rm -rf "$W"; W=""; }
 AI='claude|anthropic|codex|openai|chatgpt|gemini|antigravity|copilot|cursor|\[bot\]'
 ROOT=$(git rev-parse --show-toplevel 2>/dev/null) && cd "$ROOT" || ROOT=""
 BRANCH=$(git symbolic-ref --quiet HEAD 2>/dev/null) || BRANCH=""
@@ -43,17 +44,20 @@ if [ -z "$REMOTE" ]; then
   elif git remote get-url origin >/dev/null 2>&1; then REMOTE=origin
   fi
 fi
-bounded() {
-  BO=$1; shift
+sshx() {
   BS=${GIT_SSH_COMMAND:-$(git config --get core.sshCommand 2>/dev/null)}
   BX=""
-  if [ -n "$BS" ] || [ -z "${GIT_SSH:-}" ]; then
-    BS=${BS:-ssh}; BW=${BS%%[[:space:]]*}
-    case ${BW##*/} in
-      ssh) BX="$BW -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=5 -o ServerAliveCountMax=2${BS#"$BW"}" ;;
-      *) : > "$BO"; return 1 ;;
-    esac
-  fi
+  [ -n "$BS" ] || [ -z "${GIT_SSH:-}" ] || return 0
+  BS=${BS:-ssh}; BW=${BS%%[[:space:]]*}
+  case ${BW##*/} in
+    ssh) BX="$BW -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=5 -o ServerAliveCountMax=2${BS#"$BW"}" ;;
+    *) return 1 ;;
+  esac
+}
+bounded() {
+  BO=$1; shift
+  BX=""
+  [ "$1" != git ] || sshx || { : > "$BO"; return 1; }
   BG=""
   if command -v setsid > /dev/null 2>&1; then BG=setsid
   elif command -v perl > /dev/null 2>&1; then BG=perl
