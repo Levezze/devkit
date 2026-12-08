@@ -128,17 +128,34 @@ test('followups.md: the brief comes from the review, and the issue is never an i
   assert.match(f, /`merge authority: yes, from <source>`[^.]*`none: stop at the passing review`/, 'the starting session decides the authority and writes it down');
 });
 
-test('followups.md: a fixer merges when the session that started it could', () => {
-  // The user's decision (D-36): the authority the starting session merged on passes to its fixer.
+test('followups.md: any merge the session made lets its fixer merge', () => {
+  // The user's decision (D-36): whatever the starting session merged on passes to its fixer,
+  // a yes the user gave at merge-pr step 5 included.
   const f = part('**Its authority.**', '**Stale items.**');
-  assert.match(f, /merges its PR when you had merge authority for the merge that started it/);
+  assert.match(f, /Any merge you made passes on to its fixer/);
+  assert.match(f, /the user's yes at merge-pr step 5/, 'a one-off confirmation passes on too');
+  for (const source of [/the user's word in this conversation/, /standing instructions/, /the project's grant/, /`\/afk-merge`'s risk gate/]) assert.match(f, source);
   assert.doesNotMatch(f, /A grant given for one PR does not reach it/);
-  assert.doesNotMatch(f, /only on standing merge authority/);
-  assert.match(f, /`\/afk-merge`/, "an unattended run's grant passes on too");
-  assert.match(f, /`--production`|destructive/, 'it never covers what merge-pr step 5 never covers');
-  assert.match(f, /stops at (its|the) passing review and reports/, 'a merge the user approved by a yes passes nothing on');
+  assert.doesNotMatch(f, /there is no authority to pass on/, 'the step-5 carve-out is gone');
+  assert.match(f, /`--production`/);
+  assert.match(f, /destructive migration/);
+  assert.match(f, /stops at (its|the) passing review and reports/, 'a grant gone at its base still stops it');
   assert.match(f, /`Full review:`/, 'the report names the review the merge then runs on');
   assert.match(f, /files no new issue[^.]*close the original issue/i, 'the starting session finishes what the fixer could not');
+});
+
+test("afk-merge's grant names the fixer as its one extension", () => {
+  const afk = read('skills/afk-merge/SKILL.md');
+  const inv = afk.slice(afk.indexOf('3. **Pre-authorized scope.**'), afk.indexOf('\n', afk.indexOf('3. **Pre-authorized scope.**')));
+  assert.match(inv, /fixer/, "the invariant itself says the grant reaches the run's fixer");
+  assert.match(inv, /followups\.md/);
+  assert.match(inv, /`--production`/);
+});
+
+test('followups.md: each batch sent to a running fixer carries its own authority', () => {
+  const f = part('**One at a time.**', '**A fixer never starts a fixer**');
+  assert.match(f, /its own authority line/);
+  assert.match(f, /`none`[^.]*holds the merge/);
 });
 
 test('followups.md: stale items, and a run that needs no PR', () => {
@@ -149,19 +166,31 @@ test('followups.md: stale items, and a run that needs no PR', () => {
   assert.match(f, /naming the worktree and branch it leaves/, 'no merged PR will ever match them, so the starting session removes them');
 });
 
-test('followups.md: a substantive question holds the merge, not the work', () => {
+test("followups.md: only a decision that is the user's holds the merge, and nothing holds the work", () => {
+  // The user's rule (D-36): a product decision, or a change to how something that exists works.
   const f = part('**Questions.**', '**The end.**');
-  assert.match(f, /what the user meant/i);
-  assert.match(f, /at once|when it arises/i);
+  assert.match(f, /a product decision/);
+  assert.match(f, /a change to how something that already works behaves/);
+  assert.match(f, /`\/consult-peers`/, 'unsure: ask the peers, not the user');
+  assert.match(f, /decisions made, not as questions/);
   assert.match(f, /`assumed:`/);
-  assert.match(f, /Only the merge waits/, 'the user answers while the PR is built and reviewed');
-  assert.match(f, /`--no-question-block`/, 'so its review can pass while the question is open');
+  assert.match(f, /at once/);
+  assert.match(f, /Only the merge waits/);
+  assert.match(f, /`--no-question-block`/);
+  assert.match(f, /merges no PR while/);
+  assert.match(f, /whatever the starting run's question settings/);
+  assert.match(f, /`Holds the merge: /, 'the hold is written where any later merge reads it');
+  assert.match(f, /where it can't, the question waits for the report/);
   assert.doesNotMatch(f, /stops that item only/);
   assert.doesNotMatch(f, /back out of the PR/);
   assert.match(f, /replaces the end-the-turn stops `pr-review` and `fix-pr-review` have/, 'for a fixer, ending the turn ends the run');
   const y = part('**Your part.**');
   assert.match(y, /their answer back/, 'the starting session relays the answer');
   assert.match(y, /carry (it|the answer) out/, 'with no way to reach the fixer, the starting session finishes the merge');
+  const carry = y.slice(y.indexOf('carry the answer out'), y.indexOf('Post-merge commands'));
+  assert.match(carry, /close the original issue/, 'the carry-out path leaves no stale issue');
+  assert.match(carry, /never from the fixer's worktree/);
+  assert.match(carry, /`Holds the merge:`/);
 });
 
 test('followups.md: the fixer closes the issue itself, only when nothing is left', () => {
@@ -220,7 +249,8 @@ test("followups.md: the brief's authority is a ceiling, and a project's grant is
   assert.match(a, /ceiling/);
   assert.match(a, /again at its own PR's base commit/, "a grant the default branch dropped while the fixer worked no longer merges");
   const step5 = merge.slice(merge.indexOf('5. **Confirm with the user'), merge.indexOf('6. **Merge.**'));
-  assert.match(step5, /for a fixer the merge authority its brief names and nothing more, with a project's grant read again as above/);
+  assert.match(step5, /For a fixer it is the merge authority its brief names and nothing more, with a project's grant read again as above/);
+  assert.match(step5, /`Holds the merge:`[^.]*no merge authority/, 'a hold in the PR body binds any later merge, not only the fixer');
 });
 
 test('merge-pr: with no issue filed, the handoff still has a path', () => {
