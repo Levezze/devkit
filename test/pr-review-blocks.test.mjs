@@ -295,6 +295,97 @@ for (const sh of shells) {
     assert.ok(!pwned(f));
   });
 
+  // What the Re-reviews block decides from the previous review's own lines and the two heads.
+  const which = (f) => runScript(f, sh, 'which.sh', fill(stepBlock(review, '**Which one this is.**', '**The range.**'), f), f.wt);
+  const previous = (f, dir, lines, older) => {
+    const at = path.join(f.d, dir);
+    fs.mkdirSync(at, { recursive: true });
+    fs.writeFileSync(path.join(at, 'final.md'), `PR #7 — Review\n\nVerdict: FAIL\n\n${lines.join('\n\n')}\n\nCritical (must fix before merge):\n- a.js:1 — the finding of ${dir}\n`);
+    if (older) fs.writeFileSync(path.join(at, 'previous.md'), older);
+    fs.mkdirSync(path.join(f.run, 'pr'), { recursive: true });
+    fs.writeFileSync(path.join(f.run, 'pr/PREV_REVIEW'), `${path.join(at, 'final.md')}\n`);
+    return at;
+  };
+  const heads = (f) => {
+    const head = f.git(f.wt, 'rev-parse', 'HEAD');
+    fs.mkdirSync(path.join(f.run, 'pr'), { recursive: true });
+    for (const [name, value] of [['WT', f.wt], ['HEAD_OID', head]]) fs.writeFileSync(path.join(f.run, 'pr', name), `${value}\n`);
+    return head;
+  };
+  const written = (f, name) => { try { return fs.readFileSync(path.join(f.run, name), 'utf8'); } catch { return null; } };
+
+  test(`${sh}: a head past the previous review's is the next round, and the fix round's own pushbacks reach previous.md`, () => {
+    const f = fixture();
+    // A base commit that carries another PR's pushback line, merged into this PR after the fix round.
+    f.git(f.wt, 'checkout', '-q', '-b', 'base-work', 'origin/main');
+    fs.writeFileSync(path.join(f.wt, 'other.txt'), 'other\n');
+    f.git(f.wt, 'add', '-A'); f.git(f.wt, 'commit', '-qm', 'another PR (#3)\n\nPushed back: other.txt:1 — another PR\'s finding — not this PR\'s');
+    f.git(f.wt, 'checkout', '-q', '-');
+    fs.writeFileSync(path.join(f.wt, 'fix.txt'), 'fix\n');
+    f.git(f.wt, 'add', '-A'); f.git(f.wt, 'commit', '-qm', 'fix: round 2\n\nPushed back: a.js:1 — $(touch PWNED) — the reviewer misread it\n  Pushed back: indented, so not a record');
+    f.git(f.wt, 'merge', '-q', '--no-edit', 'base-work');
+    heads(f);
+    previous(f, 'run-2', [`Reviewed head: ${f.head}`, `Round: 2 — re-review since ${f.mb}`]);
+    const out = which(f);
+    assert.doesNotMatch(out, /STOP/, out);
+    assert.match(out, new RegExp(`^Round: 3 — re-review since ${f.head}$`, 'm'), out);
+    assert.equal(written(f, 'pr/PREV_HEAD'), `${f.head}\n`);
+    const prev = written(f, 'previous.md');
+    assert.match(prev, /the finding of run-2/, 'the previous review, whole');
+    assert.equal(prev.split('\n## Pushed back\n')[1], '\nPushed back: a.js:1 — $(touch PWNED) — the reviewer misread it\n', 'this PR\'s own commits only, and whole lines only');
+    assert.ok(!pwned(f));
+  });
+
+  test(`${sh}: a previous review with no Round line was round 1, and a range with no pushback says none`, () => {
+    const f = fixture();
+    heads(f);
+    previous(f, 'run-1', [`Reviewed head: ${f.mb}`]);
+    const out = which(f);
+    assert.match(out, new RegExp(`^Round: 2 — re-review since ${f.mb}$`, 'm'), out);
+    assert.equal(written(f, 'previous.md').split('\n## Pushed back\n')[1], '\nnone\n');
+  });
+
+  test(`${sh}: the same head run again keeps its round and its range, and rebuilds previous.md from the review it re-reviewed`, () => {
+    const f = fixture();
+    fs.writeFileSync(path.join(f.wt, 'fix.txt'), 'fix\n');
+    f.git(f.wt, 'add', '-A'); f.git(f.wt, 'commit', '-qm', 'fix: round 2\n\nPushed back: a.js:1 — a finding — a reason');
+    const head = heads(f);
+    const older = 'PR #7 — Review\n\nthe review of round 1\n\n## Pushed back\n\nPushed back: only in the old file\n\n## Accepted\n\n- an accepted finding\n';
+    previous(f, 'run-2', [`Reviewed head: ${head}`, `Round: 2 — re-review since ${f.head}`], older);
+    const out = which(f);
+    assert.doesNotMatch(out, /STOP/, out);
+    assert.match(out, new RegExp(`^Round: 2 — re-review since ${f.head}$`, 'm'), 'an unchanged head is not a new round');
+    assert.equal(written(f, 'pr/PREV_HEAD'), `${f.head}\n`, 'the range starts where the rerun review\'s did, so it is never empty');
+    assert.equal(written(f, 'previous.md'), 'PR #7 — Review\n\nthe review of round 1\n\n## Pushed back\n\nPushed back: a.js:1 — a finding — a reason\n', 'the review two back, with the lists read again');
+  });
+
+  test(`${sh}: a first review run again, a rewritten branch and a lost previous.md are all first reviews`, () => {
+    const f = fixture();
+    const head = heads(f);
+    const first = (dir, lines) => {
+      previous(f, dir, lines);
+      const out = which(f);
+      assert.doesNotMatch(out, /STOP/, out);
+      assert.match(out, /^Round: 1 — first review$/m, `${dir}: ${out}`);
+      assert.equal(written(f, 'pr/PREV_HEAD'), null, `${dir}: no range`);
+      assert.equal(written(f, 'previous.md'), null, `${dir}: nothing for a reviewer to re-check`);
+    };
+    first('first-again', [`Reviewed head: ${head}`, 'Round: 1 — first review']);
+    first('rewritten', [`Reviewed head: ${f.git(f.src, 'rev-parse', 'main')}`.replace(/.$/, (c) => (c === '0' ? '1' : '0')), `Round: 3 — re-review since ${f.mb}`]);
+    first('lost', [`Reviewed head: ${head}`, `Round: 2 — re-review since ${f.mb}`]);
+  });
+
+  test(`${sh}: a previous review with no usable head stops, and its text never runs`, () => {
+    const f = fixture();
+    heads(f);
+    for (const lines of [['Round: 2 — re-review since $(touch PWNED)'], ['Reviewed head: $(touch PWNED)', 'Round: $(touch PWNED)']]) {
+      previous(f, 'wt$(touch${IFS}PWNED)', lines);
+      assert.match(which(f), /STOP: the previous review names no reviewed head/);
+    }
+    assert.equal(written(f, 'previous.md'), null);
+    assert.ok(!pwned(f));
+  });
+
   test(`${sh}: step 4's re-review range is the PR's own files since the previous head, and stays empty with none`, () => {
     const f = fixture();
     assert.doesNotMatch(setup(f, sh, f.wt), /STOP/);
@@ -342,6 +433,24 @@ for (const sh of shells) {
     const files = [...fs.readFileSync(path.join(f.run, 'delta.diff'), 'utf8').matchAll(/^diff --git a\/(.*) b\/.*$/gm)].map((m) => m[1]).sort();
     assert.deepEqual(files, ['b', 'docs/plans/auto/slice.md', 'fix.txt', 'moved-new.txt'], 'the fix commit, both conflict resolutions and the merge\'s own edit, and not the file only the base changed');
     assert.ok(!pwned(f));
+  });
+
+  test(`${sh}: step 4's re-review range shows a file renamed since the previous head under both names`, () => {
+    const f = fixture();
+    f.git(f.wt, 'mv', 'shrunk.txt', 'renamed.txt');
+    f.git(f.wt, 'commit', '-qm', 'rename');
+    fs.mkdirSync(path.join(f.run, 'pr'), { recursive: true });
+    for (const [name, value] of [['WT', f.wt], ['PREV_HEAD', f.head], ['HEAD_OID', f.git(f.wt, 'rev-parse', 'HEAD')]]) {
+      fs.writeFileSync(path.join(f.run, 'pr', name), `${value}\n`);
+    }
+    // The checkout's own rename detection, on by default, must not decide what the reviewers see.
+    for (const renames of ['true', 'false']) {
+      f.git(f.wt, 'config', 'diff.renames', renames);
+      const out = runScript(f, sh, 'delta.sh', fill(stepBlock(review, '4. **Peers.**', '5. **Read the diff in full**', 1), f), f.wt);
+      assert.doesNotMatch(out, /STOP/, out);
+      const files = [...fs.readFileSync(path.join(f.run, 'delta.diff'), 'utf8').matchAll(/^diff --git a\/(.*) b\/.*$/gm)].map((m) => m[1]).sort();
+      assert.deepEqual(files, ['renamed.txt', 'shrunk.txt'], `diff.renames=${renames}: the old name's deletion and the new name's addition`);
+    }
   });
 
   test(`${sh}: the file-size gate reads the pinned diff, not the checkout, and survives hostile names`, () => {
