@@ -155,6 +155,7 @@ test("afk-merge's grant names the fixer as its one extension", () => {
 test('followups.md: each batch sent to a running fixer carries its own authority', () => {
   const f = part('**One at a time.**', '**A fixer never starts a fixer**');
   assert.match(f, /its own authority line/);
+  assert.match(f, /`questions:` line/, 'a batch carries its question setting too');
   assert.match(f, /`none`[^.]*holds the merge/);
 });
 
@@ -180,6 +181,8 @@ test("followups.md: only a decision that is the user's holds the merge, and noth
   assert.match(f, /merges no PR while/);
   assert.doesNotMatch(f, /whatever the starting run's question settings/);
   assert.match(f, /doesn't block on questions[^.]*merges on (its|the question's) `assumed:` option/, 'an unattended run never stops for a question, a fixer it starts included');
+  assert.doesNotMatch(f.slice(f.indexOf('`questions: do not block`')), /writes each one into the PR body/, 'a no-block fixer writes no hold line, which merge-pr step 5 would read as no authority');
+  assert.match(f, /`questions: do not block`[^.]*writes no `Holds the merge:` line/);
   assert.match(part('**Its brief**', '**Its authority.**'), /`questions: hold the merge`[^.]*`questions: do not block`/, 'the fixer learns the run\'s question setting from its brief');
   assert.match(f, /`Holds the merge: /, 'the hold is written where any later merge reads it');
   assert.match(f, /where it can't, the question waits for the report/);
