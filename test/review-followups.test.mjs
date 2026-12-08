@@ -125,15 +125,18 @@ test('followups.md: the brief comes from the review, and the issue is never an i
   assert.match(f, /no closing keyword/i, 'a closing keyword would pull the issue body into the review');
   assert.doesNotMatch(fixerRules, /starts `Closes #<issue>`/);
   assert.match(f, /`\/pr-review`[^.]*`\/fix-pr-review`[^.]*`\/merge-pr`/, 'the whole loop');
-  assert.match(f, /`standing merge authority: yes, from <source>`[^.]*`none: stop at the passing review`/, 'the starting session decides the authority and writes it down');
+  assert.match(f, /`merge authority: yes, from <source>`[^.]*`none: stop at the passing review`/, 'the starting session decides the authority and writes it down');
 });
 
-test('followups.md: a merge grant for one PR does not reach the fixer', () => {
+test('followups.md: a fixer merges when the session that started it could', () => {
+  // The user's decision (D-36): the authority the starting session merged on passes to its fixer.
   const f = part('**Its authority.**', '**Stale items.**');
-  assert.match(f, /only on standing merge authority/);
-  assert.match(f, /A grant given for one PR does not reach it/);
-  assert.match(f, /`\/afk-merge`/);
-  assert.match(f, /stops at (its|the) passing review and reports/);
+  assert.match(f, /merges its PR when you had merge authority for the merge that started it/);
+  assert.doesNotMatch(f, /A grant given for one PR does not reach it/);
+  assert.doesNotMatch(f, /only on standing merge authority/);
+  assert.match(f, /`\/afk-merge`/, "an unattended run's grant passes on too");
+  assert.match(f, /`--production`|destructive/, 'it never covers what merge-pr step 5 never covers');
+  assert.match(f, /stops at (its|the) passing review and reports/, 'a merge the user approved by a yes passes nothing on');
   assert.match(f, /`Full review:`/, 'the report names the review the merge then runs on');
   assert.match(f, /files no new issue[^.]*close the original issue/i, 'the starting session finishes what the fixer could not');
 });
@@ -146,14 +149,19 @@ test('followups.md: stale items, and a run that needs no PR', () => {
   assert.match(f, /naming the worktree and branch it leaves/, 'no merged PR will ever match them, so the starting session removes them');
 });
 
-test('followups.md: questions reach the parent when they arise', () => {
+test('followups.md: a substantive question holds the merge, not the work', () => {
   const f = part('**Questions.**', '**The end.**');
   assert.match(f, /what the user meant/i);
-  assert.match(f, /stops that item only/);
-  assert.match(f, /when it arises|as soon as/i);
+  assert.match(f, /at once|when it arises/i);
   assert.match(f, /`assumed:`/);
-  assert.match(f, /its own review or fix round[^.]*back out of the PR/i, 'one questioned item does not strand the rest');
+  assert.match(f, /Only the merge waits/, 'the user answers while the PR is built and reviewed');
+  assert.match(f, /`--no-question-block`/, 'so its review can pass while the question is open');
+  assert.doesNotMatch(f, /stops that item only/);
+  assert.doesNotMatch(f, /back out of the PR/);
   assert.match(f, /replaces the end-the-turn stops `pr-review` and `fix-pr-review` have/, 'for a fixer, ending the turn ends the run');
+  const y = part('**Your part.**');
+  assert.match(y, /their answer back/, 'the starting session relays the answer');
+  assert.match(y, /carry (it|the answer) out/, 'with no way to reach the fixer, the starting session finishes the merge');
 });
 
 test('followups.md: the fixer closes the issue itself, only when nothing is left', () => {
@@ -212,7 +220,7 @@ test("followups.md: the brief's authority is a ceiling, and a project's grant is
   assert.match(a, /ceiling/);
   assert.match(a, /again at its own PR's base commit/, "a grant the default branch dropped while the fixer worked no longer merges");
   const step5 = merge.slice(merge.indexOf('5. **Confirm with the user'), merge.indexOf('6. **Merge.**'));
-  assert.match(step5, /for a fixer the standing authority its brief names and nothing more, with a project's grant read again as above/);
+  assert.match(step5, /for a fixer the merge authority its brief names and nothing more, with a project's grant read again as above/);
 });
 
 test('merge-pr: with no issue filed, the handoff still has a path', () => {
