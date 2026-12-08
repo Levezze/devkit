@@ -150,6 +150,16 @@ test('afk-merge checks the cap before a fix round, never after one', () => {
   assert.match(loop, /committed nothing[^\n]*\n?[^\n]*PASS[^\n]*merge/i, 'a fix round that commits nothing does not loop');
 });
 
+test('a review that starts again at Round 1 does not reset afk-merge\'s cap', () => {
+  const loop = afk.slice(afk.indexOf('### Step 2'), afk.indexOf('### Step 3'));
+  assert.match(loop, /Round >= CYCLE_CAP or cycle \+ 1 >= CYCLE_CAP/, 'the reviews this run has had bound the loop too');
+  const esc = afk.slice(afk.indexOf('**The escalation.**'), afk.indexOf('### Step 3'));
+  const keep = esc.slice(esc.indexOf('**keep going')).split('\n')[0];
+  assert.match(keep, /round-cap: <rounds so far \+ n>/, 'a raised cap counts from the same number the check reads');
+  assert.match(keep, /larger of[^.]*`Round`[^.]*`cycle \+ 1`/);
+  assert.doesNotMatch(afk, /current round \+ n/);
+});
+
 test('the escalation options are ones the run can carry out', () => {
   const loop = afk.slice(afk.indexOf('**The escalation.**'), afk.indexOf('### Step 3'));
   assert.match(loop, /accept/i, 'merging now means the user accepts the open findings');

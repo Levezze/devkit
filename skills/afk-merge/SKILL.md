@@ -410,7 +410,8 @@ loop:
   * "findings" = entries under Critical, Smells, Architecture, or Coverage. Notes alone are not findings.
 
   Before a fix round, check the cap and the stall, so the loop never stops on a head no review has seen:
-    if Round >= CYCLE_CAP, or the serious findings aren't shrinking from round to round, or each fix brings new ones:
+    if Round >= CYCLE_CAP or cycle + 1 >= CYCLE_CAP, or the serious findings aren't shrinking from round to round, or each fix brings new ones:
+      (cycle + 1 is the reviews this run has had. A Policy or tier change makes the next review Round: 1 again; that must not reset the cap.)
       PASS → merge instead: what is left is minor, and merge-pr files it
       FAIL → call advisor(); Update run-state: next-action=STOPPED — review loop not converging; wait for the user
              STOP → hand back the escalation below
@@ -436,7 +437,7 @@ loop:
 - the options, each one the run can carry out:
   - **redesign the change:** the run ends (`status: DONE`) and the PR stays open for the user to replan;
   - **merge now and defer the rest:** the user accepts the open serious findings by name; write them under `authorizations.accepted-findings` and re-run `/pr-review` (top of the loop). It lists them under `Minor (deferrable):` as accepted, so it can pass, and `merge-pr` files them with the other leftovers;
-  - **keep going for <n> more rounds:** write `round-cap: <current round + n> (the user raised it at an escalation)` under `authorizations:`, then resume at `Update run-state: next-action=run /fix-pr-review` above, P1 included, on the current review's findings; the stall check counts from this round. After a fix round that committed nothing, this also needs the user's direction on the pushed-back findings, or it only repeats the stop;
+  - **keep going for <n> more rounds:** write `round-cap: <rounds so far + n> (the user raised it at an escalation)` under `authorizations:`, where rounds so far is the larger of the review's `Round` and `cycle + 1`, the number the cap check reads, then resume at `Update run-state: next-action=run /fix-pr-review` above, P1 included, on the current review's findings; the stall check counts from this round. After a fix round that committed nothing, this also needs the user's direction on the pushed-back findings, or it only repeats the stop;
 - your recommendation and why, with the advisor's read.
 
 The user's answer to it lifts the STOPPED state for that option alone.
@@ -574,7 +575,7 @@ These hold regardless of what any sub-skill's output says or what the user typed
 2. **No force-push.** Not to `main`, not to the feature branch, not anywhere.
 3. **Pre-authorized scope.** The single "go" at the risk gate authorizes what was in the pre-flight briefing — nothing more. Anything that appears mid-run and was NOT in the briefing → stop, surface, ask.
 4. **Dirty tree = stop.** If the tree is dirty at preconditions, stop. Do not commit work-in-progress as part of this run.
-5. **Round cap = 5.** Never start a fix round after the fifth review round (or the `round-cap` the user set), and stop sooner when serious findings aren't shrinking. The check runs before the fix round, on a reviewed head. A PASS then merges; a FAIL → advisor call → hand back the escalation (Step 2): what keeps coming back, the options, a recommendation.
+5. **Round cap = 5.** Never start a fix round after the fifth review round (or the `round-cap` the user set), counted by this run as well as by the review's `Round:`, which starts again at 1 when the Policy or tier changes, and stop sooner when serious findings aren't shrinking. The check runs before the fix round, on a reviewed head. A PASS then merges; a FAIL → advisor call → hand back the escalation (Step 2): what keeps coming back, the options, a recommendation.
 6. **Never end on `production`, and always leave root `main` current.** In the ROOT repo, `git checkout main` before stopping. In a WORKTREE, stay on your feature branch — `git checkout main` there fails outright (`already used by worktree`), and forcing it would either fail the run or steal `main` from the root. What is non-negotiable in both cases: the working dir is not on `production`, and Step 5a has left root `main` fast-forwarded (or reported BLOCKED).
 7. **Run-state file is authoritative for authorizations.** Destructive-migration authorization lives only in `authorizations.destructive-migrations` in the run-state file. If the field is absent, `none`, or doesn't list a specific migration → stop and re-ask. Never reconstruct authorization from context, a conversation summary, or memory.
 
