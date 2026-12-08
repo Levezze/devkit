@@ -434,5 +434,6 @@ test('the merge step says an issue edit never reruns the recommended required ch
   assert.match(para, /closing or `Part of` issue/);
   assert.match(para, /no pull-request event/);
   assert.match(para, /this skill's own recheck/);
+  assert.match(para, /only for an issue in the PR's base repository/, 'the recheck reads no issue elsewhere, as step 3 says');
   assert.ok(para.indexOf('no pull-request event') < para.indexOf('devkit ships no such check'));
 });

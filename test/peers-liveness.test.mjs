@@ -387,6 +387,9 @@ for (const sh of shells) {
         assert.ok(!run(), `a driver named ${name} in the user's configuration`);
         fs.writeFileSync(globalFile, `${before}[filter "${name.toUpperCase()}"]\n\tclean = cat\n`);
         assert.ok(run(), `a driver named ${name.toUpperCase()} is another driver, and git prints its name as written`);
+        fs.writeFileSync(file, `* filter=${name.toUpperCase()}\n`);
+        assert.ok(!run(), `a selected driver named ${name.toUpperCase()} is refused by its own name`);
+        fs.rmSync(file);
       } finally { fs.writeFileSync(globalFile, before); }
       // A driver whose name only starts with the word is another driver: git prints its own name.
       for (const other of [`${name}tled`, `${name}.x`]) {
@@ -408,6 +411,7 @@ for (const sh of shells) {
     fs.writeFileSync(file, '* filter=unset\n');
     const [launch, check] = peerBlocks('codex');
     w.exec(launch);
+    assert.ok(!fs.existsSync(w.snapshot), 'the snapshot was made');
     assert.ok(!fs.existsSync(path.join(w.d, 'RAN')), 'the driver ran on the PR\'s files');
     assert.ok(!fs.existsSync(path.join(w.d, 'args')), 'codex never ran');
     assert.match(fs.readFileSync(w.out, 'utf8'), /^refused: /m);
@@ -447,7 +451,8 @@ for (const sh of shells) {
     removed(w);
   });
 
-  // The driver can be defined while codex works: the check asks again, and says what it found.
+  // The driver can be defined while codex works: the check asks again, and its dead: line lists
+  // the named driver among the causes.
   test(`${sh}: a filter driver named unset that appears during the review fails the codex check, unrun`, () => {
     const w = world(sh, 'codex');
     liveTranscript(w);
