@@ -656,6 +656,25 @@ test('a same-head rerun names its previous run, and a dead resume\'s live relaun
   assert.match(step9, /relaunch[^\n]*new id/i);
 });
 
+// A first review always starts its peers fresh, so running one again at the same head must too:
+// only a re-review run again resumes its round's peers.
+test('a same-head rerun resumes its round\'s peers only when it re-runs a re-review', () => {
+  const sessions = skill.slice(skill.indexOf('**Peer sessions.**'), skill.indexOf('**Accepted findings.**'));
+  assert.match(sessions, /same head rerun of a re-review[^\n]*peers resume/i);
+  assert.match(sessions, /first review run again[^\n]*fresh/i);
+});
+
+// A shortfall judged nothing; recording it would let a rerun's dead round replace the completed
+// round's entry, and the next re-review would resume nobody.
+test('a review that ends FAIL (peer shortfall) records nothing in the review-sessions ledger', () => {
+  const sessions = skill.slice(skill.indexOf('**Peer sessions.**'), skill.indexOf('**Accepted findings.**'));
+  assert.match(sessions, /`FAIL \(peer shortfall\)` records nothing/);
+  const step9 = skill.slice(skill.indexOf('9. **Peer results.**'), skill.indexOf('10. **Questions.**'));
+  const record = step9.split('\n').find((l) => l.includes('review-sessions/<pr>.json'));
+  assert.ok(record, 'step 9 has the ledger write');
+  assert.match(record, /`FAIL \(peer shortfall\)`[^\n]*(nothing|skip)/i, 'the shortfall exception sits where the write happens');
+});
+
 test('claude\'s review id is recorded before launch, and a dead resume relaunches under a new id', () => {
   assert.match(skill, /record[^\n]*(UUID|`<session>`)[^\n]*before (it )?launch/i);
   assert.match(skill, /dead resume[^\n]*new (UUID|`<session>`)/i);

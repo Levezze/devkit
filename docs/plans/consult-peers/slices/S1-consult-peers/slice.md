@@ -14,7 +14,7 @@ Design: [`design.md`](design.md)
 - [x] A machine-only `consult-peers` config section resolves like `review-peers`, and `pr-review`'s `PEERS.md` has a usable `claude` peer; tests pin both (US-4).
 - [x] `share/planner/rounds.md` and `grilling` carry the background rule, and a test pins it (US-7).
 - [x] If the live run passes: `pr-review` resumes the previous round's peers on a re-review (US-6). Pinned by prose and stub tests; first seen live on a re-review after merge, since the installed `pr-review` predates the ledger.
-- [ ] `npm test` is green; the skill is installed and synced.
+- [x] `npm test` is green; the skill is installed and synced.
 
 ## Stories addressed
 
