@@ -425,3 +425,14 @@ test('the CI step gates on the PR\'s own checks for the reviewed head', () => {
   assert.doesNotMatch(step, /gh run list[^`]*--commit/);
   assert.doesNotMatch(step, /latest run is SUCCESS/);
 });
+
+// The required check the merge step recommends runs on the PR's own events. An issue body is part
+// of the policy and editing it is not a PR event, so the step has to say that check won't see it.
+test('the merge step says an issue edit never reruns the recommended required check', () => {
+  const step = skill.slice(skill.indexOf('6. **Merge.**'), skill.indexOf('7. **Checkout main'));
+  const para = step.split('\n').find((l) => /devkit ships no such check/.test(l));
+  assert.match(para, /closing or `Part of` issue/);
+  assert.match(para, /no pull-request event/);
+  assert.match(para, /this skill's own recheck/);
+  assert.ok(para.indexOf('no pull-request event') < para.indexOf('devkit ships no such check'));
+});
