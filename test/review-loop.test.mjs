@@ -221,13 +221,15 @@ test('a fix round that commits nothing updates the run-state and leaves the loop
   assert.match(nothing, /FAIL[^\n]*\n?[^\n]*STOPPED[^\n]*\n?[^\n]*STOP/);
 });
 
-test('merge-pr checks a deferred item\'s path against the merge commit, and the fixer waits for Step 5', () => {
+test('merge-pr checks a deferred item\'s path against the merge commit, and the hand-off comes after the post-merge steps', () => {
   const at = merge.indexOf('**Deferred items.**');
   const step = merge.slice(at, merge.indexOf('\n\n', at));
   assert.match(step, /git ls-tree --full-tree "\$SHA"/);
   assert.doesNotMatch(step, /ls-files/);
   // Was afk-merge's "after Step 5": the hand-off now sits in merge-pr's last step, after the deploy and smoke steps.
-  assert.ok(merge.indexOf('devkit-config followups') > merge.indexOf('10. **Run deployed smoke'), 'the fixer starts after the post-merge steps');
+  const smoke = merge.indexOf('10. **Run deployed smoke'); const handoff = merge.indexOf('devkit-config followups');
+  assert.ok(smoke >= 0 && handoff >= 0, 'both anchors are in merge-pr');
+  assert.ok(handoff > smoke, 'the fixer starts after the post-merge steps');
   assert.match(followups, /own worktree/);
 });
 

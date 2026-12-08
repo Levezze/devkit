@@ -90,11 +90,18 @@ One slice, in Now, no date.
 | D-23 | `followups` is read at the merge commit, so a worktree still on the pre-merge branch can't supply a stale setting. (agent's call, review round 1) | PR #76 review | 2026-12-07 |
 | D-24 | A skill that runs the loop itself (`/afk-merge`) gets the verdict back and decides the next step; pr-review and fix-pr-review pick it only in a run no skill orchestrates. A passing first review that still lists findings gets its fix round before the merge. (agent's call, review round 1) | PR #76 review | 2026-12-07 |
 | D-25 | A blocker question raised in a fix round is recorded in the plan's open questions and ends the turn after the push. (agent's call, review round 1) | PR #76 review | 2026-12-07 |
+| D-26 | `followups` is read at the PR's base commit, so a merged PR can't write the instructions its own merge follows or outrank the user's own setting in that run; a change applies from the next merge, as with the review rules. The base commit also isn't a stale worktree's, which is what D-23 was for. Revises D-23. (agent's call, review round 2) | PR #76 review | 2026-12-07 |
+| D-27 | The session that starts a fixer writes into its brief whether standing merge authority exists and from where; the fixer takes nothing else as a grant. The user's own standing instructions are a source of merge authority. Without it the fixer stops at its passing review and names the review file; on the user's yes the starting session merges, files no new issue, and closes the original. A fixer's own merge, and the merge of a fixer's PR, file no issue and start no fixer. (agent's call, review round 2) | PR #76 review | 2026-12-07 |
+| D-28 | A blocker question from the fixer's own review or fix round takes that item's change back out of its PR, so the other items still merge. The fixer runs the cleanup from the starting session's directory, so that worktree is never removed under it. An all-stale fixer removes the worktree and branch it made. (agent's call, review round 2) | PR #76 review | 2026-12-07 |
+| D-29 | A fix round that commits nothing still ends the turn on a blocker question it raised, before a passing review can go on to the merge. The question is on the fix summary's `Blocker questions:` line, which `/afk-merge` reads after every fix round, plan folder or not. (agent's call, review round 2) | PR #76 review | 2026-12-07 |
+| D-30 | Cleanup compares branch names and commits as text, keeps the hour's grace while any merged PR at that branch and commit is fresh, rewrites no file (no-clobber safe), and reads the worktree's branch and git's worktree list again right before each removal. (agent's call, review round 2) | PR #76 review | 2026-12-07 |
+| D-31 | A manual install of `merge-pr` alone also brings `pr` and `fix-pr-review`, which the fixer it starts runs. `pr-review` alone stays a read-only review and brings neither. (agent's call, review round 2) | PR #76 review | 2026-12-07 |
+| D-32 | `implement`'s interactive hand-off checks that the PR number resolves to the URL it just opened before the review starts. (agent's call, review round 2) | PR #76 review | 2026-12-07 |
 
 ## §0.6 Open questions
 *updated 2026-12-07*
 
-Q-11 to Q-16 came from the first review of PR #76 and are open: none blocks, and each carries the option the fix round assumed. The earlier questions as asked, and the answers, are in [`transcript.md`](transcript.md) R-1 and R-2.
+Q-11 to Q-18 came from the reviews of PR #76 and are open: none blocks, and each carries the option the fix round assumed. The earlier questions as asked, and the answers, are in [`transcript.md`](transcript.md) R-1 and R-2.
 
 | ID | Question | Asked in | Status |
 |---|---|---|---|
@@ -114,6 +121,8 @@ Q-11 to Q-16 came from the first review of PR #76 and are open: none blocks, and
 | Q-14 | How is a session's own worktree protected from another session's cleanup? (blocker: false; options: as first built / an hour's grace unless it is this merge's own PR / lock it during the post-merge steps; assumed: the hour's grace, D-22) | pr-review, PR #76 | open |
 | Q-15 | What does a fixer do with items its own review defers? (blocker: false; options: fix or report them, no second issue / file another issue; assumed: fix or report, D-20) | pr-review, PR #76 | open |
 | Q-16 | Does a passing first review that still lists findings get a fix round before the merge? (blocker: false; options: straight to merge / fix first, as `/afk-merge` does; assumed: fix first, D-24) | pr-review, PR #76 | open |
+| Q-17 | When the merging session lives in the merged PR's worktree, that worktree and its branch survive the merge until another checkout merges at least an hour later. Acceptable? (blocker: false; options: as built / remove the session's own worktree as merge-pr's very last act, from the root, and say the directory is gone / as built, plus the exact removal command in the report; assumed: as built, D-15) | pr-review, PR #76 | open |
+| Q-18 | Should `followups` be read at the PR's base commit instead of the merge commit, so a PR cannot set the instructions its own merge then follows? (blocker: false; options: the base commit, a change applies from the next merge / the merge commit / the merge commit, honouring only `none` or the default from the project layer; assumed: the base commit, D-26) | pr-review, PR #76 | open |
 
 ## §0.7 Deferred on purpose
 *updated 2026-12-07*

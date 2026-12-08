@@ -39,7 +39,7 @@ The fixer agent:
 *updated 2026-12-07 · revised from R-1, R-2*
 
 - After a merge whose review deferred items, a fixer is running on them, or merge-pr's report says why none could start (US-1, US-4).
-- After a merge, the PR's worktree and local branch no longer exist, unless the worktree was dirty, and the report says so (US-3).
+- After a merge, the PR's worktree and local branch no longer exist, unless the worktree is one the cleanup keeps (dirty, locked, the merging session's own, another PR's merged within the hour, a branch PRs merge into, or one holding devkit's own local files), and the report names each kept one (US-3).
 - A fixer's blocker question reaches the developer through the session that started it, while the fixer moves on to its next item (US-2, US-6).
 - A deferred issue can be told from a PRD or slice issue at a glance and by a filter (US-1).
 - After a PR opens, the agent reviews, fixes and re-reviews without ending its turn, and stops only at the cases D-13 lists (US-7).

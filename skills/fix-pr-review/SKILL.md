@@ -145,7 +145,7 @@ Pushback on N finding(s):
 
 A pushback doesn't wait for the user. Show the block, leave each pushed-back finding unapplied, and go on to step 5 with the rest. Each one is recorded where the next review reads it: a `Pushed back:` line in the commit (step 7) and in the summary (step 8). The next `/pr-review` weighs it: a reviewer who still disagrees raises the finding again, with your reason in front of them.
 
-A pushback that turns on what the user meant (is this out of scope, or was it asked for?) is a blocker question, not a pushback. Record it in the plan's open questions as **Open questions are not findings** says for a review's questions, marked `blocker: true` and raised by `fix-pr-review`; with no plan folder it goes in the summary. Go on with the other findings meanwhile, and never settle it yourself. Step 8 ends the turn on it.
+A pushback that turns on what the user meant (is this out of scope, or was it asked for?) is a blocker question, not a pushback. Record it in the plan's open questions as **Open questions are not findings** says for a review's questions, marked `blocker: true` and raised by `fix-pr-review`; with no plan folder it goes in the summary. Either way it is also listed on the summary's `Blocker questions:` line, which is what a calling skill reads. Go on with the other findings meanwhile, and never settle it yourself. Steps 7 and 8 end the turn on it.
 
 A `clarify` row is a smaller question about the finding itself: leave it unapplied, list it in the summary with what you need to know, and treat one whose answer decides whether the change meets the user's intent as a blocker question.
 
@@ -196,18 +196,18 @@ A `STOP` → act on it as git-commit says. The plan's questions file (`README.md
 
 Commit message body should reference the review round and the load-bearing fixes — not enumerate every line touched. Example body line: `Addresses Codex + self-review on PR #N: dedup snapshot lookup, plug missing 404 path, add cascade-cycle test.` Add one line per finding pushed back on, `Pushed back: <file:line> — <finding> — <reason>`: the next re-review reads them from the commits, which survive a `/compact` where this conversation doesn't.
 
-If `/git-commit` reports nothing to commit, don't create an empty commit, and don't push. The head didn't move, so the review still stands and another review of it would only repeat this one:
+If `/git-commit` reports nothing to commit, don't create an empty commit, and don't push. The head didn't move, so the review still stands and another review of it would only repeat this one. First, when step 4 raised a blocker question that is still unanswered, print the summary (step 8's block, with `Commit:` and `Pushed:` as `none`) and end the turn with that question, whatever the verdict: the old PASS doesn't cover it. Under the no-block override (`pr-review` **Questions**), record your pick as its `assumed:` line and go on. Otherwise:
 
 - **The review was a PASS** (what was left was deferred or pushed back): when the enclosing request reaches the merge, go on to `/merge-pr`.
 - **The review was a FAIL** and nothing changed (every finding that failed it was pushed back, or an agreed fix turned out to change nothing): no fix can clear it and no commit carries your reasons, so put it to the user and end the turn. They can accept a finding by name (the next review then lists it as accepted, and can pass), overrule a pushback, or scope one down.
 
-Called by a skill that runs the loop itself (`/afk-merge`), do neither: return to it, and its loop decides.
+Called by a skill that runs the loop itself (`/afk-merge`), do none of these: print the summary and return to it, and its loop decides.
 
 ### 8. Push
 
 Push the new commit(s) to the remote tracking branch. This updates the open PR. No `--force`, no `--no-verify`. If the push is rejected (remote has commits the local branch doesn't), stop and surface the situation — do not auto-rebase or auto-merge.
 
-After push, output a one-block summary. Then the enclosing request decides, as it does in `/pr-review`: asked only to fix this round, end with the summary; as a step of getting a change merged, don't end the turn, and go back to `/pr-review` for the re-review. Two exceptions. When step 4 raised a blocker question that is still unanswered, end the turn with that question after the summary: a re-review can't answer it, and would only fail on it. And when a skill that runs the loop called this one (`/afk-merge`), return to it: its loop starts the next review.
+After push, output a one-block summary. Then the enclosing request decides, as it does in `/pr-review`: asked only to fix this round, end with the summary; as a step of getting a change merged, don't end the turn, and go back to `/pr-review` for the re-review. Two exceptions. When step 4 raised a blocker question that is still unanswered, end the turn with that question after the summary: a re-review can't answer it, and would only fail on it. Under the no-block override, record your pick as its `assumed:` line and go back to the review. And when a skill that runs the loop called this one (`/afk-merge`), return to it: its loop starts the next review.
 
 ```
 PR #<n> — Fix-Review summary
@@ -234,4 +234,4 @@ Open: <PR url>
 - **Patch-test cheating.** Loosening an assertion or deleting a test because the new behavior makes it red. The test was either right (your fix is wrong) or already bad (replace it, don't quietly mutate it).
 - **Stacking unrelated cleanups.** This commit addresses the review round. Don't fold in refactors, dependency bumps, or drive-by renames the reviewer didn't raise. Open a separate branch for those.
 - **Hard-coding verification commands.** This skill is global. Do not assume `pnpm`, Jest, Vitest, Biome, or e2e scripts exist. Detect and run the repo's actual gates.
-- **Silent stance flips.** If during fixes you discover the reviewer was wrong on something you initially marked `agree`, stop, surface it, and reconcile — don't silently downgrade it to `skip` mid-implementation.
+- **Silent stance flips.** If during fixes you discover the reviewer was wrong on something you initially marked `agree`, make it a recorded pushback (step 4: the `Pushed back:` line and the summary), and don't silently downgrade it to `skip` mid-implementation.
