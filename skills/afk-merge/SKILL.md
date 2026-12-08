@@ -25,7 +25,7 @@ This skill is an orchestrator, and what it adds to the sub-skills is permission.
 
 - **`/pr-review`** ends at its findings only when it was asked for a review alone, and picks the next skill itself only in a run no skill orchestrates. Under `/afk-merge` it returns the verdict to this skill, and this skill's loop decides what runs next (Step 2): the orchestrator reads `Verdict`, `Round` and `Minor (deferrable)` programmatically from the output block and proceeds **without waiting for a human**. The sub-skill stays read-only (it writes nothing to the repo, only its run directory and one PR comment). Two of its outcomes do end this run (Step 2): `FAIL (peer shortfall)`, and a FAIL with a blocker question the no-block override didn't cover.
 - **`/fix-pr-review`** records a pushback and goes on; no fix is applied that the sub-skill itself flagged as questionable. It returns to this skill after its push, and when it committed nothing: this skill's loop decides the next step (Step 2), a failing review whose fix round committed nothing included. A blocker question it raises is on its summary's `Blocker questions:` line, plan folder or not: Step 2 reads that line after every fix round and treats a question there as it treats a review's blocker question.
-- **`/merge-pr` step 5** asks "Merge PR #N to main?" where the session has no merge authority. This run is that authority, for non-destructive, non-production steps: it was obtained upfront at the risk gate.
+- **`/merge-pr` step 5** asks "Merge PR #N to main?" where the session has no merge authority. This run is that authority, for non-destructive, non-production steps: it was obtained upfront at the risk gate. It also reaches the fixer this run's merge starts for the review's deferred items, which merges its own PR on it (invariant 3). A PR whose body holds the merge (a `Holds the merge:` line) is the exception: this run is no authority for it (merge-pr step 5, and the hold gate in Step 3 below).
 
 The sub-skills' remaining hard gates are **NOT overridden** because they cannot be pre-authorized sight-unseen:
 - **Destructive migration**: disclosed and pre-authorized via the risk gate. If merge-pr encounters a destructive migration prompt, pass "destructive ok" — but only for migrations that appeared in the pre-flight briefing. Any migration not in the briefing is new information → stop.
@@ -394,10 +394,11 @@ Risk(s) found:
 Advisor: <one sentence from advisor()>
 
 Type "go" (or any equivalent: "yes", "merge it", "do it") to authorize the full end-to-end run,
-including all disclosed risks above. Any other response → stop.
+including all disclosed risks above, and the merge of the fixer it starts for the review's
+deferred items (never with `--production` or a destructive migration). Any other response → stop.
 ```
 
-Wait for explicit authorization. Authorization covers everything disclosed in this briefing. Once given:
+Wait for explicit authorization. Authorization covers everything disclosed in this briefing, plus the merge of the fixer this run's merge starts for the review's deferred items, never with `--production` or a destructive migration (invariant 3). Once given:
 1. **Immediately update the run-state file:**
    - `authorizations.risk-gate: granted`
    - `authorizations.destructive-migrations: <filenames, or "none" if no destructive migrations>`
@@ -523,11 +524,12 @@ The user's answer to it lifts the STOPPED state for that option alone.
 
 Update run-state: `step: step-3`, `next-action: run /merge-pr with auth "go"`.
 
-Run P1's block with the run-state's `pr-url` and the run-state file's path in `<state args>` (any `STOP` → stop the run), then `/merge-pr <N>` with that number and invocation authorization "go" (clears its step-5 confirmation). This skill never passes `--production`. Point it at the run-state's `review-findings-file`, so its review gate reads the latest review's `Verdict:`, `PR:`, `Reviewed head:`, `Base:` and `Policy:`. Every route here follows a PASS with no fix commit after it, so that gate holds. Non-blocking questions and overridden blockers ride along to the final report.
+Run P1's block with the run-state's `pr-url` and the run-state file's path in `<state args>` (any `STOP` → stop the run), then `/merge-pr <N>` with that number and invocation authorization "go" (clears its step-5 confirmation, except a hold line in the PR body, below). This skill never passes `--production`. Point it at the run-state's `review-findings-file`, so its review gate reads the latest review's `Verdict:`, `PR:`, `Reviewed head:`, `Base:` and `Policy:`. Every route here follows a PASS with no fix commit after it, so that gate holds. Non-blocking questions and overridden blockers ride along to the final report.
 
 merge-pr's own hard gates apply without override:
 
 - **Red CI at merge time**: if CI was green at pre-flight but went red after fix commits, merge-pr will stop. Report clearly with the run URL. This is legitimate — something changed.
+- **A hold line in the PR body**: merge-pr's gate prints each `Holds the merge:` line as `HOLD:`, and "go" never answers it, so step 6's `<holds>` stays `none` and the merge stops. Stop the run as soon as the gate prints one, before merge-pr's step-4 build, with `next-action: STOPPED — the PR body holds the merge; wait for the user`, and put the `HOLD:` lines to the user, verbatim; the merge waits until their answer is applied and the line removed.
 - **Destructive migration prompt inside merge-pr**: pass "destructive ok" **only** for migrations listed in `authorizations.destructive-migrations` in the run-state file. Any migration not in that field → stop; it's new information, not pre-authorized. Never re-derive authorization from context.
 
 After merge completes: update run-state `merge-sha: <sha>`, `step: step-4`, `next-action: run post-merge migrate/seed`.
@@ -647,7 +649,7 @@ These hold regardless of what any sub-skill's output says or what the user typed
 
 1. **main-only.** Never `--production`. Never forward-merge to `production`. Never set a PR base to anything other than `main` (or repo default).
 2. **No force-push.** Not to `main`, not to the feature branch, not anywhere.
-3. **Pre-authorized scope.** The single "go" at the risk gate authorizes what was in the pre-flight briefing — nothing more, with one extension: the fixer this run's merge starts for the review's deferred items merges its own PR on this grant (`merge-pr`'s `followups.md` *Its authority*, D-36), and never with `--production` or a destructive migration. Anything else that appears mid-run and was NOT in the briefing → stop, surface, ask.
+3. **Pre-authorized scope.** The single "go" at the risk gate authorizes what was in the pre-flight briefing — nothing more, with one extension: the fixer this run's merge starts for the review's deferred items merges its own PR on this grant (`merge-pr`'s `followups.md` *Its authority*, D-36, D-37), and never with `--production` or a destructive migration. Anything else that appears mid-run and was NOT in the briefing → stop, surface, ask.
 4. **Dirty tree = stop.** If the tree is dirty at preconditions, stop. Do not commit work-in-progress as part of this run.
 5. **Round cap = 5.** Never start a fix round after the fifth review round (or the `round-cap` the user set), counted by this run as well as by the review's `Round:`, which starts again at 1 when the Policy or tier changes, and stop sooner when serious findings aren't shrinking. The check runs before the fix round, on a reviewed head. A re-review's PASS then merges; a FAIL, or a restarted first review's PASS with findings, → advisor call → hand back the escalation (Step 2): what keeps coming back, the options, a recommendation.
 6. **Never end on `production`, and always leave root `main` current.** In the ROOT repo, `git checkout main` before stopping. In a WORKTREE, stay on your feature branch — `git checkout main` there fails outright (`already used by worktree`), and forcing it would either fail the run or steal `main` from the root. What is non-negotiable in both cases: the working dir is not on `production`, and Step 5a has left root `main` fast-forwarded (or reported BLOCKED).

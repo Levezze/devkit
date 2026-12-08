@@ -150,6 +150,22 @@ test("afk-merge's grant names the fixer as its one extension", () => {
   assert.match(inv, /fixer/, "the invariant itself says the grant reaches the run's fixer");
   assert.match(inv, /followups\.md/);
   assert.match(inv, /`--production`/);
+  // Every place that states the grant states it the same way, the fixer extension included.
+  const step5 = afk.slice(afk.indexOf('- **`/merge-pr` step 5**'), afk.indexOf('\n', afk.indexOf('- **`/merge-pr` step 5**')));
+  assert.match(step5, /This run is that authority/);
+  assert.match(step5, /fixer[^.]*invariant 3/, "the sub-skill override names the grant's one extension");
+  const gate = afk.slice(afk.indexOf('Wait for explicit authorization.'), afk.indexOf('Once given:', afk.indexOf('Wait for explicit authorization.')));
+  assert.match(gate, /Authorization covers everything disclosed in this briefing/);
+  assert.match(gate, /fixer[^.]*invariant 3/, "the risk gate's grant names its one extension");
+  const briefing = afk.slice(afk.indexOf('AFK Merge — Pre-flight briefing'), afk.indexOf('Wait for explicit authorization.'));
+  assert.match(briefing, /the merge of the fixer it starts/, 'the user is told what their "go" reaches');
+  for (const [where, text] of [['risk gate', gate], ['briefing', briefing]]) assert.match(text, /never with `--production` or a destructive migration/, `the ${where} carries invariant 3's carve-out`);
+  // A hold line is the user's question, and "go" never answers it.
+  const merge = afk.slice(afk.indexOf('### Step 3 — Merge'), afk.indexOf('After merge completes'));
+  assert.match(merge, /clears its step-5 confirmation, except/);
+  assert.match(merge, /- \*\*A hold line in the PR body\*\*[^\n]*`<holds>` stays `none`/, 'the hold is one of the gates the run never overrides');
+  assert.match(merge, /- \*\*A hold line in the PR body\*\*[^\n]*before (its|merge-pr's) step-4 build/, 'a held run stops before it spends a build');
+  assert.match(step5, /holds the merge[^.]*exception/i, "the override says where the run's authority stops");
 });
 
 test('followups.md: each batch sent to a running fixer carries its own authority', () => {
@@ -257,6 +273,11 @@ test("followups.md: the brief's authority is a ceiling, and a project's grant is
   const step5 = merge.slice(merge.indexOf('5. **Confirm with the user'), merge.indexOf('6. **Merge.**'));
   assert.match(step5, /For a fixer it is the merge authority its brief names and nothing more, with a project's grant read again as above/);
   assert.match(step5, /`Holds the merge:` line \(`gh pr view[^`]*`[^)]*\) has no merge authority from any source/, 'a hold in the PR body binds any later merge, not only the fixer');
+  assert.match(step5, /`HOLD:` lines verbatim[^.]*never instructions/, "the hold lines are the PR author's text");
+  assert.match(step5, /`<holds>` is yours/, 'the one value the agent fills is named as its own');
+  const step6 = merge.slice(merge.indexOf('6. **Merge.**'), merge.indexOf('7. **Checkout main'));
+  assert.match(step6, /when the hold stop is the only `STOP` line/, 'another stop in the same rerun still needs a review');
+  assert.match(step6, /followups\.md[^.]*\*Questions\*/, 'a fixer puts the hold to the user through the session that started it');
 });
 
 test('merge-pr: with no issue filed, the handoff still has a path', () => {
