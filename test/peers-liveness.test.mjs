@@ -184,6 +184,40 @@ for (const sh of shells) {
     assert.ok(!w.pwned(), 'the checkout path ran as shell');
   });
 
+  // On a re-review codex's native range is the delta: it diffs against the range's start, which
+  // step 4 left in <run>/pr/PREV_HEAD.
+  test(`${sh}: on a re-review the codex launch line diffs against the previous head, unless the range holds a merge`, () => {
+    const [launch] = peerBlocks('codex');
+    const baseOf = (w) => { const args = argsOf(w); return args[args.indexOf('--base') + 1]; };
+    const w = world(sh, 'codex');
+    const prev = git(w.wt, 'rev-parse', 'HEAD~1');
+    fs.writeFileSync(path.join(w.run, 'pr/PREV_HEAD'), `${prev}\n`);
+    w.exec(launch);
+    assert.equal(baseOf(w), prev, 'the range since the previous review');
+
+    const hostile = world(sh, 'codex');
+    fs.writeFileSync(path.join(hostile.run, 'pr/PREV_HEAD'), '$(touch PWNED)\n');
+    hostile.exec(launch);
+    assert.equal(baseOf(hostile), BASE, 'not a commit id: the PR\'s base');
+    assert.ok(!hostile.pwned());
+
+    const gone = world(sh, 'codex');
+    fs.writeFileSync(path.join(gone.run, 'pr/PREV_HEAD'), `${'e'.repeat(40)}\n`);
+    gone.exec(launch);
+    assert.equal(baseOf(gone), BASE, 'an id that names no commit here: the PR\'s base');
+
+    // A merge inside the range: the native diff would carry the merged side's changes too.
+    const m = world(sh, 'codex');
+    git(m.wt, 'checkout', '-q', '-b', 'side', 'HEAD~1');
+    fs.writeFileSync(path.join(m.wt, 'three'), 'three\n'); git(m.wt, 'add', '-A'); git(m.wt, 'commit', '-qm', 'three');
+    git(m.wt, 'checkout', '-q', 'main');
+    git(m.wt, 'merge', '-q', '--no-ff', '--no-edit', 'side');
+    fs.writeFileSync(path.join(m.run, 'pr/HEAD_OID'), `${git(m.wt, 'rev-parse', 'HEAD')}\n`);
+    fs.writeFileSync(path.join(m.run, 'pr/PREV_HEAD'), `${m.head}\n`);
+    m.exec(launch);
+    assert.equal(baseOf(m), BASE, 'the full PR range, which the rubric paragraph narrows to delta.diff');
+  });
+
   // The checkout under review is shared: a branch switch there during the review must not change
   // what codex reads, and the check afterwards counts the run and removes the snapshot.
   test(`${sh}: codex reads the head even when the live checkout moves mid-review`, () => {

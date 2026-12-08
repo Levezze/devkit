@@ -63,13 +63,13 @@ It prints `questions file ok: <file>`. Write `<plan dir>/<file>` with your file-
 
 The review's `Round:` line says which kind this is (see `pr-review` **Re-reviews**).
 
-- **First review:** fix everything worth fixing, small things included. It's cheap, and a PR fixed after one review beats deferring work and adding overhead to come back for it.
+- **First review:** fix everything worth fixing, small things included. It's cheap, and a PR fixed after one review beats deferring work and adding overhead to come back for it. The one exception is a finding the review marks `(accepted)`: the user deferred it, so it stays deferred.
 - **Re-review:** it's case by case. Every serious finding is fixed, or pushed back with a reason. The items under `Minor (deferrable):` are yours to judge:
   - If the PR is merge-ready and what's left is minor, defer the rest and let it merge.
   - If the review exposed many small, cheap items worth fixing before work continues, fix them in this round.
   - The more rounds have run, the less the main path should wait on minor items.
 
-A deferred item gets the verdict `defer` in the findings table, and the report names each one. A first review's findings are never deferred. Nothing else records it: the next review re-checks the previous one, so a deferred item stays on its `Minor (deferrable):` list, and `merge-pr` files that list as one follow-up issue after the merge.
+A deferred item gets the verdict `defer` in the findings table, and the report names each one. Nothing else records it: the next review re-checks the previous one, so a deferred item stays on its `Minor (deferrable):` list, and `merge-pr` files that list as one follow-up issue after the merge. A first review's findings are never deferred, except one the review marks `(accepted)`.
 
 ## Process
 
@@ -98,7 +98,7 @@ Merge findings from all reviews into one list. With only the internal `/pr-revie
 - **Source(s)**: which reviewer(s) raised it. Two reviewers raising the same point independently is strong signal.
 - **Claim**: what the reviewer says is wrong.
 - **Evidence**: file + line(s) the claim points at.
-- **Verdict** (yours, after scrutiny): `agree` / `pushback` / `clarify`, or on a re-review `defer` for a minor item (see **Re-reviews**).
+- **Verdict** (yours, after scrutiny): `agree` / `pushback` / `clarify`, or on a re-review `defer` for a minor item, and on any review `defer` for a finding marked `(accepted)` (see **Re-reviews**).
 - **Root cause** (if `agree`): the underlying reason, not just the symptom. Fixing the symptom without naming the cause produces hand-wave fixes.
 
 Deduplicate. If two reviewers describe the same issue at different abstraction levels, collapse into one row.

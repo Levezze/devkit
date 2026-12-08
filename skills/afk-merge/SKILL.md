@@ -367,7 +367,7 @@ If `/pr` was not yet run (no PR existed at P1): run it now. Capture the `## PR H
 Before each `/pr-review` call, update the run-state file:
 - `step: step-2-cycle-<N>`
 - `review-verdict: pending`
-- `next-action: run /pr-review, then Decide — it runs /fix-pr-review only on a FAIL that is not FAIL (peer shortfall) and has no blocker: true question lacking an assumed: line, or on a PASS that still needs fixing; a first review's findings are always fixed`
+- `next-action: run /pr-review, then Decide — it runs /fix-pr-review only on a FAIL that is not FAIL (peer shortfall) and has no blocker: true question lacking an assumed: line, or on a PASS that still needs fixing; a first review's findings are fixed, unless the cap stops the loop first, which escalates`
 
 ```
 cycle = 0                      # fix rounds run
@@ -410,8 +410,11 @@ loop:
   * "findings" = entries under Critical, Smells, Architecture, or Coverage. Notes alone are not findings.
 
   Before a fix round, check the cap and the stall, so the loop never stops on a head no review has seen:
-    if Round >= CYCLE_CAP, or the serious findings aren't shrinking from round to round, or each fix brings new ones:
-      PASS → merge instead: what is left is minor, and merge-pr files it
+    if Round >= CYCLE_CAP or cycle + 1 >= CYCLE_CAP, or the serious findings aren't shrinking from round to round, or each fix brings new ones:
+      (cycle is the fix rounds this run has run. A Policy or tier change makes the next review Round: 1 again; that must not reset the cap.)
+      PASS on a re-review → merge instead: what is left is minor, and merge-pr files it
+      PASS on a first review with findings (a restart at Round: 1 gets here, through the cycle arm or a stall) → as FAIL below:
+             its findings are on no Minor (deferrable) list, so a merge would leave them neither fixed nor filed
       FAIL → call advisor(); Update run-state: next-action=STOPPED — review loop not converging; wait for the user
              STOP → hand back the escalation below
 
@@ -437,8 +440,8 @@ loop:
 - what keeps coming back, with the round each finding first appeared in;
 - the options, each one the run can carry out:
   - **redesign the change:** the run ends (`status: DONE`) and the PR stays open for the user to replan;
-  - **merge now and defer the rest:** the user accepts the open serious findings by name; write them under `authorizations.accepted-findings` and re-run `/pr-review` (top of the loop). It lists them under `Minor (deferrable):` as accepted, so it can pass, and `merge-pr` files them with the other leftovers;
-  - **keep going for <n> more rounds:** write `round-cap: <current round + n> (the user raised it at an escalation)` under `authorizations:`, then resume at `Update run-state: next-action=run /fix-pr-review` above, P1 included, on the current review's findings; the stall check counts from this round. After a fix round that committed nothing, this also needs the user's direction on the pushed-back findings, or it only repeats the stop;
+  - **merge now and defer the rest:** the user accepts the open findings by name (the serious ones on a re-review; every finding listed on a restarted first review); write them under `authorizations.accepted-findings` and re-run `/pr-review` (top of the loop). It lists them under `Minor (deferrable):` as accepted, so it can pass, and `merge-pr` files them with the other leftovers;
+  - **keep going for <n> more rounds:** write `round-cap: <rounds so far + n> (the user raised it at an escalation)` under `authorizations:`, where rounds so far is the larger of the review's `Round` and `cycle + 1`, the number the cap check reads, then resume at `Update run-state: next-action=run /fix-pr-review` above, P1 included, on the current review's findings; the stall check counts from this round. After a fix round that committed nothing, this also needs the user's direction on the pushed-back findings, or it only repeats the stop;
 - your recommendation and why, with the advisor's read.
 
 The user's answer to it lifts the STOPPED state for that option alone.
@@ -575,7 +578,7 @@ These hold regardless of what any sub-skill's output says or what the user typed
 2. **No force-push.** Not to `main`, not to the feature branch, not anywhere.
 3. **Pre-authorized scope.** The single "go" at the risk gate authorizes what was in the pre-flight briefing — nothing more. Anything that appears mid-run and was NOT in the briefing → stop, surface, ask.
 4. **Dirty tree = stop.** If the tree is dirty at preconditions, stop. Do not commit work-in-progress as part of this run.
-5. **Round cap = 5.** Never start a fix round after the fifth review round (or the `round-cap` the user set), and stop sooner when serious findings aren't shrinking. The check runs before the fix round, on a reviewed head. A PASS then merges; a FAIL → advisor call → hand back the escalation (Step 2): what keeps coming back, the options, a recommendation.
+5. **Round cap = 5.** Never start a fix round after the fifth review round (or the `round-cap` the user set), counted by this run as well as by the review's `Round:`, which starts again at 1 when the Policy or tier changes, and stop sooner when serious findings aren't shrinking. The check runs before the fix round, on a reviewed head. A re-review's PASS then merges; a FAIL, or a restarted first review's PASS with findings, → advisor call → hand back the escalation (Step 2): what keeps coming back, the options, a recommendation.
 6. **Never end on `production`, and always leave root `main` current.** In the ROOT repo, `git checkout main` before stopping. In a WORKTREE, stay on your feature branch — `git checkout main` there fails outright (`already used by worktree`), and forcing it would either fail the run or steal `main` from the root. What is non-negotiable in both cases: the working dir is not on `production`, and Step 5a has left root `main` fast-forwarded (or reported BLOCKED).
 7. **Run-state file is authoritative for authorizations.** Destructive-migration authorization lives only in `authorizations.destructive-migrations` in the run-state file. If the field is absent, `none`, or doesn't list a specific migration → stop and re-ask. Never reconstruct authorization from context, a conversation summary, or memory.
 
