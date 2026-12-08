@@ -178,7 +178,9 @@ test("followups.md: only a decision that is the user's holds the merge, and noth
   assert.match(f, /Only the merge waits/);
   assert.match(f, /`--no-question-block`/);
   assert.match(f, /merges no PR while/);
-  assert.match(f, /whatever the starting run's question settings/);
+  assert.doesNotMatch(f, /whatever the starting run's question settings/);
+  assert.match(f, /doesn't block on questions[^.]*merges on (its|the question's) `assumed:` option/, 'an unattended run never stops for a question, a fixer it starts included');
+  assert.match(part('**Its brief**', '**Its authority.**'), /`questions: hold the merge`[^.]*`questions: do not block`/, 'the fixer learns the run\'s question setting from its brief');
   assert.match(f, /`Holds the merge: /, 'the hold is written where any later merge reads it');
   assert.match(f, /where it can't, the question waits for the report/);
   assert.doesNotMatch(f, /stops that item only/);
@@ -189,7 +191,8 @@ test("followups.md: only a decision that is the user's holds the merge, and noth
   assert.match(y, /carry (it|the answer) out/, 'with no way to reach the fixer, the starting session finishes the merge');
   const carry = y.slice(y.indexOf('carry the answer out'), y.indexOf('Post-merge commands'));
   assert.match(carry, /close the original issue/, 'the carry-out path leaves no stale issue');
-  assert.match(carry, /never from the fixer's worktree/);
+  assert.match(carry, /in the fixer's worktree/, 'the fixer\'s worktree holds its branch, so edits are made there');
+  assert.match(carry, /`\/merge-pr` from the root checkout/);
   assert.match(carry, /`Holds the merge:`/);
 });
 
@@ -250,7 +253,7 @@ test("followups.md: the brief's authority is a ceiling, and a project's grant is
   assert.match(a, /again at its own PR's base commit/, "a grant the default branch dropped while the fixer worked no longer merges");
   const step5 = merge.slice(merge.indexOf('5. **Confirm with the user'), merge.indexOf('6. **Merge.**'));
   assert.match(step5, /For a fixer it is the merge authority its brief names and nothing more, with a project's grant read again as above/);
-  assert.match(step5, /`Holds the merge:`[^.]*no merge authority/, 'a hold in the PR body binds any later merge, not only the fixer');
+  assert.match(step5, /`Holds the merge:` line \(`gh pr view[^`]*`[^)]*\) has no merge authority from any source/, 'a hold in the PR body binds any later merge, not only the fixer');
 });
 
 test('merge-pr: with no issue filed, the handoff still has a path', () => {

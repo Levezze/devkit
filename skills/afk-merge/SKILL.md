@@ -657,7 +657,7 @@ These hold regardless of what any sub-skill's output says or what the user typed
 
 - **Looping on small things.** A re-review PASS merges. Minor items get another round only when they are cheap and clearly worth it; otherwise they go to the follow-up issue. `Re-review: RECOMMENDED` never earns a cycle by itself.
 - **Skipping post-merge migrate/seed.** Step 4 is non-skippable. "n/a" when it genuinely doesn't apply — never silently omit.
-- **Treating the pre-flight "go" as unlimited authorization.** It authorizes what was disclosed. New risk mid-run is not pre-authorized.
+- **Treating the pre-flight "go" as unlimited authorization.** It authorizes what was disclosed. New risk mid-run is not pre-authorized. The fixer a merge starts is the one extension (invariant 3).
 - **Passing `--production`.** This skill never does this. Main-only.
 - **Proceeding on a dirty tree.** Stop and report. afk-merge merges; it does not implement.
 - **Skipping the branch-state check.** CLAUDE.md applies here. Never trust a conversation summary or memory about which branch you're on. Run `git branch --show-current` and read it.
