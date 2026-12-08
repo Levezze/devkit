@@ -16,7 +16,7 @@ Where to put a copy of this file (first match wins, per section):
 
 Rules:
 
-- Only the seven `##` headings below are read. Anything else, including this preamble, is ignored, and a misspelled heading is warned about.
+- Only the eight `##` headings below are read. Anything else, including this preamble, is ignored, and a misspelled heading is warned about.
 - A section is replaced whole, never merged. If the project defines `review-rules`, your user-level `review-rules` is not read at all.
 - `review-peers`, `consult-peers` and `links` are machine-only: a project file's copy is never read, so set them in your user or local file.
 - Leave a section out to fall through to the next layer. Write `none` as its whole body to switch it off and stop the fall-through.
@@ -64,3 +64,7 @@ For each peer's lines, follow its section of `consult-peers`' built-in `PEERS.md
 ## review-rules
 
 Paths under `src/billing/` are always reviewed at the deep tier.
+
+## followups
+
+File the issue and stop: the team's long-running agent picks up issues labelled `deferred`.

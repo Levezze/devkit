@@ -6,7 +6,7 @@ Shared reference for `/setup-devkit` and `/setup-project`. Both write a workflow
 
 The resolver's parser is strict, and a file that breaks these rules is read wrong without failing:
 
-- A section is a `## <name>` heading. Only seven names exist: `docs`, `tracking`, `publish`, `links`, `review-peers`, `review-rules`, `consult-peers`. `links`, `review-peers` and `consult-peers` are machine-only: the resolver ignores them in the committed project file, so write them only to the user or personal file. Any other `##` heading is ignored with a warning.
+- A section is a `## <name>` heading. Only eight names exist: `docs`, `tracking`, `publish`, `links`, `review-peers`, `review-rules`, `consult-peers`, `followups`. `links`, `review-peers` and `consult-peers` are machine-only: the resolver ignores them in the committed project file, so write them only to the user or personal file. Any other `##` heading is ignored with a warning.
 - Inside a section, structure with `###` subheads, lists and fenced code. A `##` line outside a code fence ends the section.
 - A section is replaced whole, never merged with a lower layer. Write each one complete.
 - To switch a section off, write `none` as its whole body. That stops the fall-through to lower layers, and the skills reading it skip that step. An empty body is ignored, so it falls through instead.
@@ -124,6 +124,16 @@ For each peer's lines, follow its section of `consult-peers`' built-in `PEERS.md
 ````
 
 On a Claude-only machine, name `claude` and say to run it anyway, which gets a separate Claude session as the peer: the host's own CLI is skipped from a configured list unless the section says so.
+
+### followups: who works a review's deferred items
+
+Machine-wide or project-level. Without this section, `merge-pr` files the items a passing review deferred as one issue, then starts a subagent that fixes them while the main work moves on (the `merge-pr` skill's `followups.md`). A configured section replaces that in your own words. `none` files the issue and starts nothing. `merge-pr` reads the project's section as the PR's base commit has it, so a change committed in a PR applies from the next merge.
+
+````markdown
+## followups
+
+File the issue and stop. A long-running agent picks up issues labelled `deferred`.
+````
 
 ### review-rules: project review rules
 
