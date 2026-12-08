@@ -314,6 +314,36 @@ for (const sh of shells) {
     assert.ok(!pwned(f));
   });
 
+  test(`${sh}: step 4's re-review range keeps what a merge from the base itself changed, and none of the base's own files`, () => {
+    const f = fixture();
+    const write = (file, content) => fs.writeFileSync(path.join(f.wt, file), content);
+    const commit = (msg) => { f.git(f.wt, 'add', '-A'); f.git(f.wt, 'commit', '-qm', msg); };
+    // The base moves on: two files the PR also added, and one only the base touches.
+    f.git(f.wt, 'checkout', '-q', '-b', 'base-work', 'origin/main');
+    write('b', 'base\n'); write('moved-new.txt', 'base\n'); write('secret', 'base only\n');
+    commit('base');
+    f.git(f.wt, 'checkout', '-q', '-');
+    write('fix.txt', 'fix\n');
+    commit('fix round');
+    // The merge conflicts on both shared files: one resolved by hand, one by taking the base's side
+    // whole. It also edits a file neither side touched in the range.
+    const merge = spawnSync('git', ['merge', '-q', 'base-work'], { cwd: f.wt, env: f.env, encoding: 'utf8' });
+    assert.notEqual(merge.status, 0, 'the fixture needs a conflict');
+    write('b', 'resolved by hand\n');
+    f.git(f.wt, 'checkout', '-q', '--theirs', 'moved-new.txt');
+    write('docs/plans/auto/slice.md', '# Slice\n\nedited inside the merge\n');
+    commit('merge base');
+    fs.mkdirSync(path.join(f.run, 'pr'), { recursive: true });
+    for (const [name, value] of [['WT', f.wt], ['PREV_HEAD', f.head], ['HEAD_OID', f.git(f.wt, 'rev-parse', 'HEAD')]]) {
+      fs.writeFileSync(path.join(f.run, 'pr', name), `${value}\n`);
+    }
+    const out = runScript(f, sh, 'delta.sh', fill(stepBlock(review, '4. **Peers.**', '5. **Read the diff in full**', 1), f), f.wt);
+    assert.doesNotMatch(out, /STOP/, out);
+    const files = [...fs.readFileSync(path.join(f.run, 'delta.diff'), 'utf8').matchAll(/^diff --git a\/(.*) b\/.*$/gm)].map((m) => m[1]).sort();
+    assert.deepEqual(files, ['b', 'docs/plans/auto/slice.md', 'fix.txt', 'moved-new.txt'], 'the fix commit, both conflict resolutions and the merge\'s own edit, and not the file only the base changed');
+    assert.ok(!pwned(f));
+  });
+
   test(`${sh}: the file-size gate reads the pinned diff, not the checkout, and survives hostile names`, () => {
     const f = fixture();
     assert.doesNotMatch(setup(f, sh, f.wt), /STOP/);

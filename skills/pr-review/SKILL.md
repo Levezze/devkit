@@ -103,7 +103,7 @@ The first review of a PR is the full audit, and everything worth fixing gets fix
 - Its head is an ancestor of the current head → a re-review, round = its round + 1, range `<its head>..<current head>`.
 - Not an ancestor (a force-push, a rebase) → a first review.
 
-**The range.** Step 4 writes it to `<run>/delta.diff`, since not every reviewer can run git. When the range holds a merge from the base, it also carries the base's own changes, which this PR didn't make: keep only the hunks in files the PR's own commits in the range touched (the block does that), and of those only lines the PR's own diff (`MERGE_BASE..HEAD`) also changes. A file a fix round reverted or deleted stays in.
+**The range.** Step 4 writes it to `<run>/delta.diff`, since not every reviewer can run git. When the range holds a merge from the base, it also carries the base's own changes, which this PR didn't make: keep only the hunks in files the PR's own commits in the range touched (the block does that), and of those only lines the PR's own diff (`MERGE_BASE..HEAD`) also changes. A merge commit counts for what it changed itself: a conflict it resolved, whichever side it took, and any edit made inside it (`--remerge-diff` lists those, and needs git 2.36 or later; an older git stops the block). A file a fix round reverted or deleted stays in, and so does one whose PR change a conflict resolution dropped.
 
 **Telling every reviewer.** On a re-review, step 4 copies the previous `final.md` to `<run>/previous.md`. The fix round's commits record each pushback as a `Pushed back: <finding> — <reason>` line: append those from `git log --first-parent <sha>..<head>` under `## Pushed back`. Append the accepted findings (below) under `## Accepted`. Then it puts this paragraph at the top of `<run>/rubric.md`, which the sub-agent and every peer already read:
 
@@ -289,7 +289,7 @@ Each review then records its round in the file, so the file is the PR's review t
    ```bash
    L() { cat "<run>/pr/$1"; }; PREV=$(L PREV_HEAD)
    case $PREV in *[!0-9a-f]*|'') echo "STOP: PREV_HEAD is not a commit id" ;; *)
-     git -C "$(L WT)" log --first-parent --no-merges --name-only -z --format= "$PREV..$(L HEAD_OID)" > "<run>/pr/delta-paths" &&
+     git -C "$(L WT)" log --first-parent --remerge-diff --name-only -z --format= "$PREV..$(L HEAD_OID)" > "<run>/pr/delta-paths" &&
      xargs -0 sh -c '[ $# -gt 3 ] || exit 0; w=$1 a=$2 b=$3; shift 3; GIT_LITERAL_PATHSPECS=1 git -C "$w" diff --no-renames "$a" "$b" -- "$@"' sh "$(L WT)" "$PREV" "$(L HEAD_OID)" < "<run>/pr/delta-paths" > "<run>/delta.diff" || echo "STOP: cannot diff the re-review range" ;;
    esac
    ```
