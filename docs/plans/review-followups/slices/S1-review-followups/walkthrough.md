@@ -21,14 +21,17 @@ for each worktree in `git worktree list --porcelain -z` (path, branch, locked):
   no branch               -> "kept: detached HEAD"
   status --porcelain (untracked included) not empty   -> "kept: uncommitted or untracked files"
   (tip, branch) not in `merged`                       -> "kept: no merged PR at its commit"
-  its PR merged within the hour and is not N          -> "kept: another session may still be finishing there"
+  a merged PR at that branch and commit, other than N, merged within the hour -> "kept: another session may still be finishing there"
   branch is the default, or `gh pr list --base <branch>` lists one or fails -> "kept: PRs merge into this branch"
   holds *.local.md or *.map.md that git ignores       -> "kept: holds local files"
+  no longer on that branch and commit (read again)    -> "kept: its checkout changed while this ran"
   else: git worktree remove <path>  (no --force)
+        another worktree still holds the branch       -> "removed <path>; kept its branch"
         git update-ref -d refs/heads/<branch> <tip>   (only while the branch still holds the checked commit)
         -> "removed <path> (<branch>)"
 for each local branch no worktree holds:
-  the same tests on the branch -> git update-ref -d, "removed branch <branch>"
+  the same tests on the branch, then git's worktree list read again -> git update-ref -d, "removed branch <branch>"
+names and commits are compared as text; no file is rewritten and no pipeline's status is read (D-30)
 ```
 
 What the walk exposed:
@@ -63,7 +66,7 @@ Prose only. Each sentence that told the agent to stop, and what replaces it:
 | `fix-pr-review` step 7 | "nothing to commit … stop here" | PASS: go on to `/merge-pr`. FAIL with every finding pushed back: put the pushbacks to the user (D-18). |
 | `pr-review`, `fix-pr-review` under `/afk-merge` | (first built: each picked the next skill) | They return to the skill that runs the loop, which decides (D-24). |
 | `pr-review`, a passing first review with findings | (first built: straight to `/merge-pr`) | One `/fix-pr-review` round first (D-24). |
-| `fix-pr-review` step 4, an intent pushback | (first built: "put it to the user", with no stop) | Recorded in the plan's open questions; step 8 ends the turn on it (D-25). |
+| `fix-pr-review` step 4, an intent pushback | (first built: "put it to the user", with no stop) | Recorded in the plan's open questions; step 8 ends the turn on it (D-25), and so does step 7 when nothing was committed (D-29). |
 | `implement` §4 checkpoint | "then wait for the go" | Show the unit's result and go on; only a blocker question waits (D-19). |
 
 What the walk exposed:

@@ -424,7 +424,7 @@ loop:
   — it records each pushback and goes on; a pushed-back finding is left unapplied (safe)
   cycle++
   read the fix summary's `Blocker questions:` line. Anything but `none` is a blocker question the fix round raised:
-    apply the rule for a review's blocker question above to it (the hard stop, or with blocking off its `assumed:` line in the run-state), before anything below
+    apply the rule for a review's blocker question above to it (the hard stop; or with blocking off, which is `authorizations.question-block: overridden` or `question block: overridden` in the latest review's Notes, its `assumed:` line in the run-state), before anything below
   if the fix round committed nothing (the head didn't move), the review still stands, so don't review the same head again:
     PASS → Update run-state: next-action=advance to Step 3 — merge; step=step-3; break
     FAIL → the fixer pushed back on what failed it: call advisor(); Update run-state: next-action=STOPPED — review loop not converging; wait for the user
@@ -533,7 +533,7 @@ Print the final report and stop. (CLAUDE.md's "always finish on `main`" is satis
 AFK Merge — Done
 
 Decisions I made without you:
-- <each blocker question the no-block override let through, with its `assumed:` line, from the latest review; omit this section when there are none>
+- <each blocker question the no-block override let through, with its `assumed:` line, from the latest review, and from the run-state for one a fix round raised; omit this section when there are none>
 
 PR #<N>: <title>
 Merge SHA: <sha>

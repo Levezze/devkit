@@ -127,7 +127,6 @@ test('followups.md: the brief comes from the review, and the issue is never an i
   assert.doesNotMatch(fixerRules, /starts `Closes #<issue>`/);
   assert.match(f, /`\/pr-review`[^.]*`\/fix-pr-review`[^.]*`\/merge-pr`/, 'the whole loop');
   assert.match(f, /`standing merge authority: yes, from <source>`[^.]*`none: stop at the passing review`/, 'the starting session decides the authority and writes it down');
-  assert.match(f, /directory you work in/, "the cleanup's never-remove path");
 });
 
 test('followups.md: a merge grant for one PR does not reach the fixer', () => {
@@ -145,7 +144,7 @@ test('followups.md: stale items, and a run that needs no PR', () => {
   assert.match(f, /before (it takes )?each item/i, 'the default branch is read again per item, not once');
   assert.match(f, /already fixed or removed/i);
   assert.match(f, /every item[^.]*stale[^.]*no PR/i, 'nothing to change: close the issue without an empty PR');
-  assert.match(f, /removes the worktree and branch it made/, 'no merged PR will ever match them');
+  assert.match(f, /naming the worktree and branch it leaves/, 'no merged PR will ever match them, so the starting session removes them');
 });
 
 test('followups.md: questions reach the parent when they arise', () => {
@@ -155,6 +154,7 @@ test('followups.md: questions reach the parent when they arise', () => {
   assert.match(f, /when it arises|as soon as/i);
   assert.match(f, /`assumed:`/);
   assert.match(f, /its own review or fix round[^.]*back out of the PR/i, 'one questioned item does not strand the rest');
+  assert.match(f, /replaces the end-the-turn stops `pr-review` and `fix-pr-review` have/, 'for a fixer, ending the turn ends the run');
 });
 
 test('followups.md: the fixer closes the issue itself, only when nothing is left', () => {
@@ -163,7 +163,9 @@ test('followups.md: the fixer closes the issue itself, only when nothing is left
   assert.match(f, /anything is left[^.]*comments[^.]*leaves it open/i);
   assert.match(f, /defers nothing|files no second issue/i, "the fixer's own review does not start another pile");
   assert.match(f, /neutral one-line summaries/, 'issue comments and the PR body follow the public-summary rule');
-  assert.match(f, /from the directory its brief names/, "its cleanup never removes the starting session's worktree");
+  assert.match(f, /skips `merge-pr`'s cleanup/, 'it still stands in its worktree for the steps after the merge');
+  assert.match(part('**Your part.**'), /step 7's cleanup from your own directory with the fixer's PR as `<N>`/, 'the starting session clears what the fixer left');
+  assert.match(part('**Your part.**'), /opened no PR[^.]*no cleanup will match/);
   assert.match(f, /one report to the session that started it/);
   assert.match(part('**Your part.**'), /tells the user/);
   assert.match(part('**Your part.**'), /brief[^.]*review('s)? (file|list)/i, 'a restarted fixer is briefed from the review again, not from the issue');
@@ -482,6 +484,30 @@ for (const sh of shells) {
     assert.match(r.out, /^cleanup: kept .*\/twice \(feat\/twice\): .*within the hour/m);
   });
 
+  test(`cleanup (${sh}): another PR's fresh merge at this merge's own branch and commit still gets its hour`, () => {
+    const f = cleanupFixture();
+    const both = f.worktree('both', 'feat/both', { age: 'fresh' });
+    const pr = f.mergedPr(f.git(both, 'rev-parse', 'HEAD'), 'feat/both', 'fresh');
+    const r = f.run(sh, f.root, pr);
+    assert.equal(r.status, 0, r.out);
+    assert.equal(fs.existsSync(both), true, r.out);
+    assert.match(r.out, /^cleanup: kept .*\/both \(feat\/both\): .*within the hour/m);
+  });
+
+  test(`cleanup (${sh}): a branch a second worktree still holds keeps its ref when the first one goes`, () => {
+    const f = cleanupFixture();
+    const first = f.worktree('share-a', 'feat/shared');
+    const second = path.join(f.d, 'share-b');
+    f.git(f.root, 'worktree', 'add', '-q', '--force', second, 'feat/shared');
+    f.git(f.root, 'worktree', 'lock', second);
+    const r = f.run(sh, f.root, '', ['-o', 'pipefail']);
+    assert.equal(r.status, 0, r.out);
+    assert.equal(fs.existsSync(first), false, r.out);
+    assert.equal(fs.existsSync(second), true, r.out);
+    assert.ok(f.branches().includes('refs/heads/feat/shared'), `the branch was deleted under the locked worktree\n${r.out}`);
+    assert.match(r.out, /^cleanup: removed .*\/share-a; kept its branch feat\/shared: another worktree holds it/m);
+  });
+
   test(`cleanup (${sh}): this merge's own branch goes at once when no worktree holds it`, () => {
     const f = cleanupFixture();
     f.git(f.root, 'branch', 'feat/own-unheld', 'main');
@@ -568,6 +594,8 @@ test('merge-pr says where the cleanup runs and what it reports', () => {
   assert.ok(merge.indexOf('11. **Final state.**') > 0);
   assert.match(merge.slice(merge.indexOf('11. **Final state.**')), /`cleanup:` lines?/, 'the report carries the cleanup lines');
   assert.doesNotMatch(cleanup(), /"\$T\/(want|held)"/, 'no scratch file is rewritten per branch: no-clobber would freeze it');
+  assert.doesNotMatch(cleanup(), /\|\s*grep -q/, 'no pipeline whose reader can leave early: under pipefail that reads as no match');
+  assert.match(step, /A fixer doesn't run it/, 'the session that started a fixer clears what it left');
   assert.match(step, /window[^.]*remains/i, 'the skill says what re-reading before each removal can not close');
 });
 
@@ -643,6 +671,7 @@ test('fix-pr-review: nothing to commit never carries an unanswered blocker quest
   assert.ok(stop < pass, 'the question is checked before the PASS branch');
   assert.match(step7, /blocker question[^.]*print the summary[^.]*end the turn/i);
   assert.match(afk, /`Blocker questions:`/, "afk-merge reads the fix round's own questions, plan folder or not");
+  assert.match(afk, /from the latest review, and from the run-state for one a fix round raised/, 'a decision made in a fix round reaches the final report');
   assert.match(pr_review_keep(), /Critical, Smells?, Architecture or Coverage/, 'what counts as a finding is the same in an attended run and under afk-merge');
 });
 
