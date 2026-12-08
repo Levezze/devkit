@@ -23,7 +23,7 @@ export function cleanupFixtures() {
   const PATHSPEC_SETTINGS = [{ GIT_LITERAL_PATHSPECS: '1' }, { GIT_NOGLOB_PATHSPECS: '1' }, { GIT_GLOB_PATHSPECS: '1' }, { GIT_ICASE_PATHSPECS: '1' }];
 
   // A root checkout on main with one commit, and a stub gh that answers per repository: the one a
-  // call names with `-R`, else the one GH_REPO names, else `o/r`, which is the merged PR's (`<host>/o/r` is the same one). Another
+  // call names with `-R`, else the one GH_REPO names, else `o/r`, which is the merged PR's (`<host>/o/r` is the same one). Each call's repository is appended to the file gh.asked. Another
   // repository answers from the files gh.merged.other and gh.base.other.<branch>.
   // `gh pr list --state merged` answers from
   // the file gh.merged: head commit, head branch, PR number and `old` or `fresh` (merged within the
@@ -53,6 +53,7 @@ export function cleanupFixtures() {
   [ -f "${d}/gh.fail" ] && exit 1
   repo=\${GH_REPO:-o/r}
   if [ "$1 $2 $3" = "pr list -R" ]; then repo=$4; shift 4; set -- pr list "$@"; fi
+printf '%s\\n' "$repo" >> "${d}/gh.asked"
   case $repo in o/r|*.*/o/r) sfx="" ;; *) sfx=".other" ;; esac
   case "$*" in
     "pr list --state merged "*) cat "${d}/gh.merged$sfx" 2> /dev/null; exit 0 ;;
