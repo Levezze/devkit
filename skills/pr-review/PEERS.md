@@ -47,6 +47,7 @@ codex reviews a checkout, not a commit, so it gets its own: a detached worktree 
 
 ```bash
 S="<snapshot>"; rm -f "<output-file>.live"; nofilter() ( set -o pipefail; export LC_ALL=C; git -C "$1" config --get-regexp '^filter\.(unset|unspecified)\.[^.]+$' > /dev/null 2>&1; [ $? = 1 ] && E=$(git -C "$1" hash-object -t tree /dev/null) && git -C "$1" ls-tree -r -z --name-only "$2" | GIT_ATTR_NOSYSTEM=1 git -c core.attributesFile=/dev/null --attr-source="$E" -C "$1" check-attr -z --stdin filter | tr '\n\0' '\001\n' | awk 'NR % 3 == 0 && $0 != "unspecified" && $0 != "unset" { bad = 1 } END { exit bad || NR % 3 }' )
+B="<base>"; P=$(L PREV_HEAD 2> /dev/null); case $P in ''|*[!0-9a-f]*) ;; *) [ -n "$(git -C "<worktree>" rev-list --first-parent --merges "$P..<head>" 2>&1)" ] || B=$P ;; esac
 { E=$(git -C "<worktree>" hash-object -t tree /dev/null) && \
   { nofilter "<worktree>" "<head>" || { echo "refused: info/attributes can select a filter"; false; }; } && \
   GIT_ATTR_NOSYSTEM=1 git -c core.hooksPath=/dev/null -c core.attributesFile=/dev/null --attr-source="$E" -C "<worktree>" worktree add -q --detach "$S" "<head>" && cd "$S" && codex -C "$S" \
