@@ -6,7 +6,7 @@ import { syncSkillMetadata } from './skill-sync.js';
 import { ask } from './prompt.js';
 import { OLD_INSTRUCTION_LINKS, missingRoutingSkills, getFilesForPackages } from './packages.js';
 import {
-  applySectionToFile, removeSectionFromFile, inspectSection, upsertSection, previewSections, targetOf, isLegacyDevkitLink, repoUrlFor,
+  applySectionsToFile, removeSectionFromFile, inspectSection, upsertSection, previewSections, targetOf, isLegacyDevkitLink, repoUrlFor,
 } from './managed-section.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -364,11 +364,14 @@ function sectionBody(file) {
   return fs.readFileSync(path.join(ROOT_DIR, file.src), 'utf-8');
 }
 
+const sectionsNamed = ids => ids.length === 1 ? `${ids[0]} section` : `${ids.slice(0, -1).join(', ')} and ${ids.at(-1)} sections`;
+
 // A symlinked instruction file is written through only on a yes; with no terminal it is skipped.
+// An install asks once per file, naming every section it would change there (`ids`).
 function confirmSymlink(id) {
-  return (link, real) => ask({
+  return (link, real, ids = [id]) => ask({
     type: 'confirm',
-    message: `${link} resolves through a symlink to ${real}, which may sit inside a git repo. Change the devkit ${id} section in ${real}?`,
+    message: `${link} resolves through a symlink to ${real}, which may sit inside a git repo. Change the devkit ${sectionsNamed(ids)} in ${real}?`,
     default: false,
   }, false, `skip ${link}`);
 }
@@ -448,8 +451,11 @@ const realOf = dest => targetOf(dest) ?? dest;
 // name linked to it shares its sections and its doubt. A section skipped for its missing skills is
 // not going in, so it puts no doubt on the file. For a blocked file, `reporter` is the section
 // entry that prints the failure: the one whose markers need repair, when it is going in.
+// `writes` is the sections going in through each destination, in order, and `passes` holds what
+// writing them gave, once a destination has been written (installSection).
 function preflightSections(sectionFiles, url) {
   const groups = new Map();
+  const writes = new Map();
   for (const file of uniqueSections(sectionFiles)) {
     if (unroutedSkills(file).length) continue;
     let body;
@@ -459,19 +465,24 @@ function preflightSections(sectionFiles, url) {
     const group = groups.get(real);
     group.files.push(file);
     if (!group.sections.some(s => s.id === file.section)) group.sections.push({ id: file.section, body, url });
+    const dest = expandPath(file.dest);
+    if (!writes.has(dest)) writes.set(dest, []);
+    writes.get(dest).push({ id: file.section, body, url });
   }
   const blocked = new Map();
   for (const [real, group] of groups) {
     const result = previewSections(group.dest, group.sections);
     if (result) blocked.set(real, { result, reporter: group.files.find(f => f.section === result.id) ?? group.files[0] });
   }
-  return { blocked, sections: new Map([...groups].map(([real, group]) => [real, group.sections])) };
+  return { blocked, sections: new Map([...groups].map(([real, group]) => [real, group.sections])), writes, passes: new Map() };
 }
 
 // The workflow section is written only where the skills it routes to are in place: linked from
 // devkit at their destinations once this run's links are done, whether this run or an earlier one
 // made them. A kept conflicting file or a failed link does not count.
-async function installSection(file, url, legacyReported, plan = { blocked: new Map(), sections: new Map() }) {
+// Every section going into a file is written in one pass, with one symlink prompt: the first of
+// its section entries to get here writes them all, and each entry reports its own section.
+async function installSection(file, url, legacyReported, plan = { blocked: new Map(), sections: new Map(), writes: new Map(), passes: new Map() }) {
   const dest = expandPath(file.dest);
   const unrouted = unroutedSkills(file);
   if (unrouted.length) {
@@ -497,9 +508,15 @@ async function installSection(file, url, legacyReported, plan = { blocked: new M
     console.log(chalk.red(`  ✗ Source not found: ${file.src}`));
     return { success: false, skipped: false, file };
   }
-  const result = await applySectionToFile(dest, {
-    id: file.section, body, url, confirmSymlink: confirmSymlink(file.section), alongside: plan.sections.get(real),
-  });
+  if (!plan.passes.get(dest)?.has(file.section)) {
+    const planned = plan.writes.get(dest)?.some(s => s.id === file.section);
+    const pass = await applySectionsToFile(dest, {
+      sections: planned ? plan.writes.get(dest) : [{ id: file.section, body, url }],
+      confirmSymlink: confirmSymlink(file.section), alongside: plan.sections.get(real),
+    });
+    plan.passes.set(dest, new Map([...(plan.passes.get(dest) ?? []), ...pass]));
+  }
+  const result = plan.passes.get(dest).get(file.section);
   switch (result.status) {
     case 'created':
       console.log(chalk.green(`  ✓ Created ${result.path} with the devkit ${file.section} section`));

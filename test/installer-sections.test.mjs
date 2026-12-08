@@ -587,6 +587,111 @@ test('a section source that mentions its own markers is reported, and the other 
   for (const rel of TARGETS) assert.match(read(home, rel), /^<!-- devkit:begin personal /m, `${rel} did not get the personal section`);
 });
 
+// A link with nothing behind it is skipped with or without a terminal; the line says which file
+// is missing, not only that one is.
+test('a dangling instruction link is skipped by name, with the file it is missing', () => {
+  const home = freshHome();
+  fs.mkdirSync(path.join(home, '.codex'));
+  const missing = path.join(home, 'dotfiles', 'AGENTS.md');
+  fs.symlinkSync(missing, path.join(home, '.codex', 'AGENTS.md'));
+  const r = install(home, { env: { DEVKIT_AI_ENVS: 'codex' } });
+  assert.equal(r.status, 0, r.out);
+  const line = r.out.split('\n').find(l => l.includes(`Skipped ${path.join(home, '.codex', 'AGENTS.md')}`));
+  assert.ok(line, r.out);
+  assert.ok(line.includes(missing), `the missing file is not named: ${line}`);
+  assert.match(line, /Fix or remove the link, then re-run/);
+  assert.ok(!fs.existsSync(missing));
+});
+
+// Both sections go into a file in one pass, so a symlinked file is asked about once, naming both;
+// written one at a time, an edit between the two prompts could leave one section in without the
+// other. Each section still gets its own lines.
+test('a symlinked file is asked about once for all its sections, and each skipped section is still printed', () => {
+  const home = freshHome();
+  const real = path.join(home, 'dotfiles', 'AGENTS.md');
+  write(real, 'shared rules\n');
+  fs.mkdirSync(path.join(home, '.codex'));
+  const link = path.join(home, '.codex', 'AGENTS.md');
+  fs.symlinkSync(real, link);
+  const r = install(home, { env: { DEVKIT_PERSONAL: '1', DEVKIT_AI_ENVS: 'codex' } });
+  assert.equal(r.status, 0, r.out);
+  const asked = r.out.split('\n').filter(l => l.includes('No terminal:') && l.includes(link));
+  assert.equal(asked.length, 1, `asked ${asked.length} times:\n${r.out}`);
+  assert.match(asked[0], /Change the devkit workflow and personal sections in /, asked[0]);
+  assert.equal(r.out.split(`Skipped ${link}`).length - 1, 2, r.out);
+  assert.ok(r.out.includes(`<!-- devkit:begin workflow ${URL} -->`), 'the workflow block is not printed');
+  assert.ok(r.out.includes(`<!-- devkit:begin personal ${URL} -->`), 'the personal block is not printed');
+  assert.equal(fs.readFileSync(real, 'utf8'), 'shared rules\n');
+});
+
+test('one section into a symlinked file is asked about in the same words as before', () => {
+  const home = freshHome();
+  const real = path.join(home, 'dotfiles', 'AGENTS.md');
+  write(real, 'shared rules\n');
+  fs.mkdirSync(path.join(home, '.codex'));
+  const link = path.join(home, '.codex', 'AGENTS.md');
+  fs.symlinkSync(real, link);
+  const r = install(home, { env: { DEVKIT_AI_ENVS: 'codex' } });
+  assert.ok(r.out.includes(`No terminal: "${link} resolves through a symlink to ${real}, which may sit inside a git repo. Change the devkit workflow section in ${real}?" → skip ${link}`), r.out);
+});
+
+test('two sections into a regular file are still reported one by one, and a re-run changes nothing', () => {
+  const home = freshHome();
+  const file = path.join(home, '.codex', 'AGENTS.md');
+  let r = install(home, { env: { DEVKIT_PERSONAL: '1', DEVKIT_AI_ENVS: 'codex' } });
+  assert.equal(r.status, 0, r.out);
+  assert.ok(r.out.includes(`Created ${file} with the devkit workflow section`), r.out);
+  assert.ok(r.out.includes(`Wrote the devkit personal section in ${file}`), r.out);
+  const text = fs.readFileSync(file, 'utf8');
+  assert.ok(text.indexOf('<!-- devkit:begin workflow ') < text.indexOf('<!-- devkit:begin personal '), 'workflow comes first');
+  r = install(home, { env: { DEVKIT_PERSONAL: '1', DEVKIT_AI_ENVS: 'codex' } });
+  assert.equal(r.status, 0, r.out);
+  assert.doesNotMatch(r.out, /Created .*AGENTS\.md|Wrote the devkit/, r.out);
+  assert.equal(fs.readFileSync(file, 'utf8'), text);
+});
+
+// A copy of devkit whose workflow source names its own end marker, so the section can't be built.
+function copyWithBrokenWorkflow() {
+  const copy = freshHome();
+  const tracked = spawnSync('git', ['ls-files', '-z'], { cwd: ROOT, encoding: 'utf8' }).stdout.split('\0').filter(Boolean);
+  for (const rel of tracked) {
+    const from = path.join(ROOT, rel);
+    if (!fs.existsSync(from) || fs.lstatSync(from).isDirectory()) continue;
+    fs.mkdirSync(path.dirname(path.join(copy, rel)), { recursive: true });
+    fs.cpSync(from, path.join(copy, rel), { verbatimSymlinks: true });
+  }
+  fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(copy, 'node_modules'));
+  fs.appendFileSync(path.join(copy, 'claude', 'devkit-workflow.md'), '\nNever edit below devkit:end workflow.\n');
+  return copy;
+}
+
+// With no terminal a symlinked file is skipped before any write is tried, so the skip is the only
+// place left to name a fault in devkit's own source. It is a failure there too, as it is for a
+// regular file, and no instructions are given for a block that can't be built.
+test('a broken section source is named for a symlinked file skipped without a terminal, and fails the run', () => {
+  const copy = copyWithBrokenWorkflow();
+  const home = freshHome();
+  const real = path.join(home, 'dotfiles', 'AGENTS.md');
+  write(real, 'shared rules\n');
+  fs.mkdirSync(path.join(home, '.codex'));
+  fs.symlinkSync(real, path.join(home, '.codex', 'AGENTS.md'));
+  const r = spawnSync(process.execPath, [path.join(copy, 'install.js'), '--yes'], {
+    cwd: copy,
+    env: { PATH: process.env.PATH, HOME: home, DEVKIT_ENV_FILE: path.join(home, 'devkit.env'), DEVKIT_REPO_URL: URL, DEVKIT_MODE: 'full', DEVKIT_AI_ENVS: 'codex' },
+    stdio: ['ignore', 'pipe', 'pipe'],
+    encoding: 'utf8',
+    timeout: 60000,
+  });
+  const out = r.stdout + r.stderr;
+  assert.ok(out.includes(path.join(home, '.codex', 'AGENTS.md')), `the symlinked file was not reached:\n${out}`);
+  assert.match(out, /devkit workflow section's own text cannot be installed/, out);
+  assert.notEqual(r.status, 0, out);
+  assert.doesNotMatch(out, /answer yes|paste this block/, 'it says how to add a section that cannot be built');
+  assert.doesNotMatch(out, /^\s+at /m, 'a stack trace was printed');
+  assert.equal(fs.readFileSync(real, 'utf8'), 'shared rules\n');
+  assert.ok(fs.lstatSync(path.join(home, '.codex', 'AGENTS.md')).isSymbolicLink());
+});
+
 test('a section skipped for its missing skills puts no doubt on the file, so the other section installs', () => {
   const home = freshHome();
   // A conflicting file where devkit links /implement for Codex: no workflow section there.
