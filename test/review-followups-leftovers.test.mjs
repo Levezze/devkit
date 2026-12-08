@@ -1,0 +1,196 @@
+// Behaviour pins for the items the review of the review-followups slice deferred: the cleanup's
+// host queries name the merged PR's repository, what the session that started a fixer clears and
+// what it only reports, and the wording those items asked for.
+// Run: node --test test/review-followups-leftovers.test.mjs
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { shells } from './helpers/pr-fixture.mjs';
+import { cleanupFixtures } from './helpers/cleanup-fixture.mjs';
+
+const read = (p) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+const { gitEnv, REAL_GIT, cleanupFixture, dispose } = cleanupFixtures();
+after(dispose);
+
+const merge = read('skills/merge-pr/SKILL.md');
+const deferred = merge.slice(merge.indexOf('**Deferred items.**'), merge.indexOf('When the PR body has a `## Assumptions & Deviations` section'));
+const fixerRules = read('skills/merge-pr/followups.md');
+const part = (from, to) => {
+  const a = fixerRules.indexOf(from); const b = to ? fixerRules.indexOf(to) : fixerRules.length;
+  assert.ok(a >= 0, `followups.md has no "${from}"`); assert.ok(b > a, `followups.md has no "${to}" after "${from}"`);
+  return fixerRules.slice(a, b);
+};
+
+test("followups.md: what the starting session clears, and what it only reports", () => {
+  const y = part('**Your part.**');
+  assert.match(y, /that PR's repository as `<repo>`/, 'the cleanup is told which repository merged the PR');
+  assert.match(y, /second clone[^.]*none of its worktrees/, 'a second clone of the repository cannot see the worktree');
+  assert.match(y, /once for each/, 'the block takes one PR, and a fixer can merge two');
+  assert.match(y, /closed without merging[^.]*no merged PR/i, 'a closed PR is neither the cleanup\'s case nor the by-hand one');
+  assert.match(y, /died without a report[^.]*named no worktree/, 'the starting session finds it by what it started');
+  assert.match(y, /Otherwise keep the worktree and tell the user/);
+  assert.match(y, /Keep (both|them) and tell the user/, 'no path here ends in a forced removal');
+  assert.doesNotMatch(y, /--force|branch -D\b(?!`[^.]*never)/);
+  assert.match(part('**The end.**', '**Your part.**'), /the root refresh still runs/);
+});
+
+// The two git commands followups.md hands over, run as written.
+test('followups.md: the by-hand branch delete is refused from a root behind the base, until the root is refreshed', () => {
+  const y = part('**Your part.**');
+  assert.match(y, /`git branch -d`[^.]*upstream[^.]*`HEAD`/, 'what "merged" is read against');
+  assert.match(y, /root refresh first[^.]*never[^.]*`-D`/);
+  const f = cleanupFixture();
+  // The default branch moved on at the remote; the root checkout has not been refreshed.
+  const ahead = path.join(f.d, 'ahead');
+  f.git(f.root, 'worktree', 'add', '-q', '-b', 'newbase', ahead, 'main');
+  fs.writeFileSync(path.join(ahead, 'b'), 'b\n');
+  f.git(ahead, 'add', '-A'); f.git(ahead, 'commit', '-qm', 'B');
+  const fixer = path.join(f.d, 'fixer');
+  f.git(f.root, 'worktree', 'add', '-q', '--no-track', '-b', 'fix/none', fixer, 'newbase');
+  f.git(f.root, 'worktree', 'remove', fixer);
+  const del = () => spawnSync(REAL_GIT, ['-C', f.root, 'branch', '-d', 'fix/none'], { env: gitEnv, encoding: 'utf8' });
+  assert.notEqual(del().status, 0, 'a branch with no commit of its own is refused while the root is behind its base');
+  f.git(f.root, 'merge', '-q', '--ff-only', 'newbase');
+  assert.equal(del().status, 0, 'and goes once the root is current');
+});
+
+test("followups.md: the fixer can tell whether its tree is the merged one", () => {
+  const e = part('**The end.**', '**Your part.**');
+  const check = e.match(/`(git diff --quiet HEAD [^`]*)`/);
+  assert.ok(check, 'the comparison is a command, not a description');
+  assert.match(e, /never moves its own branch/, "a moved branch is one the starting session's cleanup can't match");
+  const ask = (wt, sha) => spawnSync('sh', ['-c', check[1].replace('<merge sha>', '"$1"'), 'sh', sha], { cwd: wt, env: gitEnv, encoding: 'utf8' }).status;
+  // A squash merge onto an unmoved default branch has the fixer's own tree.
+  const same = cleanupFixture();
+  const a = same.worktree('fixer', 'fix/a', { merged: false });
+  same.git(same.root, 'merge', '-q', '--squash', 'fix/a'); same.git(same.root, 'commit', '-qm', 'squash');
+  assert.equal(ask(a, same.git(same.root, 'rev-parse', 'HEAD')), 0);
+  // One onto a default branch that moved meanwhile does not.
+  const moved = cleanupFixture();
+  const b = moved.worktree('fixer', 'fix/b', { merged: false });
+  fs.writeFileSync(path.join(moved.root, 'other'), 'other work\n');
+  moved.git(moved.root, 'add', '-A'); moved.git(moved.root, 'commit', '-qm', 'other work');
+  moved.git(moved.root, 'merge', '-q', '--squash', 'fix/b'); moved.git(moved.root, 'commit', '-qm', 'squash');
+  assert.equal(ask(b, moved.git(moved.root, 'rev-parse', 'HEAD')), 1);
+});
+
+test('merge-pr and followups.md: a fixer started with no issue still has a PR its merge can recognise', () => {
+  assert.match(part('**No issue.**', '**Its brief**'), /for which no issue was filed/, 'the PR body has words for it');
+  assert.match(deferred, /for which no issue was filed/, 'and step 11 reads those words too');
+});
+
+test('merge-pr: a project grant is read again after a build, and the fixer sentence says who does what', () => {
+  const step5 = merge.slice(merge.indexOf('5. **Confirm with the user'), merge.indexOf('6. **Merge.**'));
+  assert.match(step5, /read it once more right before step 6/, 'a grant the base dropped during the build no longer merges');
+  assert.match(step5, /narrows/, 'and the text does not claim the window is closed');
+  const step = merge.slice(merge.indexOf('**Then remove what merged'), merge.indexOf('8. **Detect post-merge work.**'));
+  assert.match(step, /skips the checkout and pull above in its own worktree/);
+  assert.match(step, /nobody runs that checkout for the fixer/, 'the old sentence read as if the starting session did');
+  assert.match(step, /`<repo>`[^.]*repository/, 'the block is told which repository merged the PR');
+  assert.match(step, /`GH_REPO`/);
+  assert.match(merge.slice(0, merge.indexOf('\n---', 4)), /description: [^\n]*worktree[^\n]*deferred/, 'the description names the cleanup and the hand-on');
+});
+
+test('the docs say when a followups change applies, and whose worktree the hour never covers', () => {
+  const readme = read('README.md');
+  assert.match(readme, /`\/merge-pr` reads `followups`[^.]*\.[^.]*base commit[^.]*next merge/);
+  assert.match(readme, /within the hour[^,;.]*never this merge's own/);
+  const example = read('workflow.example.md');
+  assert.match(example.slice(example.indexOf('## followups')), /committed[^.]*`review-rules`/, 'a committed section is instructions an agent follows');
+});
+
+test('afk-merge: an assumption a fix round records has a field in the run-state', () => {
+  const afkText = read('skills/afk-merge/SKILL.md');
+  assert.match(afkText, /^  assumed: none \| /m, 'the format has the field');
+  assert.match(afkText, /its `assumed:` line, written under `state\.assumed`/);
+  assert.doesNotMatch(afkText, /its `assumed:` line in the run-state\)/);
+  assert.match(afkText, /from the run-state for one a fix round raised \(its `state\.assumed`\)/, 'the final report reads the same field');
+});
+
+for (const sh of shells) {
+  test(`cleanup (${sh}): a GH_REPO set for other work does not point the host at another repository`, () => {
+    const f = cleanupFixture();
+    const local = f.worktree('local', 'feat/local', { merged: false });
+    fs.writeFileSync(path.join(f.d, 'gh.merged.other'), `${f.git(local, 'rev-parse', 'HEAD')}\tfeat/local\t7\told\n`);
+    const done = f.worktree('done', 'feat/done');
+    const r = f.run(sh, f.root, '', [], { GH_REPO: 'other/repo' });
+    assert.equal(r.status, 0, r.out);
+    assert.equal(fs.existsSync(local), true, `a branch merged only in another repository was removed\n${r.out}`);
+    assert.ok(f.branches().includes('refs/heads/feat/local'), r.out);
+    assert.match(r.out, /^cleanup: kept .*\/local \(feat\/local\): no merged PR/m);
+    assert.equal(fs.existsSync(done), false, `the merged PR's own repository was not asked\n${r.out}`);
+  });
+
+  test(`cleanup (${sh}): a branch PRs merge into in the merged PR's repository is kept whatever GH_REPO says`, () => {
+    const f = cleanupFixture();
+    const release = f.worktree('release', 'release');
+    f.takesPrs('release');
+    const r = f.run(sh, f.root, '', [], { GH_REPO: 'other/repo' });
+    assert.equal(r.status, 0, r.out);
+    assert.equal(fs.existsSync(release), true, r.out);
+    assert.match(r.out, /^cleanup: kept .*\/release \(release\): PRs merge into this branch/m);
+  });
+
+  test(`cleanup (${sh}): with no repository filled in, nothing is removed`, () => {
+    for (const repo of [null, '', 'no-slash', 'o/r; touch PWNED', '-R/x']) {
+      const f = cleanupFixture();
+      const done = f.worktree('done', 'feat/done');
+      f.git(f.root, 'branch', 'feat/unheld', 'main');
+      f.mergedPr(f.git(f.root, 'rev-parse', 'main'), 'feat/unheld');
+      const r = f.run(sh, f.root, '', [], {}, repo);
+      assert.equal(r.status, 0, r.out);
+      assert.equal(fs.existsSync(done), true, `${JSON.stringify(repo)}: ${r.out}`);
+      assert.ok(f.branches().includes('refs/heads/feat/unheld'), `${JSON.stringify(repo)}: ${r.out}`);
+      assert.match(r.out, /^cleanup: skipped: .*repository/m, JSON.stringify(repo));
+      assert.equal(f.pwned(), false, JSON.stringify(repo));
+    }
+  });
+
+  test(`cleanup (${sh}): a removal git refuses is named, and the worktree and its branch stay`, () => {
+    const f = cleanupFixture();
+    const wt = f.worktree('stuck', 'feat/stuck');
+    fs.writeFileSync(path.join(f.d, 'refuse'), '');
+    const r = f.run(sh);
+    assert.equal(r.status, 0, r.out);
+    assert.equal(fs.existsSync(wt), true, r.out);
+    assert.equal(f.registered(wt), true, r.out);
+    assert.ok(f.branches().includes('refs/heads/feat/stuck'), r.out);
+    assert.match(r.out, /^cleanup: kept .*\/stuck \(feat\/stuck\): git refused to remove it$/m);
+  });
+
+  test(`cleanup (${sh}): a worktree whose status can't be read is kept, and the others are still judged`, () => {
+    const f = cleanupFixture();
+    const blind = f.worktree('blind', 'feat/blind');
+    const done = f.worktree('done', 'feat/done');
+    fs.writeFileSync(path.join(f.d, 'nostatus'), blind);
+    const r = f.run(sh);
+    assert.equal(r.status, 0, r.out);
+    assert.equal(fs.existsSync(blind), true, r.out);
+    assert.ok(f.branches().includes('refs/heads/feat/blind'), r.out);
+    assert.match(r.out, /^cleanup: kept .*\/blind \(feat\/blind\): cannot read its status$/m);
+    assert.equal(fs.existsSync(done), false, r.out);
+  });
+
+  test(`cleanup (${sh}): pipefail in the shell changes nothing`, () => {
+    const f = cleanupFixture();
+    f.git(f.root, 'branch', 'feat/a-unheld', 'main');
+    f.mergedPr(f.git(f.root, 'rev-parse', 'main'), 'feat/a-unheld');
+    const locked = f.worktree('z-locked', 'feat/z-locked');
+    f.git(f.root, 'worktree', 'lock', locked);
+    const second = path.join(f.d, 'z-second');
+    const done = f.worktree('z-done', 'feat/z-done');
+    f.git(f.root, 'worktree', 'add', '-q', '--force', second, 'feat/z-done');
+    fs.writeFileSync(path.join(second, 'untracked'), 'x\n');
+    const takes = f.worktree('z-takes', 'release');
+    f.takesPrs('release');
+    const r = f.run(sh, f.root, '', ['-o', 'pipefail']);
+    assert.equal(r.status, 0, r.out);
+    assert.equal(fs.existsSync(done), false, r.out);
+    assert.equal(fs.existsSync(locked), true, r.out);
+    assert.equal(fs.existsSync(takes), true, r.out);
+    assert.match(r.out, /^cleanup: removed .*\/z-done; kept its branch feat\/z-done: another worktree holds it$/m, 'the check for a second holder reads a pipeline-free list');
+    assert.deepEqual(f.branches(), ['refs/heads/feat/z-done', 'refs/heads/feat/z-locked', 'refs/heads/main', 'refs/heads/release'], r.out);
+  });
+}

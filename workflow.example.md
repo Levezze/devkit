@@ -68,3 +68,5 @@ Paths under `src/billing/` are always reviewed at the deep tier.
 ## followups
 
 File the issue and stop: the team's long-running agent picks up issues labelled `deferred`.
+
+A committed `followups` section is instructions an agent follows after every merge, so a change to it deserves the review a change to `review-rules` gets.
