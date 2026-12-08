@@ -5,11 +5,10 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { shells, gitIn, stepBlock, HOSTILE, HOSTILE_DIR } from './helpers/pr-fixture.mjs';
-import { isolatedGitEnv } from './helpers/git-env.mjs';
+import { shells, HOSTILE, HOSTILE_DIR } from './helpers/pr-fixture.mjs';
+import { cleanupFixtures } from './helpers/cleanup-fixture.mjs';
 import { devkitConfigFixtures, write, body, source } from './helpers/devkit-config-fixtures.mjs';
 
 const read = (p) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
@@ -201,7 +200,9 @@ test("followups.md: a by-hand removal first checks the branch and devkit's ignor
     const r = ask(holds, extra);
     assert.equal(r.status, 0, r.stderr);
     assert.deepEqual(r.stdout.trim().split('\n').sort(), ['code.map.md', 'docs/plans/x/links.local.md'], JSON.stringify(extra));
-    assert.equal(ask(empty, extra).stdout, '', 'a worktree with none prints nothing');
+    const none = ask(empty, extra);
+    assert.equal(none.stdout, '', 'a worktree with none prints nothing');
+    assert.equal(none.status, 0, `and exits 0, which is what tells it from a check that failed: ${none.stderr}`);
   }
   assert.equal(f.git(holds, 'status', '--porcelain'), '', 'git calls that worktree clean, which is why the check exists');
 });
@@ -228,91 +229,8 @@ test('afk-merge no longer carries its own follow-ups rule', () => {
 
 // --- U1.3: merged worktrees and branches are removed ---
 
-// No GIT_* variable of the caller's reaches the fixtures: under a git hook, GIT_DIR or
-// GIT_INDEX_FILE would point their commits at the caller's repository.
-const isolated = isolatedGitEnv('cleanup-home-');
-const gitEnv = isolated.env;
-const REAL_GIT = spawnSync('sh', ['-c', 'command -v git'], { env: gitEnv, encoding: 'utf8' }).stdout.trim();
-const scratch = [];
-after(() => { for (const d of scratch) fs.rmSync(d, { recursive: true, force: true }); isolated.cleanup(); });
-const cleanup = () => stepBlock(merge, '**Then remove what merged', '8. **Detect post-merge work.**');
-// Git's environment settings that change how a pathspec is read. A check for `*.local.md` must
-// find a nested file under each: noglob reads the star literally, glob stops it at a slash.
-const PATHSPEC_SETTINGS = [{ GIT_LITERAL_PATHSPECS: '1' }, { GIT_NOGLOB_PATHSPECS: '1' }, { GIT_GLOB_PATHSPECS: '1' }, { GIT_ICASE_PATHSPECS: '1' }];
-
-// A root checkout on main with one commit, and a stub gh. `gh pr list --state merged` answers from
-// the file gh.merged: head commit, head branch, PR number and `old` or `fresh` (merged within the
-// hour) per line. `gh pr list --base <branch>` prints a PR number when the file gh.base.<branch>
-// exists, and fails when gh.basefail does; before answering it runs the script onbase, when
-// there is one: what another session does while the host is being asked. Everything fails when
-// gh.fail exists. Any other gh call fails. `layout` picks where the repository lives: 'plain', 'separate' (git init
-// --separate-git-dir) or 'bare' (a bare repository with linked worktrees only).
-function cleanupFixture(layout = 'plain') {
-  const git = gitIn(gitEnv);
-  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cleanup-')));
-  scratch.push(d);
-  let root = path.join(d, 'root');
-  fs.mkdirSync(path.join(d, 'store'));
-  if (layout === 'separate') git(d, 'init', '-q', '-b', 'main', `--separate-git-dir=${path.join(d, 'store', 'repo.git')}`, root);
-  else git(d, 'init', '-q', '-b', 'main', root);
-  fs.writeFileSync(path.join(root, 'a'), 'a\n');
-  git(root, 'add', '-A'); git(root, 'commit', '-qm', 'A');
-  if (layout === 'bare') {
-    const bare = path.join(d, 'store', 'repo.git');
-    git(d, 'clone', '-q', '--bare', root, bare);
-    fs.rmSync(root, { recursive: true, force: true });
-    root = bare;
-  }
-  fs.mkdirSync(path.join(d, 'bin'));
-  fs.writeFileSync(path.join(d, 'bin/gh'), `#!/bin/sh
-[ -f "${d}/gh.fail" ] && exit 1
-case "$*" in
-  "pr list --state merged "*) cat "${d}/gh.merged"; exit 0 ;;
-  "pr list --base "*) [ -f "${d}/onbase" ] && sh "${d}/onbase" > /dev/null 2>&1
-    [ -f "${d}/gh.basefail" ] && exit 1
-    k=$(printf '%s' "$4" | tr -c 'A-Za-z0-9' '_'); [ -f "${d}/gh.base.$k" ] && echo 9; exit 0 ;;
-esac
-exit 1
-`, { mode: 0o755 });
-  // A git that, right after a `worktree remove`, moves the branch named in the file `race` to
-  // main: a commit landing on the branch between the block's check and its delete.
-  fs.writeFileSync(path.join(d, 'bin/git'), `#!/bin/sh
-"${REAL_GIT}" "$@"; rc=$?
-case " $* " in *" worktree remove "*) [ -f "${d}/race" ] && "${REAL_GIT}" -C "${root}" branch -f "$(cat "${d}/race")" main ;; esac
-exit $rc
-`, { mode: 0o755 });
-  fs.writeFileSync(path.join(d, 'gh.merged'), '');
-  const f = { d, root, git, merged: [], prs: 100 };
-  // A worktree on a new branch with one commit of its own. `merged` records a merged PR whose
-  // head is that commit; `age` says whether it merged within the hour.
-  f.worktree = (name, branch, { merged = true, age = 'old' } = {}) => {
-    const wt = path.join(d, name);
-    git(root, 'worktree', 'add', '-q', '-b', branch, wt, 'main');
-    fs.writeFileSync(path.join(wt, 'work'), `${name}\n`);
-    git(wt, 'add', '-A'); git(wt, 'commit', '-qm', name);
-    if (merged) f.mergedPr(git(wt, 'rev-parse', 'HEAD'), branch, age);
-    return wt;
-  };
-  f.mergedPr = (oid, branch, age = 'old') => {
-    f.prs += 1;
-    f.merged.push(`${oid}\t${branch}\t${f.prs}\t${age}`);
-    fs.writeFileSync(path.join(d, 'gh.merged'), `${f.merged.join('\n')}\n`);
-    return f.prs;
-  };
-  f.takesPrs = (branch) => fs.writeFileSync(path.join(d, `gh.base.${branch.replace(/[^A-Za-z0-9]/g, '_')}`), '');
-  // Runs the block as merge-pr hands it over: `<N>` filled with the PR this merge just merged.
-  f.run = (sh, cwd = root, pr = '', opts = [], extra = {}) => {
-    const file = path.join(d, 'cleanup.sh');
-    fs.writeFileSync(file, cleanup().replace('<N>', String(pr)));
-    const r = spawnSync(sh, [...opts, file], { cwd, env: { ...gitEnv, ...extra, PATH: `${d}/bin:${gitEnv.PATH}` }, encoding: 'utf8' });
-    return { out: `${r.stdout}${r.stderr}`, status: r.status };
-  };
-  f.branches = () => git(root, 'for-each-ref', '--format=%(refname)', 'refs/heads').split('\n');
-  f.registered = (wt) => git(root, 'worktree', 'list', '--porcelain').split('\n').includes(`worktree ${wt}`);
-  f.meanwhile = (script) => fs.writeFileSync(path.join(d, 'onbase'), script);
-  f.pwned = () => [d, root].some((p) => fs.existsSync(path.join(p, 'PWNED')));
-  return f;
-}
+const { gitEnv, REAL_GIT, PATHSPEC_SETTINGS, cleanup, cleanupFixture, dispose } = cleanupFixtures();
+after(dispose);
 
 for (const sh of shells) {
   test(`cleanup (${sh}): a clean worktree whose branch tip is a merged PR's head goes, with its branch`, () => {
@@ -489,10 +407,14 @@ for (const sh of shells) {
       fs.writeFileSync(path.join(plan, 'docs/plans/x/links.local.md'), 'only copy\n');
       const map = f.worktree('map', 'feat/map');
       fs.writeFileSync(path.join(map, 'ctx.map.md'), 'only copy\n');
+      const control = f.worktree('control', 'feat/control');
       const r = f.run(sh, f.root, '', [], extra);
       assert.equal(r.status, 0, r.out);
       assert.equal(fs.existsSync(path.join(plan, 'docs/plans/x/links.local.md')), true, `${JSON.stringify(extra)}: ${r.out}`);
       assert.equal(fs.existsSync(path.join(map, 'ctx.map.md')), true, `${JSON.stringify(extra)}: ${r.out}`);
+      assert.match(r.out, /^cleanup: kept .*\/plan \(feat\/plan\): .*local files/m, JSON.stringify(extra));
+      assert.match(r.out, /^cleanup: kept .*\/map \(feat\/map\): .*local files/m, JSON.stringify(extra));
+      assert.equal(fs.existsSync(control), false, `a worktree holding none still goes under ${JSON.stringify(extra)}: ${r.out}`);
     }
   });
 

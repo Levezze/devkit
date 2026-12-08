@@ -1,6 +1,6 @@
 # Review follow-ups and merged-worktree cleanup
 
-Updated: 2026-12-07
+Updated: 2026-12-08
 Up: [review-loop](../review-loop/README.md), which built the follow-up issue this plan puts an agent on
 
 ## §0.1 Where we are
@@ -61,7 +61,7 @@ One slice, in Now, no date.
 |---|---|---|
 
 ## §0.5 Decisions
-*updated 2026-12-07*
+*updated 2026-12-08*
 
 | ID | Decision | Argued in | Date |
 |---|---|---|---|
@@ -99,6 +99,7 @@ One slice, in Now, no date.
 | D-32 | `implement`'s interactive hand-off checks that the PR number resolves to the URL it just opened before the review starts. (agent's call, review round 2) | PR #76 review | 2026-12-07 |
 | D-33 | With no issue filed, the default still starts a fixer, whose report is the record. Items that reach a fixer after its PR is open go in a second PR. `fix-pr-review` lists a `clarify` row in its summary, and treats one that decides intent as a blocker question. (agent's calls, recorded in review round 3) | PR #76 review | 2026-12-07 |
 | D-34 | A fixer's brief is a ceiling on its merge authority: a grant from the project's instructions is read again at the fixer's own PR's base commit. The fixer leaves its worktree on its branch (no default-branch checkout there). The starting session clears what it left from a checkout of that PR's repository, once the PR has merged; a worktree no cleanup matches is removed by hand only after checking its branch and devkit's ignored files, since `git worktree remove` takes ignored files with it. Both ignored-file checks use explicit glob pathspecs, so no git pathspec setting hides a file. (agent's calls, recorded in review rounds 4 and 5) | PR #76 review | 2026-12-07 |
+| D-35 | A fixer's question that belongs to no single item stops its PR: the fixer reports it and leaves the issue open, since there is no one item to take out and go on without. (agent's call, recorded from the review of #76) | PR #76 review | 2026-12-08 |
 
 ## §0.6 Open questions
 *updated 2026-12-07*

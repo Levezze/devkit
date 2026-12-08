@@ -21,6 +21,7 @@ Rules:
 - `review-peers`, `consult-peers` and `links` are machine-only: a project file's copy is never read, so set them in your user or local file.
 - Leave a section out to fall through to the next layer. Write `none` as its whole body to switch it off and stop the fall-through.
 - Write each section as instructions to an agent. Name the tool, the place, and what to create there.
+- A committed `followups` section is instructions an agent follows after every merge: review a change to it as you would a change to `review-rules`.
 - Local-only files start with this exact first line, so people and agents see at a glance that they must never be committed:
 
       <!-- devkit:local — never commit -->
