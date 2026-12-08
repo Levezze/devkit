@@ -180,13 +180,15 @@ Before doing anything, sniff the repo to know which commands map to which gates.
 
     **Deferred items.** When the review that passed step 3's gate has a `Minor (deferrable):` section with items in it, file them as one issue titled `Follow-ups from #<N>`, after the merge, and link it in a PR comment. Append to an existing issue only when it is open, opened by you, and titled exactly that (`gh issue list --author @me --state open --search "in:title \"Follow-ups from #<N>\""`, then compare each title exactly); otherwise create one. On a public repository anyone can open an issue with that title first. That section is the whole leftover list, since each re-review re-checks the one before. The repository can be public, so the issue follows `pr-review`'s `comment.md` rule: each item is a neutral one-line summary that names no person, workspace or source and has no URL, with its `file:line` only when that path is in the merge commit (the block below runs `git ls-tree --full-tree "$SHA"` on each path and prints the ones it holds); an item that can't be summarized without private context is listed by its tracked `file:line` alone, and dropped from the issue, kept in this report, when it has neither. Write the body to a file with your file tool and pass it with `--body-file`. With no GitHub repository, or when the issue can't be created, list the items in this final report under **Deferred items** instead. Never write them into the plan folder: the branch is merged, and that edit is a follow-up PR.
 
-    The paths are the reviewers' text. Write each item's path, without its `:line`, one per line into a new `mktemp` file with your file tool, replace `<N>` and `<pathsfile>`, and run this. It prints `tracked: <path>` for each path that is a file in the merge commit; a path it doesn't print keeps no `file:line` in the issue. A `STOP:` line → no item keeps one, unless a fetch of the default branch (step 7) clears it.
+    The paths are the reviewers' text. Write each item's path, without its `:line`, one per line into a new `mktemp` file with your file tool, replace `<N>` and `<pathsfile>`, and run this. It prints `tracked: <path>` for each path that is a file in the merge commit; a path it doesn't print keeps no `file:line` in the issue. A `STOP:` line → no item keeps one. The block fetches the merge commit by its id from whichever remote has it; the id names the content, so the remote need not be the PR's.
 
     ```bash
     N=<N>; F="<pathsfile>"; TAB=$(printf '\t')
     SHA=$(gh pr view "$N" --json mergeCommit -q .mergeCommit.oid 2>/dev/null)
+    have() { git cat-file -e "$SHA^{commit}" 2>/dev/null; }
+    [ -z "$SHA" ] || have || git remote | while IFS= read -r rem; do git fetch -q "$rem" "$SHA" 2>/dev/null && break; done
     if [ -z "$SHA" ]; then echo "STOP: no merge commit for the PR"
-    elif ! git cat-file -e "$SHA^{commit}" 2>/dev/null; then echo "STOP: the merge commit is not in this repository yet: step 7 fetches it"
+    elif ! have; then echo "STOP: cannot fetch the merge commit from a remote of this checkout"
     else
       while IFS= read -r P || [ -n "$P" ]; do
         E=$(GIT_LITERAL_PATHSPECS=1 git ls-tree -z --full-tree "$SHA" -- "$P" 2>/dev/null | tr '\0' '\n')

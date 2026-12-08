@@ -201,6 +201,11 @@ for (const sh of shells) {
     assert.equal(baseOf(hostile), BASE, 'not a commit id: the PR\'s base');
     assert.ok(!hostile.pwned());
 
+    const gone = world(sh, 'codex');
+    fs.writeFileSync(path.join(gone.run, 'pr/PREV_HEAD'), `${'e'.repeat(40)}\n`);
+    gone.exec(launch);
+    assert.equal(baseOf(gone), BASE, 'an id that names no commit here: the PR\'s base');
+
     // A merge inside the range: the native diff would carry the merged side's changes too.
     const m = world(sh, 'codex');
     git(m.wt, 'checkout', '-q', '-b', 'side', 'HEAD~1');

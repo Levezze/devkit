@@ -103,31 +103,45 @@ The first review of a PR is the full audit, and everything worth fixing gets fix
 - Its head is an ancestor of the current head → a re-review, round = its round + 1, range `<its head>..<current head>`.
 - Not an ancestor (a force-push, a rebase) → a first review.
 
-The block applies the last three. When the rules above leave a previous review standing, write its `final.md` path into `<run>/pr/PREV_REVIEW` with your file tool and run this at step 4. It prints this review's `Round:` line, and a `why:` line when that is a first review. On a re-review it also writes the range's start to `<run>/pr/PREV_HEAD` and builds `<run>/previous.md` (**Telling every reviewer**). A `STOP` line → stop and show it.
+The block applies the `Base:` and `Policy:` rule and the last three. The `PR:` and tier checks stay with you: neither is in `<run>/pr/`. When they leave a previous review standing, write its `final.md` path into `<run>/pr/PREV_REVIEW` with your file tool and run this at step 4. It prints this review's `Round:` line, and a `why:` line when that is a first review. On a re-review it also writes the range's start to `<run>/pr/PREV_HEAD` and builds `<run>/previous.md` (**Telling every reviewer**); on a first review it removes both, so nothing an earlier run of the block left can pass for a re-review. A `STOP` line → stop and show it.
 
 ```bash
-L() { cat "<run>/pr/$1"; }; F=$(L PREV_REVIEW); H=$(L HEAD_OID); WT=$(L WT); PREV=; OLD=
+L() { cat "<run>/pr/$1"; }; F=$(L PREV_REVIEW); H=$(L HEAD_OID); WT=$(L WT); PREV=; OLD=; LINE=; T="<run>/pr/previous.tmp"
 field() { grep -m1 "^$1: " "$F" | sed "s/^$1: //"; }
-first() { printf 'Round: 1 — first review\nwhy: %s\n' "$1"; }
-R=$(field 'Reviewed head'); ROUND=$(field Round); N=${ROUND%%[!0-9]*}; N=${N:-1}
-case $R in
-  ''|*[!0-9a-f]*) echo "STOP: the previous review names no reviewed head" ;;
-  "$H") PREV=$(printf '%s\n' "$ROUND" | sed -n 's/^[0-9]* — re-review since \([0-9a-f][0-9a-f]*\)[[:space:]]*$/\1/p'); OLD=$(dirname "$F")/previous.md
-    if [ -z "$PREV" ]; then first "a first review run again"
-    elif [ ! -f "$OLD" ]; then PREV=; first "the review being run again has lost its previous.md"
-    else echo "Round: $N — re-review since $PREV"; fi ;;
-  *) if git -C "$WT" merge-base --is-ancestor "$R" "$H" 2> /dev/null; then PREV=$R; echo "Round: $((N + 1)) — re-review since $R"
-    else first "the previous head is not an ancestor of this one"; fi ;;
-esac
+full() { case $1 in *[!0-9a-f]*) return 1 ;; esac; [ "${#1}" = 40 ] || [ "${#1}" = 64 ]; }
+first() { rm -f "<run>/previous.md" "<run>/pr/PREV_HEAD"; printf 'Round: 1 — first review\nwhy: %s\n' "$1"; }
+R=$(field 'Reviewed head'); ROUND=$(field Round); N=${ROUND%%[!0-9]*}; N=${N:-1}; B=$(field Base)
+if ! full "$R"; then echo "STOP: the previous review names no reviewed head"
+elif ! git -C "$WT" cat-file -e "$H^{commit}" 2> /dev/null; then echo "STOP: the PR head is not in this checkout"
+elif [ "${B%% @ *}" != "$(L BASE)" ]; then first "the previous review was against another base branch"
+elif [ "$(field Policy)" != "$(L POLICY)" ]; then first "the review policy changed since the previous review"
+elif [ "$R" = "$H" ]; then
+  PREV=$(printf '%s\n' "$ROUND" | sed -n 's/^[0-9][0-9]* — re-review since \([0-9a-f][0-9a-f]*\)[[:space:]]*$/\1/p'); OLD=$(dirname "$F")/previous.md
+  if [ -z "$PREV" ]; then first "a first review run again"
+  elif ! full "$PREV"; then PREV=; echo "STOP: the previous review's Round line names no full commit id"
+  elif [ ! -f "$OLD" ]; then PREV=; first "the review being run again has lost its previous.md"
+  else LINE="Round: $N — re-review since $PREV"; fi
+elif ! git -C "$WT" cat-file -e "$R^{commit}" 2> /dev/null; then first "the previous head is not in this repository"
+else
+  git -C "$WT" merge-base --is-ancestor "$R" "$H" 2> /dev/null
+  case $? in
+    0) PREV=$R; LINE="Round: $((N + 1)) — re-review since $R" ;;
+    1) first "the previous head is not an ancestor of this one" ;;
+    *) echo "STOP: cannot compare the two heads" ;;
+  esac
+fi
 if [ -n "$PREV" ]; then
-  { if [ -n "$OLD" ]; then awk '{ l[NR] = $0 } /^## Pushed back$/ { cut = NR } END { n = cut ? cut - 1 : NR; if (cut && l[n] == "") n--; for (i = 1; i <= n; i++) print l[i] }' "$OLD"; else cat "$F"; fi &&
+  { { if [ -n "$OLD" ]; then awk '{ l[NR] = $0 } /^## Pushed back$/ { cut = NR } END { n = cut ? cut - 1 : NR; if (cut && l[n] == "") n--; for (i = 1; i <= n; i++) print l[i] }' "$OLD"; else cat "$F"; fi; } &&
     printf '\n## Pushed back\n\n' && git -C "$WT" log --first-parent --format=%B "$PREV..$H" > "<run>/pr/range-messages" &&
     { grep '^Pushed back: ' "<run>/pr/range-messages" || echo none; }
-  } > "<run>/previous.md" && printf '%s\n' "$PREV" > "<run>/pr/PREV_HEAD" || echo "STOP: cannot build previous.md"
+  } > "$T" && mv "$T" "<run>/previous.md" && printf '%s\n' "$PREV" > "<run>/pr/PREV_HEAD" && echo "$LINE" ||
+    { rm -f "$T" "<run>/previous.md" "<run>/pr/PREV_HEAD"; echo "STOP: cannot build previous.md"; }
 fi
 ```
 
-**The range.** Step 4 writes it to `<run>/delta.diff`, since not every reviewer can run git. When the range holds a merge from the base, it also carries the base's own changes, which this PR didn't make: keep only the hunks in files the PR's own commits in the range touched (the block does that), and of those only lines the PR's own diff (`MERGE_BASE..HEAD`) also changes. A merge commit counts for what it changed itself: a conflict it resolved, whichever side it took, and any edit made inside it (`--remerge-diff` lists those, and needs git 2.36 or later; an older git stops the block). A file a fix round reverted or deleted stays in, and so does one whose PR change a conflict resolution dropped.
+A head counts only when it is written in full: a short one could name a branch or a tag, and would miss the same head.
+
+**The range.** Step 4 writes it to `<run>/delta.diff`, since not every reviewer can run git. When the range holds a merge from the base, it also carries the base's own changes, which this PR didn't make: keep only the hunks in the PR's own files (the block does that), and of those only lines the PR's own diff (`MERGE_BASE..HEAD`) also changes. The PR's own files are two lists together. One is what its first-parent commits in the range touched, where a merge commit counts for what it changed itself: a conflict it resolved, whichever side it took, and any edit made inside it. `--remerge-diff` lists those; it needs git 2.36 or later, so the block passes it only when the range holds a merge, and an older git stops there. The other is `<run>/pr/changed`, the files of the PR's whole diff, so a branch merged into the PR is read too, wherever its commits sit. A file a fix round reverted or deleted stays in, and so does one whose PR change a conflict resolution dropped: keep every hunk of those, since the PR's own diff no longer shows them.
 
 **Telling every reviewer.** On a re-review, the block above copies the previous `final.md` to `<run>/previous.md`. The fix round's commits record each pushback as a `Pushed back: <finding> — <reason>` line: the block appends those from `git log --first-parent <sha>..<head>` under `## Pushed back`, so a commit merged in from the base never adds another PR's. Append the accepted findings (below) under `## Accepted` yourself. Then step 4 puts this paragraph at the top of `<run>/rubric.md`, which the sub-agent and every peer already read:
 
@@ -314,14 +328,16 @@ Each review then records its round in the file, so the file is the PR's review t
    Now decide whether this is a re-review (**Re-reviews**). Its block writes `<run>/previous.md` and the range's start, `<run>/pr/PREV_HEAD`: the previous review's `Reviewed head:`, or for a same-head rerun its `since <sha>`. On a re-review, run this to write `<run>/delta.diff`; any `STOP` line → stop and show it:
 
    ```bash
-   L() { cat "<run>/pr/$1"; }; PREV=$(L PREV_HEAD)
+   L() { cat "<run>/pr/$1"; }; PREV=$(L PREV_HEAD); M=
    case $PREV in *[!0-9a-f]*|'') echo "STOP: PREV_HEAD is not a commit id" ;; *)
-     git -C "$(L WT)" log --first-parent --remerge-diff --no-renames --name-only -z --format= "$PREV..$(L HEAD_OID)" > "<run>/pr/delta-paths" &&
-     xargs -0 sh -c '[ $# -gt 3 ] || exit 0; w=$1 a=$2 b=$3; shift 3; GIT_LITERAL_PATHSPECS=1 git -C "$w" diff --no-renames "$a" "$b" -- "$@"' sh "$(L WT)" "$PREV" "$(L HEAD_OID)" < "<run>/pr/delta-paths" > "<run>/delta.diff" || echo "STOP: cannot diff the re-review range" ;;
+     [ -z "$(git -C "$(L WT)" rev-list --first-parent --merges "$PREV..$(L HEAD_OID)" 2>&1)" ] || M=--remerge-diff
+     git -C "$(L WT)" log --first-parent $M --no-renames --name-only -z --format= "$PREV..$(L HEAD_OID)" > "<run>/pr/delta-paths" &&
+     cat "<run>/pr/delta-paths" "<run>/pr/changed" | LC_ALL=C sort -z -u > "<run>/pr/delta-all" &&
+     xargs -0 sh -c '[ $# -gt 3 ] || exit 0; w=$1 a=$2 b=$3; shift 3; GIT_LITERAL_PATHSPECS=1 git -C "$w" diff --no-renames "$a" "$b" -- "$@"' sh "$(L WT)" "$PREV" "$(L HEAD_OID)" < "<run>/pr/delta-all" > "<run>/delta.diff" || echo "STOP: cannot diff the re-review range" ;;
    esac
    ```
 
-   When the range holds a merge from the base, delete from `<run>/delta.diff` the hunks the PR's own diff doesn't change (**The range**). Then put the re-review paragraph at the top of `<run>/rubric.md` before anything below runs, so every reviewer launched here reads it. Record the `Round:` line in `main.md`. On a first review with accepted findings, put the accepted-findings paragraph there instead (**Accepted findings**).
+   When the range holds a merge from the base, delete from `<run>/delta.diff` the hunks the PR's own diff doesn't change, except in a file a fix round reverted or deleted or a merge resolved against the PR: keep every hunk of those (**The range**). Then put the re-review paragraph at the top of `<run>/rubric.md` before anything below runs, so every reviewer launched here reads it. Record the `Round:` line in `main.md`. On a first review with accepted findings, put the accepted-findings paragraph there instead (**Accepted findings**).
 
    Then run this on every tier:
 
@@ -410,7 +426,7 @@ If a prior `/pr-review` run was killed mid-flight, its run directory is still on
 
 - The user pastes the run directory path (or its `main.md` path) back into chat with an instruction like "resume from this".
 - First check both completion markers: `<run>/pr/CAPTURED` (step 0's capture) and `<run>/head/COPIED` (step 4's copy). If either is missing, the run stopped before its inputs were whole: start a fresh run in a new run directory, from step 0. Never finish a partial capture or copy.
-- On a re-review, step 4 is complete only when `<run>/delta.diff` exists and `<run>/rubric.md` starts with the re-review paragraph; otherwise redo step 4 from "Now decide whether this is a re-review".
+- On a re-review, step 4 is complete only when `<run>/delta.diff` exists and `<run>/rubric.md` starts with the re-review paragraph; on a first review with accepted findings, only when `<run>/rubric.md` starts with the accepted-findings paragraph. Otherwise redo step 4 from "Now decide whether this is a re-review".
 - With both present, never rerun step 0 or step 4's copy block. `<run>/pr/` and `<run>/head/` hold the PR body, policy, commits and files the reviewers already used; a fresh read could change them under the run, and the `Policy:` line would then hash bytes no reviewer saw.
 - Read the partial `main.md`. `## Tier and peers` says which peers ran and where their transcripts are. Use `## Files reviewed` as the coverage log: files listed there have been audited (clean audits leave findings empty but the path still appears). Continue with files not on that list, appending to the *same* file. With both markers present, do not create a new run directory — that would orphan the partial work.
 - The `## Files reviewed` log is best-effort: if the previous run crashed mid-file, re-auditing that file is cheap insurance. Prefer redundant work over missed coverage.

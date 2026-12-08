@@ -158,6 +158,11 @@ test('a review that starts again at Round 1 does not reset afk-merge\'s cap', ()
   assert.match(keep, /round-cap: <rounds so far \+ n>/, 'a raised cap counts from the same number the check reads');
   assert.match(keep, /larger of[^.]*`Round`[^.]*`cycle \+ 1`/);
   assert.doesNotMatch(afk, /current round \+ n/);
+  // A restarted first review's findings are on no deferred list: a merge at the cap would drop them.
+  const check = loop.slice(loop.indexOf('Round >= CYCLE_CAP'), loop.indexOf('if merge:'));
+  assert.match(check, /PASS on a re-review → merge instead/);
+  assert.match(check, /PASS on a first review with findings[^\n]*as FAIL below/);
+  assert.doesNotMatch(check, /^\s*PASS → merge instead/m);
 });
 
 test('the escalation options are ones the run can carry out', () => {
@@ -262,6 +267,10 @@ test('accepted findings reach every reviewer of a first review too, and the fixe
   const at = step4.indexOf('accepted-findings paragraph');
   assert.ok(at >= 0 && at < step4.indexOf("Launch the tier's peer count"), 'written before any peer launches');
   assert.match(section(fix, '## Re-reviews'), /first review's findings are never deferred[^\n]*\(accepted\)/, 'an accepted finding is the user\'s deferral, on a first review too');
+  assert.match(section(fix, '## Re-reviews'), /\*\*First review:\*\*[^\n]*\(accepted\)/, 'the first-review rule names its one exception');
+  assert.match(fix, /on any review `defer` for a finding marked `\(accepted\)`/, 'the findings table has a verdict for it');
+  const resume = review.slice(review.indexOf('### Resuming an interrupted review'), review.indexOf('## Empirical gate'));
+  assert.match(resume, /first review with accepted findings[^\n]*accepted-findings paragraph/, 'a resumed first review knows whether its reviewers were told');
 });
 
 test('merge now merges, and keep going re-enters the loop through the run-state and P1', () => {
