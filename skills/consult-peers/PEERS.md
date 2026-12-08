@@ -73,31 +73,31 @@ Each peer has two lines, the first turn and the resume. Every line runs inside t
 
 ## Deadline
 
-Every launch runs inside this wrapper, in the background or, on a host with no background shell, in the foreground: put the peer's line, the whole `{ …; }` group, in place of `<line>`, after the setup line as before. The line sits in a quoted here-document, so its quotes and `$` reach `sh` as written. It runs in its own process group (through `perl`, else `setsid`), and the wrapper waits for it. When the line is still running 900 seconds (15 minutes) of wall time after it started, the wrapper writes `<run>.timeout` first, then kills the whole group with `KILL`: the line's shell, the CLI and every process the CLI started. A CLI or child that ignores `TERM` can't survive that, and nothing gets a grace period, since the run is discarded anyway. With neither `perl` nor `setsid`, it lists the tree (`pgrep -P`) once, stops every process in it, then kills them; a process that leaves the tree (a daemon) escapes only that fallback. A foreground launch therefore returns by the deadline, and a run that comes back later can never count.
+Every launch runs inside this wrapper, in the background or, on a host with no background shell, in the foreground: put the peer's line, the whole `{ …; }` group, in place of `<line>`, after the setup line as before. The line sits in a quoted here-document, so its quotes and `$` reach `sh` as written. It runs in its own process group (through `perl`, else `setsid`), and the wrapper waits for it. When the line is still running 900 seconds (15 minutes) of wall time after it started, the wrapper writes `<run>.timeout` first, then kills the whole group with `KILL`: the line's shell, the CLI and every process the CLI started. A CLI or child that ignores `TERM` can't survive that, and nothing gets a grace period, since the run is discarded anyway. With neither `perl` nor `setsid`, it lists the tree (`pgrep -P`) once, stops every process in it, then kills them; a process that leaves the tree (a daemon), one forked between the listing and the stop, or the whole tree below the line's shell on a machine with no `pgrep` either, escapes only that fallback. A foreground launch therefore returns by the deadline, and a run that comes back later can never count.
+
+The line's own group is out of reach of a signal sent to the wrapper's, so the wrapper ends the line the same way when it is itself stopped with `TERM`, `INT` or `HUP` (a tool call that reaches your harness's own limit, a stopped background task): it writes `<run>.timeout` unless the line already finished, kills the line, and exits. Only a wrapper killed outright (`KILL`) leaves its line running and no record, which *Live when* covers. The wrapper is pasted into your own shell, aliases included, so it reads the line with `command cat` and its helpers carry names no command has.
 
 ```bash
-{ L=$(cat <<'LINE'
+{ L=$(command cat <<'LINE'
 <line>
 LINE
 ); S0=$(date +%s); G=
   if command -v perl > /dev/null 2>&1; then G=perl; elif command -v setsid > /dev/null 2>&1; then G=setsid; fi
+  dl_kin() { printf '%s\n' "$1"; for c in $(pgrep -P "$1" 2> /dev/null); do dl_kin "$c"; done; }
+  dl_reap() { [ -f "$D/<run>.exit" ] || : > "$D/<run>.timeout"
+    if [ -n "$G" ]; then kill -KILL -- "-$P" 2> /dev/null
+    else T=$(dl_kin "$P"); kill -STOP $(printf '%s\n' "$T") 2> /dev/null; kill -KILL $(printf '%s\n' "$T") 2> /dev/null; fi; }
   case $G in
     perl) D=$D perl -e 'setpgrp(0, 0); exec @ARGV or exit 127' -- sh -c "$L" & ;;
     setsid) D=$D setsid sh -c "$L" & ;;
     *) D=$D sh -c "$L" & ;;
-  esac; P=$!
+  esac; P=$!; trap 'dl_reap; exit 143' TERM INT HUP
   while [ ! -f "$D/<run>.exit" ] && kill -0 "$P" 2> /dev/null; do
-    if [ $(( $(date +%s) - S0 )) -ge 900 ]; then
-      : > "$D/<run>.timeout"
-      if [ -n "$G" ]; then kill -KILL -- "-$P" 2> /dev/null
-      else tree() { printf '%s\n' "$1"; for c in $(pgrep -P "$1" 2> /dev/null); do tree "$c"; done; }
-        T=$(tree "$P"); kill -STOP $(printf '%s\n' "$T") 2> /dev/null; kill -KILL $(printf '%s\n' "$T") 2> /dev/null; fi
-      break
-    fi
+    if [ $(( $(date +%s) - S0 )) -ge 900 ]; then dl_reap; break; fi
     sleep 1
-  done; wait "$P" 2> /dev/null; }
+  done; wait "$P" 2> /dev/null; trap - TERM INT HUP; }
 ```
 
 ## Live when
 
-A run counts when all hold: `.exit` is `0`; the session id is where its section says; the answer is non-empty (and, for agy, `status` is `SUCCESS`). Anything else is dead; `.err` usually says why (a login, a rejected model, a pruned session). A run with a `<run>.timeout` file is dead, whatever its `.exit` or `.out` say, then or later: the *Deadline* wrapper writes it when the line outlives 15 minutes. A peer whose wrapper was stopped (its task ended with neither file) is counted dead, and so is one still running after 17 minutes with no `.timeout`, which gives the wrapper's own 15-minute deadline room to fire first: write its `<run>.timeout` with your file tool, stop its background task if your harness can, and ignore whatever it writes later.
+A run counts when all hold: `.exit` is `0`; the session id is where its section says; the answer is non-empty (and, for agy, `status` is `SUCCESS`). Anything else is dead; `.err` usually says why (a login, a rejected model, a pruned session). A run with a `<run>.timeout` file is dead, whatever its `.exit` or `.out` say, then or later: the *Deadline* wrapper writes it when the line outlives 15 minutes, or when the wrapper is stopped first. A peer whose wrapper was killed outright (its task ended with neither file) is counted dead, and so is one still running after 17 minutes with no `.timeout`, which gives the wrapper's own 15-minute deadline room to fire first: write its `<run>.timeout` with your file tool, stop its background task if your harness can, and ignore whatever it writes later.

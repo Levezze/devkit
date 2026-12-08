@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 
 const read = (rel) => fs.readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8');
 const skill = read('skills/consult-peers/SKILL.md');
@@ -201,6 +201,7 @@ const STUBS = {
   'a CLI and child that ignore TERM': (d) => stub(d, "trap '' TERM; "),
 };
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
 // A PATH with every tool the setup, the wrapper and the stubs need, but neither perl nor setsid,
 // so the wrapper falls back to listing the tree.
@@ -247,6 +248,46 @@ for (const sh of shells) {
         assert.ok(!w.pwned(), 'the prompt or the repository path ran as shell');
       });
     }
+  }
+
+  // A host can end the wrapper itself: a tool call that reaches the harness's own limit, a stopped
+  // background task. In process-group mode the line is outside the wrapper's group, so the host's
+  // signal never reaches it: the wrapper must take the line down on its way out and leave the
+  // record. The stub ignores TERM, so only the wrapper's own kill can end it. In process-group
+  // mode the signal goes to the wrapper's group, as a harness sends it; in listing mode, where the
+  // line shares that group, it goes to the wrapper alone, so the listing is what ends the line.
+  for (const mode of ['process group', 'listing']) {
+    test(`${sh}, ${mode}: a wrapper that is stopped ends its line too, and records it`, { timeout: 60000 }, async () => {
+      const w = world(sh);
+      fs.writeFileSync(path.join(w.d, 'bin', 'claude'), STUBS['a CLI and child that ignore TERM'](w.d), { mode: 0o755 });
+      const [setup] = blocks(section(peers, 'Session directory'));
+      const [deadline] = blocks(section(peers, 'Deadline'));
+      w.run(`${setup} true`, VALUES);
+      const dir = path.join(w.repo, '.git', 'devkit', 'consult-peers', VALUES['<host>']);
+      fs.writeFileSync(path.join(dir, '1-claude.md'), PROMPT);
+      const [first] = blocks(section(peers, 'claude'));
+      let s = setup + deadline.replaceAll('<line>', first.trim());
+      for (const [k, v] of Object.entries({ ...VALUES, '<run>': '1-claude' })) s = s.replaceAll(k, v);
+      const PATH = mode === 'listing' ? listingOnlyPath(w) : `${w.d}/bin:${process.env.PATH}`;
+      const child = spawn(sh, ['-c', s], { cwd: w.repo, env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', PATH }, detached: true, stdio: 'ignore' });
+      const exited = new Promise((resolve) => child.on('exit', resolve));
+      const pidsFile = path.join(w.d, 'pids');
+      const started = () => fs.existsSync(pidsFile) && fs.readFileSync(pidsFile, 'utf8').trim().split('\n').length === 3;
+      for (let i = 0; i < 300 && !started(); i += 1) await sleep(100);
+      const pids = started() ? fs.readFileSync(pidsFile, 'utf8').trim().split('\n').map(Number) : [];
+      try {
+        assert.equal(pids.length, 3, 'the stub started its processes');
+        process.kill(mode === 'listing' ? child.pid : -child.pid, 'SIGTERM');
+        assert.equal(await Promise.race([exited.then(() => 'exited'), sleep(15000).then(() => 'still running')]), 'exited', 'the wrapper ended when it was stopped');
+        for (let i = 0; i < 50 && pids.some(alive); i += 1) await sleep(100);
+        assert.deepEqual(pids.filter(alive), [], 'a process of the stopped run is still alive, running or frozen');
+        assert.ok(fs.existsSync(path.join(dir, '1-claude.timeout')), 'the stopped run is recorded, so nothing it wrote can count later');
+        assert.ok(!fs.existsSync(path.join(dir, '1-claude.exit')), 'the line\'s own shell was ended too, so no late .exit');
+        assert.ok(!w.pwned(), 'the prompt or the repository path ran as shell');
+      } finally {
+        for (const pid of [...pids, child.pid]) { try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ } }
+      }
+    });
   }
 
   test(`${sh}: a run inside its deadline records no timeout, and a failed setup still launches nothing`, () => {
@@ -354,12 +395,26 @@ for (const sh of shells) {
   });
 }
 
+test('agy is the one CLI that gets the prompt file\'s path as text, and the docs say so', () => {
+  assert.doesNotMatch(skill, /each line in PEERS\.md reads the file/);
+  assert.match(section(peers, 'Session directory'), /agy[^\n]*path[^\n]*prompt text|prompt text[^\n]*agy/i);
+});
+
 test('the session directory\'s file set names the timeout record, and the host\'s own fallback waits past the wrapper', () => {
   const dir = section(peers, 'Session directory');
   assert.match(dir, /`(<run>)?\.timeout`/);
   const live = section(peers, 'Live when');
   assert.match(live, /17 minutes/);
   assert.match(section(peers, 'Deadline'), /date \+%s/, 'the wrapper measures wall time, not loop turns');
+});
+
+// The wrapper is pasted into the host's own shell, which carries the user's aliases (devkit's
+// zshrc aliases cat to bat), so it reads its line with the real cat and names its helpers so that
+// no common command or alias shadows them.
+test('the deadline wrapper is safe from the host shell\'s aliases', () => {
+  const [deadline] = blocks(section(peers, 'Deadline'));
+  assert.match(deadline, /L=\$\(command cat <<'LINE'/);
+  assert.doesNotMatch(deadline, /(^|[^_\w])tree\(\)/);
 });
 
 // D-22: naming the host's own CLI is not enough; the section must also say to run it anyway.
