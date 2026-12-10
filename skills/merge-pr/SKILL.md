@@ -348,9 +348,9 @@ Before doing anything, sniff the repo to know which commands map to which gates.
           else print "roadmap: " ENVIRON["S"] " " status
           last = ""; lastn = -1; open = ""
           for (i = 1; i <= ni; i++) {
-            if (sts[i] ~ /^dropped([ \t(]|$)/) continue
+            if (sts[i] ~ /^dropped([^a-z0-9]|$)/) continue
             n = substr(ids[i], 2) + 0; if (n > lastn) { lastn = n; last = ids[i] }
-            if (sts[i] !~ /^done([ \t(]|$)/) open = open (open == "" ? "" : " ") ids[i]
+            if (sts[i] !~ /^done([^a-z0-9]|$)/) open = open (open == "" ? "" : " ") ids[i]
           }
           print "last: " (last == "" ? "none" : last)
           print "open: " (open == "" ? "none" : open)
@@ -359,9 +359,9 @@ Before doing anything, sniff the repo to know which commands map to which gates.
     fi
     ```
 
-    **Close-out.** With a §0.3 table, the block also prints the plan's state: `last: S<m>`, its highest-numbered slice not dropped; `open:`, the slices neither done nor dropped; and `plan: complete` when the table has rows and none is open, else `plan: open`. A status counts as done or dropped by its first word, in any case, so `dropped (D-4)` is dropped. An XL plan (a `destination.md` beside its PRD) with anything left under `destination.md` §2.3 *Not yet specified* is not finished, whatever the block prints: read `plan: complete` as `plan: open` for it, and name the §2.3 fog in place of open slices. Act on it after the rest of this step:
+    **Close-out.** With a §0.3 table, the block also prints the plan's state: `last: S<m>`, its highest-numbered slice not dropped; `open:`, the slices neither done nor dropped; and `plan: complete` when the table has rows and none is open, else `plan: open`. A status counts as done or dropped by its first word, in any case, ended by anything but a letter or digit, so `dropped (D-4)` and `done.` count and `donemaybe` doesn't. An XL plan (a `destination.md` beside its PRD) with anything left under `destination.md` §2.3 *Not yet specified* is not finished, whatever the block prints: read `plan: complete` as `plan: open` for it, and name the §2.3 fog in place of open slices. Act on it after the rest of this step:
 
-    - `plan: complete` → this merge completed the plan, so its close-out follows: `/documentation-pass --close <plan>` ([`../documentation-pass/SKILL.md`](../documentation-pass/SKILL.md) *Close a plan*), with `<plan>` the plan folder the `Slice:` path names. It opens a separate PR with its own review loop. Run it once the rest of Mode A is done, under this session's authority. Inside an `/afk-merge` run, don't run it here: report `plan: complete`, and `/afk-merge` starts it after its own final report, as its *A merge that completes a plan* says. A fixer doesn't start it either: its report says `plan: complete`, and the session that started the fixer starts the close-out.
+    - `plan: complete` → this merge completed the plan, so its close-out follows: `/documentation-pass --close <plan>` ([`../documentation-pass/SKILL.md`](../documentation-pass/SKILL.md) *Close a plan*), with `<plan>` the plan folder the `Slice:` path names. It opens a separate PR with its own review loop. Run it once the rest of Mode A is done, under this session's authority. Under `--production`, it starts after Mode B's forward-merge: Mode A, then Mode B, then the close-out. Inside an `/afk-merge` run, don't run it here: report `plan: complete`, and `/afk-merge` starts it after its own final report, as its *A merge that completes a plan* says. A fixer doesn't start it either: its report says `plan: complete`, and the session that started the fixer starts the close-out.
     - `plan: open` and the merged slice is the `last:` one → tell whoever you report to (the user, the orchestrator, or the agent that spawned you) which slices are still open, and that the merge completing the plan starts the close-out. Nothing waits for them.
     - Otherwise, nothing: the plan isn't finished, and this wasn't its last slice.
 

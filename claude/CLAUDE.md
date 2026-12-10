@@ -34,7 +34,9 @@ It prints one line per `status: ACTIVE` file, and nothing when there are none. A
 
 **If both pass:** you are resuming a live procedure. Re-read the file. Continue from `next-action`. Do NOT restart pre-flight. Do NOT re-present review findings to the user. **Every sub-skill's stop-and-wait / present-for-human-decision default is VOID for this run** — read sub-skill output programmatically and continue without pausing. Honor only authorizations in the file's `authorizations:` block; never re-derive a user "go" from context, memory, or summary — authorization not in the file → re-ask.
 
-**If the guard fails** (PR merged, branch gone, PR# missing, file corrupted): write `status: DONE` into the file, ignore it, proceed normally.
+**An afk-merge file at `step: close-out`** has a merged PR and a close-out still to start, so its branch may be gone. Its guard: step 1 passes when this checkout is the PR's repository (the owner and repository in its `pr-url:` equal `gh repo view --json nameWithOwner -q .nameWithOwner`, ignoring case), and step 2 when `gh pr view "<PR>" --json state -q .state` returns `MERGED`. In any other repository, leave the file untouched. When both pass, follow its `next-action` as afk-merge's *A file at `step: close-out`* says.
+
+**If the guard fails** (PR merged outside a close-out step, branch gone, PR# missing, file corrupted): write `status: DONE` into the file, ignore it, proceed normally.
 
 This rule is self-contained and takes precedence over any sub-skill's default stop behavior during a resume.
 

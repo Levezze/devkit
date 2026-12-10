@@ -33,6 +33,7 @@ const afkMerge = read('skills/afk-merge/SKILL.md');
 const prReview = read('skills/pr-review/SKILL.md');
 const discussion = read('skills/discussion-doc/SKILL.md');
 const workflow = read('claude/devkit-workflow.md');
+const workflowGlobal = read('claude/CLAUDE.md');
 
 const section = (doc, heading) => {
   const start = doc.indexOf(heading);
@@ -126,6 +127,45 @@ test('U1.6: merge-pr starts the close-out when a merge completes the plan; afk-m
   assert.match(step, /destination\.md` §2\.3/, 'an XL plan with fog left is not finished');
 });
 
+// A close-out still to start survives a /compact or a new session: the run-state stays ACTIVE in a
+// close-out step until the close-out starts, and both resume guards let that one state through on a
+// merged PR, from the PR's own repository only.
+test('afk-merge keeps a pending close-out recoverable until it starts', () => {
+  const format = afkMerge.slice(afkMerge.indexOf('**Format:**'), afkMerge.indexOf('**Authorization field is the safety gate.**'));
+  assert.match(format, /^close-out: <plan folder>/m, 'the Format block lists close-out:');
+  assert.match(format, /step: [^\n]*\| close-out \| done/, 'close-out is a step');
+  const plan = afkMerge.slice(afkMerge.indexOf('**A merge that completes a plan.**'), afkMerge.indexOf('### Step 4'));
+  assert.match(plan, /`status: ACTIVE`/);
+  assert.match(plan, /`step: close-out`/);
+  assert.match(plan, /`status: DONE`[^\n]*then run `\/documentation-pass --close/);
+  const resume = afkMerge.slice(afkMerge.indexOf('## Resuming?'), afkMerge.indexOf('## Preconditions'));
+  const rule = workflowGlobal.slice(workflowGlobal.indexOf('## Resumable procedures'), workflowGlobal.indexOf('## CBC in plan mode'));
+  for (const text of [resume, rule]) {
+    assert.match(text, /file at `step: close-out`\*\*/, text);
+    assert.match(text, /returns `MERGED`/, text);
+    assert.match(text, /nameWithOwner/, text);
+  }
+});
+
+test('merge-pr says where the close-out falls under --production', () => {
+  const step = mergePr.slice(mergePr.indexOf('**Close-out.**'), mergePr.indexOf('## Mode B'));
+  assert.match(step, /Under `--production`[^\n]*after Mode B's forward-merge/);
+});
+
+test('the close-out moves slice maps with their relative paths', () => {
+  const close = section(docPass, '## Close a plan');
+  assert.match(close, /keeping each file's path relative to the plan folder/);
+  assert.match(close, /slices\/S<n>-<name>\//);
+});
+
+test('the README names the agents merge-pr and documentation-pass bring in Manual mode', () => {
+  const readme = read('README.md');
+  const para = readme.slice(readme.indexOf('Agents install for Claude Code and Cursor.'));
+  const line = para.slice(0, para.indexOf('\n'));
+  assert.match(line, /`documentation-scholar` \(through `\/documentation-pass`\)/, 'merge-pr brings documentation-scholar');
+  assert.match(line, /`\/git-commit` \(and so [^)]*`\/documentation-pass`\) brings `git-master`/, 'documentation-pass brings git-master');
+});
+
 test('U1.3: the PR body carries the Close-out line', () => {
   assert.match(read('skills/implement/pr-body.md'), /^Close-out: follows this merge \| Close-out: after <open slice IDs> merge$/m);
 });
@@ -184,6 +224,20 @@ for (const sh of shells) {
   test(`${sh}: U1.6 a status that only starts like done is still open`, () => {
     const out = planState(sh, ROADMAP('| S1 a | Now | US-1 | — | done | | |\n| S2 b | Now | US-2 | — | donemaybe | | |\n'), 'S1');
     assert.match(out, /^open: S2$/m);
+    assert.match(out, /^plan: open$/m);
+  });
+
+  test(`${sh}: U1.6 punctuation after done or dropped still ends the first word`, () => {
+    const out = planState(sh, ROADMAP('| S1 a | Now | US-1 | — | done. | | |\n| S2 b | Now | US-2 | — | done: merged | | |\n| S3 c | Now | US-3 | — | done—see PR | | |\n| S4 d | Later | US-4 | — | dropped: D-3 | | |\n| S5 e | Later | US-5 | — | Dropped. | | |\n'), 'S3');
+    assert.match(out, /^last: S3$/m);
+    assert.match(out, /^open: none$/m);
+    assert.match(out, /^plan: complete$/m);
+  });
+
+  test(`${sh}: U1.6 a letter or digit after done or dropped keeps the slice open`, () => {
+    const out = planState(sh, ROADMAP('| S1 a | Now | US-1 | — | done | | |\n| S2 b | Now | US-2 | — | done2 | | |\n| S3 c | Later | US-3 | — | droppedx | | |\n'), 'S1');
+    assert.match(out, /^last: S3$/m);
+    assert.match(out, /^open: S2 S3$/m);
     assert.match(out, /^plan: open$/m);
   });
 
