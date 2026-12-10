@@ -190,6 +190,31 @@ test('a standalone discussion doc lives in the main checkout, and an unrelated t
   assert.match(where, /main checkout/);
   assert.match(where, /never (in )?a worktree/i);
   assert.match(where, /new session/, 'an unrelated topic in a worktree is offered a new session');
-  assert.match(where, /setup-project/, 'the main checkout is found the guarded way, bare and separate-git-dir layouts included');
   assert.doesNotMatch(where, /directory above `git rev-parse/);
+});
+
+// The citation names where setup-project actually states the guarded rule, and the doc restates the
+// guard itself, so a renumbered setup-project or a dropped guard both fail here.
+test('the main checkout is found by the guarded rule, cited where setup-project states it', () => {
+  const where = skill.slice(skill.indexOf('## Where it lives'), skill.indexOf('## Levels'));
+  const setup = read('skills/setup-project/SKILL.md').split('\n');
+  const at = setup.findIndex((l) => /ends in `\/\.git`/.test(l) && /main checkout/.test(l));
+  assert.ok(at >= 0, 'setup-project states the guarded rule');
+  const step = setup.slice(0, at).reverse().find((l) => /^## \d+\./.test(l)).match(/^## (\d+)\./)[1];
+  const item = setup[at].match(/^(\d+)\./)[1];
+  assert.match(where, new RegExp(`\`setup-project\` step ${step}, item ${item}\\b`));
+  assert.match(where, /ends in `\/\.git`/, 'the guard: the common dir ends in /.git');
+  assert.match(where, /isn't bare/, 'the guard: the repository is not bare');
+});
+
+// A submodule's own checkout outlives any worktree, unless its superproject is itself a linked
+// worktree: there git-dir equals common-dir too, and the submodule goes when that worktree goes.
+test('a submodule\'s own checkout is a home only when its superproject is a main checkout', () => {
+  const where = skill.slice(skill.indexOf('## Where it lives'), skill.indexOf('## Levels'));
+  assert.match(where, /submodule's own checkout/);
+  assert.match(where, /--show-superproject-working-tree/);
+  assert.match(where, /superproject is itself a main checkout/);
+  const none = where.slice(where.indexOf('no safe home') - 200, where.indexOf('no safe home'));
+  assert.doesNotMatch(none, /, a submodule\)/, 'a submodule is not grouped with the layouts that have no home');
+  assert.match(none, /worktree of a submodule/);
 });
