@@ -809,9 +809,5 @@ test('the config docs and setup-devkit offer the advisor setting', () => {
 // Follow-up to #101: the hand-editing template shows the advisor line in its consult-peers section,
 // as a setting (a section body holds instructions only; advice to the author belongs in the preamble).
 test('workflow.example.md shows the Advisor: on line under consult-peers', () => {
-  const example = read('workflow.example.md');
-  const start = example.indexOf('\n## consult-peers\n');
-  assert.notEqual(start, -1, 'the template has a consult-peers section');
-  const consult = example.slice(start, example.indexOf('\n## ', start + 1));
-  assert.match(consult, /^Advisor: on$/m);
+  assert.match(section(read('workflow.example.md'), 'consult-peers'), /^Advisor: on$/m);
 });
