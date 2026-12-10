@@ -337,15 +337,33 @@ Before doing anything, sniff the repo to know which commands map to which gates.
           if (!sc) { for (i = 2; i < n; i++) { h = trim(c[i]); if (h == "Slice") a = i; if (h == "Status") b = i }
             if (a && b) { sc = a; st = b; table = 1 }; a = 0; b = 0; next }
           id = trim(c[sc])
-          if (match(id, /S[0-9]+/) && substr(id, RSTART, RLENGTH) == ENVIRON["S"]) { found = 1; status = trim(c[st]) }
+          if (match(id, /S[0-9]+/)) {
+            sid = substr(id, RSTART, RLENGTH); ss = trim(c[st]); ids[++ni] = sid; sts[ni] = tolower(ss)
+            if (sid == ENVIRON["S"]) { found = 1; status = ss }
+          }
         }
         END {
-          if (!table) print "roadmap: none (no §0.3 table)"
-          else if (!found) print "roadmap: " ENVIRON["S"] " has no row"
+          if (!table) { print "roadmap: none (no §0.3 table)"; exit }
+          if (!found) print "roadmap: " ENVIRON["S"] " has no row"
           else print "roadmap: " ENVIRON["S"] " " status
+          last = ""; lastn = -1; open = ""
+          for (i = 1; i <= ni; i++) {
+            if (sts[i] == "dropped") continue
+            n = substr(ids[i], 2) + 0; if (n > lastn) { lastn = n; last = ids[i] }
+            if (sts[i] != "done") open = open (open == "" ? "" : " ") ids[i]
+          }
+          print "last: " (last == "" ? "none" : last)
+          print "open: " (open == "" ? "none" : open)
+          print "plan: " (open == "" && last != "" ? "complete" : "open")
         }' < "$README"
     fi
     ```
+
+    **Close-out.** With a §0.3 table, the block also prints the plan's state: `last: S<m>`, its highest-numbered slice not `dropped`; `open:`, the slices neither `done` nor `dropped`; and `plan: complete` when none is open, else `plan: open`. Act on it after the rest of this step:
+
+    - `plan: complete` → this merge completed the plan, so start its close-out: run `/documentation-pass --close <plan>` ([`../documentation-pass/SKILL.md`](../documentation-pass/SKILL.md) *Close a plan*), with `<plan>` the plan folder the `Slice:` path names. It opens a separate PR, which goes through its own review loop under this session's authority: in an `/afk-merge` run, its own `/afk-merge` run. A fixer doesn't start it: its report says `plan: complete`, and the session that started it starts the close-out.
+    - `plan: open` and the merged slice is the `last:` one → tell whoever you report to (the user, the orchestrator, or the agent that spawned you) which slices are still open, and that the merge completing the plan starts the close-out. Nothing waits for them.
+    - Otherwise, nothing: the plan isn't finished, and this wasn't its last slice.
 
 ## Mode B — `--production` adds a forward-merge
 

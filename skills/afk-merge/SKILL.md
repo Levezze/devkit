@@ -534,6 +534,8 @@ merge-pr's own hard gates apply without override:
 
 After merge completes: update run-state `merge-sha: <sha>`, `step: step-4`, `next-action: run post-merge migrate/seed`.
 
+**A merge that completes a plan.** When `/merge-pr` step 11 prints `plan: complete`, it starts the plan's close-out (`/documentation-pass --close`), a separate PR. That PR gets its own `/afk-merge` run, with its own run-state file and pre-flight risk gate, started once this run's final report is written; this run's grant doesn't carry over to it. The final report's `Close-out:` line names it.
+
 ### Step 4 — Post-merge migrate/seed (non-skippable)
 
 This step is never optional. The failure mode is agents treating "merged" as "done" and silently dropping this step. This skill prevents that by making it explicit and required.
@@ -624,6 +626,8 @@ Smoke: <✓ endpoint=<url> | n/a>
 
 Migrate: <command run + exit code | n/a — no migration in diff>
 Seed:    <command run + exit code | n/a — not in diff | skipped — not a re-apply-on-deploy seed>
+
+Close-out:  <the close-out PR URL, now in its own /afk-merge run | open slices reported: <IDs> | n/a — no plan, or the plan isn't finished>
 
 Follow-ups: <the `[DEFERRED] Follow-ups from #<N>` issue URL, and who works it: a fixer subagent, the configured agent, or nobody yet | in merge-pr's report | none>
 
