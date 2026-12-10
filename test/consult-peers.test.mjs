@@ -768,7 +768,7 @@ test('a section holding only the advisor line keeps the built-in peers', () => {
 });
 
 test('a none section switches the peers off and never blocks the flag: the flag still runs the advisor alone', () => {
-  // The advisor is the host's, not devkit's: config can only turn it on. Pin the rule wherever it is stated.
+  // The advisor is the host's, not devkit's: no section can refuse the flag. Pin the rule wherever it is stated.
   const step1 = section(skill, '1. Peers');
   const adv = section(skill, 'Advisor');
   const setup = read('share/workflow-setup.md');
@@ -782,7 +782,8 @@ test('a none section switches the peers off and never blocks the flag: the flag 
     assert.match(text, /`none`[^.]*the peers (are )?off/, `${name} says none switches the peers off`);
     assert.match(text, /`none`[^\n]*`(\/consult-peers )?--with-advisor`[^\n]*\bstill (runs|asks)\b[^\n]*\balone\b/, `${name} says the flag still runs the advisor alone under none`);
   }
-  assert.match(adv, /a section can turn it on but never refuse it for one consult/, 'config can only turn the advisor on');
+  assert.match(adv, /the advisor belongs to the host, not to devkit\. A `none` section switches the peers off:/, 'the host owns the advisor; none switches only the peers off');
+  assert.doesNotMatch(adv, /never refuse it for one consult/, 'the refusal rule is said once, in the No section\'s instructions sentence');
   assert.doesNotMatch(adv, /Config only turns it on/, 'a higher layer\'s none does end the every-consult setting');
   assert.equal(adv.split('never blocks the flag').length - 1, 1, 'said once');
   assert.match(adv, /`none` never blocks the flag/);
