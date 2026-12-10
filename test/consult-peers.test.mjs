@@ -747,7 +747,7 @@ for (const rel of ['share/planner/rounds.md', 'skills/grilling/SKILL.md']) {
 }
 
 // P-1 (#93): the host's own advisor as an extra reading, on by a setting or for one consult by a flag.
-test('the advisor is on by a setting or for one consult by --with-advisor, off by default, beside the peers', () => {
+test('the advisor is on by a setting or for one consult by --with-advisor, off by default, beside the peers or alone', () => {
   const adv = section(skill, 'Advisor');
   assert.match(adv, /`Advisor: on` line in the `consult-peers` section/, 'the setting');
   assert.match(adv, /built-in default doesn't ask it/, 'off by default');
@@ -780,9 +780,11 @@ test('a none section switches the peers off and never blocks the flag: the flag 
   for (const [name, text] of [['§1', step1], ['Advisor', adv], ['workflow-setup', consult], ['setup-devkit', setupConsult]]) {
     assert.doesNotMatch(text, /switch(es)? (consulting|the advisor) off/, `${name} must not say none switches consulting or the advisor off`);
     assert.match(text, /`none`[^.]*the peers (are )?off/, `${name} says none switches the peers off`);
-    assert.match(text, /`none`[^\n]*`(\/consult-peers )?--with-advisor`[^\n]*\balone\b/, `${name} says the flag still runs the advisor alone under none`);
+    assert.match(text, /`none`[^\n]*`(\/consult-peers )?--with-advisor`[^\n]*\bstill (runs|asks)\b[^\n]*\balone\b/, `${name} says the flag still runs the advisor alone under none`);
   }
-  assert.match(adv, /only turns it on/, 'config can only turn the advisor on');
+  assert.match(adv, /a section can turn it on but never refuse it for one consult/, 'config can only turn the advisor on');
+  assert.doesNotMatch(adv, /Config only turns it on/, 'a higher layer\'s none does end the every-consult setting');
+  assert.equal(adv.split('never blocks the flag').length - 1, 1, 'said once');
   assert.match(adv, /`none` never blocks the flag/);
   assert.doesNotMatch(adv, /switches the peers off, never the advisor/, 'a higher layer\'s none does stop the every-consult setting');
   assert.doesNotMatch(adv, /leaves it off/, 'no second sense of off');
@@ -790,12 +792,15 @@ test('a none section switches the peers off and never blocks the flag: the flag 
 
 test('no section\'s instructions can refuse --with-advisor, and §1 says so where it says to follow them', () => {
   assert.match(section(skill, 'Advisor'), /No section's instructions can refuse the flag, or a skill's step that asks for the advisor, either\./);
-  assert.match(section(skill, '1. Peers'), /If it prints instructions, follow them exactly, except that they can't refuse `--with-advisor` or a skill's step that asks for the advisor \(\*Advisor\*\)/);
+  const step1 = section(skill, '1. Peers');
+  assert.match(step1, /If it prints instructions, follow them exactly: they may name the peers, replace their lines in PEERS\.md or turn the advisor on, but never refuse `--with-advisor` or a skill's step that asks for the advisor \(\*Advisor\*\)\./);
+  assert.equal(step1.split('(*Advisor*)').length - 1, 2, 'once in the instructions line, once in Advisor alone');
+  assert.match(section(skill, 'Advisor'), /with `none`, `--with-advisor` or a skill's step that asks for the advisor still runs the advisor, alone/, 'under none, both per-consult triggers');
 });
 
 test('the advisor-alone path is written once, with the host guard, and both no-peer routes point at it', () => {
   const step1 = section(skill, '1. Peers');
-  assert.match(step1, /If the body is `none`, the peers are off and no peer runs; `--with-advisor` still runs the advisor, alone: see \*Advisor alone\* below\./);
+  assert.match(step1, /If the body is `none`, the peers are off and no peer runs; `--with-advisor` or a skill's step that asks for the advisor still runs the advisor, alone: see \*Advisor alone\* below\./);
   assert.match(step1, /No peer left →[^\n]*\*Advisor alone\*/);
   const alone = step1.slice(step1.indexOf('**Advisor alone.**'));
   assert.equal(skill.split('**Advisor alone.**').length - 1, 1, 'exactly one Advisor alone paragraph');
@@ -833,7 +838,7 @@ test('with no peer left and the advisor on, the advisor answers alone, outside g
   assert.match(peersStep, /no session-file line/);
   assert.match(section(skill, '2. The session file'), /Outside a git repository[^.]*unless the advisor answers alone/);
   const none = section(peers, 'Peers');
-  assert.match(none.slice(none.indexOf('With none left')), /`Advisor: on`/, 'names the advisor as a fix');
+  assert.match(none.slice(none.indexOf('With none left')), /an `Advisor: on` line for the host's advisor, on a host that has one/, 'names the advisor as a fix, where there is one');
   assert.match(none.slice(none.indexOf('With none left')), /unless SKILL\.md §1 \*Advisor alone\* applies \(the advisor is on and the host has one\)/, 'and does not stop when it applies, host guard included');
 });
 
@@ -844,6 +849,8 @@ test('the config docs and setup-devkit offer the advisor setting', () => {
   assert.match(consult, /`\/consult-peers --with-advisor`/);
   assert.match(consult, /at every consult: beside the peers, or alone when no peer runs/);
   assert.match(read('README.md'), /beside the peers, or alone when no peer runs/);
+  assert.match(read('README.md'), /`--with-advisor` asks the host's advisor too, or alone when no peer runs \|/, 'the command table too');
+  assert.doesNotMatch(read('README.md'), /`--with-advisor` adds the host's advisor/);
   assert.match(read('skills/setup-devkit/SKILL.md'), /whether to turn on the host's advisor for every consult \(an `Advisor: on` line\)/);
 });
 

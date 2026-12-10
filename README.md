@@ -373,7 +373,7 @@ Agents install for Claude Code and Cursor. In Manual mode, every picked skill br
 |-------|--------------|
 | `/adversarial-reviewer` | Hostile review of a diff, PR, plan or idea against its user stories and decisions |
 | `/ask` | Answer questions without writing code |
-| `/consult-peers` | Ask the other agent CLIs (claude, codex, agy) for a second reading; their sessions resume across days; `--with-advisor` adds the host's advisor |
+| `/consult-peers` | Ask the other agent CLIs (claude, codex, agy) for a second reading; their sessions resume across days; `--with-advisor` asks the host's advisor too, or alone when no peer runs |
 | `/ddd` | Design-Driven Development visual verification for UI work |
 | `/delegate-build` | Plan and review at high effort while a low-effort coder implements (Claude Code only) |
 | `/discussion-doc` | Write a discussion up as a document you read beside the chat, with stable indexes the agent cites |
