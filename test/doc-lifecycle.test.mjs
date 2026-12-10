@@ -191,6 +191,8 @@ test('afk-merge keeps a pending close-out recoverable until it starts', () => {
     assert.match(carve, /fetch that fails leaves the file untouched/, 'a failed folder lookup never retires it');
     assert.match(carve, /report the value, and carry on with what this session was asked to do/, 'an invalid value never reaches the close-out, and the session goes on');
     assert.match(carve, /non-empty/, 'an empty value is invalid');
+    assert.match(carve, /An invalid value, or no such folder[^.]*, is an answer: write `status: DONE` and `step: done`, report the value/,
+      'an invalid value retires the file at step: done, as a valid one does');
     assert.match(carve, /gh pr view "<PR>" --json url -q \.url/, 'a renamed repository is matched by the PR\'s current URL');
     assert.doesNotMatch(carve, /\(A `pr/, 'no capital mid-sentence');
     assert.match(carve, /its own `\/afk-merge <PR URL>` run/, 'the resumed close-out keeps the afk-merge handoff');
