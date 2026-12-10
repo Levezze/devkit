@@ -789,8 +789,8 @@ test('a none section switches the peers off and never blocks the flag: the flag 
 });
 
 test('no section\'s instructions can refuse --with-advisor, and §1 says so where it says to follow them', () => {
-  assert.match(section(skill, 'Advisor'), /No section's instructions can refuse the flag/);
-  assert.match(section(skill, '1. Peers'), /If it prints instructions, follow them exactly, except that they can't refuse `--with-advisor` \(\*Advisor\*\)/);
+  assert.match(section(skill, 'Advisor'), /No section's instructions can refuse the flag, or a skill's step that asks for the advisor, either\./);
+  assert.match(section(skill, '1. Peers'), /If it prints instructions, follow them exactly, except that they can't refuse `--with-advisor` or a skill's step that asks for the advisor \(\*Advisor\*\)/);
 });
 
 test('the advisor-alone path is written once, with the host guard, and both no-peer routes point at it', () => {
