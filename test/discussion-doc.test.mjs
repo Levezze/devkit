@@ -182,3 +182,12 @@ test('discussion-doc is listed with the other any-time skills, and maps are exem
   assert.match(read('claude/devkit-workflow.md'), /`\/discussion-doc`/);
   assert.match(read('share/planner/opening.md'), /exempt from \[`discussion-doc`\]/);
 });
+
+// A standalone doc is never committed, so a worktree is the wrong home for it: removing the worktree
+// after its merge would delete the only copy. And a topic unrelated to a worktree's work is flagged.
+test('a standalone discussion doc lives in the main checkout, and an unrelated topic is flagged', () => {
+  const where = skill.slice(skill.indexOf('## Where it lives'), skill.indexOf('## Levels'));
+  assert.match(where, /main checkout/);
+  assert.match(where, /never (in )?a worktree/i);
+  assert.match(where, /new session/, 'an unrelated topic in a worktree is offered a new session');
+});

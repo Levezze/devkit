@@ -253,12 +253,15 @@ test("followups.md: a by-hand removal first checks the branch and devkit's ignor
   fs.mkdirSync(path.join(holds, 'docs/plans/x'), { recursive: true });
   fs.writeFileSync(path.join(holds, 'docs/plans/x/links.local.md'), 'only copy\n');
   fs.writeFileSync(path.join(holds, 'code.map.md'), 'only copy\n');
+  fs.appendFileSync(path.join(f.git(f.root, 'rev-parse', '--path-format=absolute', '--git-common-dir'), 'info/exclude'), 'docs/discussions/\n');
+  fs.mkdirSync(path.join(holds, 'docs/discussions/topic'), { recursive: true });
+  fs.writeFileSync(path.join(holds, 'docs/discussions/topic/1.md'), 'only copy\n');
   const ask = (wt, extra = {}) => spawnSync('sh', ['-c', check[1].replace('<path>', '"$1"'), 'sh', wt], { env: { ...gitEnv, ...extra }, encoding: 'utf8' });
   assert.match(y, /exits 0 and prints nothing/, 'a check that failed also prints nothing');
   for (const extra of [{}, ...PATHSPEC_SETTINGS]) {
     const r = ask(holds, extra);
     assert.equal(r.status, 0, r.stderr);
-    assert.deepEqual(r.stdout.trim().split('\n').sort(), ['code.map.md', 'docs/plans/x/links.local.md'], JSON.stringify(extra));
+    assert.deepEqual(r.stdout.trim().split('\n').sort(), ['code.map.md', 'docs/discussions/topic/1.md', 'docs/plans/x/links.local.md'], JSON.stringify(extra));
     const none = ask(empty, extra);
     assert.equal(none.stdout, '', 'a worktree with none prints nothing');
     assert.equal(none.status, 0, `and exits 0, which is what tells it from a check that failed: ${none.stderr}`);

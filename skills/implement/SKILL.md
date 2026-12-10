@@ -325,7 +325,7 @@ For each buildable unit in order:
 
 A deviation from the design doc (a changed signature, a moved file, a test the walkthrough didn't name) is recorded for the PR body. A deviation that changes a story or a `D-n` is a blocker question.
 
-**A big decision made during the build.** When a blocker question's answer becomes a new or changed D-n, apply the ADR bar to it ([`../../share/planner/rounds.md`](../../share/planner/rounds.md) *ADRs*). One that meets it is asked about with the question: "this would be an ADR; write one?" A yes marks the D `ADR: yes`, and this PR writes the ADR, in the format of [`../domain-modeling/ADR-FORMAT.md`](../domain-modeling/ADR-FORMAT.md) with its `Origin:` line. AFK: decide it yourself, write the ADR when the decision meets the bar, and list it in the close report and the PR body, so the user sees every ADR the run wrote.
+**A big decision made during the build.** When a blocker question's answer becomes a new or changed D-n, apply the ADR bar to it ([`../../share/planner/rounds.md`](../../share/planner/rounds.md) *ADRs*). One that meets it is asked about with the question: "this would be an ADR; write one?" A yes marks the D `ADR: yes`, and this PR writes the ADR, in the format of [`../domain-modeling/ADR-FORMAT.md`](../domain-modeling/ADR-FORMAT.md), and puts its path in the D's `ADR` cell. AFK: decide it yourself, write the ADR when the decision meets the bar, and list it in the close report and the PR body, so the user sees every ADR the run wrote.
 
 ## 4. Docs impact
 

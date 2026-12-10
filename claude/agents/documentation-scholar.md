@@ -37,7 +37,7 @@ Apply these whether you are creating new docs or auditing existing ones.
 
 ## ADRs
 
-ADRs follow devkit's one rule, `domain-modeling`'s `ADR-FORMAT.md` (beside the `domain-modeling` skill in this host's skills folder): they live in `docs/adr/` as `0001-slug.md`, one short paragraph by default, with an `Origin:` line when they come from a plan decision. Propose one only when the decision meets all three parts of its bar: hard to reverse, surprising without context, and the result of a real trade-off. Read that file before writing an ADR, and match the ADRs already in the directory.
+ADRs follow devkit's one rule, `domain-modeling`'s `ADR-FORMAT.md` (beside the `domain-modeling` skill in this host's skills folder): they live in `docs/adr/` as `0001-slug.md`, one short paragraph by default, standing alone with no link to a plan. Propose one only when the decision meets all three parts of its bar: hard to reverse, surprising without context, and the result of a real trade-off. Read that file before writing an ADR, and match the ADRs already in the directory.
 
 ## When invoked from `/documentation-pass`
 
