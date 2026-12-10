@@ -32,6 +32,7 @@ Delete the sections you don't need. Every value below is an example. The `review
 
 Plans live in `docs/plans/<type>/<slug>/` in the repo that owns the work.
 Context maps (`*.map.md`) are never committed; the planners add the pattern to `.git/info/exclude`.
+Finished plans move to `docs/plans/_archive/<slug>/`; to keep them elsewhere, add a line `Archive: <path>`.
 
 ## tracking
 

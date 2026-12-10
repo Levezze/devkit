@@ -25,6 +25,7 @@ Offer the shapes as examples and take the user's own words. Every example below 
 ### docs: where plan folders live
 
 - In the repo: `Plans live in docs/plans/<type>/<slug>/ in the repo that owns the work. Context maps are named *.map.md and are not committed.`
+- With an archive elsewhere: add a line `Archive: docs/archive/plans`; a finished plan's close-out moves it to `<path>/<slug>/` instead of `_archive/` beside the plans.
 - A shared docs repo: `Plans live in the acme-docs repo (git@example.com:acme/docs.git), under plans/<project>/<slug>/. Clone it beside this repo if it is missing.`
 - Google Drive: `Plans live in the Google Drive folder "Acme / Plans / <project>" (https://drive.google.com/drive/folders/<id>). Create one doc per plan, named <slug>.`
 

@@ -117,6 +117,9 @@ One slice, S1, in the Now bucket with no date.
 | Q-19 | What does folding a discussion doc into a plan mean? (recommended: the planner carries its settled points into the PRD and §0.5, its open points into §0.6, and names it in the transcript's context line; the local doc is left for the user, never committed) | design §3.1.2 | → D-26 |
 | Q-20 | Who closes a plan `merge-pr` reported unclosed? (recommended: `/plan-* resume`, whose step 6 runs the close-out on a branch and opens the PR through `/pr`, then the normal review loop) | design §3.1.2 | → D-20: the last slice owns the close-out, in its own PR; open slices are reported to whoever it reports to |
 | Q-21 | Which skills state the reading line? (recommended: the installed workflow section, `plan-folder.md` (so both planners and resume), `implement` §1, `pr-review` where it reads plan intent, and `discussion-doc`) | design §3.1.2 | → D-27 |
+| Q-22 | Should the "close-out PR already open / plan already archived" guard live only in `documentation-pass --close` step 1 (as built), or also in `merge-pr` step 11 before it starts the close-out (as design U1.6 put it)? (blocker: false; options: documentation-pass only / both) | pr-review, PR #91 | open |
+| Q-23 | When `--close` repoints links to an archived plan, should it rewrite the `Origin:` line inside existing ADRs, or leave ADRs untouched? (blocker: false; options: repoint as a link-maintenance exception / leave ADRs alone; as built after review: left alone, under "never edit existing ADRs") | pr-review, PR #91 | open |
+| Q-24 | Should `merge-pr`'s merged-worktree cleanup keep a worktree that holds a local standalone discussion doc (`docs/discussions/`)? (blocker: false; options: leave as is / add it to the keep-check) | pr-review, PR #91 | open |
 
 ## §0.7 Deferred on purpose
 *updated 2026-12-09*

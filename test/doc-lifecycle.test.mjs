@@ -116,7 +116,18 @@ test('U1.6: merge-pr starts the close-out when a merge completes the plan; afk-m
   assert.match(step, /documentation-pass --close/);
   assert.match(step, /whoever (it|you) reports? to/);
   assert.match(afkMerge, /close-out/);
-  assert.match(afkMerge, /its own `\/afk-merge` run/);
+  assert.match(afkMerge, /its own `\/afk-merge <PR URL>` run/);
+  // Inside /afk-merge, merge-pr leaves the close-out to it, so post-merge Steps 4 and 5 finish first.
+  assert.match(step, /Inside an `\/afk-merge` run, don't run it here/);
+  const afkPlan = afkMerge.slice(afkMerge.indexOf('**A merge that completes a plan.**'));
+  assert.match(afkPlan, /Step 4 and Step 5/);
+  assert.match(afkPlan, /final report is printed/);
+  assert.match(afkMerge, /unless the run-state has a `close-out:` line/);
+  assert.match(step, /destination\.md` §2\.3/, 'an XL plan with fog left is not finished');
+});
+
+test('U1.3: the PR body carries the Close-out line', () => {
+  assert.match(read('skills/implement/pr-body.md'), /^Close-out: follows this merge \| Close-out: after <open slice IDs> merge$/m);
 });
 
 const block = stepBlock(mergePr, '**Roadmap row.**', '## Mode B');
@@ -155,6 +166,38 @@ for (const sh of shells) {
     assert.match(out, /^last: S10$/m);
     assert.match(out, /^open: none$/m);
     assert.match(out, /^plan: complete$/m);
+  });
+
+  test(`${sh}: U1.6 a dropped slice in the template's form, dropped (D-n), doesn't count`, () => {
+    const out = planState(sh, ROADMAP('| S1 a | Now | US-1 | — | done | | |\n| S2 b | Later | US-2 | — | dropped (D-4) | | |\n'), 'S1');
+    assert.match(out, /^last: S1$/m);
+    assert.match(out, /^open: none$/m);
+    assert.match(out, /^plan: complete$/m);
+  });
+
+  test(`${sh}: U1.6 status case and emphasis don't change the state`, () => {
+    const out = planState(sh, ROADMAP('| S1 a | Now | US-1 | — | Done | | |\n| S2 b | Now | US-2 | — | `done` | | |\n| S3 c | Later | US-3 | — | **Dropped (D-9)** | | |\n'), 'S2');
+    assert.match(out, /^last: S2$/m);
+    assert.match(out, /^plan: complete$/m);
+  });
+
+  test(`${sh}: U1.6 a status that only starts like done is still open`, () => {
+    const out = planState(sh, ROADMAP('| S1 a | Now | US-1 | — | done | | |\n| S2 b | Now | US-2 | — | donemaybe | | |\n'), 'S1');
+    assert.match(out, /^open: S2$/m);
+    assert.match(out, /^plan: open$/m);
+  });
+
+  test(`${sh}: U1.6 every slice dropped: nothing open, the plan is finished`, () => {
+    const out = planState(sh, ROADMAP('| S1 a | Now | US-1 | — | dropped (D-2) | | |\n'), 'S1');
+    assert.match(out, /^last: none$/m);
+    assert.match(out, /^open: none$/m);
+    assert.match(out, /^plan: complete$/m);
+  });
+
+  test(`${sh}: U1.6 a §0.3 table with no rows is not a finished plan`, () => {
+    const out = planState(sh, ROADMAP(''), 'S1');
+    assert.match(out, /^roadmap: S1 has no row$/m);
+    assert.match(out, /^plan: open$/m);
   });
 
   test(`${sh}: U1.6 no §0.3 table prints no plan state`, () => {
@@ -197,8 +240,11 @@ const filesUnder = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap
 });
 
 test('U1.9: devkit\'s finished plans are archived, each file with its Archived line', () => {
-  const archived = fs.readdirSync(archiveDir).sort();
-  assert.deepEqual(archived, ['consult-peers', 'discussion-docs', 'review-followups', 'review-loop', 'skill-workflow']);
+  // Later close-outs add their own plans here, so check these five are in, not that nothing else is.
+  const archived = fs.readdirSync(archiveDir);
+  for (const slug of ['consult-peers', 'discussion-docs', 'review-followups', 'review-loop', 'skill-workflow']) {
+    assert.ok(archived.includes(slug), `${slug} is archived`);
+  }
   for (const f of filesUnder(archiveDir.pathname).filter((f) => f.endsWith('.md') && !f.endsWith('.map.md'))) {
     assert.match(fs.readFileSync(f, 'utf8'), /^> \*\*Archived \d{4}-\d{2}-\d{2}\*\* — history, not current\. Current: /, f);
   }

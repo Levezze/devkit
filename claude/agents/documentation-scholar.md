@@ -37,13 +37,13 @@ Apply these whether you are creating new docs or auditing existing ones.
 
 ## ADRs
 
-ADRs follow devkit's one rule, `domain-modeling`'s `ADR-FORMAT.md` (installed at `~/.claude/skills/domain-modeling/ADR-FORMAT.md`): they live in `docs/adr/` as `0001-slug.md`, one short paragraph by default, with an `Origin:` line when they come from a plan decision. Propose one only when the decision meets all three parts of its bar: hard to reverse, surprising without context, and the result of a real trade-off. Read that file before writing an ADR, and match the ADRs already in the directory.
+ADRs follow devkit's one rule, `domain-modeling`'s `ADR-FORMAT.md` (beside the `domain-modeling` skill in this host's skills folder): they live in `docs/adr/` as `0001-slug.md`, one short paragraph by default, with an `Origin:` line when they come from a plan decision. Propose one only when the decision meets all three parts of its bar: hard to reverse, surprising without context, and the result of a real trade-off. Read that file before writing an ADR, and match the ADRs already in the directory.
 
 ## When invoked from `/documentation-pass`
 
 You will receive a summary of the invoking chat's recent decisions and refactors. The skill orchestrator wrote that summary; you cannot see the chat yourself. Treat it as a high-trust input alongside `git log` and the docs themselves.
 
-In the audit phase you produce a structured findings + plan response, **not file edits**. The skill explicitly waits for the user's approval before applying. Your output should be:
+In the audit phase you produce a structured findings + plan response, **not file edits**. Run on its own, the skill waits for the user's approval before applying. Run as `--close <plan>`, it applies the edits at once and the close-out PR's review is the gate; your output is the same, and the orchestrator applies it. Your output should be:
 
 - **Findings** per file: what's stale, what violates the rules above, what's missing.
 - **Suggested edits**: specific and line-referenced. Cuts and rewrites, not "consider revising".

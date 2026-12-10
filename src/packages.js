@@ -183,7 +183,7 @@ export const packages = {
 //   git-commit, and documentation-pass runs documentation-scholar.
 // - the ADR rule lives in domain-modeling's ADR-FORMAT.md, so documentation-pass, implement and
 //   plan-implementation bring it; merge-pr starts a finished plan's close-out through
-//   documentation-pass, which reads share/planner's archiving rules; discussion-doc keeps a
+//   documentation-pass, which reads share/planner's archiving rules and opens its PR through git-commit and pr; discussion-doc keeps a
 //   standalone document local with share/planner's exclude block. The agent comes only where the
 //   environment has a target for it; setup-skills.test.mjs checks every agent a skill names.
 // Prerequisites are followed transitively.
@@ -210,7 +210,7 @@ const PREREQUISITES = {
   'skills/review-code': ['skills/adversarial-reviewer'],
   'skills/evaluate': ['skills/implement', 'skills/pr-review'],
   'skills/delegate-build': ['claude/agents/low-effort-coder.md', 'skills/git-commit'],
-  'skills/documentation-pass': ['claude/agents/documentation-scholar.md', 'skills/domain-modeling', 'share/planner'],
+  'skills/documentation-pass': ['claude/agents/documentation-scholar.md', 'skills/domain-modeling', 'share/planner', 'skills/git-commit', 'skills/pr'],
   'skills/discussion-doc': ['share/planner'],
   'skills/document': ['skills/implement', 'skills/pr-review', 'skills/documentation-pass'],
   'skills/implement': ['bin/devkit-config.mjs', 'skills/tdd', 'skills/delegate-build', 'skills/pr', 'skills/afk-merge', 'skills/fix-pr-review', 'skills/git-commit', 'skills/plan-implementation', 'skills/adversarial-reviewer', 'skills/domain-modeling'],

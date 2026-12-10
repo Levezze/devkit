@@ -60,7 +60,7 @@ A finished plan is kept as history, not deleted: it moves to an archive folder, 
 
 The *Current* links are the ADRs of the plan's `ADR: yes` decisions and the docs the close-out edited; for an older plan with no `ADR` column, the ADRs and docs that exist for the feature, else `the code`. Open P-n and Q-n, filed as one follow-up issue at close, are linked on the same line as `Still open: <issue>`.
 
-**Links.** Every link to the old path is repointed at the archived plan, never at the current docs, since a PR or issue that cited the plan meant the plan: in the repository by a search for the old path; in issues and tracker items through the link library's keys (`PRD`, `S<n>`, `plan tracker`), with `gh issue edit` or the tracker's tool.
+**Links.** Every link to the old path is repointed at the archived plan, never at the current docs, since a PR or issue that cited the plan meant the plan. Existing ADRs are the exception: they are never edited, and their `Origin:` line stands on its own. Links are repointed in the repository by a search for the old path; in issues and tracker items through the link library's keys (`PRD`, `S<n>`, `plan tracker`), with `gh issue edit` or the tracker's tool.
 
 **Hosted and `docs: none` plans.** A hosted plan gets the `Archived` line on its pages and is not moved. With `docs: none` there is nothing to archive.
 

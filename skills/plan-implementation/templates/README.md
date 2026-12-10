@@ -6,7 +6,7 @@ Up: <the broader plan or project document this belongs to, as a relative path or
 ## §0.1 Where we are
 *updated <YYYY-MM-DD>*
 
-- **Step:** <opening | full grill | PRD | slices | roadmap | S<n> design | S<n> walkthrough | build in progress | complete>, updated <YYYY-MM-DD>
+- **Step:** <opening | full grill | PRD | slices | roadmap | S<n> design | S<n> walkthrough | build in progress | complete | archived>, updated <YYYY-MM-DD>
 - **Next action:** <exact next step>. Resume with `/plan-feature resume <slug>` or `/plan-implementation resume <slug>`.
 - **Waiting on:** <the user: Q-ids / approvals | other work: what, whose | nothing>
 - **Slices still needing a design:** <S-ids | none | not drafted yet>
