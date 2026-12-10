@@ -1,4 +1,4 @@
-// Behaviour pins for the review-followups slice (docs/plans/review-followups): the `followups`
+// Behaviour pins for the review-followups slice (docs/plans/_archive/review-followups): the `followups`
 // settings section, what merge-pr does with a review's deferred items, the cleanup of merged
 // worktrees, and the rule that the review, fix and merge skills keep the agent going.
 // Run: node --test test/review-followups.test.mjs

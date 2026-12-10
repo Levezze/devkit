@@ -1,7 +1,7 @@
 # Document lifecycle
 
 Updated: 2026-12-09
-Up: [discussion-docs](../discussion-docs/README.md), which made the discussion-doc skill this plan gives an end
+Up: [discussion-docs](../_archive/discussion-docs/README.md), which made the discussion-doc skill this plan gives an end
 
 Working documents (discussion docs and plans) get an end. A plan stays current while it is built. When its last slice merges, a close-out PR brings the feature's docs up to date and moves the plan to an `_archive/` folder as history. ADRs are chosen in the grill and written by the PR that builds each decision. Discussion docs stay local unless they become a plan. One ADR rule for every skill, and one reading rule for every agent.
 
@@ -9,7 +9,7 @@ Working documents (discussion docs and plans) get an end. A plan stays current w
 *updated 2026-12-09*
 
 - **Step:** build in progress, updated 2026-12-09
-- **Next action:** build U1.9. S1's merge completes the plan, so the close-out PR follows it (D-20), archiving this plan.
+- **Next action:** build U1.10. S1's merge completes the plan, so the close-out PR follows it (D-20), archiving this plan.
 - **Waiting on:** nothing
 - **Slices still needing a design:** none
 - **Views:** none (tracking and publish are default)
