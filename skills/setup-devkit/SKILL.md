@@ -37,7 +37,7 @@ The section this skill exists for: which external reviewer CLIs review a PR on t
 
 Write the section in the reference's shape: the pointer sentence names only the kept covered peers, and any peer with its own block is said to be defined below. Done when the section is `none`, deliberately left out, or names every kept peer in order with tier counts, the harness skip rule and the fallback policy, and each peer either points at its `PEERS.md` section or has a model, launch line and liveness check.
 
-Then ask the same of **`consult-peers`**, the agents `/consult-peers` asks for a second reading. Without the section it asks every installed one of `claude`, `codex` and `agy` except the host's own CLI. Ask whether that default fits, or which peers to name; take `none` to switch consulting off. Write it in the reference's `consult-peers` shape.
+Then ask the same of **`consult-peers`**, the agents `/consult-peers` asks for a second reading. Without the section it asks every installed one of `claude`, `codex` and `agy` except the host's own CLI. Ask whether that default fits, or which peers to name; take `none` to switch consulting off. Ask too whether to turn on the host's advisor for every consult (an `Advisor: on` line); without it, `/consult-peers --with-advisor` asks it for one consult. Write it in the reference's `consult-peers` shape.
 
 ## 3. Other machine-wide defaults
 

@@ -13,7 +13,7 @@ Consult when the user asks, or when a skill's step tells you to. Peers are a sec
 
 ```
 Run: ~/.config/devkit/bin/devkit-config consult-peers
-- If it prints instructions, follow them exactly: they name the peers and may replace their lines in PEERS.md.
+- If it prints instructions, follow them exactly: they may name the peers, replace their lines in PEERS.md or turn the advisor on (*Advisor*).
 - If it prints `# source: default` and nothing else, use the built-in rule in PEERS.md.
 - If the body is `none`, consulting is off: tell the user and stop.
 - If it fails (exit 2), stop and show the error.
@@ -21,11 +21,22 @@ Run: ~/.config/devkit/bin/devkit-config consult-peers
 
 The section is machine-only: it comes from `~/.config/devkit/workflow.md` or the repository's `.devkit/workflow.local.md`, never from a committed file, since it decides who reads the user's words. The launch lines, where each peer's session id and answer come from, and when a run counts are in [`PEERS.md`](PEERS.md).
 
-No peer left → say which CLIs are missing or excluded and how to add one (PEERS.md *Peers*), and stop. A harness with its own agent channel (T3 `delegate_task`, a CBC room) can stand in when the user asks, but its sessions persist only inside that tool.
+No peer left → say which CLIs are missing or excluded and how to add one (PEERS.md *Peers*), and stop, unless the advisor is on (*Advisor*) and the host has one. Then the advisor answers alone: there is no session directory, so it runs outside a git repository too, and no prompt file or wrapper; the status line (§4) names `advisor` alone; and the answer (§5) has no session-file line. A harness with its own agent channel (T3 `delegate_task`, a CBC room) can stand in when the user asks, but its sessions persist only inside that tool.
+
+## Advisor
+
+Some harnesses let the agent consult a stronger model mid-task: Claude Code's `advisor` tool is one. When the advisor is on, it is asked too, as one more reading beside the peers. It never replaces a peer, and it is how a machine with no other CLI (only Claude, or an open-weight model the user runs themselves) still gets an adversarial reading.
+
+- **On for every consult:** an `Advisor: on` line in the `consult-peers` section (§1). The built-in default leaves it off. A section holding only `Advisor: on` keeps the built-in peers, since whatever a section leaves unsaid comes from PEERS.md.
+- **On for this consult only:** `/consult-peers --with-advisor`, or a skill's step that asks for it. When the setting is already on, the flag is a no-op and the advisor runs as usual. The next consult goes back to the setting.
+- **Off:** a `none` section switches consulting off, which switches the advisor off too; the flag doesn't override it.
+- **Not an independent reading:** it saw this chat: your framing, and any earlier consult's peer answers. §4 says when to call it and §5 how its view is labelled.
+- **A host with no advisor:** say so in one line and consult the peers as usual. Never assume another harness has none: check what your own harness gives you.
+- **The peers:** The flag changes no peer lines. Whatever a peer's CLI does inside its own session is unchanged.
 
 ## 2. The session file
 
-Each host session gets its own peers: the chat running this consult keeps one session per peer CLI for every consult it makes, and another chat, even on the same plan, gets its own. `<host>` names the chat: the host's CLI and its own session id, `claude-$CLAUDE_CODE_SESSION_ID` under Claude Code, `codex-$CODEX_THREAD_ID` under Codex, each only when the variable is set and not empty. A harness that exposes no id (Antigravity, any other), or a variable that is unset or empty, gets `<tool>-<uuid>`, a UUID you make once and reuse for the rest of the chat; it lives only in your context, so after a compaction loses it the chat starts new peers. The directory is `$(git rev-parse --git-common-dir)/devkit/consult-peers/<host>/` (PEERS.md *Session directory*): every worktree of the repository shares it, it outlives the worktree, and it is never committed. Outside a git repository there is no such directory: tell the user that consulting keeps its sessions in a repository and needs one, and stop.
+Each host session gets its own peers: the chat running this consult keeps one session per peer CLI for every consult it makes, and another chat, even on the same plan, gets its own. `<host>` names the chat: the host's CLI and its own session id, `claude-$CLAUDE_CODE_SESSION_ID` under Claude Code, `codex-$CODEX_THREAD_ID` under Codex, each only when the variable is set and not empty. A harness that exposes no id (Antigravity, any other), or a variable that is unset or empty, gets `<tool>-<uuid>`, a UUID you make once and reuse for the rest of the chat; it lives only in your context, so after a compaction loses it the chat starts new peers. The directory is `$(git rev-parse --git-common-dir)/devkit/consult-peers/<host>/` (PEERS.md *Session directory*): every worktree of the repository shares it, it outlives the worktree, and it is never committed. Outside a git repository there is no such directory: tell the user that consulting keeps its sessions in a repository and needs one, and stop, unless the advisor answers alone (§1).
 
 `<topic>` is a label, not a key: at the chat's first consult, the plan's slug when a plan is open, else a short slug you pick for the subject, lowercase letters, digits and `-` only, since the claude line names the session with it. It names each peer `[peer]-<topic>` where a CLI lists sessions, and a CLI fixes that name at the peer's first turn, so the topic is chosen once and never changes: a later consult in the chat, on any subject, keeps it, and a peer that starts fresh later (a retry, a peer added to the set) takes the same topic. `sessions.json` there:
 
@@ -75,6 +86,8 @@ As each peer comes back, post the same line again with that peer marked, `✓` w
 
 The line is all the user sees until every peer is back: none of its answer, since a half-answer from the first to return anchors the user on one view. If the user writes while the peers are still out, deal with what they said and end your reply with the current status line.
 
+With the advisor on, the status line lists it as `advisor`, marked like a peer: `✗` when the call errors or refuses. It runs in the host, not as a CLI, so it gets no session file entry, no prompt file and no deadline wrapper. Call it after every peer is launched and before you read any of this consult's peer answers, so it can't anchor on them and no peer waits on it. Right before the call, state the question once more in your own words; the restated question is not a peer answer, so it may be posted while peers are out.
+
 Launch every peer at once, each line inside PEERS.md's *Deadline* wrapper and each in the background (`Bash(run_in_background: true)` in Claude Code, or your harness's background shell; with neither, one after another in the foreground, where the wrapper returns by the 15-minute deadline). A peer is back when its `.exit` or `.timeout` file exists: when your harness doesn't wake you as background work ends, check for those files rather than end your turn. A background task that ended with neither an `.exit` nor a `.timeout` file is a dead launch: its setup failed before the line ran, its wrapper was killed outright, or `setsid` forked under job control (the task's own output says why, and PEERS.md *Deadline* names that last one), so count it dead with that error rather than wait. Each peer gets its resume line when its entry has a `session` and a `started` date (§2), its first-turn line otherwise. Judge each run by PEERS.md *Live when*:
 
 - A **dead resume** gets one fresh first turn as `<n>-<peer>-retry`, with the full brief, since the old session is gone (pruned, logged out, another machine). Its new id replaces the old.
@@ -91,4 +104,4 @@ Read every answer in full, then give the user one answer:
 - **Unique**: a point only one peer raised, named by peer.
 - **Questions for you**: every question a peer raised about the user's intent, in the peer's words, attributed. These are the reason the user's words went to the peers; never answer one on the user's behalf.
 
-Name a dead peer and why in one line. A peer's claim that something doesn't exist or isn't valid (a model, an API, a flag) gets checked by running it before it reaches the answer. End with the session file's path, so the peers can be found and resumed by hand.
+With the advisor on, its view goes into each of these, labelled `advisor (saw this chat)` and never counted as a peer. Name a dead peer, or an advisor that failed, and why in one line. A peer's claim that something doesn't exist or isn't valid (a model, an API, a flag) gets checked by running it before it reaches the answer. When a peer ran, end with the session file's path, so the peers can be found and resumed by hand.

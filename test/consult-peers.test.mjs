@@ -745,3 +745,63 @@ for (const rel of ['share/planner/rounds.md', 'skills/grilling/SKILL.md']) {
     assert.match(read(rel), /\/consult-peers/);
   });
 }
+
+// P-1 (#93): the host's own advisor as an extra reading, on by a setting or for one consult by a flag.
+test('the advisor is on by a setting or for one consult by --with-advisor, off by default, beside the peers', () => {
+  const adv = section(skill, 'Advisor');
+  assert.match(adv, /`Advisor: on` line in the `consult-peers` section/, 'the setting');
+  assert.match(adv, /built-in default leaves it off/, 'off by default');
+  assert.match(adv, /`\/consult-peers --with-advisor`/, 'the flag');
+  assert.match(adv, /When the setting is already on, the flag is a no-op and the advisor runs as usual\./);
+  assert.match(adv, /The next consult goes back to the setting\./, 'the flag lasts one consult');
+  assert.match(adv, /It never replaces a peer/);
+  assert.match(adv, /Claude Code's `advisor` tool/, 'names Claude Code\'s advisor tool as the example');
+});
+
+test('a section holding only the advisor line keeps the built-in peers, and none switches the advisor off too', () => {
+  const adv = section(skill, 'Advisor');
+  assert.match(adv, /only `Advisor: on` keeps the built-in peers/);
+  assert.match(adv, /`none`[^.]*switches the advisor off too[^.]*the flag doesn't override it/);
+  const setup = read('share/workflow-setup.md');
+  const consult = setup.slice(setup.indexOf('### consult-peers'), setup.indexOf('### followups'));
+  assert.match(consult, /^## consult-peers\n\nAdvisor: on\n/m, 'shows the advisor-only section');
+});
+
+test('the flag leaves every peer as it is', () => {
+  assert.match(section(skill, 'Advisor'), /The flag changes no peer lines/);
+});
+
+test('the advisor saw the host chat, is called once the peers are out, and is labelled in the answer', () => {
+  const launch = section(skill, '4. Launch and wait');
+  assert.match(launch, /after every peer is launched and before you read any of this consult's peer answers/);
+  assert.match(launch, /restated question is not a peer answer/, 'restating the question is allowed while peers are out');
+  assert.match(launch, /`advisor`/, 'the status line lists the advisor');
+  assert.match(launch, /no session file entry, no prompt file and no deadline wrapper/);
+  assert.match(section(skill, 'Advisor'), /not an independent reading/i);
+  const answer = section(skill, '5. Answer once');
+  assert.match(answer, /labelled `advisor \(saw this chat\)`[^.]*never counted as a peer/);
+  assert.doesNotMatch(skill, /kept apart from the peers/, 'one answer format, not two');
+});
+
+test('a host without an advisor says so in one line and consults the peers', () => {
+  assert.match(section(skill, 'Advisor'), /A host with no advisor:\*\* say so in one line and consult the peers as usual\. Never assume/);
+});
+
+test('with no peer left and the advisor on, the advisor answers alone, outside git too, and PEERS agrees', () => {
+  const peersStep = section(skill, '1. Peers');
+  assert.match(peersStep, /the advisor answers alone/);
+  assert.match(peersStep, /no session directory[^.]*outside a git repository too/);
+  assert.match(peersStep, /no session-file line/);
+  assert.match(section(skill, '2. The session file'), /Outside a git repository[^.]*unless the advisor answers alone/);
+  const none = section(peers, 'Peers');
+  assert.match(none.slice(none.indexOf('With none left')), /`Advisor: on`/, 'names the advisor as a fix');
+  assert.match(none.slice(none.indexOf('With none left')), /advisor answers alone/, 'and does not stop when it is on');
+});
+
+test('the config docs and setup-devkit offer the advisor setting', () => {
+  const setup = read('share/workflow-setup.md');
+  const consult = setup.slice(setup.indexOf('### consult-peers'), setup.indexOf('### followups'));
+  assert.match(consult, /`Advisor: on`/);
+  assert.match(consult, /`\/consult-peers --with-advisor`/);
+  assert.match(read('skills/setup-devkit/SKILL.md'), /whether to turn on the host's advisor for every consult \(an `Advisor: on` line\)/);
+});

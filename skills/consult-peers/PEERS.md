@@ -8,7 +8,7 @@ Every one of `claude`, `codex` and `agy` whose CLI is on PATH, minus the host's 
 
 The host's own CLI is skipped from a configured list too, unless the section says to run it anyway: that is how a Claude-only machine gets a peer, a separate Claude session under Claude Code.
 
-With none left, say so, name the fix (a `consult-peers` section that names the host's own CLI and says to run it anyway, or installing another CLI), and stop.
+With none left, say so, name the fix (a `consult-peers` section that names the host's own CLI and says to run it anyway, installing another CLI, or an `Advisor: on` line for the host's advisor), and stop, unless the advisor is on: then the advisor answers alone (SKILL.md §1).
 
 ## Session directory
 
