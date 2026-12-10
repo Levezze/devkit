@@ -21,7 +21,20 @@ Run: ~/.config/devkit/bin/devkit-config consult-peers
 
 The section is machine-only: it comes from `~/.config/devkit/workflow.md` or the repository's `.devkit/workflow.local.md`, never from a committed file, since it decides who reads the user's words. The launch lines, where each peer's session id and answer come from, and when a run counts are in [`PEERS.md`](PEERS.md).
 
-No peer left → say which CLIs are missing or excluded and how to add one (PEERS.md *Peers*), and stop. A harness with its own agent channel (T3 `delegate_task`, a CBC room) can stand in when the user asks, but its sessions persist only inside that tool.
+No peer left → say which CLIs are missing or excluded and how to add one (PEERS.md *Peers*). Then, with the advisor on (*Advisor*) and the host offering one, consult the advisor alone; otherwise stop. A harness with its own agent channel (T3 `delegate_task`, a CBC room) can stand in when the user asks, but its sessions persist only inside that tool.
+
+## Advisor
+
+Some harnesses let the agent consult a stronger model mid-task: Claude Code's `advisor` tool is one. When the advisor is on, it is asked too, as one more reading beside the peers. It never replaces a peer, and it is how a machine with no other CLI (only Claude, or an open-weight model the user runs themselves) still gets an adversarial reading.
+
+- **On for every consult:** an `Advisor: on` line in the `consult-peers` section (§1). The built-in default leaves it off.
+- **On for this consult only:** `/consult-peers --with-advisor`, or a skill's step that asks for it. When the setting is already on, the flag is a no-op and the advisor runs as usual. The next consult goes back to the setting.
+- **Where it runs:** in the host, not as a CLI, so it gets no session file entry, no prompt file and no deadline wrapper. Call it after every peer is launched and before you read any peer's answer, so it doesn't anchor on a peer's view and no peer waits on it. It has the brief you wrote into this chat; state the question once more in your own words right before calling it.
+- **Not an independent reading:** it saw this chat, your framing included. Its view goes into the answer labelled `advisor (saw this chat)`, kept apart from the peers'.
+- **A host with no advisor:** say so in one line and consult the peers as usual. Never assume another harness has none: check what your own harness gives you.
+- **The peers' own advisors:** the flag changes no peer lines. A peer whose CLI uses an advisor of its own keeps doing so inside its session.
+
+The status line (§4) lists it as `advisor`, marked like a peer.
 
 ## 2. The session file
 
@@ -91,4 +104,4 @@ Read every answer in full, then give the user one answer:
 - **Unique**: a point only one peer raised, named by peer.
 - **Questions for you**: every question a peer raised about the user's intent, in the peer's words, attributed. These are the reason the user's words went to the peers; never answer one on the user's behalf.
 
-Name a dead peer and why in one line. A peer's claim that something doesn't exist or isn't valid (a model, an API, a flag) gets checked by running it before it reaches the answer. End with the session file's path, so the peers can be found and resumed by hand.
+With the advisor on, its view is in each of these, named `advisor (saw this chat)` rather than counted as a peer. Name a dead peer and why in one line. A peer's claim that something doesn't exist or isn't valid (a model, an API, a flag) gets checked by running it before it reaches the answer. End with the session file's path, so the peers can be found and resumed by hand.

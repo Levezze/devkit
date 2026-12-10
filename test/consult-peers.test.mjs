@@ -745,3 +745,39 @@ for (const rel of ['share/planner/rounds.md', 'skills/grilling/SKILL.md']) {
     assert.match(read(rel), /\/consult-peers/);
   });
 }
+
+// P-1 (#93): the host's own advisor as an extra reading, on by a setting or for one consult by a flag.
+test('the host\'s advisor joins a consult by setting or by --with-advisor, alongside the peers', () => {
+  const adv = section(skill, 'Advisor');
+  assert.match(adv, /--with-advisor`/, 'names the flag');
+  assert.match(adv, /`Advisor: on`/, 'names the setting line in the consult-peers section');
+  assert.match(adv, /already on.*(no-op|changes nothing)/is, 'the flag changes nothing when the setting is on');
+  assert.match(adv, /this consult only|for that consult/i, 'the flag lasts one consult');
+  assert.match(adv, /never replaces?/i, 'it is added to the peers, never in place of them');
+  assert.match(adv, /`advisor`/, 'names Claude Code\'s advisor tool as the example');
+  assert.match(adv, /peers?' own (advisor|lines)|peer lines? (stay|unchanged)/i, 'the peers\' lines are unchanged');
+});
+
+test('the advisor saw the host chat, so its reading is labelled and taken before any peer answer', () => {
+  const adv = section(skill, 'Advisor');
+  assert.match(adv, /saw this chat/, 'its view is labelled');
+  assert.match(adv, /not an independent/i);
+  assert.match(adv, /after (every|the) peers? (are|is) launched/i, 'called once the peers are out');
+  assert.match(adv, /before (you read|reading) any peer/i, 'and before any peer answer is in its context');
+  assert.match(section(skill, '5. Answer once'), /saw this chat/, 'the answer names it apart from the peers');
+});
+
+test('a host without an advisor says so in one line and consults the peers; an advisor alone still consults', () => {
+  const adv = section(skill, 'Advisor');
+  assert.match(adv, /no advisor.*one line/is);
+  assert.match(adv, /never (assume|claim)/i, 'does not assert another harness lacks one without checking');
+  const peersSection = section(skill, '1. Peers');
+  assert.match(peersSection, /No peer left.*advisor/is, 'no peers with the advisor on still consults the advisor');
+});
+
+test('the config docs show the advisor setting in the consult-peers section', () => {
+  const setup = read('share/workflow-setup.md');
+  const consult = setup.slice(setup.indexOf('### consult-peers'), setup.indexOf('### followups'));
+  assert.match(consult, /`Advisor: on`/);
+  assert.match(consult, /--with-advisor`/);
+});
