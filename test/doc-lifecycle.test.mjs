@@ -44,9 +44,18 @@ const section = (doc, heading) => {
   return end < 0 ? rest : rest.slice(0, end);
 };
 
-test('U1.1: one ADR rule, domain-modeling\'s, with a self-contained Origin line', () => {
-  assert.match(adrFormat, /^Origin: <plan path> D-n — <one-line summary/m);
-  assert.match(adrFormat, /never needs? to open the (old )?plan/i);
+test('U1.1: one ADR rule, domain-modeling\'s; an ADR stands alone and links to no plan', () => {
+  assert.doesNotMatch(adrFormat, /^Origin:/m, 'an ADR carries no line pointing at its plan');
+  assert.match(adrFormat, /links to no plan/i);
+  assert.match(adrFormat, /final decision/i, 'it states what was decided in the end, not how it got there');
+  // Editable while its plan is built, frozen once the close-out merges; a later change supersedes it.
+  assert.match(adrFormat, /until (the|its) plan's close-out merges/i);
+  assert.match(adrFormat, /new ADR that supersedes it/i);
+  // The rules documentation-pass and its auditor follow agree: frozen once the close-out merges.
+  for (const [name, doc] of [['documentation-pass', docPass], ['documentation-scholar', scholar]]) {
+    assert.doesNotMatch(doc, /Never edit existing ADRs\.|never edit a previous ADR|frozen by definition/, `${name} still forbids every ADR edit`);
+    assert.match(doc, /close-out merges/, `${name} says when an ADR freezes`);
+  }
   for (const [name, doc] of [['documentation-pass', docPass], ['documentation-scholar', scholar]]) {
     assert.match(doc, /ADR-FORMAT\.md/, `${name} points at the one format`);
     assert.match(doc, /docs\/adr\//, `${name} names the one directory`);
@@ -54,6 +63,26 @@ test('U1.1: one ADR rule, domain-modeling\'s, with a self-contained Origin line'
     assert.doesNotMatch(doc, /## Alternatives Considered|## ADR template|scholar's template/, `${name} keeps a template of its own`);
   }
   assert.match(docPass, /three/i, 'documentation-pass uses the three-part bar');
+  // Only the close-out names an Origin line, to adopt ADRs written under the earlier rule.
+  const outsideClose = docPass.replace(section(docPass, '## Close a plan'), '');
+  for (const [name, doc] of [['documentation-pass outside the close-out', outsideClose], ['documentation-scholar', scholar], ['plan-implementation', planImpl], ['implement', implement], ['plan-folder', planFolder]]) {
+    assert.doesNotMatch(doc, /`Origin:`/, `${name} still names an Origin line`);
+  }
+});
+
+// The plan points at its ADRs, never the other way round: the D's ADR cell holds the ADR's path
+// once it is written, which is how the close-out finds the ADRs no PR wrote.
+test('the ADR cell records the written ADR, and the close-out reads it', () => {
+  assert.match(numbering, /`ADR` cell[^\n]*path/i);
+  assert.match(section(planImpl, '## 1. Code plan'), /ADR` cell/);
+  const bigDecision = implement.slice(implement.indexOf('**A big decision made during the build.**'));
+  assert.match(bigDecision.slice(0, bigDecision.indexOf('\n')), /ADR` cell/);
+  assert.match(bigDecision.slice(0, bigDecision.indexOf('\n')), /already has an ADR[^.]*update/i, 'a changed D updates its ADR, not a second one');
+  const close = section(docPass, '## Close a plan');
+  assert.match(close, /`ADR` cell still says `yes`/);
+  assert.match(close, /struck through/i, 'a superseded D gets no ADR');
+  assert.match(close, /`Origin:` line/, 'an ADR written under the old rule is found, not written twice');
+  assert.match(close, /in line with the D as it (finally )?stands/i, 'the close-out brings the plan\'s ADRs to the final decision');
 });
 
 test('U1.2: the grill marks ADR-worthy decisions, and the slice that builds one writes it', () => {
@@ -156,11 +185,14 @@ test('afk-merge keeps a pending close-out recoverable until it starts', () => {
     assert.match(carve, /never follow its `next-action` as free text/i);
     assert.match(carve, /`close-out:` value/);
     assert.match(carve, /then carry on with what this session was asked to do/);
-    assert.match(carve, /A `pr <N>` or `pr unknown` line: leave the file untouched/, 'a number-only or corrupt line never retires it');
+    assert.match(carve, /[Aa] `pr <N>` or `pr unknown` line: leave the file untouched/, 'a number-only or corrupt line never retires it');
     assert.match(carve, /A failed call: leave (the file|it) untouched/, 'a failed state lookup never retires it');
     assert.match(carve, /only letters, digits, `\.`, `_`, `\/` and `-`/, 'the value is checked against an allowlist');
     assert.match(carve, /fetch that fails leaves the file untouched/, 'a failed folder lookup never retires it');
-    assert.match(carve, /report the value, and stop there/, 'an invalid value never reaches the close-out');
+    assert.match(carve, /report the value, and carry on with what this session was asked to do/, 'an invalid value never reaches the close-out, and the session goes on');
+    assert.match(carve, /non-empty/, 'an empty value is invalid');
+    assert.match(carve, /gh pr view "<PR>" --json url -q \.url/, 'a renamed repository is matched by the PR\'s current URL');
+    assert.doesNotMatch(carve, /\(A `pr/, 'no capital mid-sentence');
     assert.match(carve, /its own `\/afk-merge <PR URL>` run/, 'the resumed close-out keeps the afk-merge handoff');
   }
   const fails = resume.slice(resume.indexOf('**If the guard fails'));
@@ -345,9 +377,10 @@ test('U1.9: devkit\'s finished plans are archived, each file with its Archived l
   assert.doesNotMatch(repoReadme, /docs\/plans\/(consult-peers|discussion-docs|review-followups|review-loop|skill-workflow)\//);
 });
 
-test('U1.10: the ADR for archiving plans exists, with its Origin line', () => {
+test('U1.10: the ADR for archiving plans exists and stands alone', () => {
   const adr = read('docs/adr/0003-finished-plans-are-archived.md');
   assert.match(adr, /^# /m);
   assert.match(adr, /_archive\//);
-  assert.match(adr, /^Origin: docs\/plans\/(_archive\/)?doc-lifecycle D-13 — /m);
+  assert.doesNotMatch(adr, /^Origin:/m);
+  assert.doesNotMatch(adr, /docs\/plans\/(_archive\/)?doc-lifecycle/, 'it links to no plan');
 });

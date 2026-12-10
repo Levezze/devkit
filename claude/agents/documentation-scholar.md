@@ -16,7 +16,7 @@ maxTurns: 20
 
 Apply these whether you are creating new docs or auditing existing ones.
 
-**Living vs frozen.** ADRs are frozen — never edit a previous ADR. If a decision is superseded, write a new ADR that links and overrides the old one. READMEs, guides, and `CLAUDE.md` are living — they must reflect current truth, so prune stale content as you go.
+**Living vs frozen.** An ADR is frozen once its plan's close-out merges, or once written when no plan made it; until then it is edited to match the decision as built. After that, a superseded decision gets a new ADR that names and overrides the old one. READMEs, guides, and `CLAUDE.md` are living — they must reflect current truth, so prune stale content as you go.
 
 **Two filters for `CLAUDE.md` (and any "always loaded" project doc):**
 
@@ -37,7 +37,7 @@ Apply these whether you are creating new docs or auditing existing ones.
 
 ## ADRs
 
-ADRs follow devkit's one rule, `domain-modeling`'s `ADR-FORMAT.md` (beside the `domain-modeling` skill in this host's skills folder): they live in `docs/adr/` as `0001-slug.md`, one short paragraph by default, with an `Origin:` line when they come from a plan decision. Propose one only when the decision meets all three parts of its bar: hard to reverse, surprising without context, and the result of a real trade-off. Read that file before writing an ADR, and match the ADRs already in the directory.
+ADRs follow devkit's one rule, `domain-modeling`'s `ADR-FORMAT.md` (beside the `domain-modeling` skill in this host's skills folder): they live in `docs/adr/` as `0001-slug.md`, one short paragraph by default, standing alone with no link to a plan. Propose one only when the decision meets all three parts of its bar: hard to reverse, surprising without context, and the result of a real trade-off. Read that file before writing an ADR, and match the ADRs already in the directory.
 
 ## When invoked from `/documentation-pass`
 

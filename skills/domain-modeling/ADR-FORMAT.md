@@ -16,15 +16,11 @@ That's it. An ADR can be a single paragraph. The value is in recording *that* a 
 
 This is the one ADR format for every devkit skill and agent: `documentation-pass`, its audit subagent and the planners point here for when an ADR is written, where it goes and how it reads.
 
-## Origin
+## An ADR stands alone
 
-An ADR that comes from a plan decision ends with one line naming it:
+An ADR links to no plan and no discussion. It states the final decision, what was decided and why, in its own words, so a reader never needs anything else to understand it. How the decision got there (a first answer, a change of mind during the build) belongs to the plan, not the ADR; `git log` on the ADR leads to its PR, and the PR to the plan.
 
-```md
-Origin: <plan path> D-n — <one-line summary of the decision>
-```
-
-For example `Origin: docs/plans/doc-lifecycle D-13 — finished plans are archived as history, not deleted`. The summary makes the ADR stand on its own: a reader never needs to open the old plan, which may since have moved to an `_archive/` folder. Write the ADR from the decision as it stands when the PR that builds it is written, not as it was first recorded.
+An ADR from a plan is written by the PR that builds its decision, and can be edited until its plan's close-out merges, so it matches what was finally decided and built. After that it is frozen: a later change of mind is a new ADR that supersedes it, and the old one only gains `Status: superseded by ADR-NNNN`.
 
 ## Optional sections
 

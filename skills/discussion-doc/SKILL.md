@@ -17,7 +17,9 @@ A discussion document is a **dated record of the discussion**: the thinking, the
 
 - **A calling skill** names the folder (the planners use their plan folder).
 - **The user** names a place: use it.
-- **Otherwise**, one folder per discussion: `docs/discussions/<slug>/` in the repo the session runs in, matching an existing docs layout if the repo has one, or `./<slug>/` outside a repo.
+- **Otherwise**, one folder per discussion: `docs/discussions/<slug>/` in the repo's main checkout, never in a worktree, matching an existing docs layout if the repo has one, or `./<slug>/` outside a repo. A standalone doc is never committed, so a worktree removed after its merge would take the only copy with it. Find the main checkout the way `setup-project` step 2 does (the common dir's parent, only when the common dir ends in `/.git` and the repository isn't bare). A layout with none (a bare repository with worktrees, a separate git dir, a submodule) has no safe home: ask the user where the doc goes.
+
+**An unrelated topic.** When the session is in a worktree or on a branch whose work has nothing to do with the topic, say so in one line, naming that work, and ask whether to start a new session for the discussion.
 
 A place the caller or the user names is the folder itself, with no `<slug>/` added.
 
