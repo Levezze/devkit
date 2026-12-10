@@ -115,7 +115,7 @@ The ADR rule and the archiving rule come first; `documentation-pass` uses both, 
 | U1.9 | Move devkit's five completed plans to `docs/plans/_archive/`, each file with its `Archived` line; repoint the links to them (root `README.md` included); file review-loop's P-1–P-3 as one follow-up issue | — (D-18) | U1.5 | standard | AFK |
 | U1.10 | `docs/adr/0003-finished-plans-are-archived.md`: why finished plans are archived as history rather than deleted or left in place, with its `Origin:` line | — (D-13, `ADR: yes`) | U1.1 | standard | AFK |
 
-Built: U1.1, U1.2
+Built: U1.1, U1.2, U1.3
 
 ## §3.1.10 PRD and slice delta
 *updated 2026-12-09*

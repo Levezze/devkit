@@ -25,6 +25,7 @@ Questions file: <path | none | external>
 - Deviation: <what changed from the design doc> — <why>
 
 Docs: updated <files> | Docs: no impact
+Close-out: follows this merge | Close-out: after <open slice IDs> merge
 ```
 
 **How this meets your intent.** One line per `US-n` the slice carries and per `D-n` the change touches: what was built, why that approach, and any deviation with its reason. Plain words, no quiz; the reader should be able to tell from it whether the work does what they asked. Plan-less path: one line per thing the user asked for in the conversation, against their own words.
@@ -40,5 +41,7 @@ Docs: updated <files> | Docs: no impact
 `/afk-merge` and `/merge-pr` read this line; with a path, `/merge-pr` reads the file from the merge commit and prints its open questions.
 
 **Slice issue.** Three places can name a slice's published issue: its `slice.md`'s `Published:` line ([`plan-folder.md`](../../share/planner/plan-folder.md) *Link library*); the slice's `S<n>` key in `<plan>/links.local.md`, where a link kept private lives (the `Published:` line then holds only the key); and, for a plan outside this repository, an issue you were given. Check all three. Only when none of them names one, write `No slice issue` on that line: nothing closes, and a partial slice is still marked partial by its *Not built* section and its `in progress` status. When it has one, name it only as a same-repository `#<n>`, or as a URL that a `share:` rule of `devkit-config links` clears. Otherwise leave the link out and write `slice issue kept private`.
+
+**`Close-out:`** only on a complete slice of a planner plan (§5 step 1): `follows this merge` when its merge completes the plan, so `/merge-pr` starts the close-out PR ([`plan-folder.md`](../../share/planner/plan-folder.md) *Archiving a plan*), else the slices still open.
 
 **`Docs:`** names the files §4 updated, or says `Docs: no impact`. A reason is optional when no doc is stale; a doc that is stale and left alone needs a concrete reason it is out of scope, or the review reports docs drift.
