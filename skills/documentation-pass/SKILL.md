@@ -44,9 +44,11 @@ When in doubt: would the next ten chats all benefit from this line? If no, cut.
 
 ## ADR rules
 
+ADRs follow one rule, `domain-modeling`'s [`ADR-FORMAT.md`](../domain-modeling/ADR-FORMAT.md): when one is offered (its three-part bar: hard to reverse, surprising without context, the result of a real trade-off), where it lives (`docs/adr/`, numbered `0001-slug.md`) and its format, with an `Origin:` line when it comes from a plan decision.
+
 - **Never edit existing ADRs.** They are an audit trail. If a decision is superseded, write a new ADR that says so and links the old one.
-- If the invoking chat introduced a material architectural decision (new layer, new pattern, schema rationale, deprecation), add a NEW ADR using the documentation-scholar's template.
-- Threshold for adding an ADR: would a future engineer want to know *why* this was decided, not just *what* it is? If yes, write one.
+- A decision the invoking chat made that meets the three-part bar is proposed as a new ADR. One that misses any part of it is not.
+- A plan's grill already marks its ADR-worthy decisions (`ADR: yes` in README §0.5), and the PR that builds each one writes it. Don't propose a second ADR for one of those.
 
 ## Brittle-doc anti-patterns the audit flags
 
@@ -63,7 +65,7 @@ When in doubt: would the next ten chats all benefit from this line? If no, cut.
 
 2. **Orchestrator spawns `documentation-scholar`** with a prompt that includes:
    - The chat-context summary from step 1.
-   - A directive to inspect: `CLAUDE.md`, `docs/` (recursive), `README.md`, `docs/README.md`, the project's ADR directory (typically `docs/architecture/adr/` or `docs/adrs/`).
+   - A directive to inspect: `CLAUDE.md`, `docs/` (recursive), `README.md`, `docs/README.md`, and the ADRs in `docs/adr/` (or a bounded context's own `docs/adr/`, as `ADR-FORMAT.md` *Numbering* says).
    - A directive to also inspect: `git log --oneline -30`, `gh pr list --state merged --limit 10` (or equivalent), to see what actually shipped recently.
    - The rules from this SKILL.md (CLAUDE.md filters, ADR rules, anti-patterns).
    - The output contract (see step 3).

@@ -33,31 +33,11 @@ Apply these whether you are creating new docs or auditing existing ones.
 
 **Fix vs ADR.** When you find a discrepancy between docs and code:
 - If the discrepancy is *current truth that the doc misstates*, fix the doc.
-- If the discrepancy reflects an actual *decision* (architecture, deprecation, new pattern) that has no recorded rationale, propose a new ADR.
+- If the discrepancy reflects an actual *decision* (architecture, deprecation, new pattern) that has no recorded rationale and meets the three-part ADR bar (below), propose a new ADR.
 
-## ADR template
+## ADRs
 
-```markdown
-# ADR-[Number]: [Title]
-
-## Status
-[Proposed | Accepted | Deprecated | Superseded]
-
-## Context
-The issue motivating this decision, and any context that influences or constrains it.
-
-## Decision
-The change proposed or agreed to.
-
-## Consequences
-What becomes easier or harder, and risks introduced.
-
-## Alternatives Considered
-Other options evaluated with pros and cons.
-
-## References
-Related resources, ADRs, and external documentation.
-```
+ADRs follow devkit's one rule, `domain-modeling`'s `ADR-FORMAT.md` (installed at `~/.claude/skills/domain-modeling/ADR-FORMAT.md`): they live in `docs/adr/` as `0001-slug.md`, one short paragraph by default, with an `Origin:` line when they come from a plan decision. Propose one only when the decision meets all three parts of its bar: hard to reverse, surprising without context, and the result of a real trade-off. Read that file before writing an ADR, and match the ADRs already in the directory.
 
 ## When invoked from `/documentation-pass`
 
