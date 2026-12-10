@@ -1,4 +1,4 @@
-// The document lifecycle (docs/plans/doc-lifecycle): a plan stays current while it is built, ADRs
+// The document lifecycle (docs/plans/_archive/doc-lifecycle): a plan stays current while it is built, ADRs
 // are chosen in the grill and written by the PR that builds each decision, the merge that completes
 // a plan starts a close-out PR that runs the documentation pass and moves the plan to `_archive/`,
 // and standalone discussion docs stay local. Agents follow these as prose, so most tests pin the

@@ -1,14 +1,16 @@
+> **Archived 2026-12-09** — history, not current. Current: [`ADR 0003`](../../../adr/0003-finished-plans-are-archived.md), [`share/planner/plan-folder.md`](../../../../share/planner/plan-folder.md), [`skills/documentation-pass/SKILL.md`](../../../../skills/documentation-pass/SKILL.md), [`skills/merge-pr/SKILL.md`](../../../../skills/merge-pr/SKILL.md). Still open: https://github.com/Levezze/devkit/issues/93
+
 # Document lifecycle
 
 Updated: 2026-12-09
-Up: [discussion-docs](../_archive/discussion-docs/README.md), which made the discussion-doc skill this plan gives an end
+Up: [discussion-docs](../discussion-docs/README.md), which made the discussion-doc skill this plan gives an end
 
 Working documents (discussion docs and plans) get an end. A plan stays current while it is built. When its last slice merges, a close-out PR brings the feature's docs up to date and moves the plan to an `_archive/` folder as history. ADRs are chosen in the grill and written by the PR that builds each decision. Discussion docs stay local unless they become a plan. One ADR rule for every skill, and one reading rule for every agent.
 
 ## §0.1 Where we are
 *updated 2026-12-09*
 
-- **Step:** S1 built, PR open, updated 2026-12-09
+- **Step:** archived, 2026-12-09
 - **Next action:** merge S1. Its merge completes the plan, so `/merge-pr` starts the close-out PR (`/documentation-pass --close`, D-20), which archives this plan.
 - **Waiting on:** nothing
 - **Slices still needing a design:** none
