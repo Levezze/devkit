@@ -1,4 +1,4 @@
-> **Archived 2026-12-09** — history, not current. Current: [`ADR 0003`](../../../adr/0003-finished-plans-are-archived.md), [`share/planner/plan-folder.md`](../../../../share/planner/plan-folder.md), [`skills/documentation-pass/SKILL.md`](../../../../skills/documentation-pass/SKILL.md), [`skills/merge-pr/SKILL.md`](../../../../skills/merge-pr/SKILL.md). Still open: https://github.com/Levezze/devkit/issues/93
+> **Archived 2026-12-09** — history, not current. Current: [`ADR 0003`](../../../adr/0003-finished-plans-are-archived.md), [`share/planner/plan-folder.md`](../../../../share/planner/plan-folder.md), [`skills/documentation-pass/SKILL.md`](../../../../skills/documentation-pass/SKILL.md), [`skills/merge-pr/SKILL.md`](../../../../skills/merge-pr/SKILL.md), [`README.md`](../../../../README.md). Still open: https://github.com/Levezze/devkit/issues/93
 
 # Document lifecycle — Transcript
 
