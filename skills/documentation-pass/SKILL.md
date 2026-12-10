@@ -6,6 +6,8 @@ disable-model-invocation: false
 
 # Documentation Pass
 
+Every `../` path below is relative to this skill's **real** directory: resolve it with `realpath` first, since an installed skill is a symlink into the devkit checkout.
+
 Audit-and-update workflow for project documentation. Use after major refactors, architecture decisions, or when `CLAUDE.md` is starting to feel bloated, mutable, or stale.
 
 ## How it works

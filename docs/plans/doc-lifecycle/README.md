@@ -8,8 +8,8 @@ Working documents (discussion docs and plans) get an end. A plan stays current w
 ## §0.1 Where we are
 *updated 2026-12-09*
 
-- **Step:** build in progress, updated 2026-12-09
-- **Next action:** deliver S1 (docs impact, PR). S1's merge completes the plan, so the close-out PR follows it (D-20), archiving this plan.
+- **Step:** S1 built, PR open, updated 2026-12-09
+- **Next action:** merge S1. Its merge completes the plan, so `/merge-pr` starts the close-out PR (`/documentation-pass --close`, D-20), which archives this plan.
 - **Waiting on:** nothing
 - **Slices still needing a design:** none
 - **Views:** none (tracking and publish are default)
@@ -52,7 +52,7 @@ One slice, S1, in the Now bucket with no date.
 
 | Slice | Bucket | Stories | Blocked by | Status | Tracker | Published |
 |---|---|---|---|---|---|---|
-| S1 doc-lifecycle | Now | US-1, US-2, US-3, US-4, US-5, US-6, US-7 | — | in progress | | |
+| S1 doc-lifecycle | Now | US-1, US-2, US-3, US-4, US-5, US-6, US-7 | — | done | | |
 
 ## §0.4 Frozen scope
 *updated 2026-12-09*

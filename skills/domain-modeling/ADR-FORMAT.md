@@ -14,7 +14,7 @@ Create the `docs/adr/` directory lazily: only when the first ADR is needed.
 
 That's it. An ADR can be a single paragraph. The value is in recording *that* a decision was made and *why*, not in filling out sections.
 
-This is the one ADR format for every devkit skill and agent: `documentation-pass`, `documentation-scholar` and the planners point here for when an ADR is written, where it goes and how it reads.
+This is the one ADR format for every devkit skill and agent: `documentation-pass`, its audit subagent and the planners point here for when an ADR is written, where it goes and how it reads.
 
 ## Origin
 

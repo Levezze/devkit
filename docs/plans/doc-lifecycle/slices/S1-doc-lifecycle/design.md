@@ -85,7 +85,7 @@ Wording pins in `test/doc-lifecycle.test.mjs`, one `describe` per unit, each wri
 `npm test` green is the gate.
 
 ## §3.1.9 Units
-*updated 2026-12-09 · revised from R-13 — close-out moved to merge-pr and documentation-pass, ADR unit added, D-20, D-13*
+*updated 2026-12-09 · as built; revised from R-13 — close-out moved to merge-pr and documentation-pass, ADR unit added, D-20, D-13*
 
 ```mermaid
 flowchart TD
@@ -114,6 +114,11 @@ The ADR rule and the archiving rule come first; `documentation-pass` uses both, 
 | U1.8 | The reading line (`_archive/` is history, left out of searches for current behavior) in `claude/devkit-workflow.md` and the skills D-27 names; planners and shared files link every document, the MAP card with a link line | US-6, US-7 | U1.5 | standard | AFK |
 | U1.9 | Move devkit's five completed plans to `docs/plans/_archive/`, each file with its `Archived` line; repoint the links to them (root `README.md` included); file review-loop's P-1–P-3 as one follow-up issue | — (D-18) | U1.5 | standard | AFK |
 | U1.10 | `docs/adr/0003-finished-plans-are-archived.md`: why finished plans are archived as history rather than deleted or left in place, with its `Origin:` line | — (D-13, `ADR: yes`) | U1.1 | standard | AFK |
+
+*As built:* U1.3 — the PR body's new `Close-out:` line lives in `skills/implement/pr-body.md`, which §3.1.2 didn't list.
+*As built:* U1.6 — the block keeps its name, **Roadmap row**, rather than becoming *Plan state*, so the tests and callers that find it by name keep working; it gained the `last:`, `open:` and `plan:` lines. `src/packages.js` now installs `documentation-pass` with `merge-pr`, `domain-modeling` with `documentation-pass`, `implement` and `plan-implementation`, and `share/planner` with `documentation-pass` and `discussion-doc`; `test/setup-skills.test.mjs`'s merge-pr install list grew to match.
+*As built:* U1.8 — the reading line got its own section in `plan-folder.md`, *Reading a plan*; `opening.md` §1 also points a planner at folding a discussion doc in.
+*As built:* U1.9 — no relative link in the five plans pointed outside them, so only the root README, a test comment and this plan's `Up:` line were repointed. Merged PR bodies and follow-up issues that name the old paths are history and were left as written: D-23 repoints a plan's own view links, and these plans had none. Their open items were filed as #89 and #90.
 
 Built: U1.1, U1.2, U1.3, U1.5, U1.4, U1.6, U1.7, U1.8, U1.9, U1.10
 
