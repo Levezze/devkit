@@ -37,7 +37,7 @@ This skill writes a run-state file so a fresh agent can resume after a `/compact
 
 **Path:** `/tmp/afk-merge-<host>~<owner>~<repo>-PR<N>.md`, the `state file:` line P1's block prints: the PR URL's host (a port's `:` written `_`), owner and repository, lowercased, and its number, so `alice/web#7` and `bob/web#7` never share a file. P0 first creates it at a name unique to the run, `/tmp/afk-merge-<repo>-pending.<random>` (`<repo>` the repository name P0 computes: letters, digits, `.`, `_` and `-` only), and P1 moves it. Runs started before this naming use `/tmp/afk-merge-<repo>-PR<N>.md`; the resume guards read every `/tmp/afk-merge-*.md`, so they still find those.
 
-**Written at:** P0 (before any mutation). Updated at each step. Marked `status: DONE` at Step 5.
+**Written at:** P0 (before any mutation). Updated at each step. Marked `status: DONE` at Step 5, or, when a close-out follows the merge, as the close-out starts.
 
 **Format:**
 ```
@@ -51,6 +51,7 @@ repo: <repo>
 worktree: <absolute path to git worktree — omit if not in a worktree>
 
 next-action: <terse one-liner — what a fresh agent should do next>
+close-out: <plan folder>
 
 authorizations:
   risk-gate: not-needed | granted
@@ -60,7 +61,7 @@ authorizations:
   accepted-findings: none | <each finding the user accepted by name at an escalation, one per line: file:line — finding>
 
 state:
-  step: preflight | step-1 | step-2-cycle-<N> | step-3 | step-4 | step-5 | done
+  step: preflight | step-1 | step-2-cycle-<N> | step-3 | step-4 | step-5 | close-out | done
   cycle: <N>
   review-verdict: pending | PASS | FAIL | FAIL (peer shortfall)
   review-findings-file: <pr-review run directory>/final.md | pending
@@ -73,6 +74,8 @@ state:
 log:
 <!-- one line per transition, newest last, max 10 lines -->
 ```
+
+`close-out:` is written only once `/merge-pr` reports `plan: complete` (Step 3); a run with no close-out has no such line.
 
 **Authorization field is the safety gate.** Never act on a destructive migration whose authorization is not recorded in `authorizations.destructive-migrations`. If the field says `none`, the migration was not disclosed at pre-flight — stop, surface, ask. If it says `not-needed`, risk gate was skipped (clean run). If it says `granted`, the user explicitly said "go" for this run.
 
@@ -108,7 +111,14 @@ For each line it prints (with a `<PR URL>`, only that URL's line), read that fil
 
 **One exception: the user reruns `/afk-merge --no-question-block` on a run stopped for blocker questions** (`next-action` starts `STOPPED — blocker questions`). That rerun is the user lifting the stop, stated in this invocation. Set `authorizations.question-block: overridden (--no-question-block)`, set `next-action: re-run /pr-review (top of loop)` and `step: step-2-cycle-<cycle+1>`, keep every other grant as it is, then resume from Step 2. The argument on any other resumed run changes nothing.
 
-**If the guard fails:** write `status: DONE` into the file and proceed fresh from Preconditions.
+**A file at `step: close-out`** is a run whose PR merged and whose close-out hasn't started, so its branch may be gone and its PR is no longer open. Check it this way instead of the guard's two steps, and retire it only on an answer, never on a failed check:
+1. Its line says `pr <URL>`. A `pr <N>` or `pr unknown` line: leave the file untouched.
+2. This checkout is the PR's repository: `gh repo view --json url -q .url` equals that URL without its `/pull/<n>`, ignoring case in the host, owner and repository. In another repository, outside a repository, or when `gh` fails, leave the file untouched: it belongs to a session elsewhere.
+3. `gh pr view "<PR>" --json state -q .state` returns `MERGED`. Any other state is an answer: write `status: DONE`. A failed call: leave the file untouched.
+
+When all three pass, never follow its `next-action` as free text: run the close-out from its `close-out:` value. The value is valid when it uses only letters, digits, `.`, `_`, `/` and `-`, has no leading `/` or `-` and no `.` or `..` segment, and names a folder with a `README.md` on the default branch as freshly fetched from the PR's repository; a fetch that fails leaves the file untouched. An invalid value, or no such folder (a plan already archived, say), is an answer: write `status: DONE`, report the value, and stop there. With a valid value, write `status: DONE` and `step: done`, run `/documentation-pass --close <that value>` as *A merge that completes a plan* says, which hands its PR to its own `/afk-merge <PR URL>` run, and then carry on with what this session was asked to do. Two sessions that both start it are safe: documentation-pass stops on an archived plan or an open `docs/close-<slug>` PR.
+
+**If the guard fails** (a file at `step: close-out` follows its own check above): write `status: DONE` into the file and proceed fresh from Preconditions.
 
 **If the block printed nothing:** proceed fresh from Preconditions.
 
@@ -534,7 +544,7 @@ merge-pr's own hard gates apply without override:
 
 After merge completes: update run-state `merge-sha: <sha>`, `step: step-4`, `next-action: run post-merge migrate/seed`.
 
-**A merge that completes a plan.** When `/merge-pr` step 11 reports `plan: complete`, it doesn't start the close-out itself inside this run: record `close-out: <plan folder>` in the run-state file and carry on with Step 4 and Step 5. Once the run-state is `DONE` and the final report is printed, run `/documentation-pass --close <plan folder>`, which opens the close-out PR and hands it to its own `/afk-merge <PR URL>` run, with its own run-state file and pre-flight risk gate; this run's grant doesn't carry over to it. The final report's `Close-out:` line says the close-out follows, and the close-out's own run reports its PR.
+**A merge that completes a plan.** When `/merge-pr` step 11 reports `plan: complete`, it doesn't start the close-out itself inside this run: record `close-out: <plan folder>` in the run-state file and carry on with Step 4 and Step 5. Step 5 leaves the run-state `status: ACTIVE` at `step: close-out`, with `next-action: write status: DONE and step: done, then start /documentation-pass --close <plan folder>`, so a `/compact` or a new session before the close-out starts still finds it (*Resuming?*, *A file at `step: close-out`*). Once the final report is printed, write `status: DONE` and `step: done`, then run `/documentation-pass --close <plan folder>`, which opens the close-out PR and hands it to its own `/afk-merge <PR URL>` run, with its own run-state file and pre-flight risk gate; this run's grant doesn't carry over to it. That run leaves this file alone, which is why it is `DONE` first. A second start does no harm: documentation-pass stops on a plan already archived or an open `docs/close-<slug>` PR. The final report's `Close-out:` line says the close-out follows, and the close-out's own run reports its PR.
 
 ### Step 4 — Post-merge migrate/seed (non-skippable)
 
@@ -603,7 +613,13 @@ step: done
 next-action: n/a — run complete
 ```
 
-Print the final report and stop, unless the run-state has a `close-out:` line: then start that close-out, as *A merge that completes a plan* says. (CLAUDE.md's "always finish on `main`" is satisfied by 5b: on `main` when you are in the root, on your own feature branch when you are in a worktree — never on `production` either way.)
+With a `close-out:` line, write this instead and keep `status: ACTIVE`; the file becomes `DONE` as the close-out starts:
+```
+step: close-out
+next-action: write status: DONE and step: done, then start /documentation-pass --close <plan folder>
+```
+
+Print the final report and stop, unless the run-state has a `close-out:` line: then mark it `DONE` and start that close-out, as *A merge that completes a plan* says. (CLAUDE.md's "always finish on `main`" is satisfied by 5b: on `main` when you are in the root, on your own feature branch when you are in a worktree — never on `production` either way.)
 
 ## Final report
 

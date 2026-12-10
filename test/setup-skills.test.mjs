@@ -191,6 +191,21 @@ test('picking fix-pr-review alone brings git-commit, which its commit step runs'
   assert.equal(files.filter(f => f.src === 'skills/git-commit').length, 1);
 });
 
+// documentation-pass --close opens its own PR: it commits through git-commit and opens the PR
+// through pr, so a manual pick brings both, and git-commit's agent where the environment has agents.
+test('picking documentation-pass alone brings git-commit and pr, which its close-out PR runs', () => {
+  for (const env of ['claude', 'codex', 'cursor', 'antigravity']) {
+    const files = withSetupPrerequisites(getAllItems([env]).filter(item => item.src === 'skills/documentation-pass'));
+    for (const src of ['skills/git-commit', 'skills/pr']) {
+      const found = files.filter(f => f.src === src);
+      assert.equal(found.length, 1, `documentation-pass alone does not bring ${src} for ${env}`);
+      assert.deepEqual(found[0].environments, [env]);
+    }
+    const agents = files.filter(f => f.src === 'claude/agents/git-master.md');
+    assert.equal(agents.length, ['claude', 'cursor'].includes(env) ? 1 : 0, `git-master for ${env}`);
+  }
+});
+
 // /setup-project writes the workflow section into a repo's instruction files through the
 // installed writer, so picking it alone must bring the writer, and the skill must name the path
 // the installer writes.

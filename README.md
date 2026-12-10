@@ -365,7 +365,7 @@ The reviewer then picks the option it judges best, records it under the question
 | `senior-interviewer` | Mock technical interviews |
 | `low-effort-coder` | Low-effort implementer that `/delegate-build` hands a tight spec to (Claude Code only) |
 
-Agents install for Claude Code and Cursor. In Manual mode, every picked skill brings each agent it dispatches, wherever that agent has a target: `/git-commit` (and so `/fix-pr-review`, `/implement` and `/delegate-build`) brings `git-master`, `/pr-review` brings `code-reviewer`, `/delegate-build` brings `low-effort-coder` (Claude Code only), and `/documentation-pass` brings `documentation-scholar`. Codex and Antigravity have no agent target, so there `/git-commit` commits directly with the same branch and staging checks, and `/pr-review` runs its audit itself.
+Agents install for Claude Code and Cursor. In Manual mode, every picked skill brings each agent it dispatches, wherever that agent has a target: `/git-commit` (and so `/fix-pr-review`, `/implement`, `/delegate-build` and `/documentation-pass`) brings `git-master`, `/pr-review` brings `code-reviewer`, `/delegate-build` brings `low-effort-coder` (Claude Code only), `/documentation-pass` brings `documentation-scholar`, and `/merge-pr` brings three of them through the skills it runs: `documentation-scholar` (through `/documentation-pass`), `code-reviewer` (through `/pr-review`) and `git-master` (through `/git-commit`). Codex and Antigravity have no agent target, so there `/git-commit` commits directly with the same branch and staging checks, and `/pr-review` runs its audit itself.
 
 ## Included Skills
 

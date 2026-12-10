@@ -33,6 +33,7 @@ const afkMerge = read('skills/afk-merge/SKILL.md');
 const prReview = read('skills/pr-review/SKILL.md');
 const discussion = read('skills/discussion-doc/SKILL.md');
 const workflow = read('claude/devkit-workflow.md');
+const workflowGlobal = read('claude/CLAUDE.md');
 
 const section = (doc, heading) => {
   const start = doc.indexOf(heading);
@@ -126,6 +127,79 @@ test('U1.6: merge-pr starts the close-out when a merge completes the plan; afk-m
   assert.match(step, /destination\.md` §2\.3/, 'an XL plan with fog left is not finished');
 });
 
+// A close-out still to start survives a /compact or a new session: the run-state stays ACTIVE in a
+// close-out step until the close-out starts, and both resume guards let that one state through on a
+// merged PR, from the PR's own repository (host included) only. An unanswered check never retires
+// the file, the file itself says to retire it before the close-out starts, and the close-out runs
+// from the structured close-out: field, never from free text in the file.
+test('afk-merge keeps a pending close-out recoverable until it starts', () => {
+  const format = afkMerge.slice(afkMerge.indexOf('**Format:**'), afkMerge.indexOf('**Authorization field is the safety gate.**'));
+  assert.match(format, /^close-out: <plan folder>$/m, 'the Format block lists close-out: as a value only');
+  assert.match(format, /step: [^\n]*\| close-out \| done/, 'close-out is a step');
+  const plan = afkMerge.slice(afkMerge.indexOf('**A merge that completes a plan.**'), afkMerge.indexOf('### Step 4'));
+  assert.match(plan, /`status: ACTIVE`/);
+  assert.match(plan, /`step: close-out`/);
+  assert.match(plan, /`status: DONE`[^\n]*then run `\/documentation-pass --close/);
+  const step5 = afkMerge.slice(afkMerge.indexOf('### Step 5'), afkMerge.indexOf('## Final report'));
+  assert.match(step5, /^next-action: write status: DONE and step: done, then start \/documentation-pass --close <plan folder>$/m,
+    'the persisted next-action retires the file before the close-out starts');
+  const resume = afkMerge.slice(afkMerge.indexOf('## Resuming?'), afkMerge.indexOf('## Preconditions'));
+  const rule = workflowGlobal.slice(workflowGlobal.indexOf('## Resumable procedures'), workflowGlobal.indexOf('## CBC in plan mode'));
+  for (const text of [resume, rule]) {
+    const carve = text.slice(text.indexOf('file at `step: close-out`**'));
+    assert.ok(carve.length < text.length, text);
+    assert.match(carve, /`pr <URL>`/, 'only a validated PR URL counts');
+    assert.match(carve, /gh repo view --json url -q \.url/, 'the repository match keeps the host');
+    assert.doesNotMatch(carve, /nameWithOwner/);
+    assert.match(carve, /outside a repository, or when `gh` fails, leave the file untouched/);
+    assert.match(carve, /returns `MERGED`/);
+    assert.match(carve, /never follow its `next-action` as free text/i);
+    assert.match(carve, /`close-out:` value/);
+    assert.match(carve, /then carry on with what this session was asked to do/);
+    assert.match(carve, /A `pr <N>` or `pr unknown` line: leave the file untouched/, 'a number-only or corrupt line never retires it');
+    assert.match(carve, /A failed call: leave (the file|it) untouched/, 'a failed state lookup never retires it');
+    assert.match(carve, /only letters, digits, `\.`, `_`, `\/` and `-`/, 'the value is checked against an allowlist');
+    assert.match(carve, /fetch that fails leaves the file untouched/, 'a failed folder lookup never retires it');
+    assert.match(carve, /report the value, and stop there/, 'an invalid value never reaches the close-out');
+    assert.match(carve, /its own `\/afk-merge <PR URL>` run/, 'the resumed close-out keeps the afk-merge handoff');
+  }
+  const fails = resume.slice(resume.indexOf('**If the guard fails'));
+  assert.match(fails.slice(0, fails.indexOf('\n')), /close-out/, 'afk-merge\'s guard-fails rule names the close-out exception');
+});
+
+test('merge-pr says where the close-out falls under --production', () => {
+  const step = mergePr.slice(mergePr.indexOf('**Close-out.**'), mergePr.indexOf('## Mode B'));
+  assert.match(step, /Under `--production`[^\n]*after Mode B's forward-merge/);
+  const modeB = mergePr.slice(mergePr.indexOf('## Mode B'));
+  assert.match(modeB, /^20\. \*\*Final report\.\*\*[^\n]*`plan: complete`[^\n]*close-out/m, 'Mode B ends by starting the close-out');
+  assert.match(modeB, /declined or aborted promotion[^\n]*close-out/, 'an aborted promotion still starts the close-out');
+});
+
+test('documentation-pass reads a status\'s first word the way merge-pr does', () => {
+  const close = section(docPass, '## Close a plan');
+  assert.match(close, /ended by anything but a letter or digit/);
+  assert.match(mergePr, /ended by anything but a letter or digit/);
+});
+
+test('the Archived line\'s placeholder names the docs its rule names', () => {
+  const arch = section(planFolder, '## Archiving a plan');
+  assert.match(arch, /Current: <links to the ADRs and the docs that now describe the feature, or "the code">/);
+});
+
+test('the close-out moves slice maps with their relative paths', () => {
+  const close = section(docPass, '## Close a plan');
+  assert.match(close, /keeping each file's path relative to the plan folder/);
+  assert.match(close, /slices\/S<n>-<name>\//);
+});
+
+test('the README names the agents merge-pr and documentation-pass bring in Manual mode', () => {
+  const readme = read('README.md');
+  const para = readme.slice(readme.indexOf('Agents install for Claude Code and Cursor.'));
+  const line = para.slice(0, para.indexOf('\n'));
+  assert.match(line, /`documentation-scholar` \(through `\/documentation-pass`\)/, 'merge-pr brings documentation-scholar');
+  assert.match(line, /`\/git-commit` \(and so [^)]*`\/documentation-pass`\) brings `git-master`/, 'documentation-pass brings git-master');
+});
+
 test('U1.3: the PR body carries the Close-out line', () => {
   assert.match(read('skills/implement/pr-body.md'), /^Close-out: follows this merge \| Close-out: after <open slice IDs> merge$/m);
 });
@@ -184,6 +258,20 @@ for (const sh of shells) {
   test(`${sh}: U1.6 a status that only starts like done is still open`, () => {
     const out = planState(sh, ROADMAP('| S1 a | Now | US-1 | — | done | | |\n| S2 b | Now | US-2 | — | donemaybe | | |\n'), 'S1');
     assert.match(out, /^open: S2$/m);
+    assert.match(out, /^plan: open$/m);
+  });
+
+  test(`${sh}: U1.6 punctuation after done or dropped still ends the first word`, () => {
+    const out = planState(sh, ROADMAP('| S1 a | Now | US-1 | — | done. | | |\n| S2 b | Now | US-2 | — | done: merged | | |\n| S3 c | Now | US-3 | — | done—see PR | | |\n| S4 d | Later | US-4 | — | dropped: D-3 | | |\n| S5 e | Later | US-5 | — | Dropped. | | |\n'), 'S3');
+    assert.match(out, /^last: S3$/m);
+    assert.match(out, /^open: none$/m);
+    assert.match(out, /^plan: complete$/m);
+  });
+
+  test(`${sh}: U1.6 a letter or digit after done or dropped keeps the slice open`, () => {
+    const out = planState(sh, ROADMAP('| S1 a | Now | US-1 | — | done | | |\n| S2 b | Now | US-2 | — | done2 | | |\n| S3 c | Later | US-3 | — | droppedx | | |\n'), 'S1');
+    assert.match(out, /^last: S3$/m);
+    assert.match(out, /^open: S2 S3$/m);
     assert.match(out, /^plan: open$/m);
   });
 
