@@ -258,6 +258,12 @@ test("followups.md: a by-hand removal first checks the branch and devkit's ignor
   fs.writeFileSync(path.join(holds, 'docs/discussions/topic/1.md'), 'only copy\n');
   fs.mkdirSync(path.join(holds, 'docs/discussions/topic/assets'), { recursive: true });
   fs.writeFileSync(path.join(holds, 'docs/discussions/topic/assets/x.js'), 'not a doc\n');
+  // A vendored package's own discussions folder is not a discussion doc, wherever it is nested.
+  fs.appendFileSync(path.join(f.git(f.root, 'rev-parse', '--path-format=absolute', '--git-common-dir'), 'info/exclude'), 'node_modules/\n');
+  for (const dir of ['node_modules/pkg/discussions', 'packages/a/node_modules/pkg/discussions/x']) {
+    fs.mkdirSync(path.join(holds, dir), { recursive: true });
+    fs.writeFileSync(path.join(holds, dir, 'README.md'), 'vendored\n');
+  }
   const ask = (wt, extra = {}) => spawnSync('sh', ['-c', check[1].replace('<path>', '"$1"'), 'sh', wt], { env: { ...gitEnv, ...extra }, encoding: 'utf8' });
   assert.match(y, /exits 0 and prints nothing/, 'a check that failed also prints nothing');
   for (const extra of [{}, ...PATHSPEC_SETTINGS]) {
@@ -462,6 +468,10 @@ for (const sh of shells) {
     fs.writeFileSync(path.join(plan, 'docs/plans/x/links.local.md'), 'links\n');
     const map = f.worktree('map', 'feat/map');
     fs.writeFileSync(path.join(map, 'ctx.map.md'), 'map\n');
+    // A vendored package that ships a discussions folder: ignored, but not a discussion doc.
+    const vendored = f.worktree('vendored', 'feat/vendored');
+    fs.mkdirSync(path.join(vendored, 'node_modules/pkg/discussions'), { recursive: true });
+    fs.writeFileSync(path.join(vendored, 'node_modules/pkg/discussions/README.md'), 'x\n');
     const deps = f.worktree('deps', 'feat/deps');
     fs.mkdirSync(path.join(deps, 'node_modules'));
     fs.writeFileSync(path.join(deps, 'node_modules/x.js'), 'x\n');
@@ -473,6 +483,7 @@ for (const sh of shells) {
     assert.equal(fs.existsSync(deps), false, r.out);
     assert.equal(fs.existsSync(talk), true, r.out);
     assert.equal(fs.existsSync(build), false, 'a discussions route\'s build output is not a discussion doc');
+    assert.equal(fs.existsSync(vendored), false, 'a vendored package\'s discussions folder is not a discussion doc');
     assert.match(r.out, /^cleanup: kept .*\/talk \(feat\/talk\): .*discussion docs/m);
     assert.match(r.out, /^cleanup: kept .*\/plan \(feat\/plan\): .*local files/m);
     assert.match(r.out, /^cleanup: kept .*\/map \(feat\/map\): .*local files/m);

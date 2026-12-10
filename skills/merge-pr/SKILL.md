@@ -192,7 +192,7 @@ Before doing anything, sniff the repo to know which commands map to which gates.
      elif ! merged_at "$B"; then say 'kept %s (%s): no merged PR at its commit' "$W" "$B"
      elif [ "$M" = fresh ]; then say 'kept %s (%s): its PR merged within the hour, and another session may still be finishing there' "$W" "$B"
      elif long_lived "$B"; then say 'kept %s (%s): %s' "$W" "$B" "$WHY"
-     elif ! K=$(git -C "$W" --no-literal-pathspecs ls-files --others --ignored --exclude-standard -- ':(glob)**/*.local.md' ':(glob)**/*.map.md' ':(glob)**/discussions/**/*.md' 2>/dev/null) || [ -n "$K" ]; then say 'kept %s (%s): holds local files git ignores (*.local.md, *.map.md, discussion docs); move them out and it goes' "$W" "$B"
+     elif ! K=$(git -C "$W" --no-literal-pathspecs ls-files --others --ignored --exclude-standard -- ':(glob)**/*.local.md' ':(glob)**/*.map.md' ':(glob)**/discussions/**/*.md' ':(exclude,glob)**/node_modules/**' 2>/dev/null) || [ -n "$K" ]; then say 'kept %s (%s): holds local files git ignores (*.local.md, *.map.md, discussion docs); move them out and it goes' "$W" "$B"
      elif [ "$(git -C "$W" symbolic-ref -q HEAD 2>/dev/null)" != "refs/heads/$B" ] || [ "$(git -C "$W" rev-parse -q --verify HEAD 2>/dev/null)" != "$TIP" ]; then say 'kept %s (%s): its checkout changed while this ran' "$W" "$B"
      elif ! git worktree remove "$W" 2>/dev/null; then say 'kept %s (%s): git refused to remove it' "$W" "$B"
      elif held "$B"; then say 'removed %s; kept its branch %s: another worktree holds it' "$W" "$B"
