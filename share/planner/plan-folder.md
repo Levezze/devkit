@@ -55,7 +55,7 @@ A finished plan is kept as history, not deleted: it moves to an archive folder, 
 **The `Archived` line.** The first line of every markdown file in the archived plan, above its title:
 
 ```markdown
-> **Archived YYYY-MM-DD** — history, not current. Current: <links to the ADRs and docs the plan produced, or "the code">
+> **Archived YYYY-MM-DD** — history, not current. Current: <links to the ADRs and the docs that now describe the feature, or "the code">
 ```
 
 The *Current* links are the ADRs of the plan's `ADR: yes` decisions and the docs that now describe the feature: those the plan's PRs produced and those the close-out edited; for an older plan with no `ADR` column, the ADRs and docs that exist for the feature, else `the code`. Open P-n and Q-n, filed as one follow-up issue at close, are linked on the same line as `Still open: <issue>`.

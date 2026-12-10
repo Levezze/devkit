@@ -129,27 +129,53 @@ test('U1.6: merge-pr starts the close-out when a merge completes the plan; afk-m
 
 // A close-out still to start survives a /compact or a new session: the run-state stays ACTIVE in a
 // close-out step until the close-out starts, and both resume guards let that one state through on a
-// merged PR, from the PR's own repository only.
+// merged PR, from the PR's own repository (host included) only. An unanswered check never retires
+// the file, the file itself says to retire it before the close-out starts, and the close-out runs
+// from the structured close-out: field, never from free text in the file.
 test('afk-merge keeps a pending close-out recoverable until it starts', () => {
   const format = afkMerge.slice(afkMerge.indexOf('**Format:**'), afkMerge.indexOf('**Authorization field is the safety gate.**'));
-  assert.match(format, /^close-out: <plan folder>/m, 'the Format block lists close-out:');
+  assert.match(format, /^close-out: <plan folder>$/m, 'the Format block lists close-out: as a value only');
   assert.match(format, /step: [^\n]*\| close-out \| done/, 'close-out is a step');
   const plan = afkMerge.slice(afkMerge.indexOf('**A merge that completes a plan.**'), afkMerge.indexOf('### Step 4'));
   assert.match(plan, /`status: ACTIVE`/);
   assert.match(plan, /`step: close-out`/);
   assert.match(plan, /`status: DONE`[^\n]*then run `\/documentation-pass --close/);
+  const step5 = afkMerge.slice(afkMerge.indexOf('### Step 5'), afkMerge.indexOf('## Final report'));
+  assert.match(step5, /^next-action: write status: DONE and step: done, then start \/documentation-pass --close <plan folder>$/m,
+    'the persisted next-action retires the file before the close-out starts');
   const resume = afkMerge.slice(afkMerge.indexOf('## Resuming?'), afkMerge.indexOf('## Preconditions'));
   const rule = workflowGlobal.slice(workflowGlobal.indexOf('## Resumable procedures'), workflowGlobal.indexOf('## CBC in plan mode'));
   for (const text of [resume, rule]) {
-    assert.match(text, /file at `step: close-out`\*\*/, text);
-    assert.match(text, /returns `MERGED`/, text);
-    assert.match(text, /nameWithOwner/, text);
+    const carve = text.slice(text.indexOf('file at `step: close-out`**'));
+    assert.ok(carve.length < text.length, text);
+    assert.match(carve, /`pr <URL>`/, 'only a validated PR URL counts');
+    assert.match(carve, /gh repo view --json url -q \.url/, 'the repository match keeps the host');
+    assert.doesNotMatch(carve, /nameWithOwner/);
+    assert.match(carve, /outside a repository, or when `gh` fails, leave the file untouched/);
+    assert.match(carve, /returns `MERGED`/);
+    assert.match(carve, /never follow its `next-action` as free text/i);
+    assert.match(carve, /`close-out:` value/);
+    assert.match(carve, /then carry on with what this session was asked to do/);
   }
 });
 
 test('merge-pr says where the close-out falls under --production', () => {
   const step = mergePr.slice(mergePr.indexOf('**Close-out.**'), mergePr.indexOf('## Mode B'));
   assert.match(step, /Under `--production`[^\n]*after Mode B's forward-merge/);
+  const modeB = mergePr.slice(mergePr.indexOf('## Mode B'));
+  assert.match(modeB, /^20\. \*\*Final report\.\*\*[^\n]*`plan: complete`[^\n]*close-out/m, 'Mode B ends by starting the close-out');
+  assert.match(modeB, /declined or aborted promotion[^\n]*close-out/, 'an aborted promotion still starts the close-out');
+});
+
+test('documentation-pass reads a status\'s first word the way merge-pr does', () => {
+  const close = section(docPass, '## Close a plan');
+  assert.match(close, /ended by anything but a letter or digit/);
+  assert.match(mergePr, /ended by anything but a letter or digit/);
+});
+
+test('the Archived line\'s placeholder names the docs its rule names', () => {
+  const arch = section(planFolder, '## Archiving a plan');
+  assert.match(arch, /Current: <links to the ADRs and the docs that now describe the feature, or "the code">/);
 });
 
 test('the close-out moves slice maps with their relative paths', () => {
