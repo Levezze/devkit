@@ -42,13 +42,14 @@ Each peer has two lines, the first turn and the resume. Every line runs inside t
 ## codex
 
 ```bash
-{ codex exec --json -s read-only - < "$D/<run>.md" > "$D/<run>.out" 2> "$D/<run>.err"; printf '%s\n' "$?" > "$D/<run>.exit"; }
+{ codex exec --json -s read-only -m gpt-6.2-sol -c model_reasoning_effort='"high"' - < "$D/<run>.md" > "$D/<run>.out" 2> "$D/<run>.err"; printf '%s\n' "$?" > "$D/<run>.exit"; }
 ```
 
 ```bash
-{ codex exec resume --json -c sandbox_mode='"read-only"' "<id>" - < "$D/<run>.md" > "$D/<run>.out" 2> "$D/<run>.err"; printf '%s\n' "$?" > "$D/<run>.exit"; }
+{ codex exec resume --json -m gpt-6.2-sol -c model_reasoning_effort='"high"' -c sandbox_mode='"read-only"' "<id>" - < "$D/<run>.md" > "$D/<run>.out" 2> "$D/<run>.err"; printf '%s\n' "$?" > "$D/<run>.exit"; }
 ```
 
+- **Model:** `gpt-6.2-sol` at high effort, on the first turn and on every resume, so a consultation never runs on whatever model Codex's own config names. When the user asks for another model or effort, change `-m` or `model_reasoning_effort` on every codex launch of that consultation, a dead resume's retry included; the next consultation goes back to `gpt-6.2-sol`. An install that rejects the model gives a dead run whose `.err` says so: a configured `consult-peers` section can replace these lines with a model it accepts.
 - **Session id:** `thread_id` on the `thread.started` line.
 - **Answer:** the `text` of the last `item.completed` line whose item is an `agent_message`.
 - **Read-only:** the sandbox. `exec resume` has no `-s`, so the resume sets `sandbox_mode` through `-c`; measured, a write there fails with `Operation not permitted`.
