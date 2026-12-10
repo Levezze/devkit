@@ -81,7 +81,16 @@ test('every peer is named [peer]-<topic> and runs read-only', () => {
   assert.match(section(peers, 'codex'), /-s read-only/);
   assert.match(section(peers, 'codex'), /sandbox_mode='"read-only"'/);
   assert.match(section(peers, 'agy'), /--mode plan --sandbox/);
-  assert.match(section(peers, 'codex'), /\*\*Model:\*\*[^\n]*for that consultation only/, 'a user asking for another model overrides it once');
+});
+
+test('a user can override codex\'s model and effort for one consultation, its retry included', () => {
+  const model = section(peers, 'codex').split('\n').find((l) => l.startsWith('- **Model:**'));
+  assert.ok(model, 'codex states its model');
+  assert.match(model, /`-m`/, 'names the model flag to change');
+  assert.match(model, /`model_reasoning_effort`/, 'names the effort setting to change');
+  assert.match(model, /retry/, 'a dead resume\'s retry keeps the override');
+  assert.match(model, /next consultation/, 'and the next consultation goes back to the default');
+  assert.match(model, /rejects?/, 'says what to do when the install rejects the pinned model');
 });
 
 test('the built-in peer set is every installed CLI minus the host\'s own', () => {
@@ -428,8 +437,11 @@ for (const sh of shells) {
         if (cli === 'codex') {
           // devkit's own default, never Codex's: a consultation must not run on whatever the user's Codex default is.
           const a = args.split('\n');
-          assert.equal(a[a.indexOf('-m') + 1], 'gpt-6.2-sol', 'codex runs on gpt-6.2-sol, first turn and resume');
-          assert.ok(a.includes('model_reasoning_effort="high"'), 'at high effort, as one argument');
+          const m = a.indexOf('-m');
+          assert.ok(m >= 0 && m < a.lastIndexOf('-'), 'codex is given -m before its stdin prompt');
+          assert.equal(a[m + 1], 'gpt-6.2-sol', 'codex runs on gpt-6.2-sol, first turn and resume');
+          const e = a.indexOf('model_reasoning_effort="high"');
+          assert.ok(e > 0 && a[e - 1] === '-c', 'at high effort, as one -c argument');
         }
       }
       assert.ok(!w.pwned(), 'the prompt or the repository path ran as shell');
