@@ -126,7 +126,13 @@ For each peer's lines, follow its section of `consult-peers`' built-in `PEERS.md
 
 On a Claude-only machine, name `claude` and say to run it anyway, which gets a separate Claude session as the peer: the host's own CLI is skipped from a configured list unless the section says so.
 
-Add a line `Advisor: on` to also ask the host's own advisor (Claude Code's `advisor` tool) at every consult, beside the peers. Without it, `/consult-peers --with-advisor` asks it for one consult.
+Add a line `Advisor: on` to also ask the host's own advisor (Claude Code's `advisor` tool) at every consult, beside the peers. Without it, `/consult-peers --with-advisor` asks it for one consult. A section holding only that line keeps the built-in peers:
+
+````markdown
+## consult-peers
+
+Advisor: on
+````
 
 ### followups: who works a review's deferred items
 
