@@ -9,7 +9,7 @@ When a discussion has more material than a chat can hold, put the material in a 
 
 It works on its own: in any conversation, with no plan folder and no other skill, a single level is a complete discussion document. Other skills use it too. The planners write their documents this way, and `pseudocode`, `grilling` or `diagnosing-bugs` write into one when it is open.
 
-A discussion document is a **dated record of the discussion**: the thinking, the options and what was decided. It does not document the system as built. While the work runs it stays live (a planner's documents are edited until the plan closes); once the work has moved on, nobody goes back to edit it. A later documentation pass can mine it.
+A discussion document is a **dated record of the discussion**: the thinking, the options and what was decided. It does not document the system as built. While the work runs it stays live (a planner's documents are edited until the plan is archived); once the work has moved on, nobody goes back to edit it. A later documentation pass can mine it.
 
 ## Where it lives
 
@@ -17,9 +17,13 @@ A discussion document is a **dated record of the discussion**: the thinking, the
 - **The user** names a place: use it.
 - **Otherwise**, one folder per discussion: `docs/discussions/<slug>/` in the repo the session runs in, matching an existing docs layout if the repo has one, or `./<slug>/` outside a repo.
 
-A place the caller or the user names is the folder itself, with no `<slug>/` added. Tell the user each document's path when you create it, so they can open it.
+A place the caller or the user names is the folder itself, with no `<slug>/` added.
 
-Committing it follows the repo's workflow; the user says when.
+**Local by default.** A standalone discussion doc (no calling skill) is a working record, never committed: before its first write, keep its folder out of git through `.git/info/exclude`, with the exclude block of the planner's [`opening.md`](../../share/planner/opening.md) §4 *Ignore it first* (installed at `~/.config/devkit/share/planner/opening.md`), with the folder's path, ending in `/`, in place of `*.map.md`, and check it is ignored before writing. Outside a repo it needs nothing. A place the user names follows the user's choice: they say whether it is committed. A calling skill's documents follow that skill (a planner commits its plan folder).
+
+**Folded into a plan.** When a planner starts from a discussion doc, it folds the doc in: its settled points go into the PRD and README §0.5, its open points into §0.6, and the transcript's context line names it. The plan's own files are the discussion from then on; the local doc is left for the user and never committed.
+
+**Link it.** Every time you create a document, update one the user is reading, or ask them to read one, link it in the chat as a clickable markdown link with its absolute path, `[name](/abs/path/to/file.md)`, outside any code block: a path inside a code block or a card can't be clicked, so a card is followed by a line of links.
 
 ## Levels
 
