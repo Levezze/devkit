@@ -62,6 +62,7 @@ For each peer's launch and resume lines, placeholders, traps and liveness check,
 
 Peers: `codex` and `agy`, each when installed.
 For each peer's lines, follow its section of `consult-peers`' built-in `PEERS.md`.
+Advisor: on
 
 ## review-rules
 
