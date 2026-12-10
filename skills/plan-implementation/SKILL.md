@@ -5,7 +5,7 @@ description: "Plan one slice of work down to the code: context map and read-and-
 
 # Plan implementation
 
-Plan **one slice** down to the code, so whoever builds it (the user, `implement`, an AFK agent) has a contract: the stories it delivers, the files it touches, the units in order, and the pseudocode for the risky ones. Every step writes into the plan folder; [`../../share/planner/plan-folder.md`](../../share/planner/plan-folder.md) has the layout. Those documents, and the way the conversation points into them, follow [`../discussion-doc/SKILL.md`](../discussion-doc/SKILL.md).
+Plan **one slice** down to the code, so whoever builds it (the user, `implement`, an AFK agent) has a contract: the stories it delivers, the files it touches, the units in order, and the pseudocode for the risky ones. Every step writes into the plan folder; [`../../share/planner/plan-folder.md`](../../share/planner/plan-folder.md) has the layout. The plan stays current while it is built (`/implement` adds *As built* notes as slices complete) and is archived once every slice has merged (*Kept current*, *Archiving a plan* there). Those documents, and the way the conversation points into them, follow [`../discussion-doc/SKILL.md`](../discussion-doc/SKILL.md).
 
 Invocations:
 
