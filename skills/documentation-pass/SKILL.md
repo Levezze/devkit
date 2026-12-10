@@ -1,6 +1,6 @@
 ---
 name: documentation-pass
-description: Holistic documentation audit. Runs documentation-scholar over CLAUDE.md, docs/, README, and ADRs against the current codebase and the invoking chat's context. Returns findings + a plan; waits for approval before applying. Use after major refactors, architecture decisions, or when CLAUDE.md feels cluttered/stale.
+description: Holistic documentation audit. Runs documentation-scholar over CLAUDE.md, docs/, README, and ADRs against the current codebase and the invoking chat's context. Returns findings + a plan; waits for approval before applying. With --close <plan>, runs a finished plan's close-out PR instead, without waiting. Use after major refactors, architecture decisions, when CLAUDE.md feels cluttered/stale, or when /merge-pr closes a plan.
 disable-model-invocation: false
 ---
 
@@ -10,7 +10,7 @@ Audit-and-update workflow for project documentation. Use after major refactors, 
 
 ## How it works
 
-This skill **does not edit files in its first turn.** It produces a findings + suggestions + apply plan, surfaces them in chat, and waits for explicit user approval. Only on a follow-up turn does it apply the changes.
+Run on its own, this skill **does not edit files in its first turn.** It produces a findings + suggestions + apply plan, surfaces them in chat, and waits for explicit user approval. Only on a follow-up turn does it apply the changes. `--close <plan>` is the exception: it applies its edits in a PR, and the PR's review is the gate (*Close a plan*).
 
 The skill delegates the audit to the `documentation-scholar` subagent. The subagent does NOT have access to the conversation that invoked the skill, so the orchestrator must pass it a summary of the current chat's relevant decisions and changes.
 
@@ -80,7 +80,22 @@ ADRs follow one rule, `domain-modeling`'s [`ADR-FORMAT.md`](../domain-modeling/A
 
 5. **On approval, orchestrator delegates the apply** to documentation-scholar (or applies directly, depending on scope). Each ADR added gets its own write; CLAUDE.md / README edits go through Edit, not Write, to preserve unrelated content.
 
+## Close a plan
+
+`/documentation-pass --close <plan>` is the close-out of a finished plan ([`plan-folder.md`](../../share/planner/plan-folder.md) *Archiving a plan*, installed at `~/.config/devkit/share/planner/plan-folder.md`). `/merge-pr` runs it after the merge that completes the plan; anyone can run it by hand. It brings the feature's docs up to date and archives the plan, in one PR. It doesn't wait for approval: every edit is listed in the PR body, and the PR's review is the gate.
+
+1. **Check.** Read the plan's README §0.3 on the default branch: every slice `done` or `dropped`. Stop, saying why, when one is still open, when the plan already sits in an archive folder, or when an open PR already has the branch `docs/close-<slug>`.
+2. **Branch.** A fresh branch `docs/close-<slug>` off the updated default branch, in its own worktree.
+3. **The documentation pass.** A full pass over the feature as a whole, as the *Workflow* below runs it, with two changes: the summary in its step 1 is built from the plan (the PRD, every slice's design with its *As built* notes, README §0.5) and the merged PRs' *Assumptions & Deviations*, not from a chat; and the edits are applied at once, with no approval round. Its scope is the docs a reader of the feature uses: guides, READMEs, explanations, contracts, `CLAUDE.md` and `AGENTS.md`. Spawn `documentation-scholar` for the audit where you can; where you can't (you are a subagent yourself, or on another agent CLI), do the audit yourself by the same rules.
+4. **External docs.** Syncing docs to an outside tool (Confluence and the like) follows the repo's own instructions, in its `CLAUDE.md`, `AGENTS.md` or `docs` config. With none, skip it; never guess at one.
+5. **ADRs.** Write each ADR the plan marked `ADR: yes` that no PR wrote (no ADR in `docs/adr/` has an `Origin:` line naming that D), from the D as it stands. Propose no new ADRs: a decision you think deserves one goes in the PR body and the report for the user to judge.
+6. **Open items.** File every P-n still parked and every Q-n still open as one follow-up issue, `Open items from plan <slug>`, where the `tracking` config says, else as a GitHub issue, with neutral one-line summaries.
+7. **Archive.** `git mv` the plan folder to its archive path (`<parent>/_archive/<slug>/`, or the `docs` section's `Archive:` path), add the `Archived` line atop each markdown file (with `Still open: <issue>` when step 6 filed one), and set README §0.1's *Step* to `archived`. Then repoint every link to the old path, as *Archiving a plan* says.
+8. **PR.** Commit through `/git-commit` and open the PR through `/pr`: its body lists each doc edit, each ADR written, the ADR candidates, the issue filed and the move. Then the usual loop: in an `/afk-merge` run, its own `/afk-merge <PR URL>` run; otherwise `/pr-review` → `/fix-pr-review` → `/merge-pr`, which asks before merging where the session has no merge authority.
+
 ## Output contract
+
+Run on its own, without `--close`:
 
 - First turn: **plan only**, in chat. No file writes in the audit phase.
 - Follow-up turn after explicit user approval: **apply**.
