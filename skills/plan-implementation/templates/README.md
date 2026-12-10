@@ -48,9 +48,9 @@ In scope, but not to be built before its date. Each row is frozen while today is
 ## §0.5 Decisions
 *updated <YYYY-MM-DD>*
 
-| ID | Decision | Argued in | Date |
-|---|---|---|---|
-| D-1 | <card value> | §0.2 | |
+| ID | Decision | Argued in | Date | ADR |
+|---|---|---|---|---|
+| D-1 | <card value> | §0.2 | | |
 
 <!-- superseded: ~~D-15 …~~ superseded by D-19 -->
 

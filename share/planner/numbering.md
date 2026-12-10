@@ -29,9 +29,11 @@ Headings look like `## §3.2.5 Refactors first`. Fixed sub-headings inside a wal
 | `US-n` | user story | `prd.md` §1.3 |
 | `S<n>` | slice | a row in README §0.3; its own folder |
 | `U<n>.<u>` | unit of work in slice n | `design.md` §3.n.9 |
-| `D-n` | decision | one-line entry in README §0.5, pointing at the § where it is argued |
+| `D-n` | decision | one-line entry in README §0.5, pointing at the § where it is argued, with an `ADR` cell |
 | `Q-n` | question | README §0.6 while open; asked in a round; answered → `→ D-n` |
 | `P-n` | parked on purpose | README §0.7 |
 | `R-n` | grill round | a heading in `transcript.md` |
+
+A D row's `ADR` cell is `yes` when the grill judged the decision worth an ADR ([`rounds.md`](rounds.md) *ADRs*), else empty. A §0.5 table without the column reads as no ADR for any row, so older plans need no edit.
 
 Each prefix keeps its own counter across the whole plan, and IDs are never reused. A dropped story stays in §1.3 struck through, with the D that dropped it. D-1 onward are the approved start card's values. Commits, issues and PRs cite IDs (`U2.3`, `US-4`, `D-7`) so the work traces back to the plan.

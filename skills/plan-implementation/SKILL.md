@@ -38,6 +38,8 @@ Draft `slices/S<n>-<name>/design.md` from [`templates/design.md`](templates/desi
 - **Tier** — per [`../../share/planner/review-tiers.md`](../../share/planner/review-tiers.md).
 - **HITL or AFK** — whether a human must decide or act during the build.
 
+Each D marked `ADR: yes` in README §0.5 that this slice builds gets an ADR unit: a unit that writes its ADR to `docs/adr/` in the format of [`../domain-modeling/ADR-FORMAT.md`](../domain-modeling/ADR-FORMAT.md), from the D as it stands, with its `Origin:` line. A decision several slices build gets its ADR from the slice that finishes it.
+
 A unit is small enough to review in one sitting. Units outside the card's *Walk* scope get no walkthrough, so record their open design choices as Qs here.
 
 **Done when** every file the slice touches is in §3.n.2, every unit has all five fields, every US-id in `slice.md` is carried by at least one unit, and every unit outside the walk has its open choices recorded as Qs.
@@ -48,7 +50,7 @@ Read and follow [`../pseudocode/SKILL.md`](../pseudocode/SKILL.md) in **plan mod
 
 ## 3. Grill
 
-The second grill, now that the user has read the map and the code plan and walkthrough are drafted. Collect every open Q about this slice in README §0.6 (from steps 1–2, the pause, and earlier sessions) and ask them as rounds until the frontier is empty. Append each round to the transcript. Apply every answer to `design.md` and `walkthrough.md` (*Going back*).
+The second grill, now that the user has read the map and the code plan and walkthrough are drafted. Collect every open Q about this slice in README §0.6 (from steps 1–2, the pause, and earlier sessions) and ask them as rounds until the frontier is empty. Append each round to the transcript. Each answer that becomes a D gets the ADR bar ([`../../share/planner/rounds.md`](../../share/planner/rounds.md) *ADRs*): one that meets it is marked `ADR: yes`, which adds its ADR unit to §3.n.9. Apply every answer to `design.md` and `walkthrough.md` (*Going back*).
 
 **Done when** no Q about this slice is open: each is a D, a P, or N/A with a reason.
 

@@ -37,6 +37,10 @@ Q-3 → D-5 · Q-4 → P-1 · Q-5 open
 
 Verbatim means verbatim: no summarising, no tidying, except for [`plan-folder.md`](plan-folder.md) *Never in a plan file*, which applies to both Asked and Answered. The other exception is a context map, which stays local: where a round quotes one, the transcript records the map's file and `path:line` reference and the decision, never the excerpt. The pause's questions and answers are a round too. Between rounds, add one line per event: `> <YYYY-MM-DD HH:MM> wrote prd.md §1.1–§1.5` or `> … revised §3.2.4 from §4.2.3`.
 
+## ADRs
+
+When an answer becomes a D-n, apply the ADR bar from `domain-modeling`'s [`ADR-FORMAT.md`](../../skills/domain-modeling/ADR-FORMAT.md): hard to reverse, surprising without context, and the result of a real trade-off, all three. A decision that meets it is marked `ADR: yes` in its §0.5 `ADR` cell, and the round says so in one line with the reason, so the user sees the mark and can object. Most decisions don't meet it; leave their cell empty. The ADR itself is written later, by the PR that builds the decision, from the D as it stands then: `plan-implementation` step 1 gives that slice a unit for it.
+
 ## Bounds
 
 - **Stay on the step's topic list.** A good question that belongs to a **later** step goes on that step's list. One that belongs to an **earlier** step (usually surfaced by code facts or a cold read) is asked now, and its answer is applied by *Going back*.

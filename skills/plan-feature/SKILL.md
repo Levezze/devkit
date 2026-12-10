@@ -24,7 +24,7 @@ Follow [`../../share/planner/opening.md`](../../share/planner/opening.md) in ful
 
 ## 1. Full grill
 
-The second grill, after the pause. With a Skill tool, call it for `grilling` and for `domain-modeling`. Without one, read [`../grilling/SKILL.md`](../grilling/SKILL.md) and [`../domain-modeling/SKILL.md`](../domain-modeling/SKILL.md) from this skill's real directory and follow both. IDs, transcript and bounds come from [`../../share/planner/rounds.md`](../../share/planner/rounds.md). `domain-modeling` lands the terms the grill settles in the glossary and turns hard-to-reverse choices into ADRs; if it isn't installed, record terms in PRD §1.12.
+The second grill, after the pause. With a Skill tool, call it for `grilling` and for `domain-modeling`. Without one, read [`../grilling/SKILL.md`](../grilling/SKILL.md) and [`../domain-modeling/SKILL.md`](../domain-modeling/SKILL.md) from this skill's real directory and follow both. IDs, transcript and bounds come from [`../../share/planner/rounds.md`](../../share/planner/rounds.md). `domain-modeling` lands the terms the grill settles in the glossary; if it isn't installed, record terms in PRD §1.12. ADRs are not written here: each D that meets the ADR bar is marked `ADR: yes` in §0.5 ([`../../share/planner/rounds.md`](../../share/planner/rounds.md) *ADRs*), and the slice that builds it writes the ADR.
 
 Topics, beyond the opening's intent:
 
