@@ -15,7 +15,7 @@ Consult when the user asks, or when a skill's step tells you to. Peers are a sec
 Run: ~/.config/devkit/bin/devkit-config consult-peers
 - If it prints instructions, follow them exactly: they may name the peers, replace their lines in PEERS.md or turn the advisor on (*Advisor*).
 - If it prints `# source: default` and nothing else, use the built-in rule in PEERS.md.
-- If the body is `none`, consulting is off: tell the user and stop.
+- If the body is `none`, the peers are off: with the advisor on for this consult (*Advisor*), it answers alone; otherwise tell the user consulting is off and stop.
 - If it fails (exit 2), stop and show the error.
 ```
 
@@ -29,7 +29,7 @@ Some harnesses let the agent consult a stronger model mid-task: Claude Code's `a
 
 - **On for every consult:** an `Advisor: on` line in the `consult-peers` section (§1). The built-in default leaves it off. A section holding only `Advisor: on` keeps the built-in peers, since whatever a section leaves unsaid comes from PEERS.md.
 - **On for this consult only:** `/consult-peers --with-advisor`, or a skill's step that asks for it. When the setting is already on, the flag is a no-op and the advisor runs as usual. The next consult goes back to the setting.
-- **Off:** a `none` section switches consulting off, which switches the advisor off too; the flag doesn't override it.
+- **Never off by config:** the advisor belongs to the host, not to devkit, so no setting here turns it off. A `none` section switches the peers off, never the advisor. With `none`, `--with-advisor` still runs the advisor, and it answers alone (§1).
 - **Not an independent reading:** it saw this chat: your framing, and any earlier consult's peer answers. §4 says when to call it and §5 how its view is labelled.
 - **A host with no advisor:** say so in one line and consult the peers as usual. Never assume another harness has none: check what your own harness gives you.
 - **The peers:** The flag changes no peer lines. Whatever a peer's CLI does inside its own session is unchanged.

@@ -115,7 +115,7 @@ Example block for a peer `PEERS.md` does not cover (the `acme-review` CLI is ill
 
 ### consult-peers: which agent CLIs a consult asks
 
-Usually machine-wide, or per project in the personal file when a project runs on a different subscription. Without this section, `consult-peers` follows its built-in `PEERS.md`, in the `consult-peers` skill's folder: every one of `claude`, `codex` and `agy` that is installed, minus the CLI of the harness running the consult. A configured section names the peers; it may also replace a peer's lines, and whatever it leaves unsaid comes from `PEERS.md`. `none` switches consulting off. It is separate from `review-peers`, so reviews and consults can use different peers.
+Usually machine-wide, or per project in the personal file when a project runs on a different subscription. Without this section, `consult-peers` follows its built-in `PEERS.md`, in the `consult-peers` skill's folder: every one of `claude`, `codex` and `agy` that is installed, minus the CLI of the harness running the consult. A configured section names the peers; it may also replace a peer's lines, and whatever it leaves unsaid comes from `PEERS.md`. `none` switches the peers off; `/consult-peers --with-advisor` still asks the advisor alone. It is separate from `review-peers`, so reviews and consults can use different peers.
 
 ````markdown
 ## consult-peers

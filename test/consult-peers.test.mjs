@@ -758,13 +758,25 @@ test('the advisor is on by a setting or for one consult by --with-advisor, off b
   assert.match(adv, /Claude Code's `advisor` tool/, 'names Claude Code\'s advisor tool as the example');
 });
 
-test('a section holding only the advisor line keeps the built-in peers, and none switches the advisor off too', () => {
+test('a section holding only the advisor line keeps the built-in peers', () => {
   const adv = section(skill, 'Advisor');
   assert.match(adv, /only `Advisor: on` keeps the built-in peers/);
-  assert.match(adv, /`none`[^.]*switches the advisor off too[^.]*the flag doesn't override it/);
   const setup = read('share/workflow-setup.md');
   const consult = setup.slice(setup.indexOf('### consult-peers'), setup.indexOf('### followups'));
   assert.match(consult, /^## consult-peers\n\nAdvisor: on\n/m, 'shows the advisor-only section');
+});
+
+test('a none section switches the peers off, never the advisor: the flag still runs it alone', () => {
+  const adv = section(skill, 'Advisor');
+  assert.doesNotMatch(adv, /switches the advisor off/, 'no config turns the advisor off');
+  assert.match(adv, /`none` section switches the peers off, never the advisor/);
+  assert.match(adv, /With `none`, `--with-advisor` still runs the advisor, and it answers alone/);
+  const step1 = section(skill, '1. Peers');
+  assert.doesNotMatch(step1, /consulting is off: tell the user and stop/, '§1 no longer stops on none unconditionally');
+  assert.match(step1, /If the body is `none`, the peers are off: with the advisor on for this consult \(\*Advisor\*\), it answers alone; otherwise tell the user consulting is off and stop\./);
+  const setup = read('share/workflow-setup.md');
+  const consult = setup.slice(setup.indexOf('### consult-peers'), setup.indexOf('### followups'));
+  assert.match(consult, /`none` switches the peers off; `\/consult-peers --with-advisor` still asks the advisor alone\./);
 });
 
 test('the flag leaves every peer as it is', () => {
