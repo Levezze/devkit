@@ -38,7 +38,7 @@ Draft `slices/S<n>-<name>/design.md` from [`templates/design.md`](templates/desi
 - **Tier** — per [`../../share/planner/review-tiers.md`](../../share/planner/review-tiers.md).
 - **HITL or AFK** — whether a human must decide or act during the build.
 
-Each D marked `ADR: yes` in README §0.5 that this slice builds gets an ADR unit: a unit that writes its ADR to `docs/adr/` in the format of [`../domain-modeling/ADR-FORMAT.md`](../domain-modeling/ADR-FORMAT.md), from the D as it stands, and puts the ADR's path in that D's `ADR` cell in place of `yes`. A decision several slices build gets its ADR from the slice that finishes it.
+Each D marked `ADR: yes` in README §0.5 that this slice builds gets an ADR unit: a unit that writes its ADR to `docs/adr/` in the format of [`../domain-modeling/ADR-FORMAT.md`](../domain-modeling/ADR-FORMAT.md), from the D as it stands, and puts the ADR's path in that D's `ADR` cell in place of `yes`. When that D replaces a struck through D whose `ADR` cell holds a path, the unit writes no new ADR: it moves that path into this D's `ADR` cell in place of `yes` and updates that ADR to this D. A decision several slices build gets its ADR from the slice that finishes it.
 
 A unit is small enough to review in one sitting. Units outside the card's *Walk* scope get no walkthrough, so record their open design choices as Qs here.
 

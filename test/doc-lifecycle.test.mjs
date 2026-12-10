@@ -85,6 +85,22 @@ test('the ADR cell records the written ADR, and the close-out reads it', () => {
   assert.match(close, /in line with the D as it (finally )?stands/i, 'the close-out brings the plan\'s ADRs to the final decision');
 });
 
+// A struck D whose ADR is already written, replaced by a D marked `ADR: yes`: one decision, one ADR.
+// The path moves to the replacing D and that ADR is updated, before any rule writes a new one.
+test('a D that replaces a struck D with an ADR takes over its ADR instead of a second one', () => {
+  const step5 = section(docPass, '## Close a plan').match(/^5\. \*\*ADRs\.\*\*[^\n]*/m)[0];
+  const takeOver = step5.search(/replaces a struck[^.]*ADR` cell holds a path/i);
+  assert.ok(takeOver >= 0, 'documentation-pass step 5 names the replacing D');
+  assert.ok(takeOver < step5.search(/write each ADR/i), 'the take-over comes before the rule that writes new ADRs');
+  assert.match(step5.slice(takeOver), /^[^.]*move (that|the) path[^.]*update that ADR/i);
+  const unit = section(planImpl, '## 1. Code plan').match(/^Each D marked `ADR: yes`[^\n]*/m)[0];
+  assert.match(unit, /replaces a struck[^.]*ADR` cell holds a path[^.]*moves? (that|the) path[^.]*update(s)? that ADR/i,
+    'plan-implementation\'s ADR unit updates the struck D\'s ADR instead of writing a second');
+  const bigDecision = implement.slice(implement.indexOf('**A big decision made during the build.**'));
+  assert.match(bigDecision.slice(0, bigDecision.indexOf('\n')), /new D that strikes the old one[^.]*moves (that|the) path/,
+    'implement moves the path to a D that replaces one with an ADR');
+});
+
 test('U1.2: the grill marks ADR-worthy decisions, and the slice that builds one writes it', () => {
   assert.match(template, /^\| ID \| Decision \| Argued in \| Date \| ADR \|$/m);
   assert.match(numbering, /`ADR` cell/);
