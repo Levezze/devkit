@@ -75,6 +75,7 @@ test('U1.1: one ADR rule, domain-modeling\'s; an ADR stands alone and links to n
 test('the ADR cell records the written ADR, and the close-out reads it', () => {
   assert.match(numbering, /`ADR` cell[^\n]*path/i);
   assert.match(numbering, /replaces a struck through D[^.]*takes over that path/, 'the cell\'s canonical description names the take-over');
+  assert.match(numbering, /already holds a path of its own[^.]*Superseded by/, 'and its one exception');
   assert.match(section(planImpl, '## 1. Code plan'), /ADR` cell/);
   const bigDecision = implement.slice(implement.indexOf('**A big decision made during the build.**'));
   assert.match(bigDecision.slice(0, bigDecision.indexOf('\n')), /ADR` cell/);
@@ -101,6 +102,8 @@ test('a D that replaces a struck D with an ADR takes over its ADR instead of a s
   const unit = section(planImpl, '## 1. Code plan').match(/^Each D marked `ADR: yes`[^\n]*/m)[0];
   assert.match(unit, /replaces a struck through D whose `ADR` cell holds a path[^.]*whether or not it is marked[^.]*moves? (that|the) path[^.]*update(s)? that ADR/i,
     'plan-implementation gives any replacing D the take-over, as documentation-pass and implement do');
+  assert.match(unit, /already holds a path of its own[^.]*Superseded by/, 'plan-implementation keeps a replacing D\'s own ADR, as the close-out does');
+  assert.match(step5, /other ADRs[^.]*a superseded one gets only its Status line/, 'the final in-line pass leaves a superseded ADR alone');
   const bigDecision = implement.slice(implement.indexOf('**A big decision made during the build.**'));
   assert.match(bigDecision.slice(0, bigDecision.indexOf('\n')), /new D that strikes the old one[^.]*moves (that|the) path/,
     'implement moves the path to a D that replaces one with an ADR');

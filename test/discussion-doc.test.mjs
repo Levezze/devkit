@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { shells, stepBlock } from './helpers/pr-fixture.mjs';
+import { isolatedGitEnv } from './helpers/git-env.mjs';
 
 // discussion-doc owns how discussion documents are written and cited. Agents follow it as prose,
 // so these pin the rules where the skill states them, the pointers that make other skills defer
@@ -236,17 +237,21 @@ test('a submodule\'s own checkout is a home only when its superproject is a main
 test('the main-checkout rule gives each git layout the home the skill says', (t) => {
   const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dd-home-')));
   t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
-  const env = { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
+  const iso = isolatedGitEnv('dd-home-git-');
+  t.after(iso.cleanup);
+  const { env } = iso;
   const git = (cwd, ...a) => {
     const r = spawnSync('git', ['-c', 'protocol.file.allow=always', '-c', 'init.defaultBranch=main', ...a], { cwd, env, encoding: 'utf8' });
     assert.equal(r.status, 0, `git ${a.join(' ')}: ${r.stderr}`);
     return r.stdout.trim();
   };
   const at = (...p) => path.join(tmp, ...p);
-  git(tmp, 'init', '-q', 'sub'); git(at('sub'), 'commit', '-q', '--allow-empty', '-m', 'i');
+  git(tmp, 'init', '-q', 'leaf'); git(at('leaf'), 'commit', '-q', '--allow-empty', '-m', 'i');
+  git(tmp, 'init', '-q', 'sub'); git(at('sub'), 'submodule', 'add', '-q', at('leaf'), 'n'); git(at('sub'), 'commit', '-q', '-m', 'n');
   git(tmp, 'init', '-q', 'sup'); git(at('sup'), 'submodule', 'add', '-q', '../sub', 's'); git(at('sup'), 'commit', '-q', '-m', 's');
+  git(at('sup'), 'submodule', 'update', '-q', '--init', '--recursive');
   git(at('sup'), 'worktree', 'add', '-q', at('supwt'));
-  git(at('supwt'), 'submodule', 'update', '-q', '--init');
+  git(at('supwt'), 'submodule', 'update', '-q', '--init', '--recursive');
   git(at('sup', 's'), 'worktree', 'add', '-q', at('subwt'));
   git(tmp, 'init', '-q', '--separate-git-dir', at('sep-git'), 'sep');
   const home = (dir) => {
@@ -263,6 +268,8 @@ test('the main-checkout rule gives each git layout the home the skill says', (t)
   assert.equal(home(at('supwt')), at('sup'), 'a linked worktree points at its main checkout');
   assert.equal(home(at('sup', 's')), at('sup', 's'), 'a submodule\'s own checkout, in a main checkout');
   assert.equal(home(at('supwt', 's')), null, 'a submodule in a superproject\'s linked worktree has no home');
+  assert.equal(home(at('sup', 's', 'n')), at('sup', 's', 'n'), 'a nested submodule, by the submodule rule in turn');
+  assert.equal(home(at('supwt', 's', 'n')), null, 'a nested submodule under a superproject worktree has no home');
   assert.equal(home(at('subwt')), null, 'a worktree of a submodule has no home');
   assert.equal(home(at('sep')), null, 'a separate git dir has no home');
   // The trap the third check closes: from the worktree's submodule, git-dir equals common-dir too.
