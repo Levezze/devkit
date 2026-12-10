@@ -51,6 +51,11 @@ test('U1.1: one ADR rule, domain-modeling\'s; an ADR stands alone and links to n
   // Editable while its plan is built, frozen once the close-out merges; a later change supersedes it.
   assert.match(adrFormat, /until (the|its) plan's close-out merges/i);
   assert.match(adrFormat, /new ADR that supersedes it/i);
+  // The rules documentation-pass and its auditor follow agree: frozen once the close-out merges.
+  for (const [name, doc] of [['documentation-pass', docPass], ['documentation-scholar', scholar]]) {
+    assert.doesNotMatch(doc, /Never edit existing ADRs\.|never edit a previous ADR|frozen by definition/, `${name} still forbids every ADR edit`);
+    assert.match(doc, /close-out merges/, `${name} says when an ADR freezes`);
+  }
   for (const [name, doc] of [['documentation-pass', docPass], ['documentation-scholar', scholar]]) {
     assert.match(doc, /ADR-FORMAT\.md/, `${name} points at the one format`);
     assert.match(doc, /docs\/adr\//, `${name} names the one directory`);
@@ -58,7 +63,9 @@ test('U1.1: one ADR rule, domain-modeling\'s; an ADR stands alone and links to n
     assert.doesNotMatch(doc, /## Alternatives Considered|## ADR template|scholar's template/, `${name} keeps a template of its own`);
   }
   assert.match(docPass, /three/i, 'documentation-pass uses the three-part bar');
-  for (const [name, doc] of [['documentation-pass', docPass], ['documentation-scholar', scholar], ['plan-implementation', planImpl], ['implement', implement], ['plan-folder', planFolder]]) {
+  // Only the close-out names an Origin line, to adopt ADRs written under the earlier rule.
+  const outsideClose = docPass.replace(section(docPass, '## Close a plan'), '');
+  for (const [name, doc] of [['documentation-pass outside the close-out', outsideClose], ['documentation-scholar', scholar], ['plan-implementation', planImpl], ['implement', implement], ['plan-folder', planFolder]]) {
     assert.doesNotMatch(doc, /`Origin:`/, `${name} still names an Origin line`);
   }
 });
@@ -68,9 +75,13 @@ test('U1.1: one ADR rule, domain-modeling\'s; an ADR stands alone and links to n
 test('the ADR cell records the written ADR, and the close-out reads it', () => {
   assert.match(numbering, /`ADR` cell[^\n]*path/i);
   assert.match(section(planImpl, '## 1. Code plan'), /ADR` cell/);
-  assert.match(implement, /ADR` cell/);
+  const bigDecision = implement.slice(implement.indexOf('**A big decision made during the build.**'));
+  assert.match(bigDecision.slice(0, bigDecision.indexOf('\n')), /ADR` cell/);
+  assert.match(bigDecision.slice(0, bigDecision.indexOf('\n')), /already has an ADR[^.]*update/i, 'a changed D updates its ADR, not a second one');
   const close = section(docPass, '## Close a plan');
   assert.match(close, /`ADR` cell still says `yes`/);
+  assert.match(close, /struck through/i, 'a superseded D gets no ADR');
+  assert.match(close, /`Origin:` line/, 'an ADR written under the old rule is found, not written twice');
   assert.match(close, /in line with the D as it (finally )?stands/i, 'the close-out brings the plan\'s ADRs to the final decision');
 });
 

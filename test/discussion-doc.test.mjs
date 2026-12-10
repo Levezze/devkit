@@ -190,4 +190,6 @@ test('a standalone discussion doc lives in the main checkout, and an unrelated t
   assert.match(where, /main checkout/);
   assert.match(where, /never (in )?a worktree/i);
   assert.match(where, /new session/, 'an unrelated topic in a worktree is offered a new session');
+  assert.match(where, /setup-project/, 'the main checkout is found the guarded way, bare and separate-git-dir layouts included');
+  assert.doesNotMatch(where, /directory above `git rev-parse/);
 });

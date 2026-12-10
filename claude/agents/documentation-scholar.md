@@ -16,7 +16,7 @@ maxTurns: 20
 
 Apply these whether you are creating new docs or auditing existing ones.
 
-**Living vs frozen.** ADRs are frozen — never edit a previous ADR. If a decision is superseded, write a new ADR that links and overrides the old one. READMEs, guides, and `CLAUDE.md` are living — they must reflect current truth, so prune stale content as you go.
+**Living vs frozen.** An ADR is frozen once its plan's close-out merges, or once written when no plan made it; until then it is edited to match the decision as built. After that, a superseded decision gets a new ADR that names and overrides the old one. READMEs, guides, and `CLAUDE.md` are living — they must reflect current truth, so prune stale content as you go.
 
 **Two filters for `CLAUDE.md` (and any "always loaded" project doc):**
 

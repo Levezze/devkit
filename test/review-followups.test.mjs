@@ -256,6 +256,8 @@ test("followups.md: a by-hand removal first checks the branch and devkit's ignor
   fs.appendFileSync(path.join(f.git(f.root, 'rev-parse', '--path-format=absolute', '--git-common-dir'), 'info/exclude'), 'docs/discussions/\n');
   fs.mkdirSync(path.join(holds, 'docs/discussions/topic'), { recursive: true });
   fs.writeFileSync(path.join(holds, 'docs/discussions/topic/1.md'), 'only copy\n');
+  fs.mkdirSync(path.join(holds, 'docs/discussions/topic/assets'), { recursive: true });
+  fs.writeFileSync(path.join(holds, 'docs/discussions/topic/assets/x.js'), 'not a doc\n');
   const ask = (wt, extra = {}) => spawnSync('sh', ['-c', check[1].replace('<path>', '"$1"'), 'sh', wt], { env: { ...gitEnv, ...extra }, encoding: 'utf8' });
   assert.match(y, /exits 0 and prints nothing/, 'a check that failed also prints nothing');
   for (const extra of [{}, ...PATHSPEC_SETTINGS]) {
@@ -447,7 +449,14 @@ for (const sh of shells) {
 
   test(`cleanup (${sh}): a worktree holding devkit's own ignored files is kept; other ignored files go with it`, () => {
     const f = cleanupFixture();
-    fs.appendFileSync(path.join(f.root, '.git/info/exclude'), '*.local.md\n*.map.md\nnode_modules/\n.env\n');
+    fs.appendFileSync(path.join(f.root, '.git/info/exclude'), '*.local.md\n*.map.md\nnode_modules/\n.env\ndocs/discussions/\ndist/\n');
+    const talk = f.worktree('talk', 'feat/talk');
+    fs.mkdirSync(path.join(talk, 'docs/discussions/topic'), { recursive: true });
+    fs.writeFileSync(path.join(talk, 'docs/discussions/topic/1.md'), 'only copy\n');
+    // A built app with a discussions route: ignored output, not a discussion doc.
+    const build = f.worktree('build', 'feat/build');
+    fs.mkdirSync(path.join(build, 'dist/discussions'), { recursive: true });
+    fs.writeFileSync(path.join(build, 'dist/discussions/page.js'), 'x\n');
     const plan = f.worktree('plan', 'feat/plan');
     fs.mkdirSync(path.join(plan, 'docs/plans/x'), { recursive: true });
     fs.writeFileSync(path.join(plan, 'docs/plans/x/links.local.md'), 'links\n');
@@ -462,6 +471,9 @@ for (const sh of shells) {
     assert.equal(fs.existsSync(plan), true, r.out);
     assert.equal(fs.existsSync(map), true, r.out);
     assert.equal(fs.existsSync(deps), false, r.out);
+    assert.equal(fs.existsSync(talk), true, r.out);
+    assert.equal(fs.existsSync(build), false, 'a discussions route\'s build output is not a discussion doc');
+    assert.match(r.out, /^cleanup: kept .*\/talk \(feat\/talk\): .*discussion docs/m);
     assert.match(r.out, /^cleanup: kept .*\/plan \(feat\/plan\): .*local files/m);
     assert.match(r.out, /^cleanup: kept .*\/map \(feat\/map\): .*local files/m);
   });
