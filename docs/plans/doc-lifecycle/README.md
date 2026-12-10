@@ -9,7 +9,7 @@ Working documents (discussion docs and plans) get an end. A plan stays current w
 *updated 2026-12-09*
 
 - **Step:** build in progress, updated 2026-12-09
-- **Next action:** build U1.8. S1's merge completes the plan, so the close-out PR follows it (D-20), archiving this plan.
+- **Next action:** build U1.9. S1's merge completes the plan, so the close-out PR follows it (D-20), archiving this plan.
 - **Waiting on:** nothing
 - **Slices still needing a design:** none
 - **Views:** none (tracking and publish are default)

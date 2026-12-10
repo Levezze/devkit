@@ -36,6 +36,10 @@ Numbering follows [`numbering.md`](numbering.md). Every plan document is written
 
 The readable material goes in the documents too, not only in the chat or a map: how the parts fit, an exploration, alternatives weighed. At plan level it sits in the PRD section it explains (§1.6 *Solution*, §1.7 *Implementation decisions*); at slice level in `design.md`, under the § it explains, with a mermaid diagram of how the units interact in §3.n.9. When it outgrows its section, it moves one level down as `discussion-doc` *Levels* says: a document beside the one it explains, linked down from that section, which keeps a summary. Its key is the parent § plus a letter, and its file is named after it: under design §3.2.4, `3.2.4a-<name>.md` with sections `§3.2.4a.1`, `§3.2.4a.2`, …; a second one there is `3.2.4b`. That never collides with §2 or §4, and nothing above it moves.
 
+## Reading a plan
+
+Code, tests, guides and ADRs are current truth. A live plan records intent, and its README §0.1 and §0.3 say what is built. Anything under an `_archive/` folder is history: leave it out of searches for current behavior, and check it against the code before taking it as fact. Say so wherever a skill reads a plan.
+
 ## Kept current
 
 A plan stays current while it is built, because agents read the designs of slices that already shipped. When a slice's PR completes the slice, `/implement` adds an *As built* line under each unit whose build differed from the design, and records a changed decision as its own D-n; the planned text stays. A later slice's design reads those notes before it builds on an earlier one.

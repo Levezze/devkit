@@ -12,6 +12,8 @@ Ask the whole **frontier** in one message: every open question whose prerequisit
 ➡️ <your recommended answer, and why in one line>
 ```
 
+**Link every document.** Each document you write, update or ask the user to read is linked in the chat as a clickable markdown link with its absolute path, `[name](/abs/path/to/file.md)`, outside any code block: on creation, when a round or card cites it, and in the close report. A path inside a code block or a card can't be clicked, so a card is followed by a line of links.
+
 The material behind a round goes in the plan documents, not the message: a question about something written there cites its § and quotes the lines it concerns, at most three, as [`discussion-doc`](../../skills/discussion-doc/SKILL.md) *In the conversation* says.
 
 A question that depends on another question still open in the same round waits for the next round. A question keeps its Q-id once answered; it is marked `→ D-n` in README §0.6 and the decision moves to §0.5.
