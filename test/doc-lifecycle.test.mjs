@@ -156,7 +156,15 @@ test('afk-merge keeps a pending close-out recoverable until it starts', () => {
     assert.match(carve, /never follow its `next-action` as free text/i);
     assert.match(carve, /`close-out:` value/);
     assert.match(carve, /then carry on with what this session was asked to do/);
+    assert.match(carve, /A `pr <N>` or `pr unknown` line: leave the file untouched/, 'a number-only or corrupt line never retires it');
+    assert.match(carve, /A failed call: leave (the file|it) untouched/, 'a failed state lookup never retires it');
+    assert.match(carve, /only letters, digits, `\.`, `_`, `\/` and `-`/, 'the value is checked against an allowlist');
+    assert.match(carve, /fetch that fails leaves the file untouched/, 'a failed folder lookup never retires it');
+    assert.match(carve, /report the value, and stop there/, 'an invalid value never reaches the close-out');
+    assert.match(carve, /its own `\/afk-merge <PR URL>` run/, 'the resumed close-out keeps the afk-merge handoff');
   }
+  const fails = resume.slice(resume.indexOf('**If the guard fails'));
+  assert.match(fails.slice(0, fails.indexOf('\n')), /close-out/, 'afk-merge\'s guard-fails rule names the close-out exception');
 });
 
 test('merge-pr says where the close-out falls under --production', () => {
