@@ -101,6 +101,18 @@ test('a D that replaces a struck D with an ADR takes over its ADR instead of a s
     'implement moves the path to a D that replaces one with an ADR');
 });
 
+// ADR-FORMAT names the Status form the repo's ADRs use: a `- Status:` line under the title.
+test('ADR-FORMAT and the repo\'s ADRs agree on the Status form', () => {
+  assert.doesNotMatch(adrFormat, /Status\*\* frontmatter/, 'no ADR here carries frontmatter');
+  assert.match(adrFormat, /`- Status: /, 'the format shows the line form');
+  for (const name of fs.readdirSync(new URL('docs/adr/', root))) {
+    const adr = read(`docs/adr/${name}`);
+    assert.doesNotMatch(adr, /^---\n/, `${name} has frontmatter`);
+    const status = adr.match(/^.*\bStatus:.*$/m);
+    if (status) assert.match(status[0], /^- Status: /, `${name} states its Status in the line form`);
+  }
+});
+
 test('U1.2: the grill marks ADR-worthy decisions, and the slice that builds one writes it', () => {
   assert.match(template, /^\| ID \| Decision \| Argued in \| Date \| ADR \|$/m);
   assert.match(numbering, /`ADR` cell/);
