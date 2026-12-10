@@ -32,7 +32,7 @@ test('consult-peers in the project file alone falls through to the default, and 
   assert.match(d.out, /consult-peers.*ignored: machine-only section/);
 });
 
-test('a repo-local consult-peers section beats the user file, and none switches consulting off', () => {
+test('a repo-local consult-peers section beats the user file, and none switches its peers off', () => {
   const { root, home } = sandbox();
   const dir = repo(path.join(root, 'proj'));
   write(path.join(home, 'workflow.md'), '## consult-peers\nPeers: codex, agy.\n');

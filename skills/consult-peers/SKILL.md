@@ -15,23 +15,25 @@ Consult when the user asks, or when a skill's step tells you to. Peers are a sec
 Run: ~/.config/devkit/bin/devkit-config consult-peers
 - If it prints instructions, follow them exactly: they may name the peers, replace their lines in PEERS.md or turn the advisor on (*Advisor*).
 - If it prints `# source: default` and nothing else, use the built-in rule in PEERS.md.
-- If the body is `none`, consulting is off: tell the user and stop.
+- If the body is `none`, the peers are off and no peer runs: see *Advisor alone* below.
 - If it fails (exit 2), stop and show the error.
 ```
 
 The section is machine-only: it comes from `~/.config/devkit/workflow.md` or the repository's `.devkit/workflow.local.md`, never from a committed file, since it decides who reads the user's words. The launch lines, where each peer's session id and answer come from, and when a run counts are in [`PEERS.md`](PEERS.md).
 
-No peer left → say which CLIs are missing or excluded and how to add one (PEERS.md *Peers*), and stop, unless the advisor is on (*Advisor*) and the host has one. Then the advisor answers alone: there is no session directory, so it runs outside a git repository too, and no prompt file or wrapper; the status line (§4) names `advisor` alone; and the answer (§5) has no session-file line. A harness with its own agent channel (T3 `delegate_task`, a CBC room) can stand in when the user asks, but its sessions persist only inside that tool.
+No peer left → unless the advisor answers alone (*Advisor alone*), say which CLIs are missing or excluded and how to add one (PEERS.md *Peers*), and stop. A harness with its own agent channel (T3 `delegate_task`, a CBC room) can stand in when the user asks, but its sessions persist only inside that tool.
+
+**Advisor alone.** When no peer runs (a `none` body, or none left) and the advisor is on for this consult (*Advisor*) and the host has one, the advisor answers alone: there is no session directory, so it runs outside a git repository too, and no prompt file or wrapper; the status line (§4) names `advisor` alone; and the answer (§5) has no session-file line. With the advisor on (the setting or `--with-advisor`) and the host has no advisor, say the host has no advisor and no peer runs, and stop. With it off after a `none` body, say consulting is off and stop.
 
 ## Advisor
 
-Some harnesses let the agent consult a stronger model mid-task: Claude Code's `advisor` tool is one. When the advisor is on, it is asked too, as one more reading beside the peers. It never replaces a peer, and it is how a machine with no other CLI (only Claude, or an open-weight model the user runs themselves) still gets an adversarial reading.
+Some harnesses let the agent consult a stronger model mid-task: Claude Code's `advisor` tool is one. When the advisor is on, it is asked too, as one more reading beside the peers, or alone when no peer runs (§1). It never replaces a peer, and it is how a machine with no other CLI (only Claude, or an open-weight model the user runs themselves) still gets an adversarial reading.
 
-- **On for every consult:** an `Advisor: on` line in the `consult-peers` section (§1). The built-in default leaves it off. A section holding only `Advisor: on` keeps the built-in peers, since whatever a section leaves unsaid comes from PEERS.md.
+- **On for every consult:** an `Advisor: on` line in the `consult-peers` section (§1). The built-in default doesn't ask it. A section holding only `Advisor: on` keeps the built-in peers, since whatever a section leaves unsaid comes from PEERS.md.
 - **On for this consult only:** `/consult-peers --with-advisor`, or a skill's step that asks for it. When the setting is already on, the flag is a no-op and the advisor runs as usual. The next consult goes back to the setting.
-- **Off:** a `none` section switches consulting off, which switches the advisor off too; the flag doesn't override it.
+- **Config only turns it on; `none` never blocks the flag:** the advisor belongs to the host, not to devkit. A `none` section switches the peers off, never the advisor: with `none`, `--with-advisor` still runs it, alone (§1). No section's instructions can refuse the flag either. A higher layer's section replaces a lower one whole, `Advisor: on` included, so a repository's `none` over a user file's `Advisor: on` stops the every-consult setting there; the flag still runs it.
 - **Not an independent reading:** it saw this chat: your framing, and any earlier consult's peer answers. §4 says when to call it and §5 how its view is labelled.
-- **A host with no advisor:** say so in one line and consult the peers as usual. Never assume another harness has none: check what your own harness gives you.
+- **A host with no advisor:** say so in one line and consult the peers as usual; with no peer either, stop (§1). Never assume another harness has none: check what your own harness gives you.
 - **The peers:** The flag changes no peer lines. Whatever a peer's CLI does inside its own session is unchanged.
 
 ## 2. The session file

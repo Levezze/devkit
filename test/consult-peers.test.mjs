@@ -750,7 +750,7 @@ for (const rel of ['share/planner/rounds.md', 'skills/grilling/SKILL.md']) {
 test('the advisor is on by a setting or for one consult by --with-advisor, off by default, beside the peers', () => {
   const adv = section(skill, 'Advisor');
   assert.match(adv, /`Advisor: on` line in the `consult-peers` section/, 'the setting');
-  assert.match(adv, /built-in default leaves it off/, 'off by default');
+  assert.match(adv, /built-in default doesn't ask it/, 'off by default');
   assert.match(adv, /`\/consult-peers --with-advisor`/, 'the flag');
   assert.match(adv, /When the setting is already on, the flag is a no-op and the advisor runs as usual\./);
   assert.match(adv, /The next consult goes back to the setting\./, 'the flag lasts one consult');
@@ -758,13 +758,41 @@ test('the advisor is on by a setting or for one consult by --with-advisor, off b
   assert.match(adv, /Claude Code's `advisor` tool/, 'names Claude Code\'s advisor tool as the example');
 });
 
-test('a section holding only the advisor line keeps the built-in peers, and none switches the advisor off too', () => {
+test('a section holding only the advisor line keeps the built-in peers', () => {
   const adv = section(skill, 'Advisor');
   assert.match(adv, /only `Advisor: on` keeps the built-in peers/);
-  assert.match(adv, /`none`[^.]*switches the advisor off too[^.]*the flag doesn't override it/);
   const setup = read('share/workflow-setup.md');
   const consult = setup.slice(setup.indexOf('### consult-peers'), setup.indexOf('### followups'));
   assert.match(consult, /^## consult-peers\n\nAdvisor: on\n/m, 'shows the advisor-only section');
+});
+
+test('a none section switches the peers off, never the advisor: the flag still runs it alone', () => {
+  // The advisor is the host's, not devkit's: config can only turn it on. Pin the rule wherever it is stated.
+  const step1 = section(skill, '1. Peers');
+  const adv = section(skill, 'Advisor');
+  const setup = read('share/workflow-setup.md');
+  const consult = setup.slice(setup.indexOf('### consult-peers'), setup.indexOf('### followups'));
+  const setupSkill = read('skills/setup-devkit/SKILL.md');
+  for (const [name, text] of [['§1', step1], ['Advisor', adv], ['workflow-setup', consult], ['setup-devkit', setupSkill]]) {
+    assert.doesNotMatch(text, /switch(es)? (consulting|the advisor) off/, `${name} must not say none switches consulting or the advisor off`);
+    assert.match(text, /`none`[^.]*the peers (are )?off/, `${name} says none switches the peers off`);
+    assert.match(text, /--with-advisor`/, `${name} says the flag still runs the advisor`);
+  }
+  assert.match(adv, /only turns it on/, 'config can only turn the advisor on');
+  assert.match(adv, /`none` never blocks the flag/);
+  assert.doesNotMatch(adv, /leaves it off/, 'no second sense of off');
+});
+
+test('the advisor-alone path is written once, with the host guard, and both no-peer routes point at it', () => {
+  const step1 = section(skill, '1. Peers');
+  assert.match(step1, /If the body is `none`, the peers are off and no peer runs: see \*Advisor alone\* below\./);
+  assert.match(step1, /No peer left →[^\n]*\*Advisor alone\*/);
+  const alone = step1.slice(step1.indexOf('**Advisor alone.**'));
+  assert.ok(step1.includes('**Advisor alone.**'), 'one Advisor alone paragraph');
+  assert.match(alone, /a `none` body, or none left/);
+  assert.match(alone, /the advisor is on for this consult \(\*Advisor\*\) and the host has one/);
+  assert.match(alone, /the host has no advisor[^.]*stop/, 'flag on a host with no advisor stops');
+  assert.match(section(skill, 'Advisor'), /with no peer either, stop \(§1\)/);
 });
 
 test('the flag leaves every peer as it is', () => {
@@ -784,7 +812,7 @@ test('the advisor saw the host chat, is called once the peers are out, and is la
 });
 
 test('a host without an advisor says so in one line and consults the peers', () => {
-  assert.match(section(skill, 'Advisor'), /A host with no advisor:\*\* say so in one line and consult the peers as usual\. Never assume/);
+  assert.match(section(skill, 'Advisor'), /A host with no advisor:\*\* say so in one line and consult the peers as usual; with no peer either, stop \(§1\)\. Never assume/);
 });
 
 test('with no peer left and the advisor on, the advisor answers alone, outside git too, and PEERS agrees', () => {
