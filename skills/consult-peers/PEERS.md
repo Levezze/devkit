@@ -42,13 +42,14 @@ Each peer has two lines, the first turn and the resume. Every line runs inside t
 ## codex
 
 ```bash
-{ codex exec --json -s read-only - < "$D/<run>.md" > "$D/<run>.out" 2> "$D/<run>.err"; printf '%s\n' "$?" > "$D/<run>.exit"; }
+{ codex exec --json -s read-only -m gpt-6.2-sol -c model_reasoning_effort='"high"' - < "$D/<run>.md" > "$D/<run>.out" 2> "$D/<run>.err"; printf '%s\n' "$?" > "$D/<run>.exit"; }
 ```
 
 ```bash
-{ codex exec resume --json -c sandbox_mode='"read-only"' "<id>" - < "$D/<run>.md" > "$D/<run>.out" 2> "$D/<run>.err"; printf '%s\n' "$?" > "$D/<run>.exit"; }
+{ codex exec resume --json -m gpt-6.2-sol -c model_reasoning_effort='"high"' -c sandbox_mode='"read-only"' "<id>" - < "$D/<run>.md" > "$D/<run>.out" 2> "$D/<run>.err"; printf '%s\n' "$?" > "$D/<run>.exit"; }
 ```
 
+- **Model:** `gpt-6.2-sol` at high effort, on the first turn and on every resume, so a consultation never runs on whatever model Codex's own config names. When the user asks for another model or effort, change `-m` and `model_reasoning_effort` on that launch, for that consultation only.
 - **Session id:** `thread_id` on the `thread.started` line.
 - **Answer:** the `text` of the last `item.completed` line whose item is an `agent_message`.
 - **Read-only:** the sandbox. `exec resume` has no `-s`, so the resume sets `sandbox_mode` through `-c`; measured, a write there fails with `Operation not permitted`.

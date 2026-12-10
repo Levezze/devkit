@@ -81,6 +81,7 @@ test('every peer is named [peer]-<topic> and runs read-only', () => {
   assert.match(section(peers, 'codex'), /-s read-only/);
   assert.match(section(peers, 'codex'), /sandbox_mode='"read-only"'/);
   assert.match(section(peers, 'agy'), /--mode plan --sandbox/);
+  assert.match(section(peers, 'codex'), /\*\*Model:\*\*[^\n]*for that consultation only/, 'a user asking for another model overrides it once');
 });
 
 test('the built-in peer set is every installed CLI minus the host\'s own', () => {
@@ -424,6 +425,12 @@ for (const sh of shells) {
         } else assert.ok(fs.readFileSync(path.join(w.d, `${cli}.stdin`), 'utf8').includes(PROMPT.trim()), `${cli} got the prompt intact on stdin`);
         if (line === lines[1]) assert.match(args, cli === 'agy' ? /--conversation/ : /resume/, 'the second line is the resume, flags intact');
         if (cli === 'codex' && line === lines[1]) assert.ok(args.split('\n').includes('sandbox_mode="read-only"'), 'codex\'s quoted sandbox setting reached it as one argument');
+        if (cli === 'codex') {
+          // devkit's own default, never Codex's: a consultation must not run on whatever the user's Codex default is.
+          const a = args.split('\n');
+          assert.equal(a[a.indexOf('-m') + 1], 'gpt-6.2-sol', 'codex runs on gpt-6.2-sol, first turn and resume');
+          assert.ok(a.includes('model_reasoning_effort="high"'), 'at high effort, as one argument');
+        }
       }
       assert.ok(!w.pwned(), 'the prompt or the repository path ran as shell');
     });
