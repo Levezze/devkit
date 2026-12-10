@@ -534,6 +534,8 @@ merge-pr's own hard gates apply without override:
 
 After merge completes: update run-state `merge-sha: <sha>`, `step: step-4`, `next-action: run post-merge migrate/seed`.
 
+**A merge that completes a plan.** When `/merge-pr` step 11 reports `plan: complete`, it doesn't start the close-out itself inside this run: record `close-out: <plan folder>` in the run-state file and carry on with Step 4 and Step 5. Once the run-state is `DONE` and the final report is printed, run `/documentation-pass --close <plan folder>`, which opens the close-out PR and hands it to its own `/afk-merge <PR URL>` run, with its own run-state file and pre-flight risk gate; this run's grant doesn't carry over to it. The final report's `Close-out:` line says the close-out follows, and the close-out's own run reports its PR.
+
 ### Step 4 — Post-merge migrate/seed (non-skippable)
 
 This step is never optional. The failure mode is agents treating "merged" as "done" and silently dropping this step. This skill prevents that by making it explicit and required.
@@ -601,7 +603,7 @@ step: done
 next-action: n/a — run complete
 ```
 
-Print the final report and stop. (CLAUDE.md's "always finish on `main`" is satisfied by 5b: on `main` when you are in the root, on your own feature branch when you are in a worktree — never on `production` either way.)
+Print the final report and stop, unless the run-state has a `close-out:` line: then start that close-out, as *A merge that completes a plan* says. (CLAUDE.md's "always finish on `main`" is satisfied by 5b: on `main` when you are in the root, on your own feature branch when you are in a worktree — never on `production` either way.)
 
 ## Final report
 
@@ -624,6 +626,8 @@ Smoke: <✓ endpoint=<url> | n/a>
 
 Migrate: <command run + exit code | n/a — no migration in diff>
 Seed:    <command run + exit code | n/a — not in diff | skipped — not a re-apply-on-deploy seed>
+
+Close-out:  <follows: /documentation-pass --close <plan folder>, then its own /afk-merge run | open slices reported: <IDs> | n/a — no plan, or the plan isn't finished>
 
 Follow-ups: <the `[DEFERRED] Follow-ups from #<N>` issue URL, and who works it: a fixer subagent, the configured agent, or nobody yet | in merge-pr's report | none>
 

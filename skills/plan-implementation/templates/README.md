@@ -6,7 +6,7 @@ Up: <the broader plan or project document this belongs to, as a relative path or
 ## §0.1 Where we are
 *updated <YYYY-MM-DD>*
 
-- **Step:** <opening | full grill | PRD | slices | roadmap | S<n> design | S<n> walkthrough | build in progress | complete>, updated <YYYY-MM-DD>
+- **Step:** <opening | full grill | PRD | slices | roadmap | S<n> design | S<n> walkthrough | build in progress | complete | archived>, updated <YYYY-MM-DD>
 - **Next action:** <exact next step>. Resume with `/plan-feature resume <slug>` or `/plan-implementation resume <slug>`.
 - **Waiting on:** <the user: Q-ids / approvals | other work: what, whose | nothing>
 - **Slices still needing a design:** <S-ids | none | not drafted yet>
@@ -48,9 +48,9 @@ In scope, but not to be built before its date. Each row is frozen while today is
 ## §0.5 Decisions
 *updated <YYYY-MM-DD>*
 
-| ID | Decision | Argued in | Date |
-|---|---|---|---|
-| D-1 | <card value> | §0.2 | |
+| ID | Decision | Argued in | Date | ADR |
+|---|---|---|---|---|
+| D-1 | <card value> | §0.2 | | |
 
 <!-- superseded: ~~D-15 …~~ superseded by D-19 -->
 

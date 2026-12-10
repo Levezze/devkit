@@ -1,0 +1,265 @@
+// The document lifecycle (docs/plans/doc-lifecycle): a plan stays current while it is built, ADRs
+// are chosen in the grill and written by the PR that builds each decision, the merge that completes
+// a plan starts a close-out PR that runs the documentation pass and moves the plan to `_archive/`,
+// and standalone discussion docs stay local. Agents follow these as prose, so most tests pin the
+// rule where the skill states it; the plan-state block in merge-pr is run for real.
+// Run: node --test test/doc-lifecycle.test.mjs
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { shells, stepBlock } from './helpers/pr-fixture.mjs';
+
+const root = new URL('../', import.meta.url);
+const read = (p) => fs.readFileSync(new URL(p, root), 'utf8');
+const dirs = [];
+after(() => { for (const d of dirs) fs.rmSync(d, { recursive: true, force: true }); });
+
+const adrFormat = read('skills/domain-modeling/ADR-FORMAT.md');
+const docPass = read('skills/documentation-pass/SKILL.md');
+const scholar = read('claude/agents/documentation-scholar.md');
+const numbering = read('share/planner/numbering.md');
+const rounds = read('share/planner/rounds.md');
+const planFolder = read('share/planner/plan-folder.md');
+const opening = read('share/planner/opening.md');
+const template = read('skills/plan-implementation/templates/README.md');
+const planImpl = read('skills/plan-implementation/SKILL.md');
+const planFeature = read('skills/plan-feature/SKILL.md');
+const implement = read('skills/implement/SKILL.md');
+const mergePr = read('skills/merge-pr/SKILL.md');
+const afkMerge = read('skills/afk-merge/SKILL.md');
+const prReview = read('skills/pr-review/SKILL.md');
+const discussion = read('skills/discussion-doc/SKILL.md');
+const workflow = read('claude/devkit-workflow.md');
+
+const section = (doc, heading) => {
+  const start = doc.indexOf(heading);
+  assert.ok(start >= 0, `missing ${heading}`);
+  const level = heading.match(/^#+/)[0];
+  const rest = doc.slice(start + heading.length);
+  const end = rest.search(new RegExp(`\\n${level} `));
+  return end < 0 ? rest : rest.slice(0, end);
+};
+
+test('U1.1: one ADR rule, domain-modeling\'s, with a self-contained Origin line', () => {
+  assert.match(adrFormat, /^Origin: <plan path> D-n — <one-line summary/m);
+  assert.match(adrFormat, /never needs? to open the (old )?plan/i);
+  for (const [name, doc] of [['documentation-pass', docPass], ['documentation-scholar', scholar]]) {
+    assert.match(doc, /ADR-FORMAT\.md/, `${name} points at the one format`);
+    assert.match(doc, /docs\/adr\//, `${name} names the one directory`);
+    assert.doesNotMatch(doc, /docs\/architecture\/adr|docs\/adrs/, `${name} names another ADR directory`);
+    assert.doesNotMatch(doc, /## Alternatives Considered|## ADR template|scholar's template/, `${name} keeps a template of its own`);
+  }
+  assert.match(docPass, /three/i, 'documentation-pass uses the three-part bar');
+});
+
+test('U1.2: the grill marks ADR-worthy decisions, and the slice that builds one writes it', () => {
+  assert.match(template, /^\| ID \| Decision \| Argued in \| Date \| ADR \|$/m);
+  assert.match(numbering, /`ADR` cell/);
+  assert.match(numbering, /without (the|that) column reads as no/i);
+  assert.match(rounds, /ADR-FORMAT\.md/);
+  assert.match(rounds, /`ADR: yes`/);
+  for (const [name, doc] of [['plan-implementation', planImpl], ['plan-feature', planFeature]]) {
+    assert.match(doc, /`ADR: yes`/, `${name} names the mark`);
+  }
+  assert.match(section(planImpl, '## 1. Code plan'), /ADR unit|unit that writes (the|its) ADR/i);
+});
+
+test('U1.3: implement writes As built notes, asks the ADR question, and says when its merge completes the plan', () => {
+  assert.match(implement, /\*As built\*/);
+  const build = section(implement, '## 3. Build each unit');
+  assert.match(build, /ADR/);
+  assert.match(build, /AFK/);
+  const pr = section(implement, '## 5. Open the PR');
+  assert.match(pr, /\*As built\*/);
+  assert.match(pr, /completes the plan/);
+  assert.match(pr, /close-out/);
+});
+
+test('U1.4: documentation-pass --close runs the close-out PR without an approval step', () => {
+  const close = section(docPass, '## Close a plan');
+  assert.match(docPass, /--close <plan>/);
+  assert.match(close, /no approval|doesn't wait|does not wait/i);
+  assert.match(close, /PR body/);
+  assert.match(close, /repo's own instructions|repository's own instructions/);
+  assert.match(close, /`ADR: yes`/);
+  assert.match(close, /one (follow-up )?issue/i);
+  assert.match(close, /_archive\//);
+  assert.match(close, /Archived/);
+  assert.match(close, /repoint/i);
+  const pass = close.search(/full pass|documentation pass over/i);
+  const move = close.search(/git mv/);
+  assert.ok(pass >= 0 && move > pass, 'the pass comes before the move');
+  assert.match(section(docPass, '## Output contract'), /approval/i, 'run on its own, it still waits');
+});
+
+test('U1.5: plan-folder says how a plan stays current and how it is archived', () => {
+  const arch = section(planFolder, '## Archiving a plan');
+  assert.match(arch, /`_archive\/`/);
+  assert.match(arch, /`Archive: <path>`/);
+  assert.match(arch, /> \*\*Archived YYYY-MM-DD\*\* — history, not current\. Current: /);
+  assert.match(arch, /never (at|to) the current docs/i);
+  assert.match(arch, /hosted/i);
+  assert.match(arch, /`docs: none`/);
+  assert.match(arch, /completes the plan/);
+  assert.match(planFolder, /\*As built\*/);
+  for (const [name, doc] of [['plan-implementation', planImpl], ['plan-feature', planFeature]]) {
+    assert.match(doc, /stays current while (it is )?built/, `${name} says a plan stays current`);
+  }
+});
+
+test('U1.6: merge-pr starts the close-out when a merge completes the plan; afk-merge gives it its own run', () => {
+  const step = mergePr.slice(mergePr.indexOf('11. **Final state.**'), mergePr.indexOf('## Mode B'));
+  assert.match(step, /plan: complete/);
+  assert.match(step, /documentation-pass --close/);
+  assert.match(step, /whoever (it|you) reports? to/);
+  assert.match(afkMerge, /close-out/);
+  assert.match(afkMerge, /its own `\/afk-merge <PR URL>` run/);
+  // Inside /afk-merge, merge-pr leaves the close-out to it, so post-merge Steps 4 and 5 finish first.
+  assert.match(step, /Inside an `\/afk-merge` run, don't run it here/);
+  const afkPlan = afkMerge.slice(afkMerge.indexOf('**A merge that completes a plan.**'));
+  assert.match(afkPlan, /Step 4 and Step 5/);
+  assert.match(afkPlan, /final report is printed/);
+  assert.match(afkMerge, /unless the run-state has a `close-out:` line/);
+  assert.match(step, /destination\.md` §2\.3/, 'an XL plan with fog left is not finished');
+});
+
+test('U1.3: the PR body carries the Close-out line', () => {
+  assert.match(read('skills/implement/pr-body.md'), /^Close-out: follows this merge \| Close-out: after <open slice IDs> merge$/m);
+});
+
+const block = stepBlock(mergePr, '**Roadmap row.**', '## Mode B');
+const ROADMAP = (rows) => `# Plan\n\n## §0.3 Roadmap\n*updated 2026-12-09*\n\n| Slice | Bucket | Stories | Blocked by | Status | Tracker | Published |\n|---|---|---|---|---|---|---|\n${rows}\n## §0.4 Frozen scope\n`;
+function planState(sh, readme, slice) {
+  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plan-state-')));
+  dirs.push(d);
+  const file = path.join(d, 'README.md');
+  fs.writeFileSync(file, readme);
+  const args = path.join(d, 'args');
+  fs.writeFileSync(args, `${file}\n${slice}\n`);
+  const script = path.join(d, 'state.sh');
+  fs.writeFileSync(script, block.replaceAll('<args>', args));
+  const r = spawnSync(sh, [script], { cwd: d, encoding: 'utf8' });
+  return `${r.stdout}${r.stderr}`;
+}
+
+for (const sh of shells) {
+  test(`${sh}: U1.6 the plan-state lines: one slice, done`, () => {
+    const out = planState(sh, ROADMAP('| S1 x | Now | US-1 | — | done | | |\n'), 'S1');
+    assert.match(out, /^roadmap: S1 done$/m, 'the existing line is unchanged');
+    assert.match(out, /^last: S1$/m);
+    assert.match(out, /^open: none$/m);
+    assert.match(out, /^plan: complete$/m);
+  });
+
+  test(`${sh}: U1.6 the last slice merging first leaves the earlier one open`, () => {
+    const out = planState(sh, ROADMAP('| S5 a | Now | US-1 | — | in progress | | |\n| S6 b | Now | US-2 | — | done | | |\n'), 'S6');
+    assert.match(out, /^last: S6$/m);
+    assert.match(out, /^open: S5$/m);
+    assert.match(out, /^plan: open$/m);
+  });
+
+  test(`${sh}: U1.6 a dropped last slice doesn't count, and slice numbers compare as numbers`, () => {
+    const out = planState(sh, ROADMAP('| S2 a | Now | US-1 | — | done | | |\n| S10 b | Now | US-2 | — | done | | |\n| S11 c | Later | US-3 | — | dropped | | |\n'), 'S10');
+    assert.match(out, /^last: S10$/m);
+    assert.match(out, /^open: none$/m);
+    assert.match(out, /^plan: complete$/m);
+  });
+
+  test(`${sh}: U1.6 a dropped slice in the template's form, dropped (D-n), doesn't count`, () => {
+    const out = planState(sh, ROADMAP('| S1 a | Now | US-1 | — | done | | |\n| S2 b | Later | US-2 | — | dropped (D-4) | | |\n'), 'S1');
+    assert.match(out, /^last: S1$/m);
+    assert.match(out, /^open: none$/m);
+    assert.match(out, /^plan: complete$/m);
+  });
+
+  test(`${sh}: U1.6 status case and emphasis don't change the state`, () => {
+    const out = planState(sh, ROADMAP('| S1 a | Now | US-1 | — | Done | | |\n| S2 b | Now | US-2 | — | `done` | | |\n| S3 c | Later | US-3 | — | **Dropped (D-9)** | | |\n'), 'S2');
+    assert.match(out, /^last: S2$/m);
+    assert.match(out, /^plan: complete$/m);
+  });
+
+  test(`${sh}: U1.6 a status that only starts like done is still open`, () => {
+    const out = planState(sh, ROADMAP('| S1 a | Now | US-1 | — | done | | |\n| S2 b | Now | US-2 | — | donemaybe | | |\n'), 'S1');
+    assert.match(out, /^open: S2$/m);
+    assert.match(out, /^plan: open$/m);
+  });
+
+  test(`${sh}: U1.6 every slice dropped: nothing open, the plan is finished`, () => {
+    const out = planState(sh, ROADMAP('| S1 a | Now | US-1 | — | dropped (D-2) | | |\n'), 'S1');
+    assert.match(out, /^last: none$/m);
+    assert.match(out, /^open: none$/m);
+    assert.match(out, /^plan: complete$/m);
+  });
+
+  test(`${sh}: U1.6 a §0.3 table with no rows is not a finished plan`, () => {
+    const out = planState(sh, ROADMAP(''), 'S1');
+    assert.match(out, /^roadmap: S1 has no row$/m);
+    assert.match(out, /^plan: open$/m);
+  });
+
+  test(`${sh}: U1.6 no §0.3 table prints no plan state`, () => {
+    const out = planState(sh, '# Plan\n\nNotes only.\n', 'S1');
+    assert.match(out, /^roadmap: none \(no §0\.3 table\)$/m);
+    assert.doesNotMatch(out, /^plan: /m);
+  });
+}
+
+test('U1.7: a standalone discussion doc stays local, folds into a plan, and is linked', () => {
+  const where = section(discussion, '## Where it lives');
+  assert.match(where, /\.git\/info\/exclude/);
+  assert.match(where, /local/i);
+  assert.match(discussion, /fold/i);
+  assert.match(discussion, /never committed/i);
+  assert.match(discussion, /clickable/i);
+  assert.match(discussion, /absolute path/i);
+  assert.match(discussion, /code block/i);
+});
+
+test('U1.8: every agent is told what is current, and every document is linked', () => {
+  for (const [name, doc] of [['workflow section', workflow], ['plan-folder', planFolder], ['implement', implement], ['pr-review', prReview], ['discussion-doc', discussion]]) {
+    assert.match(doc, /`_archive\/`/, `${name} names the archive`);
+    assert.match(doc, /history/i, `${name} says it is history`);
+  }
+  assert.match(workflow, /search/i, 'the workflow section says to leave it out of searches');
+  for (const [name, doc] of [['rounds', rounds], ['plan-implementation', planImpl], ['plan-feature', planFeature]]) {
+    assert.match(doc, /clickable/i, `${name} links documents`);
+    assert.match(doc, /absolute path/i, `${name} uses absolute paths`);
+  }
+  assert.match(section(opening, '## 5. Pause (read and ask)'), /link line/i);
+});
+
+// The repository itself, after U1.9 and U1.10.
+const plansDir = new URL('docs/plans/', root);
+const archiveDir = new URL('docs/plans/_archive/', root);
+const filesUnder = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+  const p = path.join(dir, e.name);
+  return e.isDirectory() ? filesUnder(p) : [p];
+});
+
+test('U1.9: devkit\'s finished plans are archived, each file with its Archived line', () => {
+  // Later close-outs add their own plans here, so check these five are in, not that nothing else is.
+  const archived = fs.readdirSync(archiveDir);
+  for (const slug of ['consult-peers', 'discussion-docs', 'review-followups', 'review-loop', 'skill-workflow']) {
+    assert.ok(archived.includes(slug), `${slug} is archived`);
+  }
+  for (const f of filesUnder(archiveDir.pathname).filter((f) => f.endsWith('.md') && !f.endsWith('.map.md'))) {
+    assert.match(fs.readFileSync(f, 'utf8'), /^> \*\*Archived \d{4}-\d{2}-\d{2}\*\* — history, not current\. Current: /, f);
+  }
+  for (const slug of fs.readdirSync(plansDir).filter((s) => s !== '_archive')) {
+    const readme = path.join(plansDir.pathname, slug, 'README.md');
+    if (!fs.existsSync(readme)) continue;
+    assert.doesNotMatch(fs.readFileSync(readme, 'utf8'), /^- \*\*Step:\*\* complete/m, `${slug} is finished but not archived`);
+  }
+  const repoReadme = read('README.md');
+  assert.doesNotMatch(repoReadme, /docs\/plans\/(consult-peers|discussion-docs|review-followups|review-loop|skill-workflow)\//);
+});
+
+test('U1.10: the ADR for archiving plans exists, with its Origin line', () => {
+  const adr = read('docs/adr/0003-finished-plans-are-archived.md');
+  assert.match(adr, /^# /m);
+  assert.match(adr, /_archive\//);
+  assert.match(adr, /^Origin: docs\/plans\/(_archive\/)?doc-lifecycle D-13 — /m);
+});

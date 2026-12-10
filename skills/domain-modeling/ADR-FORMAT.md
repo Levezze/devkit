@@ -14,6 +14,18 @@ Create the `docs/adr/` directory lazily: only when the first ADR is needed.
 
 That's it. An ADR can be a single paragraph. The value is in recording *that* a decision was made and *why*, not in filling out sections.
 
+This is the one ADR format for every devkit skill and agent: `documentation-pass`, its audit subagent and the planners point here for when an ADR is written, where it goes and how it reads.
+
+## Origin
+
+An ADR that comes from a plan decision ends with one line naming it:
+
+```md
+Origin: <plan path> D-n — <one-line summary of the decision>
+```
+
+For example `Origin: docs/plans/doc-lifecycle D-13 — finished plans are archived as history, not deleted`. The summary makes the ADR stand on its own: a reader never needs to open the old plan, which may since have moved to an `_archive/` folder. Write the ADR from the decision as it stands when the PR that builds it is written, not as it was first recorded.
+
 ## Optional sections
 
 Only include these when they add genuine value. Most ADRs won't need them.

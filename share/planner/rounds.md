@@ -12,6 +12,8 @@ Ask the whole **frontier** in one message: every open question whose prerequisit
 ➡️ <your recommended answer, and why in one line>
 ```
 
+**Link every document.** Each document you write, update or ask the user to read is linked in the chat as a clickable markdown link with its absolute path, `[name](/abs/path/to/file.md)`, outside any code block: on creation, when a round or card cites it, and in the close report. A path inside a code block or a card can't be clicked, so a card is followed by a line of links.
+
 The material behind a round goes in the plan documents, not the message: a question about something written there cites its § and quotes the lines it concerns, at most three, as [`discussion-doc`](../../skills/discussion-doc/SKILL.md) *In the conversation* says.
 
 A question that depends on another question still open in the same round waits for the next round. A question keeps its Q-id once answered; it is marked `→ D-n` in README §0.6 and the decision moves to §0.5.
@@ -36,6 +38,10 @@ Q-3 → D-5 · Q-4 → P-1 · Q-5 open
 ```
 
 Verbatim means verbatim: no summarising, no tidying, except for [`plan-folder.md`](plan-folder.md) *Never in a plan file*, which applies to both Asked and Answered. The other exception is a context map, which stays local: where a round quotes one, the transcript records the map's file and `path:line` reference and the decision, never the excerpt. The pause's questions and answers are a round too. Between rounds, add one line per event: `> <YYYY-MM-DD HH:MM> wrote prd.md §1.1–§1.5` or `> … revised §3.2.4 from §4.2.3`.
+
+## ADRs
+
+When an answer becomes a D-n, apply the ADR bar from `domain-modeling`'s [`ADR-FORMAT.md`](../../skills/domain-modeling/ADR-FORMAT.md): hard to reverse, surprising without context, and the result of a real trade-off, all three. A decision that meets it is marked `ADR: yes` in its §0.5 `ADR` cell, and the round says so in one line with the reason, so the user sees the mark and can object. Most decisions don't meet it; leave their cell empty. The ADR itself is written later, by the PR that builds the decision, from the D as it stands then: `plan-implementation` step 1 gives that slice a unit for it.
 
 ## Bounds
 

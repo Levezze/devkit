@@ -5,7 +5,7 @@ description: "Plan multi-slice or foggy work: intent grill, context map and read
 
 # Plan feature
 
-Plan work too big or too foggy for one slice. The result is a **living PRD** with stable user stories, one `slice.md` per slice, and a **roadmap** of those slices, all in the plan folder. Those documents, and the way the conversation points into them, follow [`../discussion-doc/SKILL.md`](../discussion-doc/SKILL.md). Each slice then goes to `plan-implementation`, one at a time, when it is next.
+Plan work too big or too foggy for one slice. The result is a **living PRD** with stable user stories, one `slice.md` per slice, and a **roadmap** of those slices, all in the plan folder. Those documents, and the way the conversation points into them, follow [`../discussion-doc/SKILL.md`](../discussion-doc/SKILL.md). Every document this skill writes or asks the user to read is linked in the chat as a clickable markdown link with its absolute path, outside any code block ([`../../share/planner/rounds.md`](../../share/planner/rounds.md) *Format*). Each slice then goes to `plan-implementation`, one at a time, when it is next. The plan stays current while it is built (`/implement` adds *As built* notes as slices complete) and is archived once every slice has merged ([`../../share/planner/plan-folder.md`](../../share/planner/plan-folder.md) *Kept current*, *Archiving a plan*).
 
 Invocations:
 
@@ -24,7 +24,7 @@ Follow [`../../share/planner/opening.md`](../../share/planner/opening.md) in ful
 
 ## 1. Full grill
 
-The second grill, after the pause. With a Skill tool, call it for `grilling` and for `domain-modeling`. Without one, read [`../grilling/SKILL.md`](../grilling/SKILL.md) and [`../domain-modeling/SKILL.md`](../domain-modeling/SKILL.md) from this skill's real directory and follow both. IDs, transcript and bounds come from [`../../share/planner/rounds.md`](../../share/planner/rounds.md). `domain-modeling` lands the terms the grill settles in the glossary and turns hard-to-reverse choices into ADRs; if it isn't installed, record terms in PRD §1.12.
+The second grill, after the pause. With a Skill tool, call it for `grilling` and for `domain-modeling`. Without one, read [`../grilling/SKILL.md`](../grilling/SKILL.md) and [`../domain-modeling/SKILL.md`](../domain-modeling/SKILL.md) from this skill's real directory and follow both. IDs, transcript and bounds come from [`../../share/planner/rounds.md`](../../share/planner/rounds.md). `domain-modeling` lands the terms the grill settles in the glossary; if it isn't installed, record terms in PRD §1.12. ADRs are not written here: each D that meets the ADR bar is marked `ADR: yes` in §0.5 ([`../../share/planner/rounds.md`](../../share/planner/rounds.md) *ADRs*), and the slice that builds it writes the ADR.
 
 Topics, beyond the opening's intent:
 

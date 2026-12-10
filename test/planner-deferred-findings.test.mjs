@@ -105,7 +105,7 @@ test('resume has an all-done branch after pending views and before promote', () 
   assert.ok(done > continueStep.indexOf('**A view is pending**'), 'after the pending-view branch');
   assert.ok(done < continueStep.indexOf('→ promote'), 'before promote');
   assert.match(continueStep.slice(done, continueStep.indexOf('\n   - ', done + 1)), /§0\.1[^\n]*complete/);
-  assert.match(readmeTemplate, /\*\*Step:\*\*[^\n]*\| complete>/, 'the §0.1 Step line can say complete');
+  assert.match(readmeTemplate, /\*\*Step:\*\*[^\n]*\| complete[ |>]/, 'the §0.1 Step line can say complete');
 });
 
 test('setup skills offer links only for the user or personal file (already on main)', () => {

@@ -36,6 +36,34 @@ Numbering follows [`numbering.md`](numbering.md). Every plan document is written
 
 The readable material goes in the documents too, not only in the chat or a map: how the parts fit, an exploration, alternatives weighed. At plan level it sits in the PRD section it explains (§1.6 *Solution*, §1.7 *Implementation decisions*); at slice level in `design.md`, under the § it explains, with a mermaid diagram of how the units interact in §3.n.9. When it outgrows its section, it moves one level down as `discussion-doc` *Levels* says: a document beside the one it explains, linked down from that section, which keeps a summary. Its key is the parent § plus a letter, and its file is named after it: under design §3.2.4, `3.2.4a-<name>.md` with sections `§3.2.4a.1`, `§3.2.4a.2`, …; a second one there is `3.2.4b`. That never collides with §2 or §4, and nothing above it moves.
 
+## Reading a plan
+
+Code, tests, guides and ADRs are current truth. A live plan records intent, and its README §0.1 and §0.3 say what is built. Anything under an `_archive/` folder is history: leave it out of searches for current behavior, and check it against the code before taking it as fact. Say so wherever a skill reads a plan.
+
+## Kept current
+
+A plan stays current while it is built, because agents read the designs of slices that already shipped. When a slice's PR completes the slice, `/implement` adds an *As built* line under each unit whose build differed from the design, and records a changed decision as its own D-n; the planned text stays. A later slice's design reads those notes before it builds on an earlier one.
+
+## Archiving a plan
+
+A finished plan is kept as history, not deleted: it moves to an archive folder, where its path and its first line say it is not current.
+
+**Who.** The merge that completes the plan (every §0.3 slice `done` or `dropped`) starts its close-out: `/merge-pr` runs `/documentation-pass --close <plan>` after that merge, as a separate PR that goes through the usual review loop. When the plan's last slice (its highest-numbered slice not `dropped`) merges while others are still open, its agent tells whoever it reports to (the user, an orchestrator, or the agent that spawned it) which ones; the later merge that completes the plan starts the close-out. `/documentation-pass --close <plan>` also starts one by hand.
+
+**Where.** `_archive/` beside the plans: `<parent>/_archive/<slug>/`, so `docs/plans/<slug>/` moves to `docs/plans/_archive/<slug>/`, and `<root>/<type>/<slug>/` to `<root>/<type>/_archive/<slug>/`. A repo that keeps its archive elsewhere says so with one line in its `docs` config section, `Archive: <path>`; the plan then moves to `<path>/<slug>/`. The move is a `git mv`, so history follows.
+
+**The `Archived` line.** The first line of every markdown file in the archived plan, above its title:
+
+```markdown
+> **Archived YYYY-MM-DD** — history, not current. Current: <links to the ADRs and docs the plan produced, or "the code">
+```
+
+The *Current* links are the ADRs of the plan's `ADR: yes` decisions and the docs the close-out edited; for an older plan with no `ADR` column, the ADRs and docs that exist for the feature, else `the code`. Open P-n and Q-n, filed as one follow-up issue at close, are linked on the same line as `Still open: <issue>`.
+
+**Links.** Every link to the old path is repointed at the archived plan, never at the current docs, since a PR or issue that cited the plan meant the plan. Existing ADRs are the exception: they are never edited, and their `Origin:` line stands on its own. Links are repointed in the repository by a search for the old path; in issues and tracker items through the link library's keys (`PRD`, `S<n>`, `plan tracker`), with `gh issue edit` or the tracker's tool.
+
+**Hosted and `docs: none` plans.** A hosted plan gets the `Archived` line on its pages and is not moved. With `docs: none` there is nothing to archive.
+
 ## What is committed
 
 Everything except context maps and the link library. `*.map.md` files are snapshots of committed code that moves on; each is stamped with the commits it describes and kept out of git by `.git/info/exclude` ([`opening.md`](opening.md) §4). Committing the rest follows the repo's own workflow, and the user says when.

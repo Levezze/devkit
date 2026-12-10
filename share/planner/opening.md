@@ -11,6 +11,7 @@ Look these up before asking anything. A question whose answer is on disk wastes 
 - **Does it already exist?** Survey the current state per likely repo: relevant code, data, contracts, tests, recent PRs. Partial or complete support changes the scope, so the survey comes **before** the scale questions. In Claude Code, dispatch one research subagent per repo in parallel; elsewhere, survey each repo yourself in turn.
 - **Where the plan lives:** follow [`plan-folder.md`](plan-folder.md). The result is a proposed folder plus the reason.
 - **Existing plan:** if a plan with this slug already exists there, offer `resume` instead ([`resume.md`](resume.md)).
+- **A discussion doc to start from:** when the user points at one, fold it into the plan as [`discussion-doc`](../../skills/discussion-doc/SKILL.md) *Folded into a plan* says.
 - **Conventions:** each repo's `CLAUDE.md` / `AGENTS.md`.
 - **Product heart:** the logic the repo exists for. This becomes the proposed deep review tier ([`review-tiers.md`](review-tiers.md)).
 
@@ -138,6 +139,8 @@ Covers     <areas, one line>
 Gaps       <what surprised you, one line | none>
 Next       ask anything about the map · say "go" for the <full grill | code plan>
 ```
+
+Then a link line, since the card's path can't be clicked: `[<map file>](/abs/path/to/<map file>)`, plus any other document the pause asks the user to read.
 
 Answer the user's questions from the code, citing files. Each question that turns out to be a decision becomes a Q for the next round. Append the exchange to the transcript like any round.
 
