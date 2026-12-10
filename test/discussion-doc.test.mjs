@@ -213,8 +213,64 @@ test('a submodule\'s own checkout is a home only when its superproject is a main
   const where = skill.slice(skill.indexOf('## Where it lives'), skill.indexOf('## Levels'));
   assert.match(where, /submodule's own checkout/);
   assert.match(where, /--show-superproject-working-tree/);
-  assert.match(where, /superproject is itself a main checkout/);
-  const none = where.slice(where.indexOf('no safe home') - 200, where.indexOf('no safe home'));
-  assert.doesNotMatch(none, /, a submodule\)/, 'a submodule is not grouped with the layouts that have no home');
-  assert.match(none, /worktree of a submodule/);
+  // The third check is a test of one path, not "does it have a main checkout": run from a
+  // superproject's linked worktree, the rule still finds a main checkout, just another path.
+  assert.match(where, /that path is (its|the) superproject's main checkout/);
+  assert.match(where, /the same path/);
+  assert.match(where, /itself a submodule/, 'a nested submodule is decided, not left to the reader');
+  const at = where.indexOf('has no safe home');
+  assert.ok(at >= 0, 'the layouts with no home are listed');
+  const sentence = where.slice(where.lastIndexOf('. ', at), at);
+  const list = sentence.slice(sentence.indexOf('('), sentence.lastIndexOf(')') + 1);
+  assert.ok(list.length > 2, sentence);
+  assert.doesNotMatch(list, /[(,] a submodule[,)]/, 'a bare "a submodule" is not grouped with the layouts that have no home');
+  assert.match(list, /worktree of a submodule/);
+  assert.match(list, /submodule in a superproject's (linked )?worktree/);
+});
+
+// The rule rests on what git reports in each layout. Build them with real git and follow the rule
+// as the skill words it: a checkout that isn't a linked worktree is its own main checkout when its
+// common dir ends in /.git and isn't bare; a linked worktree's main checkout is that common dir's
+// parent; a submodule's own checkout is a home only when the path --show-superproject-working-tree
+// prints is the main checkout the rule finds from there.
+test('the main-checkout rule gives each git layout the home the skill says', (t) => {
+  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dd-home-')));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const env = { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
+  const git = (cwd, ...a) => {
+    const r = spawnSync('git', ['-c', 'protocol.file.allow=always', '-c', 'init.defaultBranch=main', ...a], { cwd, env, encoding: 'utf8' });
+    assert.equal(r.status, 0, `git ${a.join(' ')}: ${r.stderr}`);
+    return r.stdout.trim();
+  };
+  const at = (...p) => path.join(tmp, ...p);
+  git(tmp, 'init', '-q', 'sub'); git(at('sub'), 'commit', '-q', '--allow-empty', '-m', 'i');
+  git(tmp, 'init', '-q', 'sup'); git(at('sup'), 'submodule', 'add', '-q', '../sub', 's'); git(at('sup'), 'commit', '-q', '-m', 's');
+  git(at('sup'), 'worktree', 'add', '-q', at('supwt'));
+  git(at('supwt'), 'submodule', 'update', '-q', '--init');
+  git(at('sup', 's'), 'worktree', 'add', '-q', at('subwt'));
+  git(tmp, 'init', '-q', '--separate-git-dir', at('sep-git'), 'sep');
+  const home = (dir) => {
+    const gitDir = git(dir, 'rev-parse', '--path-format=absolute', '--git-dir');
+    const common = git(dir, 'rev-parse', '--path-format=absolute', '--git-common-dir');
+    const bare = spawnSync('git', ['config', '--file', path.join(common, 'config'), '--bool', 'core.bare'], { env, encoding: 'utf8' }).stdout.trim() === 'true';
+    const main = common.endsWith('/.git') && !bare ? path.dirname(common) : null;
+    if (gitDir !== common) return main;                         // a linked worktree: its main checkout
+    if (main) return main;                                      // a plain checkout is its own main checkout
+    const sup = git(dir, 'rev-parse', '--show-superproject-working-tree');
+    return sup && home(sup) === sup ? git(dir, 'rev-parse', '--show-toplevel') : null;
+  };
+  assert.equal(home(at('sup')), at('sup'), 'a main checkout');
+  assert.equal(home(at('supwt')), at('sup'), 'a linked worktree points at its main checkout');
+  assert.equal(home(at('sup', 's')), at('sup', 's'), 'a submodule\'s own checkout, in a main checkout');
+  assert.equal(home(at('supwt', 's')), null, 'a submodule in a superproject\'s linked worktree has no home');
+  assert.equal(home(at('subwt')), null, 'a worktree of a submodule has no home');
+  assert.equal(home(at('sep')), null, 'a separate git dir has no home');
+  // The trap the third check closes: from the worktree's submodule, git-dir equals common-dir too.
+  assert.equal(git(at('supwt', 's'), 'rev-parse', '--path-format=absolute', '--git-dir'), git(at('supwt', 's'), 'rev-parse', '--path-format=absolute', '--git-common-dir'));
+});
+
+test('the local-by-default exclude names the repository\'s own exclude file, a submodule\'s included', () => {
+  const local = skill.slice(skill.indexOf('**Local by default.**'));
+  assert.doesNotMatch(local.slice(0, local.indexOf('\n')), /`\.git\/info\/exclude`/, '.git is a file in a submodule');
+  assert.match(local.slice(0, local.indexOf('\n')), /--git-path info\/exclude/);
 });

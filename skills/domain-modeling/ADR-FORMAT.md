@@ -20,13 +20,13 @@ This is the one ADR format for every devkit skill and agent: `documentation-pass
 
 An ADR links to no plan and no discussion. It states the final decision, what was decided and why, in its own words, so a reader never needs anything else to understand it. How the decision got there (a first answer, a change of mind during the build) belongs to the plan, not the ADR; `git log` on the ADR leads to its PR, and the PR to the plan.
 
-An ADR from a plan is written by the PR that builds its decision, and can be edited until its plan's close-out merges, so it matches what was finally decided and built. After that it is frozen: a later change of mind is a new ADR that supersedes it, and the old one only gets the Status line `- Status: superseded by ADR-NNNN`.
+An ADR from a plan is written by the PR that builds its decision, and can be edited until its plan's close-out merges, so it matches what was finally decided and built. After that it is frozen: a later change of mind is a new ADR that supersedes it, and the old one only gets the Status line `- Status: Superseded by ADR-NNNN`.
 
 ## Optional sections
 
 Only include these when they add genuine value. Most ADRs won't need them.
 
-- **Status**, a line right under the title (`- Status: proposed | accepted | deprecated | superseded by ADR-NNNN`): useful when decisions are revisited
+- **Status**, a line right under the title (`- Status: Proposed | Accepted | Deprecated | Superseded by ADR-NNNN`): useful when decisions are revisited
 - **Considered Options**: only when the rejected alternatives are worth remembering
 - **Consequences**: only when non-obvious downstream effects need to be called out
 

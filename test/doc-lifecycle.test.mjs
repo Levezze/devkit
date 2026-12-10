@@ -74,6 +74,7 @@ test('U1.1: one ADR rule, domain-modeling\'s; an ADR stands alone and links to n
 // once it is written, which is how the close-out finds the ADRs no PR wrote.
 test('the ADR cell records the written ADR, and the close-out reads it', () => {
   assert.match(numbering, /`ADR` cell[^\n]*path/i);
+  assert.match(numbering, /replaces a struck through D[^.]*takes over that path/, 'the cell\'s canonical description names the take-over');
   assert.match(section(planImpl, '## 1. Code plan'), /ADR` cell/);
   const bigDecision = implement.slice(implement.indexOf('**A big decision made during the build.**'));
   assert.match(bigDecision.slice(0, bigDecision.indexOf('\n')), /ADR` cell/);
@@ -89,13 +90,17 @@ test('the ADR cell records the written ADR, and the close-out reads it', () => {
 // The path moves to the replacing D and that ADR is updated, before any rule writes a new one.
 test('a D that replaces a struck D with an ADR takes over its ADR instead of a second one', () => {
   const step5 = section(docPass, '## Close a plan').match(/^5\. \*\*ADRs\.\*\*[^\n]*/m)[0];
-  const takeOver = step5.search(/replaces a struck[^.]*ADR` cell holds a path/i);
+  const takeOver = step5.search(/replaces a struck through[^.]*takes over that ADR/i);
   assert.ok(takeOver >= 0, 'documentation-pass step 5 names the replacing D');
   assert.ok(takeOver < step5.search(/write each ADR/i), 'the take-over comes before the rule that writes new ADRs');
-  assert.match(step5.slice(takeOver), /^[^.]*move (that|the) path[^.]*update that ADR/i);
+  const rule = step5.slice(takeOver, step5.search(/write each ADR/i));
+  assert.match(rule, /path in its `ADR` cell/, 'found by the struck D\'s cell');
+  assert.match(rule, /`Origin:` line names it/, 'or, under the earlier rule, by its Origin line');
+  assert.match(rule, /[Mm]ove that path[^.]*update that ADR/);
+  assert.match(rule, /already holds a path of its own[^.]*Superseded by/, 'a replacing D with its own ADR keeps it, and the old one is marked');
   const unit = section(planImpl, '## 1. Code plan').match(/^Each D marked `ADR: yes`[^\n]*/m)[0];
-  assert.match(unit, /replaces a struck[^.]*ADR` cell holds a path[^.]*moves? (that|the) path[^.]*update(s)? that ADR/i,
-    'plan-implementation\'s ADR unit updates the struck D\'s ADR instead of writing a second');
+  assert.match(unit, /replaces a struck through D whose `ADR` cell holds a path[^.]*whether or not it is marked[^.]*moves? (that|the) path[^.]*update(s)? that ADR/i,
+    'plan-implementation gives any replacing D the take-over, as documentation-pass and implement do');
   const bigDecision = implement.slice(implement.indexOf('**A big decision made during the build.**'));
   assert.match(bigDecision.slice(0, bigDecision.indexOf('\n')), /new D that strikes the old one[^.]*moves (that|the) path/,
     'implement moves the path to a D that replaces one with an ADR');
@@ -105,11 +110,14 @@ test('a D that replaces a struck D with an ADR takes over its ADR instead of a s
 test('ADR-FORMAT and the repo\'s ADRs agree on the Status form', () => {
   assert.doesNotMatch(adrFormat, /Status\*\* frontmatter/, 'no ADR here carries frontmatter');
   assert.match(adrFormat, /`- Status: /, 'the format shows the line form');
-  for (const name of fs.readdirSync(new URL('docs/adr/', root))) {
+  assert.match(adrFormat, /`- Status: Proposed \| Accepted/, 'the format\'s values are cased as the repo writes them');
+  assert.match(adrFormat, /`- Status: Superseded by ADR-NNNN`/);
+  for (const name of fs.readdirSync(new URL('docs/adr/', root)).filter((n) => n.endsWith('.md'))) {
     const adr = read(`docs/adr/${name}`);
     assert.doesNotMatch(adr, /^---\n/, `${name} has frontmatter`);
-    const status = adr.match(/^.*\bStatus:.*$/m);
-    if (status) assert.match(status[0], /^- Status: /, `${name} states its Status in the line form`);
+    const head = adr.split('\n').slice(0, 4).join('\n');
+    if (/^- Status:/m.test(adr)) assert.match(head, /^- Status: [A-Z]/m, `${name} states its Status right under the title`);
+    assert.doesNotMatch(adr, /^(?!- )[^\n]*\bStatus: (Accepted|Proposed|Deprecated|Superseded)/m, `${name} states a Status in another form`);
   }
 });
 
@@ -359,7 +367,7 @@ for (const sh of shells) {
 
 test('U1.7: a standalone discussion doc stays local, folds into a plan, and is linked', () => {
   const where = section(discussion, '## Where it lives');
-  assert.match(where, /\.git\/info\/exclude/);
+  assert.match(where, /`git rev-parse --git-path info\/exclude`/, 'the repository\'s own exclude file, which a submodule keeps outside its checkout');
   assert.match(where, /local/i);
   assert.match(discussion, /fold/i);
   assert.match(discussion, /never committed/i);

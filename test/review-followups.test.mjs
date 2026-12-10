@@ -277,6 +277,17 @@ test("followups.md: a by-hand removal first checks the branch and devkit's ignor
   assert.equal(f.git(holds, 'status', '--porcelain'), '', 'git calls that worktree clean, which is why the check exists');
 });
 
+// The step 7 sweep and the by-hand check judge the same files: one pathspec, two copies.
+test('merge-pr: the step 7 sweep and the by-hand check use the same pathspec, and the prose names its exception', () => {
+  const pathspec = (t) => t.match(/ls-files --others --ignored --exclude-standard -- ((?:'[^']*' ?)+)/)[1].trim();
+  const merge = fs.readFileSync(new URL('../skills/merge-pr/SKILL.md', import.meta.url), 'utf8');
+  const follow = fs.readFileSync(new URL('../skills/merge-pr/followups.md', import.meta.url), 'utf8');
+  assert.equal(pathspec(follow), pathspec(merge));
+  assert.match(pathspec(merge), /:\(exclude,glob\)\*\*\/node_modules\/\*\*/);
+  const kept = merge.split('\n').find((l) => /devkit's own never-committed files/.test(l));
+  assert.match(kept, /node_modules/, 'the kept-set rule says vendored folders are left out');
+});
+
 test("followups.md: the brief's authority is a ceiling, and a project's grant is read again", () => {
   const a = part('**Its authority.**', '**Stale items.**');
   assert.match(a, /ceiling/);
@@ -499,6 +510,9 @@ for (const sh of shells) {
       const map = f.worktree('map', 'feat/map');
       fs.writeFileSync(path.join(map, 'ctx.map.md'), 'only copy\n');
       const control = f.worktree('control', 'feat/control');
+      fs.appendFileSync(path.join(f.root, '.git/info/exclude'), 'node_modules/\n');
+      fs.mkdirSync(path.join(control, 'node_modules/pkg/discussions'), { recursive: true });
+      fs.writeFileSync(path.join(control, 'node_modules/pkg/discussions/README.md'), 'vendored\n');
       const r = f.run(sh, f.root, '', [], extra);
       assert.equal(r.status, 0, r.out);
       assert.equal(fs.existsSync(path.join(plan, 'docs/plans/x/links.local.md')), true, `${JSON.stringify(extra)}: ${r.out}`);
