@@ -34,6 +34,6 @@ Headings look like `## §3.2.5 Refactors first`. Fixed sub-headings inside a wal
 | `P-n` | parked on purpose | README §0.7 |
 | `R-n` | grill round | a heading in `transcript.md` |
 
-A D row's `ADR` cell is `yes` when the grill judged the decision worth an ADR ([`rounds.md`](rounds.md) *ADRs*), else empty. The PR that writes the ADR replaces `yes` with the ADR's path: the plan points at its ADRs, and an ADR never points back. A §0.5 table without the column reads as no ADR for any row, so older plans need no edit.
+A D row's `ADR` cell is `yes` when the grill judged the decision worth an ADR ([`rounds.md`](rounds.md) *ADRs*), else empty. The PR that writes the ADR replaces `yes` with the ADR's path: the plan points at its ADRs, and an ADR never points back. A D that replaces a struck through D whose cell holds a path takes over that path, which moves to its own cell (`plan-implementation` step 1, `implement`, `documentation-pass --close`). When the replacing D's cell already holds a path of its own, it keeps it, and the struck D's ADR gets `- Status: Superseded by ADR-NNNN` instead. A §0.5 table without the column reads as no ADR for any row, so older plans need no edit.
 
 Each prefix keeps its own counter across the whole plan, and IDs are never reused. A dropped story stays in §1.3 struck through, with the D that dropped it. D-1 onward are the approved start card's values. Commits, issues and PRs cite IDs (`U2.3`, `US-4`, `D-7`) so the work traces back to the plan.

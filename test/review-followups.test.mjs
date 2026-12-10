@@ -258,6 +258,12 @@ test("followups.md: a by-hand removal first checks the branch and devkit's ignor
   fs.writeFileSync(path.join(holds, 'docs/discussions/topic/1.md'), 'only copy\n');
   fs.mkdirSync(path.join(holds, 'docs/discussions/topic/assets'), { recursive: true });
   fs.writeFileSync(path.join(holds, 'docs/discussions/topic/assets/x.js'), 'not a doc\n');
+  // A vendored package's own discussions folder is not a discussion doc, wherever it is nested.
+  fs.appendFileSync(path.join(f.git(f.root, 'rev-parse', '--path-format=absolute', '--git-common-dir'), 'info/exclude'), 'node_modules/\n');
+  for (const dir of ['node_modules/pkg/discussions', 'packages/a/node_modules/pkg/discussions/x']) {
+    fs.mkdirSync(path.join(holds, dir), { recursive: true });
+    fs.writeFileSync(path.join(holds, dir, 'README.md'), 'vendored\n');
+  }
   const ask = (wt, extra = {}) => spawnSync('sh', ['-c', check[1].replace('<path>', '"$1"'), 'sh', wt], { env: { ...gitEnv, ...extra }, encoding: 'utf8' });
   assert.match(y, /exits 0 and prints nothing/, 'a check that failed also prints nothing');
   for (const extra of [{}, ...PATHSPEC_SETTINGS]) {
@@ -269,6 +275,17 @@ test("followups.md: a by-hand removal first checks the branch and devkit's ignor
     assert.equal(none.status, 0, `and exits 0, which is what tells it from a check that failed: ${none.stderr}`);
   }
   assert.equal(f.git(holds, 'status', '--porcelain'), '', 'git calls that worktree clean, which is why the check exists');
+});
+
+// The step 7 sweep and the by-hand check judge the same files: one pathspec, two copies.
+test('merge-pr: the step 7 sweep and the by-hand check use the same pathspec, and the prose names its exception', () => {
+  const pathspec = (t) => t.match(/ls-files --others --ignored --exclude-standard -- ((?:'[^']*' ?)+)/)[1].trim();
+  const merge = fs.readFileSync(new URL('../skills/merge-pr/SKILL.md', import.meta.url), 'utf8');
+  const follow = fs.readFileSync(new URL('../skills/merge-pr/followups.md', import.meta.url), 'utf8');
+  assert.equal(pathspec(follow), pathspec(merge));
+  assert.match(pathspec(merge), /:\(exclude,glob\)\*\*\/node_modules\/\*\*/);
+  const kept = merge.split('\n').find((l) => /devkit's own never-committed files/.test(l));
+  assert.match(kept, /node_modules/, 'the kept-set rule says vendored folders are left out');
 });
 
 test("followups.md: the brief's authority is a ceiling, and a project's grant is read again", () => {
@@ -462,6 +479,10 @@ for (const sh of shells) {
     fs.writeFileSync(path.join(plan, 'docs/plans/x/links.local.md'), 'links\n');
     const map = f.worktree('map', 'feat/map');
     fs.writeFileSync(path.join(map, 'ctx.map.md'), 'map\n');
+    // A vendored package that ships a discussions folder: ignored, but not a discussion doc.
+    const vendored = f.worktree('vendored', 'feat/vendored');
+    fs.mkdirSync(path.join(vendored, 'node_modules/pkg/discussions'), { recursive: true });
+    fs.writeFileSync(path.join(vendored, 'node_modules/pkg/discussions/README.md'), 'x\n');
     const deps = f.worktree('deps', 'feat/deps');
     fs.mkdirSync(path.join(deps, 'node_modules'));
     fs.writeFileSync(path.join(deps, 'node_modules/x.js'), 'x\n');
@@ -473,6 +494,7 @@ for (const sh of shells) {
     assert.equal(fs.existsSync(deps), false, r.out);
     assert.equal(fs.existsSync(talk), true, r.out);
     assert.equal(fs.existsSync(build), false, 'a discussions route\'s build output is not a discussion doc');
+    assert.equal(fs.existsSync(vendored), false, 'a vendored package\'s discussions folder is not a discussion doc');
     assert.match(r.out, /^cleanup: kept .*\/talk \(feat\/talk\): .*discussion docs/m);
     assert.match(r.out, /^cleanup: kept .*\/plan \(feat\/plan\): .*local files/m);
     assert.match(r.out, /^cleanup: kept .*\/map \(feat\/map\): .*local files/m);
@@ -488,6 +510,9 @@ for (const sh of shells) {
       const map = f.worktree('map', 'feat/map');
       fs.writeFileSync(path.join(map, 'ctx.map.md'), 'only copy\n');
       const control = f.worktree('control', 'feat/control');
+      fs.appendFileSync(path.join(f.root, '.git/info/exclude'), 'node_modules/\n');
+      fs.mkdirSync(path.join(control, 'node_modules/pkg/discussions'), { recursive: true });
+      fs.writeFileSync(path.join(control, 'node_modules/pkg/discussions/README.md'), 'vendored\n');
       const r = f.run(sh, f.root, '', [], extra);
       assert.equal(r.status, 0, r.out);
       assert.equal(fs.existsSync(path.join(plan, 'docs/plans/x/links.local.md')), true, `${JSON.stringify(extra)}: ${r.out}`);
