@@ -311,7 +311,7 @@ For each peer's launch and resume lines, placeholders, traps and liveness check,
 
 A configured section replaces `PEERS.md` whole, so it has to restate the harness skip and the fallback policy, as above. Add `claude` to the order (skipped under Claude Code) to review with a separate Claude session; leaving it out means it never runs.
 
-`/consult-peers` reads its own machine-only section, `consult-peers`: which agents a consult asks. Without it, every installed one of `claude`, `codex` and `agy` except the host's own. A line `Advisor: on` there also asks the host's own advisor (Claude Code's `advisor` tool) beside the peers, and `/consult-peers --with-advisor` asks it for one consult. Reviews and consults are configured apart, so a project on another subscription can set either in its personal file.
+`/consult-peers` reads its own machine-only section, `consult-peers`: which agents a consult asks. Without it, every installed one of `claude`, `codex` and `agy` except the host's own. A line `Advisor: on` there also asks the host's own advisor (Claude Code's `advisor` tool) beside the peers, or alone when no peer runs, and `/consult-peers --with-advisor` asks it for one consult. Reviews and consults are configured apart, so a project on another subscription can set either in its personal file.
 
 `pr-review`, `fix-pr-review` and `adversarial-reviewer` read `docs`, `review-peers` and `review-rules`; `/consult-peers` reads `consult-peers`. `/merge-pr` reads `followups`: what happens to the minor items a passing review deferred. It reads the section as the merged PR's base commit has it, so a change to `followups` applies from the next merge. With no `followups` section, they are filed as one issue and a subagent starts fixing them while the main work moves on. The planning skills read `docs`, `tracking` and `publish`: `/plan-feature` and `/plan-implementation` look up where the plan folder lives and which tracker to update, and `/write-a-prd` and `/prd-to-issues` publish only where `publish` says. With no config, nothing leaves the plan folder. `/implement` reads `docs` to find the slice it builds and `tracking` to update its status. The plan that introduced these sections is archived in [`docs/plans/_archive/skill-workflow/`](docs/plans/_archive/skill-workflow/README.md). A repo can keep finished plans elsewhere with a line `Archive: <path>` in its `docs` section; the default is `_archive/` beside the plans.
 
@@ -373,7 +373,7 @@ Agents install for Claude Code and Cursor. In Manual mode, every picked skill br
 |-------|--------------|
 | `/adversarial-reviewer` | Hostile review of a diff, PR, plan or idea against its user stories and decisions |
 | `/ask` | Answer questions without writing code |
-| `/consult-peers` | Ask the other agent CLIs (claude, codex, agy) for a second reading; their sessions resume across days; `--with-advisor` adds the host's advisor |
+| `/consult-peers` | Ask the other agent CLIs (claude, codex, agy) for a second reading; their sessions resume across days; `--with-advisor` asks the host's advisor too, or alone when no peer runs |
 | `/ddd` | Design-Driven Development visual verification for UI work |
 | `/delegate-build` | Plan and review at high effort while a low-effort coder implements (Claude Code only) |
 | `/discussion-doc` | Write a discussion up as a document you read beside the chat, with stable indexes the agent cites |
