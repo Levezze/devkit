@@ -184,14 +184,83 @@ test('discussion-doc is listed with the other any-time skills, and maps are exem
   assert.match(read('share/planner/opening.md'), /exempt from \[`discussion-doc`\]/);
 });
 
-// A standalone doc is never committed, so a worktree is the wrong home for it: removing the worktree
-// after its merge would delete the only copy. And a topic unrelated to a worktree's work is flagged.
-test('a standalone discussion doc lives in the main checkout, and an unrelated topic is flagged', () => {
+// D-9 (live-discussion-doc): in a linked-worktree session the worktree is the home, where the harness
+// lets the agent write and the user's file pane opens it. The doc is never committed, so it is moved
+// to the main checkout before the worktree goes. An unrelated topic is still flagged.
+test('in a worktree session the doc lives in the worktree, says so, and moves to the main checkout', () => {
   const where = skill.slice(skill.indexOf('## Where it lives'), skill.indexOf('## Levels'));
   assert.match(where, /main checkout/);
-  assert.match(where, /never (in )?a worktree/i);
+  assert.doesNotMatch(where, /never (in )?a worktree/i, 'the old rule is gone');
+  assert.match(where, /linked worktree[^.]*write in the worktree/i);
+  assert.match(where, /[Ss]ay in one line that the doc lives in the worktree/);
+  assert.match(where, /\*\*Moved out of a worktree\.\*\*/);
+  assert.match(where, /same path in the main checkout/);
+  assert.match(where, /never over a file already there/);
   assert.match(where, /new session/, 'an unrelated topic in a worktree is offered a new session');
   assert.doesNotMatch(where, /directory above `git rev-parse/);
+  const merge = read('skills/merge-pr/SKILL.md');
+  const kept = merge.slice(merge.indexOf('**Discussion docs in a kept worktree.**'));
+  assert.ok(kept.length > 40, 'merge-pr names the move');
+  assert.match(kept.slice(0, kept.indexOf('\n')), /main checkout/);
+  assert.match(kept.slice(0, kept.indexOf('\n')), /run the block again/);
+});
+
+// D-3: the document is a step the agent takes, not a principle it may skip.
+test('a planning conversation, a consult or a long answer opens a doc unasked', () => {
+  const desc = skill.match(/^description: (.*)$/m)[1];
+  assert.match(desc, /without being asked/);
+  assert.match(desc, /first substantive message/);
+  const when = skill.slice(skill.indexOf('## When to open one'), skill.indexOf('## Where it lives'));
+  assert.ok(skill.indexOf('## When to open one') > 0 && when.length > 40, 'a When to open one section before Where it lives');
+  assert.match(when, /without being asked, at the first substantive message/);
+  for (const re of [/planning/i, /consult/i, /longer than about a screen/, /questions for the user/]) assert.match(when, re);
+  assert.match(when, /short answer with no questions stays in the chat/);
+  assert.match(when, /kept updated/);
+});
+
+// D-6, D-7, D-8: an entry section of what waits on the user, several indexes, links within a doc.
+test('a doc opens on Start here, questions cite several indexes, sections link to each other', () => {
+  assert.match(template, /^## <key>\.1 Start here\n\*updated <YYYY-MM-DD>\*\n\nStatus: /m);
+  assert.match(template, /^\| Q \| Waits on you \| Section \|$/m);
+  assert.doesNotMatch(template, /^## <key>\.1 Summary/m);
+  assert.match(template, /^## 1\.1 Start here$/m);
+  const chat = skill.slice(skill.indexOf('## In the conversation'));
+  assert.match(chat, /one or more indexes/);
+  assert.match(chat, /\*Start here\* table/);
+  const links = skill.slice(skill.indexOf('## Links'), skill.indexOf('## Dates'));
+  assert.match(links, /[Ii]nside a document, a section links to the other sections/);
+  assert.match(links, /\(#14-/);
+  assert.match(skill, /\*\*Claim tags are optional/);
+  assert.match(read('share/planner/rounds.md'), /cites its § \(one or more\)/);
+});
+
+// D-4: a planner's pre-card material has a home, and its rounds are kept verbatim.
+test('the opening writes a standalone doc and transcript before the card, folded in on approval', () => {
+  const opening = read('share/planner/opening.md');
+  const first = opening.slice(opening.indexOf('**Written down from the first step.**'));
+  assert.ok(first.length > 40, 'opening.md names the pre-card doc');
+  const para = first.slice(0, first.indexOf('\n'));
+  assert.match(para, /standalone discussion doc/);
+  assert.match(para, /`transcript\.md` beside it/);
+  assert.match(para, /the card/);
+  assert.match(opening, /move the opening's `transcript\.md` into it/);
+  assert.match(opening, /keep their Q-ids in §0\.6/);
+  assert.match(read('share/planner/rounds.md'), /Before a plan folder exists/);
+  const fold = skill.slice(skill.indexOf('**Folded into a plan.**'));
+  assert.match(fold.slice(0, fold.indexOf('\n')), /question IDs carry over unchanged/i);
+});
+
+// D-5: a consult answer goes into the open document, once every reading is back.
+test('a consult answer is written into the open doc, or opens one', () => {
+  const consult = read('skills/consult-peers/SKILL.md');
+  const goes = consult.slice(consult.indexOf('**Where the answer goes.**'));
+  assert.ok(goes.length > 40, 'consult-peers §5 says where the answer goes');
+  const para = goes.slice(0, goes.indexOf('\n'));
+  assert.match(para, /discussion-doc/);
+  assert.match(para, /once every reading is back/);
+  assert.match(para, /opens one/);
+  assert.match(para, /\*Questions for you\*/);
+  assert.ok(consult.indexOf('**Where the answer goes.**') > consult.indexOf('## 5. Answer once'), 'in §5');
 });
 
 // The citation names where setup-project actually states the guarded rule, and the doc restates the

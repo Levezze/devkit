@@ -376,7 +376,7 @@ Agents install for Claude Code and Cursor. In Manual mode, every picked skill br
 | `/consult-peers` | Ask the other agent CLIs (claude, codex, agy) for a second reading; their sessions resume across days; `--with-advisor` asks the host's advisor too, or alone when no peer runs |
 | `/ddd` | Design-Driven Development visual verification for UI work |
 | `/delegate-build` | Plan and review at high effort while a low-effort coder implements (Claude Code only) |
-| `/discussion-doc` | Write a discussion up as a document you read beside the chat, with stable indexes the agent cites |
+| `/discussion-doc` | Write a discussion up as a document you read beside the chat, with stable indexes the agent cites; planning, a consult or a long answer opens one without being asked |
 | `/documentation-pass` | Audit and update docs after meaningful codebase change; with `--close <plan>`, the close-out PR that updates a finished plan's docs and moves the plan to `_archive/` |
 | `/domain-modeling` | Build and sharpen a project's glossary and ADRs |
 | `/e2e-playwright-test` | Run an LLM-guided Playwright smoke test |

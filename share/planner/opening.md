@@ -2,6 +2,8 @@
 
 The shared start of both planners, `plan-feature` and `plan-implementation`. It runs **once per plan**: a short intent grill, a context map, then a pause where the user reads the map and asks before the second grill. A slice that arrives from `plan-feature` already has its intent in `prd.md`, so it skips to [4. Context map](#4-context-map) with a micro map. Switching planners partway never repeats a step: see [*Switching planners*](#switching-planners).
 
+**Written down from the first step.** The plan folder waits for the card, which decides where it goes, but the opening's material doesn't wait: from step 1, write it into a standalone discussion doc ([`discussion-doc`](../../skills/discussion-doc/SKILL.md) *When to open one* and *Where it lives*, `docs/discussions/<slug>/`, kept local), with the survey's findings, the scale round and its recommendations, the card, and anything discussed while the card waits, and append each round verbatim to a `transcript.md` beside it ([`rounds.md`](rounds.md) *Transcript*). Questions cite its indexes. When the user approves the card, it is folded into the plan (step 2). A slice that arrives from `plan-feature` already has its plan folder and writes there.
+
 This file lives in devkit's `share/planner/`, installed at `~/.config/devkit/share/planner/`. `plan-implementation` and `plan-feature` read it as `../../share/planner/opening.md`, relative to their real directory (resolve it with `realpath`: an installed skill is a symlink into the devkit checkout, where `share/` sits beside `skills/`).
 
 ## 1. Orient (facts are your job)
@@ -11,7 +13,7 @@ Look these up before asking anything. A question whose answer is on disk wastes 
 - **Does it already exist?** Survey the current state per likely repo: relevant code, data, contracts, tests, recent PRs. Partial or complete support changes the scope, so the survey comes **before** the scale questions. In Claude Code, dispatch one research subagent per repo in parallel; elsewhere, survey each repo yourself in turn.
 - **Where the plan lives:** follow [`plan-folder.md`](plan-folder.md). The result is a proposed folder plus the reason.
 - **Existing plan:** if a plan with this slug already exists there, offer `resume` instead ([`resume.md`](resume.md)).
-- **A discussion doc to start from:** when the user points at one, fold it into the plan as [`discussion-doc`](../../skills/discussion-doc/SKILL.md) *Folded into a plan* says.
+- **A discussion doc to start from:** when the user points at one, or for the opening's own (above), fold it into the plan as [`discussion-doc`](../../skills/discussion-doc/SKILL.md) *Folded into a plan* says.
 - **Conventions:** each repo's `CLAUDE.md` / `AGENTS.md`.
 - **Product heart:** the logic the repo exists for. This becomes the proposed deep review tier ([`review-tiers.md`](review-tiers.md)).
 
@@ -77,7 +79,7 @@ Ends when  <the planner's end condition, from its SKILL.md>
 When the user approves the card:
 
 - The card's values become **D-1 onward**. Later edits to the card are new Ds.
-- With `docs: none`, create no plan folder: [`plan-folder.md`](plan-folder.md) says where the documents go instead. Otherwise create the plan folder with `README.md` and `transcript.md` from [`plan-implementation/templates/`](../../skills/plan-implementation/templates/). Copy the card into README §0.2, under [`plan-folder.md`](plan-folder.md) *Never in a plan file*. Append the scale round to the transcript ([`rounds.md`](rounds.md)).
+- With `docs: none`, create no plan folder: [`plan-folder.md`](plan-folder.md) says where the documents go instead. Otherwise create the plan folder with `README.md` from [`plan-implementation/templates/`](../../skills/plan-implementation/templates/), and move the opening's `transcript.md` into it as the plan's transcript, under the template's header (from the template alone when there is none); it already holds the scale round ([`rounds.md`](rounds.md)). Copy the card into README §0.2, under [`plan-folder.md`](plan-folder.md) *Never in a plan file*. Fold the opening's discussion doc in as [`discussion-doc`](../../skills/discussion-doc/SKILL.md) *Folded into a plan* says: its open questions keep their Q-ids in §0.6, so the questions already cited in the chat still resolve. With `docs: none`, the same goes into the scratch folder.
 - A docs folder outside the current repo counts as confirmed. Committing or pushing in any repo is not implied: it follows that repo's workflow, and the user says when.
 - Tracking is configured → create the tracker view now ([`views.md`](views.md)).
 
