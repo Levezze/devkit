@@ -383,8 +383,14 @@ test('a taken discussion folder moves whole, renamed, Markdown last across the t
   assert.match(para, /`<slug>\.from-<branch>\/`, with each `\/` in the branch name replaced by `-`/);
   assert.match(para, /Move each discussion folder \(a folder directly under a `discussions\/` folder, never `discussions\/` itself\) whole/);
   assert.match(para, /\(and `-2`, `-3` added while that is taken too\), so it is never mixed with another discussion/);
-  assert.match(para, /moves as `<stem>\.from-<branch>\.<ext>`, with the same `-` for `\/` \(and `-2`, `-3` before the extension while that is taken too\)/);
+  assert.match(para, /moves as `<stem>\.from-<branch>\.<ext>` \([^)]*\), with the same `-` for `\/` \(and `-2`, `-3` before the extension while that is taken too\)/);
   assert.match(para, /Choose every destination once, before anything moves/, 'a two-pass move never splits one discussion');
+  assert.match(para, /names as its destination is continued, not renamed around/);
+  assert.match(para, /count each one chosen as taken for the next/);
+  assert.match(para, /with the new path, ending in `\/` for a folder\)/, 'a loose file\'s exclude line is not directory-only');
+  assert.match(para, /with no dot, `<name>\.from-<branch>`/);
+  assert.match(para, /what is left still holds its `\.md` files, if the tree had any/);
+  assert.match(merge, /standalone discussion docs: files ending in `\.md` under a `discussions\/` folder/);
   assert.match(para, /a run that has no such report counts the folder as taken, which splits one discussion rather than mixing two/);
   assert.match(para, /keep its new path out of git as `discussion-doc`'s \*Local by default\* does/, 'a renamed folder escapes its old exclude line');
   assert.match(para, /move nothing into it until `git check-ignore -q` run in the main checkout on that path succeeds/);
