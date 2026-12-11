@@ -16,7 +16,7 @@ The fixer made these wording calls (object to any):
 
 One open question, not blocking: if your user config says `Advisor: on` and a repo's own config says `none`, the repo wins. The advisor then stops running on every consult there, though `--with-advisor` and skill steps that ask for it still run it. I left it that way; say if `Advisor: on` should win instead.
 
-The planning-doc handoff is still waiting on you: [1-overview.md](docs/discussions/live-discussion-doc/1-overview.md). The decision is **Q-1**: in a worktree session, should the doc live in the worktree, kept out of git and copied out before the worktree goes? I recommend yes. The rest of the plan is settled unless you object.
+The planning-doc handoff is still waiting on you: [1-overview.md](../../discussions/live-discussion-doc/1-overview.md). The decision is **Q-1**: in a worktree session, should the doc live in the worktree, kept out of git and copied out before the worktree goes? I recommend yes. The rest of the plan is settled unless you object.
 
 ### Answered
 yes

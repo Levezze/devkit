@@ -10,13 +10,13 @@ Design: [`design.md`](design.md)
 
 ## Acceptance criteria
 
-- [ ] `discussion-doc` *When to open one* opens a doc for a planning conversation, a consult, or an answer longer than a screen or holding questions, at the first substantive message, unasked; its description says so (US-1, US-6).
-- [ ] The template's first section is `<key>.1 Start here` with status, next step and a pending-questions table linked to sections (US-2).
-- [ ] *In the conversation* lets a question cite one or more indexes; *Links* covers links between sections of one document; claim tags are optional (US-2).
-- [ ] `share/planner/opening.md` writes a standalone doc and pre-card transcript from step 1, and folds them into the plan on approval with Q-ids unchanged (US-3).
-- [ ] `consult-peers` §5 writes the answer into an open doc once every reading is back, or opens one when long or holding questions (US-4).
-- [ ] In a worktree session the doc lives in the worktree, the agent says so, and `merge-pr` moves it to the main checkout before removing the worktree (US-5).
-- [ ] `npm test` is green.
+- [x] `discussion-doc` *When to open one* opens a doc for a planning conversation, a consult, or an answer longer than a screen or holding questions, at the first substantive message, unasked; its description says so (US-1, US-6).
+- [x] The template's first section is `<key>.1 Start here` with status, next step and a pending-questions table linked to sections (US-2).
+- [x] *In the conversation* lets a question cite one or more indexes; *Links* covers links between sections of one document; claim tags are optional (US-2).
+- [x] `share/planner/opening.md` writes a standalone doc and pre-card transcript from step 1, and folds them into the plan on approval with Q-ids unchanged (US-3).
+- [x] `consult-peers` §5 writes the answer into an open doc once every reading is back, or opens one when long or holding questions (US-4).
+- [x] In a worktree session the doc lives in the worktree, the agent says so, and `merge-pr` moves it to the main checkout before removing the worktree (US-5).
+- [x] `npm test` is green.
 
 ## Stories addressed
 

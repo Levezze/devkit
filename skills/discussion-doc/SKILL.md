@@ -9,7 +9,7 @@ Every `../` path below is relative to this skill's **real** directory: resolve i
 
 When a discussion has more material than a chat can hold, put the material in a document the user opens beside the conversation (an IDE pane, a file viewer, another window) and keep the chat short. The document holds the explanations, diagrams, pseudocode and options. The conversation points into it by index.
 
-It works on its own: in any conversation, with no plan folder and no other skill, a single level is a complete discussion document. Other skills use it too. The planners write their documents this way, and `pseudocode`, `grilling` or `diagnosing-bugs` write into one when it is open.
+It works on its own: in any conversation, with no plan folder and no other skill, a single level is a complete discussion document. Other skills use it too. The planners write their documents this way, and `pseudocode`, `grilling`, `diagnosing-bugs` and `consult-peers` open one or write into the open one as *When to open one* says.
 
 A discussion document is a **dated record of the discussion**: the thinking, the options and what was decided. It does not document the system as built. While the work runs it stays live (a planner's documents are edited until the plan is archived); once the work has moved on, nobody goes back to edit it. A later documentation pass can mine it. Read one that way: code, tests, guides and ADRs are current truth. A live plan records intent, and its README §0.1 and §0.3 say what is built. Anything under an `_archive/` folder is history: leave it out of searches for current behavior, and check it against the code before taking it as fact.
 
@@ -18,10 +18,10 @@ A discussion document is a **dated record of the discussion**: the thinking, the
 Open a document without being asked, at the first substantive message, when the conversation is:
 
 - **planning:** a planner running, before its start card too ([`opening.md`](../../share/planner/opening.md) *Written down from the first step*), or the user working out what to build;
-- **a consult:** `/consult-peers`, whose answer goes into the document (its §5 *Where the answer goes*);
+- **a consult:** `/consult-peers` with an answer that is long or holds questions for the user, which goes into the document (its §5 *Where the answer goes*); a short one stays in the chat;
 - **long or asking:** an answer longer than about a screen, or one holding questions for the user.
 
-A short answer with no questions stays in the chat. Don't wait to be asked: the user reads beside the chat and answers by index, and material left in the chat is lost to compaction and can't be corrected in place. Once a document is open, the discussion keeps it: later material goes in as new sections (*Levels* says when to go a level down), and it is kept updated as the discussion moves. A calling skill's documents count as the open document: a planner's plan folder is one.
+A short answer with no questions stays in the chat. Don't wait to be asked: the user reads beside the chat and answers by index, and material left in the chat is lost to compaction and can't be corrected in place. Once a document is open, the discussion keeps it: later material goes in as new sections (*Levels* says when to go a level down), and it is kept updated as the discussion moves. A calling skill's documents count as the open document: the plan folder of the plan this conversation is working on is one, never another plan's.
 
 ## Where it lives
 

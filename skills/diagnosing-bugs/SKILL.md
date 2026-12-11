@@ -11,7 +11,7 @@ When exploring the codebase, read the glossary (`GLOSSARY.md`, or a legacy `CONT
 
 ## Reading along
 
-With a discussion document open in the session, or when the `discussion-doc` skill is installed and its *When to open one* says to open one (a report longer than about a screen, or the user asking to read along; otherwise report in the chat as usual), put the loop, the hypotheses and the findings in it as the `discussion-doc` skill says, and cite its indexes in the chat. Redact there too.
+With a discussion document open in the session, or when the `discussion-doc` skill is installed and its *When to open one* says to open one (a report longer than about a screen or holding questions for the user, or the user asking to read along; otherwise report in the chat as usual), put the loop, the hypotheses and the findings in it as the `discussion-doc` skill says, and cite its indexes in the chat. Redact there too.
 
 ## Redact
 

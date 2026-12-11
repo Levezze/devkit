@@ -202,7 +202,13 @@ test('in a worktree session the doc lives in the worktree, says so, and moves to
   const kept = merge.slice(merge.indexOf('**Discussion docs in a kept worktree.**'));
   assert.ok(kept.length > 40, 'merge-pr names the move');
   assert.match(kept.slice(0, kept.indexOf('\n')), /main checkout/);
-  assert.match(kept.slice(0, kept.indexOf('\n')), /run the block again/);
+  const keptLine = kept.slice(0, kept.indexOf('\n'));
+  assert.match(keptLine, /Run the block again only when every file under the worktree's `discussions\/` folders moved/);
+  assert.match(keptLine, /When a name was taken there, the file stays, the worktree is kept/);
+  const own = merge.slice(merge.indexOf("**This session's own worktree**"));
+  const ownLine = own.slice(0, own.indexOf('\n'));
+  assert.match(ownLine, /but last: after every other step of this skill/);
+  assert.match(ownLine, /never run the block again from it/);
 });
 
 // D-3: the document is a step the agent takes, not a principle it may skip.
@@ -357,7 +363,7 @@ test('merge-pr moves a kept worktree\'s discussion docs safely', () => {
   assert.doesNotMatch(merge, /discussion doc written in the wrong place/, 'a worktree is now a right place');
   const kept = merge.slice(merge.indexOf('**Discussion docs in a kept worktree.**'));
   const para = kept.slice(0, kept.indexOf('\n'));
-  assert.match(para, /this session's own/);
+  assert.match(para, /this PR's or one an earlier merge left/);
   assert.match(para, /ends in `\/\.git` and the repository isn't bare/, 'the main checkout is found by the guarded rule');
   assert.match(para, /no main checkout[^.]*move nothing/);
   assert.match(para, /whole, every file and subfolder/);
@@ -370,14 +376,14 @@ test('merge-pr moves a kept worktree\'s discussion docs safely', () => {
 test('one discussion keeps one document, and the step skills open one by the same rule', () => {
   const opening = read('share/planner/opening.md');
   assert.match(opening, /the discussion doc already open in this conversation/);
-  assert.match(opening, /never open a second beside the one already open/);
+  assert.match(opening, /never open a second standalone one for it, though a document a level down/);
   assert.match(opening, /next free Q-ids/);
   assert.doesNotMatch(opening, /or for the opening's own/, 'the fold runs at approval, not in Orient');
   for (const p of ['skills/grilling/SKILL.md', 'skills/diagnosing-bugs/SKILL.md', 'skills/pseudocode/SKILL.md']) {
     assert.match(read(p), /\*When to open one\* says to open one/, `${p} opens a doc by discussion-doc's rule`);
   }
   assert.doesNotMatch(read('skills/grilling/SKILL.md'), /cite its index /);
-  assert.match(read('share/planner/rounds.md'), /written relative to the repository root, or as `\[redacted\]`/);
+  assert.match(read('share/planner/rounds.md'), /written relative to the transcript's own folder, so the link opens from there, or as `\[redacted\]`/);
 });
 
 test('a consult answer has a place in a plan folder, a fallback, and keeps the chat short', () => {
@@ -388,7 +394,11 @@ test('a consult answer has a place in a plan folder, a fallback, and keeps the c
   assert.match(para, /one level down/);
   assert.match(para, /never a new § in README/);
   assert.match(para, /Without the `discussion-doc` skill installed, the answer stays in the chat/);
-  assert.match(para, /session file's path/);
+  assert.match(para, /The session file's path stays in the chat, and only when a peer ran/);
+  assert.match(para, /never goes into the doc or a committed plan file/);
+  const when = skill.slice(skill.indexOf('## When to open one'), skill.indexOf('## Where it lives'));
+  assert.match(when, /answer that is long or holds questions for the user[^\n]*a short one stays in the chat/);
+  assert.match(when, /the plan folder of the plan this conversation is working on is one, never another plan's/);
   assert.match(skill, /Corrections to an earlier chat message go in \*Start here\*/);
   assert.match(template, /Corrections to earlier chat messages go here/);
 });
