@@ -1,3 +1,5 @@
+> **Archived 2026-12-11** — history, not current. Current: [`skills/discussion-doc/SKILL.md`](../../../../../../skills/discussion-doc/SKILL.md). Still open: [#112](https://github.com/Levezze/devkit/issues/112)
+
 # S1 live-discussion-doc — Design
 
 Updated: 2026-12-11
@@ -75,6 +77,8 @@ Built: U1.1, U1.2, U1.3, U1.4
 *As built (review round 1, PR #108):* the opening writes into the discussion doc already open (a consult's, or one the user points at) before starting a new one, and its scale round takes the next free Q-ids. `merge-pr` also moves the docs of the session's own merged worktree, finds the main checkout by the guarded rule, moves whole folders, and moves nothing when the repository has no main checkout. `consult-peers` §5 places the answer one level down in a plan folder and falls back to the chat without `discussion-doc`. `grilling`, `diagnosing-bugs` and `pseudocode` open a doc by *When to open one* instead of only on request. A committed transcript writes local file links relative to the repository root.
 
 *As built (review round 2, PR #108):* `merge-pr` moves the session's own worktree's docs last, after the close-out and the report, and never runs the cleanup block again from that worktree; for any other kept worktree it runs the block again only when every file under its `discussions/` folders moved, and otherwise keeps it and names what stayed. `consult-peers` keeps the session file's path in the chat, never in the doc. A committed transcript writes local file links relative to its own folder. A consult opens a doc only when its answer is long or holds questions, and only the current plan's folder counts as the open doc.
+
+*As built (review round 3, PR #108):* a discussion file whose name is taken in the main checkout moves under a free name (`<name>.from-<branch>`), and a folder's Markdown moves last with a stop at the first failed move, so a partial move still leaves Markdown that keeps the worktree. Q-3 asks the user whether to keep that rule; refinements of it are deferred to issue #111.
 
 ## §3.1.10 PRD and slice delta
 *updated 2026-12-11*

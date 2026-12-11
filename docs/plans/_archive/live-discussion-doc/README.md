@@ -1,3 +1,5 @@
+> **Archived 2026-12-11** — history, not current. Current: [`skills/discussion-doc/SKILL.md`](../../../../skills/discussion-doc/SKILL.md). Still open: [#112](https://github.com/Levezze/devkit/issues/112)
+
 # Live discussion doc
 
 Updated: 2026-12-11
@@ -8,7 +10,7 @@ Planning conversations and consults open a live, indexed discussion document at 
 ## §0.1 Where we are
 *updated 2026-12-11*
 
-- **Step:** S1 built; PR #108 in review (round 2 failed, its fixes pushed), updated 2026-12-11
+- **Step:** archived, updated 2026-12-11
 - **Next action:** merge S1's PR. Its merge completes the plan, so `/merge-pr` starts the close-out (`/documentation-pass --close`), which archives this plan.
 - **Waiting on:** nothing
 - **Slices still needing a design:** none
@@ -83,7 +85,7 @@ One slice, S1, in the Now bucket with no date.
 |---|---|---|---|
 | Q-1 | Where a doc lives in a worktree session | 1-overview.md 1.4 | → D-9 |
 | Q-2 | The rules in 1-overview.md 1.3 | 1-overview.md 1.3 | → D-3 to D-8, D-10 |
-| Q-3 | A discussion file whose name is taken in the main checkout when a doc moves out of a worktree: move it under a free name, or keep it and widen the cleanup block's check to every ignored file under `discussions/`? (blocker: false; options: rename on collision / widen the check / both; the fix for the round-2 finding built rename) | pr-review, PR #108 | open |
+| Q-3 | A discussion file whose name is taken in the main checkout when a doc moves out of a worktree: move it under a free name, or keep it and widen the cleanup block's check to every ignored file under `discussions/`? (blocker: false; options: rename on collision / widen the check / both; the fix for the round-2 finding built rename) | pr-review, PR #108 | open → #112 |
 
 ## §0.7 Deferred on purpose
 *updated 2026-12-11*
