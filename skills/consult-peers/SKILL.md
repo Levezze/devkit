@@ -104,6 +104,8 @@ As each peer is back live, update its entry: `session`, `started` on its first t
 
 ## 5. Answer once
 
+**Where the answer goes.** When a discussion doc is open in this conversation (the `discussion-doc` skill), write the answer into it as a new section once every reading is back (never a half-answer, §4): the parts below, each view attributed, with the dead-peer lines. The session file's path stays in the chat, and only when a peer ran: it names this machine, so it never goes into the doc or a committed plan file. In a planner's plan folder the section goes one level down from the § the consult concerns, as a document beside it (the plan folder's *Layout* in the planner's `plan-folder.md`), or into that § when it is short; never a new § in README. The chat then carries the gist in a few lines, the section's index, and the *Questions for you*, each citing the index and quoting the lines it concerns. With none open, a short answer with no questions for the user stays in the chat; a longer one, or one with *Questions for you*, opens one as `discussion-doc` *When to open one* says, and goes into it the same way. Without the `discussion-doc` skill installed, the answer stays in the chat.
+
 Read every answer in full, then give the user one answer:
 
 - **Agree**: what every peer said, and whether you agree.
@@ -111,4 +113,4 @@ Read every answer in full, then give the user one answer:
 - **Unique**: a point only one peer raised, named by peer.
 - **Questions for you**: every question a peer raised about the user's intent, in the peer's words, attributed. These are the reason the user's words went to the peers; never answer one on the user's behalf.
 
-With the advisor on, its view goes into each of these, labelled `advisor (saw this chat)`: it counts as one of the readings, like a peer, but not an independent one. Name a dead peer, or an advisor that failed, and why in one line. A peer's claim that something doesn't exist or isn't valid (a model, an API, a flag) gets checked by running it before it reaches the answer. When a peer ran, end with the session file's path, so the peers can be found and resumed by hand.
+With the advisor on, its view goes into each of these, labelled `advisor (saw this chat)`: it counts as one of the readings, like a peer, but not an independent one. Name a dead peer, or an advisor that failed, and why in one line. A peer's claim that something doesn't exist or isn't valid (a model, an API, a flag) gets checked by running it before it reaches the answer. When a peer ran, end the chat message with the session file's path, never the doc, so the peers can be found and resumed by hand.

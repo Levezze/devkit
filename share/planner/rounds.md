@@ -14,7 +14,7 @@ Ask the whole **frontier** in one message: every open question whose prerequisit
 
 **Link every document.** Each document you write, update or ask the user to read is linked in the chat as a clickable markdown link with its absolute path, `[name](/abs/path/to/file.md)`, outside any code block: on creation, when a round or card cites it, and in the close report. A path inside a code block or a card can't be clicked, so a card is followed by a line of links.
 
-The material behind a round goes in the plan documents, not the message: a question about something written there cites its § and quotes the lines it concerns, at most three, as [`discussion-doc`](../../skills/discussion-doc/SKILL.md) *In the conversation* says.
+The material behind a round goes in the plan documents, not the message: a question about something written there cites its § (one or more) and quotes the lines it concerns, at most three, as [`discussion-doc`](../../skills/discussion-doc/SKILL.md) *In the conversation* says.
 
 A question that depends on another question still open in the same round waits for the next round. A question keeps its Q-id once answered; it is marked `→ D-n` in README §0.6 and the decision moves to §0.5.
 
@@ -22,7 +22,7 @@ When a planner says to grill with `grilling`, that skill drives the questioning 
 
 ## Transcript
 
-Append every round to `<plan>/transcript.md` **as soon as the user answers**, before acting on the answer. It cannot be rebuilt after the conversation is compacted, so a round that isn't written down is lost.
+Append every round to `<plan>/transcript.md` **as soon as the user answers**, before acting on the answer. Before a plan folder exists, the opening's rounds go to the `transcript.md` beside its discussion doc ([`opening.md`](opening.md) *Written down from the first step*), which becomes the plan's transcript when the card is approved. It cannot be rebuilt after the conversation is compacted, so a round that isn't written down is lost.
 
 ```markdown
 ## R-<n> · <YYYY-MM-DD HH:MM from `date`> · <skill> · <step>
@@ -37,7 +37,7 @@ Append every round to `<plan>/transcript.md` **as soon as the user answers**, be
 Q-3 → D-5 · Q-4 → P-1 · Q-5 open
 ```
 
-Verbatim means verbatim: no summarising, no tidying, except for [`plan-folder.md`](plan-folder.md) *Never in a plan file*, which applies to both Asked and Answered. The other exception is a context map, which stays local: where a round quotes one, the transcript records the map's file and `path:line` reference and the decision, never the excerpt. The pause's questions and answers are a round too. Between rounds, add one line per event: `> <YYYY-MM-DD HH:MM> wrote prd.md §1.1–§1.5` or `> … revised §3.2.4 from §4.2.3`.
+Verbatim means verbatim: no summarising, no tidying, except for [`plan-folder.md`](plan-folder.md) *Never in a plan file*, which applies to both Asked and Answered. A link to a file on this machine is the other change: its absolute path is written relative to the transcript's own folder, so the link opens from there, or as `[redacted]` when the file is outside the repository, since the transcript is committed and a home directory names the user. The other exception is a context map, which stays local: where a round quotes one, the transcript records the map's file and `path:line` reference and the decision, never the excerpt. The pause's questions and answers are a round too. Between rounds, add one line per event: `> <YYYY-MM-DD HH:MM> wrote prd.md §1.1–§1.5` or `> … revised §3.2.4 from §4.2.3`.
 
 ## ADRs
 
