@@ -1,3 +1,5 @@
+> **Archived 2026-12-11** — history, not current. Current: [`skills/discussion-doc/SKILL.md`](../../../../../../skills/discussion-doc/SKILL.md). Still open: [#112](https://github.com/Levezze/devkit/issues/112)
+
 # S1 live-discussion-doc
 
 Parent PRD: [`../../prd.md`](../../prd.md)

@@ -1,3 +1,5 @@
+> **Archived 2026-12-11** — history, not current. Current: [`skills/discussion-doc/SKILL.md`](../../../../skills/discussion-doc/SKILL.md). Still open: [#112](https://github.com/Levezze/devkit/issues/112)
+
 # Live discussion doc — Transcript
 
 Append-only and verbatim. Each round is written the moment the user answers; it is never rebuilt from memory. Format: devkit's `share/planner/rounds.md`.
@@ -16,7 +18,7 @@ The fixer made these wording calls (object to any):
 
 One open question, not blocking: if your user config says `Advisor: on` and a repo's own config says `none`, the repo wins. The advisor then stops running on every consult there, though `--with-advisor` and skill steps that ask for it still run it. I left it that way; say if `Advisor: on` should win instead.
 
-The planning-doc handoff is still waiting on you: [1-overview.md](../../discussions/live-discussion-doc/1-overview.md). The decision is **Q-1**: in a worktree session, should the doc live in the worktree, kept out of git and copied out before the worktree goes? I recommend yes. The rest of the plan is settled unless you object.
+The planning-doc handoff is still waiting on you: [1-overview.md](../../../discussions/live-discussion-doc/1-overview.md). The decision is **Q-1**: in a worktree session, should the doc live in the worktree, kept out of git and copied out before the worktree goes? I recommend yes. The rest of the plan is settled unless you object.
 
 ### Answered
 yes
