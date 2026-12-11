@@ -891,9 +891,7 @@ test('the advisor may count as a peer: one of the readings, like a peer', () => 
     assert.match(text, /counts as one of (the|its) readings, like a peer/, `${name} says the advisor counts as a reading like a peer`);
     assert.doesNotMatch(text, /never counted as a peer|doesn't ask it/, `${name} keeps no old wording`);
   }
-  const setup = read('share/workflow-setup.md');
-  const readme = read('README.md');
-  for (const [name, text] of [['workflow-setup', setup.slice(setup.indexOf('### consult-peers'), setup.indexOf('### followups'))], ['README', readme]]) {
+  for (const [name, text] of advisorRuleTexts().filter(([label]) => label !== 'SKILL Advisor')) {
     assert.match(text, /never under a `none` section, which only the flag or a skill's step opens/, `${name} says the flag still opens none`);
   }
   assert.match(section(skill, 'Advisor'), /stand beside the `claude` CLI \(when a section runs the host's own CLI, PEERS\.md \*Peers\*\) as a second adversarial reading/, 'the one-CLI example, with how to get it');
