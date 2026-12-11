@@ -747,14 +747,15 @@ for (const rel of ['share/planner/rounds.md', 'skills/grilling/SKILL.md']) {
 }
 
 // P-1 (#93): the host's own advisor as an extra reading, on by a setting or for one consult by a flag.
-test('the advisor is on by a setting or for one consult by --with-advisor, off by default, beside the peers or alone', () => {
+test('the advisor is on by a setting, for one consult by --with-advisor, or by the agent\'s judgment, beside the peers or alone', () => {
   const adv = section(skill, 'Advisor');
   assert.match(adv, /`Advisor: on` line in the `consult-peers` section/, 'the setting');
-  assert.match(adv, /built-in default doesn't ask it/, 'off by default');
+  assert.doesNotMatch(adv, /built-in default doesn't ask it/, 'the built-in default no longer rules it out');
   assert.match(adv, /`\/consult-peers --with-advisor`/, 'the flag');
   assert.match(adv, /When the setting is already on, the flag is a no-op and the advisor runs as usual\./);
   assert.match(adv, /The next consult goes back to the setting\./, 'the flag lasts one consult');
-  assert.match(adv, /one more reading beside the peers, or the only reading when no peer runs \(§1\)\. It is never counted as a peer/);
+  assert.match(adv, /one more reading beside the peers, or the only reading when no peer runs \(§1\)\./);
+  assert.doesNotMatch(adv, /never counted as a peer/, 'the advisor may count as a peer');
   assert.doesNotMatch(adv, /never replaces a peer/, 'answering alone is not ruled out');
   assert.match(adv, /Claude Code's `advisor` tool/, 'names Claude Code\'s advisor tool as the example');
 });
@@ -824,7 +825,8 @@ test('the advisor saw the host chat, is called once the peers are out, and is la
   assert.match(launch, /no session file entry, no prompt file and no deadline wrapper/);
   assert.match(section(skill, 'Advisor'), /not an independent reading/i);
   const answer = section(skill, '5. Answer once');
-  assert.match(answer, /labelled `advisor \(saw this chat\)`[^.]*never counted as a peer/);
+  assert.match(answer, /labelled `advisor \(saw this chat\)`[^.]*counts as one of the readings, like a peer, but not an independent one/);
+  assert.doesNotMatch(answer, /never counted as a peer/);
   assert.doesNotMatch(skill, /kept apart from the peers/, 'one answer format, not two');
 });
 
@@ -859,4 +861,50 @@ test('the config docs and setup-devkit offer the advisor setting', () => {
 // as a setting (a section body holds instructions only; advice to the author belongs in the preamble).
 test('workflow.example.md shows the Advisor: on line under consult-peers', () => {
   assert.match(section(read('workflow.example.md'), 'consult-peers'), /^Advisor: on$/m);
+});
+
+// The user's decision (fix/advisor-as-peer): within a consult the advisor may count as a peer, the agent may ask it
+// when warranted, and consult-peers never tells the harness how to use its advisor. Pinned in every file that
+// states the advisor rules.
+const advisorRuleTexts = () => {
+  const setup = read('share/workflow-setup.md');
+  const setupSkill = read('skills/setup-devkit/SKILL.md');
+  const setupPara = setupSkill.slice(setupSkill.indexOf('Then ask the same of **`consult-peers`**'));
+  const readme = read('README.md');
+  const readmePara = readme.slice(readme.indexOf('`/consult-peers` reads its own machine-only section'));
+  return [
+    ['SKILL Advisor', section(skill, 'Advisor')],
+    ['workflow-setup', setup.slice(setup.indexOf('### consult-peers'), setup.indexOf('### followups'))],
+    ['setup-devkit', setupPara.slice(0, setupPara.indexOf('\n\n'))],
+    ['README', readmePara.slice(0, readmePara.indexOf('\n\n'))],
+  ];
+};
+
+test('the advisor may count as a peer: one of the readings, like a peer', () => {
+  for (const [name, text] of advisorRuleTexts()) {
+    assert.ok(text.length > 0, `${name} found`);
+    assert.match(text, /counts as one of (the|its) readings, like a peer/, `${name} says the advisor counts as a reading like a peer`);
+    assert.doesNotMatch(text, /never counted as a peer|doesn't ask it/, `${name} keeps no old wording`);
+  }
+  assert.match(section(skill, 'Advisor'), /stand beside the `claude` CLI as a second adversarial reading/, 'the one-CLI example');
+});
+
+test('the agent may ask the advisor when it judges it warranted, and the status line names it', () => {
+  for (const [name, text] of advisorRuleTexts()) {
+    assert.match(text, /judges? (it )?warranted/, `${name} says the agent may ask it when warranted`);
+  }
+  const adv = section(skill, 'Advisor');
+  assert.match(adv, /\*\*On by your judgment:\*\*/);
+  assert.match(adv, /no peer or only one peer runs/, 'the example');
+  assert.match(adv, /the host has an advisor/);
+  assert.match(adv, /The status line \(§4\) names it as usual, so the user sees it ran\./);
+  assert.match(adv, /A `none` body is opened only by the flag or a skill's step/, 'judgment never overrides an explicit none');
+});
+
+test('consult-peers never tells the harness how to use its advisor', () => {
+  for (const [name, text] of advisorRuleTexts()) {
+    assert.match(text, /never turns the harness's advisor off/, `${name} says it never turns the harness's advisor off`);
+    assert.match(text, /never changes how or when the harness uses it outside the consult/, `${name} says it never changes the harness's own use`);
+  }
+  assert.match(section(skill, 'Advisor'), /This skill decides only whether this consult asks the advisor/);
 });
