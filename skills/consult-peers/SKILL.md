@@ -99,6 +99,8 @@ As each peer is back live, update its entry: `session`, `started` on its first t
 
 ## 5. Answer once
 
+**Where the answer goes.** When a discussion doc is open in this conversation (the `discussion-doc` skill), a planner's plan folder included, write the answer into it as a new section once every reading is back (never a half-answer, §4): the parts below, each view attributed. The chat then carries the gist in a few lines, the section's index, and the *Questions for you*, each citing the index and quoting the lines it concerns. With none open, a short answer with no questions for the user stays in the chat; a longer one, or one with *Questions for you*, opens one as `discussion-doc` *When to open one* says, and goes into it the same way.
+
 Read every answer in full, then give the user one answer:
 
 - **Agree**: what every peer said, and whether you agree.
@@ -107,5 +109,3 @@ Read every answer in full, then give the user one answer:
 - **Questions for you**: every question a peer raised about the user's intent, in the peer's words, attributed. These are the reason the user's words went to the peers; never answer one on the user's behalf.
 
 With the advisor on, its view goes into each of these, labelled `advisor (saw this chat)` and never counted as a peer. Name a dead peer, or an advisor that failed, and why in one line. A peer's claim that something doesn't exist or isn't valid (a model, an API, a flag) gets checked by running it before it reaches the answer. When a peer ran, end with the session file's path, so the peers can be found and resumed by hand.
-
-**Where the answer goes.** When a discussion doc is open in this conversation (the `discussion-doc` skill), a planner's plan folder included, write the answer into it as a new section once every reading is back (never a half-answer, §4): the parts above, each view attributed. The chat then carries the gist in a few lines, the section's index, and the *Questions for you*, each citing the index and quoting the lines it concerns. With none open, a short answer with no questions for the user stays in the chat; a longer one, or one with *Questions for you*, opens one as `discussion-doc` *When to open one* says, and goes into it the same way.
