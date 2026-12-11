@@ -37,7 +37,7 @@ Append every round to `<plan>/transcript.md` **as soon as the user answers**, be
 Q-3 → D-5 · Q-4 → P-1 · Q-5 open
 ```
 
-Verbatim means verbatim: no summarising, no tidying, except for [`plan-folder.md`](plan-folder.md) *Never in a plan file*, which applies to both Asked and Answered. A link to a file on this machine is the other change: its absolute path is written relative to the transcript's own folder, so the link opens from there, or as `[redacted]` when the file is outside it, since the transcript is committed and a home directory names the user. The other exception is a context map, which stays local: where a round quotes one, the transcript records the map's file and `path:line` reference and the decision, never the excerpt. The pause's questions and answers are a round too. Between rounds, add one line per event: `> <YYYY-MM-DD HH:MM> wrote prd.md §1.1–§1.5` or `> … revised §3.2.4 from §4.2.3`.
+Verbatim means verbatim: no summarising, no tidying, except for [`plan-folder.md`](plan-folder.md) *Never in a plan file*, which applies to both Asked and Answered. A link to a file on this machine is the other change: its absolute path is written relative to the transcript's own folder, so the link opens from there, or as `[redacted]` when the file is outside the repository, since the transcript is committed and a home directory names the user. The other exception is a context map, which stays local: where a round quotes one, the transcript records the map's file and `path:line` reference and the decision, never the excerpt. The pause's questions and answers are a round too. Between rounds, add one line per event: `> <YYYY-MM-DD HH:MM> wrote prd.md §1.1–§1.5` or `> … revised §3.2.4 from §4.2.3`.
 
 ## ADRs
 

@@ -203,12 +203,14 @@ test('in a worktree session the doc lives in the worktree, says so, and moves to
   assert.ok(kept.length > 40, 'merge-pr names the move');
   assert.match(kept.slice(0, kept.indexOf('\n')), /main checkout/);
   const keptLine = kept.slice(0, kept.indexOf('\n'));
-  assert.match(keptLine, /Run the block again only when every file under the worktree's `discussions\/` folders moved/);
-  assert.match(keptLine, /When a name was taken there, the file stays, the worktree is kept/);
+  assert.match(keptLine, /A file whose name is taken there moves under a free name beside it/);
+  assert.match(keptLine, /its Markdown last, and stop at the first file that fails to move/);
+  assert.match(keptLine, /every ignored file under the worktree's `discussions\/` folders moved/);
   const own = merge.slice(merge.indexOf("**This session's own worktree**"));
   const ownLine = own.slice(0, own.indexOf('\n'));
   assert.match(ownLine, /but last: after every other step of this skill/);
-  assert.match(ownLine, /never run the block again from it/);
+  assert.match(ownLine, /when it is the merged PR's worktree/);
+  assert.match(ownLine, /never run the block again for it/);
 });
 
 // D-3: the document is a step the agent takes, not a principle it may skip.
