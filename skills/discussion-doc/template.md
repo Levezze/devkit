@@ -53,7 +53,7 @@ flowchart TD
 ## <key>.5 Open questions
 *updated <YYYY-MM-DD>*
 
-- **Q-<n>** (<index it concerns>): <question> Recommendation: <answer>
+- **Q-<n>** (<indexes it concerns>): <question> Recommendation: <answer>
 ````
 
 For a single-level discussion, `<key>` is `1`: sections `1.1`, `1.2`, …. For example, the first section of `1-overview.md`:

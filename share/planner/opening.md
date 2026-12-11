@@ -2,7 +2,7 @@
 
 The shared start of both planners, `plan-feature` and `plan-implementation`. It runs **once per plan**: a short intent grill, a context map, then a pause where the user reads the map and asks before the second grill. A slice that arrives from `plan-feature` already has its intent in `prd.md`, so it skips to [4. Context map](#4-context-map) with a micro map. Switching planners partway never repeats a step: see [*Switching planners*](#switching-planners).
 
-**Written down from the first step.** The plan folder waits for the card, which decides where it goes, but the opening's material doesn't wait: from step 1, write it into a standalone discussion doc ([`discussion-doc`](../../skills/discussion-doc/SKILL.md) *When to open one* and *Where it lives*, `docs/discussions/<slug>/`, kept local), with the survey's findings, the scale round and its recommendations, the card, and anything discussed while the card waits, and append each round verbatim to a `transcript.md` beside it ([`rounds.md`](rounds.md) *Transcript*). Questions cite its indexes. When the user approves the card, it is folded into the plan (step 2). A slice that arrives from `plan-feature` already has its plan folder and writes there.
+**Written down from the first step.** The plan folder waits for the card, which decides where it goes, but the opening's material doesn't wait: from step 1, write it into the discussion doc already open in this conversation (a consult's, or one the user points at), else into a new standalone one ([`discussion-doc`](../../skills/discussion-doc/SKILL.md) *When to open one* and *Where it lives*, `docs/discussions/<slug>/`, kept local), with the survey's findings, the scale round and its recommendations, the card, and anything discussed while the card waits, and append each round verbatim to a `transcript.md` beside it ([`rounds.md`](rounds.md) *Transcript*). Questions cite its indexes and take its next free Q-ids, since IDs count across the whole discussion. One discussion keeps one document: never open a second beside the one already open. When the user approves the card, it is folded into the plan (step 2). A slice that arrives from `plan-feature` already has its plan folder and writes there.
 
 This file lives in devkit's `share/planner/`, installed at `~/.config/devkit/share/planner/`. `plan-implementation` and `plan-feature` read it as `../../share/planner/opening.md`, relative to their real directory (resolve it with `realpath`: an installed skill is a symlink into the devkit checkout, where `share/` sits beside `skills/`).
 
@@ -13,7 +13,7 @@ Look these up before asking anything. A question whose answer is on disk wastes 
 - **Does it already exist?** Survey the current state per likely repo: relevant code, data, contracts, tests, recent PRs. Partial or complete support changes the scope, so the survey comes **before** the scale questions. In Claude Code, dispatch one research subagent per repo in parallel; elsewhere, survey each repo yourself in turn.
 - **Where the plan lives:** follow [`plan-folder.md`](plan-folder.md). The result is a proposed folder plus the reason.
 - **Existing plan:** if a plan with this slug already exists there, offer `resume` instead ([`resume.md`](resume.md)).
-- **A discussion doc to start from:** when the user points at one, or for the opening's own (above), fold it into the plan as [`discussion-doc`](../../skills/discussion-doc/SKILL.md) *Folded into a plan* says.
+- **A discussion doc to start from:** when the user points at one, the opening writes into it (above), and it is folded into the plan when the card is approved (step 2), as [`discussion-doc`](../../skills/discussion-doc/SKILL.md) *Folded into a plan* says.
 - **Conventions:** each repo's `CLAUDE.md` / `AGENTS.md`.
 - **Product heart:** the logic the repo exists for. This becomes the proposed deep review tier ([`review-tiers.md`](review-tiers.md)).
 
@@ -21,7 +21,7 @@ If the survey changes what the idea means (for example, half of it has already s
 
 ## 2. Scale questions and start card
 
-Ask one round in the [`rounds.md`](rounds.md) format, Q-1 to Q-4 at most, each with your recommendation:
+Ask one round in the [`rounds.md`](rounds.md) format, four questions at most with the next free Q-ids (Q-1 to Q-4 in a new discussion), each with your recommendation:
 
 1. **Type** — feature, architecture, refactor, migration, or other. This names the folder (`features/`, `architecture/`, `refactors/`, `migrations/`, or the plural of what the user says).
 2. **Repos** — which repos this touches.

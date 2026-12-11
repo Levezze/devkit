@@ -6,7 +6,7 @@ Up: [README](README.md)
 ## §1.1 Problem and why now
 *updated 2026-12-11*
 
-In the mvp-engine AEV-34 planning session (2026-12-10), a `/consult-peers` run and a `/plan-feature` opening put three long turns of material into the chat: two consolidated peer answers, an options comparison, a draft start card and ten or more questions. The developer had nothing to read beside the chat and no indexes to answer against, so the conversation stalled until they asked for a document. The skills state the principle but no step calls it: nothing writes a document before the start card, a consult answer is a chat message, `discussion-doc` triggers only on request, and its main-checkout rule collides with a worktree harness that blocks writes outside the worktree.
+In a planning session in another repository (2026-12-10), a `/consult-peers` run and a `/plan-feature` opening put three long turns of material into the chat: two consolidated peer answers, an options comparison, a draft start card and ten or more questions. The developer had nothing to read beside the chat and no indexes to answer against, so the conversation stalled until they asked for a document. The skills state the principle but no step calls it: nothing writes a document before the start card, a consult answer is a chat message, `discussion-doc` triggers only on request, and its main-checkout rule collides with a worktree harness that blocks writes outside the worktree.
 
 ## §1.2 Who
 *updated 2026-12-11*

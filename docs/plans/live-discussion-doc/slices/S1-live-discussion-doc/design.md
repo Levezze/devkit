@@ -72,6 +72,8 @@ Built: U1.1, U1.2, U1.3, U1.4
 
 *As built:* U1.3 and U1.4 name the `discussion-doc` skill instead of linking its file, since a link would make it a file every manual install of `consult-peers` or `merge-pr` must carry. `claude/devkit-workflow.md` and `README.md` also say a doc opens unasked.
 
+*As built (review round 1, PR #108):* the opening writes into the discussion doc already open (a consult's, or one the user points at) before starting a new one, and its scale round takes the next free Q-ids. `merge-pr` also moves the docs of the session's own merged worktree, finds the main checkout by the guarded rule, moves whole folders, and moves nothing when the repository has no main checkout. `consult-peers` §5 places the answer one level down in a plan folder and falls back to the chat without `discussion-doc`. `grilling`, `diagnosing-bugs` and `pseudocode` open a doc by *When to open one* instead of only on request. A committed transcript writes local file links relative to the repository root.
+
 ## §3.1.10 PRD and slice delta
 *updated 2026-12-11*
 

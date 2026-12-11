@@ -3,12 +3,12 @@
 Updated: 2026-12-11
 Up: none
 
-Planning conversations and consults open a live, indexed discussion document at the first substantive message, without being asked. Questions in chat cite it, its first section shows what waits on the user, a planner's pre-card material is folded into the plan, and in a worktree session the document lives in the worktree and is moved out before the worktree goes. Started from a handoff by the mvp-engine AEV-34 planning session and the discussion doc `docs/discussions/live-discussion-doc/1-overview.md` (local, main checkout).
+Planning conversations and consults open a live, indexed discussion document at the first substantive message, without being asked. Questions in chat cite it, its first section shows what waits on the user, a planner's pre-card material is folded into the plan, and in a worktree session the document lives in the worktree and is moved out before the worktree goes. Started from a handoff by a planning session in another repository and the discussion doc `docs/discussions/live-discussion-doc/1-overview.md` (local, main checkout).
 
 ## §0.1 Where we are
 *updated 2026-12-11*
 
-- **Step:** complete, updated 2026-12-11
+- **Step:** S1 built; PR #108 in review (round 1 failed, its fixes pushed), updated 2026-12-11
 - **Next action:** merge S1's PR. Its merge completes the plan, so `/merge-pr` starts the close-out (`/documentation-pass --close`), which archives this plan.
 - **Waiting on:** nothing
 - **Slices still needing a design:** none
