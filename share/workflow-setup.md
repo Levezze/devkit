@@ -126,7 +126,7 @@ For each peer's lines, follow its section of `consult-peers`' built-in `PEERS.md
 
 On a Claude-only machine, name `claude` and say to run it anyway, which gets a separate Claude session as the peer: the host's own CLI is skipped from a configured list unless the section says so.
 
-Add a line `Advisor: on` to also ask the host's own advisor (Claude Code's `advisor` tool) at every consult: beside the peers, or alone when no peer runs. Without it, `/consult-peers --with-advisor` asks it for one consult, and the agent may ask it when it judges it warranted, such as when no peer or only one runs. Within a consult the advisor counts as one of the readings, like a peer. `consult-peers` never turns the harness's advisor off, and never changes how or when the harness uses it outside the consult. A section holding only that line keeps the built-in peers:
+Add a line `Advisor: on` to also ask the host's own advisor (Claude Code's `advisor` tool) at every consult: beside the peers, or alone when no peer runs. Without it, `/consult-peers --with-advisor` asks it for one consult, and the agent may ask it when it judges it warranted, such as when no peer or only one is launched, though never under a `none` section, which only the flag or a skill's step opens. Within a consult the advisor counts as one of the readings, like a peer. `consult-peers` never turns the harness's advisor off, and never changes how or when the harness uses it outside the consult. A section holding only that line keeps the built-in peers:
 
 ````markdown
 ## consult-peers

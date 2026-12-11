@@ -746,12 +746,16 @@ for (const rel of ['share/planner/rounds.md', 'skills/grilling/SKILL.md']) {
   });
 }
 
-// P-1 (#93): the host's own advisor as an extra reading, on by a setting or for one consult by a flag.
+// P-1 (#93), widened at the user's request: the host's own advisor as an extra reading, on by a setting,
+// for one consult by a flag or a skill's step, or by the agent's judgment.
 test('the advisor is on by a setting, for one consult by --with-advisor, or by the agent\'s judgment, beside the peers or alone', () => {
   const adv = section(skill, 'Advisor');
   assert.match(adv, /`Advisor: on` line in the `consult-peers` section/, 'the setting');
   assert.doesNotMatch(adv, /built-in default doesn't ask it/, 'the built-in default no longer rules it out');
   assert.match(adv, /`\/consult-peers --with-advisor`/, 'the flag');
+  assert.match(adv, /\*\*On by your judgment:\*\*/, 'the agent\'s judgment');
+  assert.match(adv, /It is on for a consult in three ways:\n\n- \*\*On for every consult:\*\*[^\n]*\n- \*\*On for this consult only:\*\*[^\n]*\n- \*\*On by your judgment:\*\*[^\n]*\n\n/, 'the three ways stand as their own list');
+  assert.doesNotMatch(adv, /\*\*This consult only:\*\*/, 'no label that echoes On for this consult only');
   assert.match(adv, /When the setting is already on, the flag is a no-op and the advisor runs as usual\./);
   assert.match(adv, /The next consult goes back to the setting\./, 'the flag lasts one consult');
   assert.match(adv, /one more reading beside the peers, or the only reading when no peer runs \(§1\)\./);
@@ -806,8 +810,9 @@ test('the advisor-alone path is written once, with the host guard, and both no-p
   assert.match(step1, /No peer left →[^\n]*\*Advisor alone\*/);
   const alone = step1.slice(step1.indexOf('**Advisor alone.**'));
   assert.equal(skill.split('**Advisor alone.**').length - 1, 1, 'exactly one Advisor alone paragraph');
-  assert.match(alone, /With the advisor on \(the setting, `--with-advisor` or a skill's step that asks for it\) and the host has no advisor/, 'all three triggers');
+  assert.match(alone, /With the advisor on \(the setting, `--with-advisor` or a skill's step that asks for it\) and the host has no advisor/, 'the explicit triggers');
   assert.match(alone, /a `none` body, or none left/);
+  assert.match(step1, /No peer left → say which CLIs are missing or excluded and how to add one \(PEERS\.md \*Peers\*\), in one line, and stop unless the advisor answers alone \(\*Advisor alone\*\)\./, 'the missing-CLI hint shows even when the advisor answers alone');
   assert.match(alone, /the advisor is on for this consult \(\*Advisor\*\) and the host has one/);
   assert.match(alone, /the host has no advisor[^.]*stop/, 'flag on a host with no advisor stops');
   assert.match(section(skill, 'Advisor'), /with no peer either, stop \(§1\)/);
@@ -886,19 +891,21 @@ test('the advisor may count as a peer: one of the readings, like a peer', () => 
     assert.match(text, /counts as one of (the|its) readings, like a peer/, `${name} says the advisor counts as a reading like a peer`);
     assert.doesNotMatch(text, /never counted as a peer|doesn't ask it/, `${name} keeps no old wording`);
   }
-  assert.match(section(skill, 'Advisor'), /stand beside the `claude` CLI as a second adversarial reading/, 'the one-CLI example');
+  assert.match(section(skill, 'Advisor'), /stand beside the `claude` CLI \(when a section runs the host's own CLI, PEERS\.md \*Peers\*\) as a second adversarial reading/, 'the one-CLI example, with how to get it');
 });
 
 test('the agent may ask the advisor when it judges it warranted, and the status line names it', () => {
   for (const [name, text] of advisorRuleTexts()) {
-    assert.match(text, /judges? (it )?warranted/, `${name} says the agent may ask it when warranted`);
+    assert.match(text, /may ask it (for this consult )?when (you|it) judges? it warranted/, `${name} says the agent may ask it when warranted`);
+    assert.match(text, /never (opens a|under a) `none`/, `${name} says judgment never opens a none section`);
   }
   const adv = section(skill, 'Advisor');
   assert.match(adv, /\*\*On by your judgment:\*\*/);
-  assert.match(adv, /no peer or only one peer runs/, 'the example');
+  assert.match(adv, /no peer or only one peer is launched/, 'the example');
+  assert.match(adv, /Judge it once, at launch, from the peers launched; the call follows §4's timing, never after you have read any of this consult's peer answers\./, 'judgment never licenses a late call');
   assert.match(adv, /the host has an advisor/);
   assert.match(adv, /The status line \(§4\) names it as usual, so the user sees it ran\./);
-  assert.match(adv, /A `none` body is opened only by the flag or a skill's step/, 'judgment never overrides an explicit none');
+  assert.match(adv, /Judgment never opens a `none` body: only the flag or a skill's step does, and with neither, consulting stays off \(§1\)\./, 'judgment never overrides an explicit none');
 });
 
 test('consult-peers never tells the harness how to use its advisor', () => {
@@ -906,5 +913,5 @@ test('consult-peers never tells the harness how to use its advisor', () => {
     assert.match(text, /never turns the harness's advisor off/, `${name} says it never turns the harness's advisor off`);
     assert.match(text, /never changes how or when the harness uses it outside the consult/, `${name} says it never changes the harness's own use`);
   }
-  assert.match(section(skill, 'Advisor'), /This skill decides only whether this consult asks the advisor/);
+  assert.match(section(skill, 'Advisor'), /\*\*The harness keeps its advisor:\*\* this skill decides only whether this consult asks the advisor/);
 });
