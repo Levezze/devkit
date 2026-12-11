@@ -812,7 +812,7 @@ test('the advisor-alone path is written once, with the host guard, and both no-p
   assert.equal(skill.split('**Advisor alone.**').length - 1, 1, 'exactly one Advisor alone paragraph');
   assert.match(alone, /With the advisor on \(the setting, `--with-advisor` or a skill's step that asks for it\) and the host has no advisor/, 'the explicit triggers');
   assert.match(alone, /a `none` body, or none left/);
-  assert.match(step1, /No peer left → say which CLIs are missing or excluded and how to add one \(PEERS\.md \*Peers\*\), in one line, and stop unless the advisor answers alone \(\*Advisor alone\*\)\./, 'the missing-CLI hint shows even when the advisor answers alone');
+  assert.match(step1, /No peer left → unless the advisor answers alone \(\*Advisor alone\*\), say which CLIs are missing or excluded and how to add one \(PEERS\.md \*Peers\*\), and stop\. When your judgment opened \*Advisor alone\*, still name the missing CLIs and how to add one, in one line\./, 'the setting and the flag keep Advisor alone as it was; only the judgment route adds the hint');
   assert.match(alone, /the advisor is on for this consult \(\*Advisor\*\) and the host has one/);
   assert.match(alone, /the host has no advisor[^.]*stop/, 'flag on a host with no advisor stops');
   assert.match(section(skill, 'Advisor'), /with no peer either, stop \(§1\)/);
@@ -890,6 +890,11 @@ test('the advisor may count as a peer: one of the readings, like a peer', () => 
     assert.ok(text.length > 0, `${name} found`);
     assert.match(text, /counts as one of (the|its) readings, like a peer/, `${name} says the advisor counts as a reading like a peer`);
     assert.doesNotMatch(text, /never counted as a peer|doesn't ask it/, `${name} keeps no old wording`);
+  }
+  const setup = read('share/workflow-setup.md');
+  const readme = read('README.md');
+  for (const [name, text] of [['workflow-setup', setup.slice(setup.indexOf('### consult-peers'), setup.indexOf('### followups'))], ['README', readme]]) {
+    assert.match(text, /never under a `none` section, which only the flag or a skill's step opens/, `${name} says the flag still opens none`);
   }
   assert.match(section(skill, 'Advisor'), /stand beside the `claude` CLI \(when a section runs the host's own CLI, PEERS\.md \*Peers\*\) as a second adversarial reading/, 'the one-CLI example, with how to get it');
 });

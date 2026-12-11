@@ -21,7 +21,7 @@ Run: ~/.config/devkit/bin/devkit-config consult-peers
 
 The section is machine-only: it comes from `~/.config/devkit/workflow.md` or the repository's `.devkit/workflow.local.md`, never from a committed file, since it decides who reads the user's words. The launch lines, where each peer's session id and answer come from, and when a run counts are in [`PEERS.md`](PEERS.md).
 
-No peer left → say which CLIs are missing or excluded and how to add one (PEERS.md *Peers*), in one line, and stop unless the advisor answers alone (*Advisor alone*). A harness with its own agent channel (T3 `delegate_task`, a CBC room) can stand in when the user asks, but its sessions persist only inside that tool.
+No peer left → unless the advisor answers alone (*Advisor alone*), say which CLIs are missing or excluded and how to add one (PEERS.md *Peers*), and stop. When your judgment opened *Advisor alone*, still name the missing CLIs and how to add one, in one line. A harness with its own agent channel (T3 `delegate_task`, a CBC room) can stand in when the user asks, but its sessions persist only inside that tool.
 
 **Advisor alone.** When no peer runs (a `none` body, or none left) and the advisor is on for this consult (*Advisor*) and the host has one, the advisor answers alone: there is no session directory, so it runs outside a git repository too, and no prompt file or wrapper; the status line (§4) names `advisor` alone; and the answer (§5) has no session-file line. With the advisor on (the setting, `--with-advisor` or a skill's step that asks for it) and the host has no advisor, say the host has no advisor and no peer runs, and stop. With it off after a `none` body, say consulting is off and stop.
 
