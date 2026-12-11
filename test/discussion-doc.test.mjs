@@ -203,8 +203,8 @@ test('in a worktree session the doc lives in the worktree, says so, and moves to
   assert.ok(kept.length > 40, 'merge-pr names the move');
   assert.match(kept.slice(0, kept.indexOf('\n')), /main checkout/);
   const keptLine = kept.slice(0, kept.indexOf('\n'));
-  assert.match(keptLine, /A file whose name is taken there moves under a free name beside it/);
-  assert.match(keptLine, /its Markdown last, and stop at the first file that fails to move/);
+  assert.match(keptLine, /A discussion folder whose path is taken there moves whole under a free name beside it/);
+  assert.match(keptLine, /then all the Markdown, and stop at the first file that fails to move/);
   assert.match(keptLine, /every ignored file under the worktree's `discussions\/` folders moved/);
   const own = merge.slice(merge.indexOf("**This session's own worktree**"));
   const ownLine = own.slice(0, own.indexOf('\n'));
@@ -372,6 +372,30 @@ test('merge-pr moves a kept worktree\'s discussion docs safely', () => {
   assert.match(para, /never over a file already there \(`mkdir -p` each folder, then `mv -n` each file\)/);
   const where = skill.slice(skill.indexOf('## Where it lives'), skill.indexOf('## Levels'));
   assert.match(where, /Keep a `discussions\/` folder in the path/);
+});
+
+// Issue #111 (deferred from the review of #108): a taken folder moves whole under a name with no `/`,
+// Markdown last across the whole `discussions/` tree, and a folder with no Markdown keeps no worktree.
+test('a taken discussion folder moves whole, renamed, Markdown last across the tree', () => {
+  const merge = read('skills/merge-pr/SKILL.md');
+  const kept = merge.slice(merge.indexOf('**Discussion docs in a kept worktree.**'));
+  const para = kept.slice(0, kept.indexOf('\n'));
+  assert.match(para, /`<slug>\.from-<branch>\/`, with each `\/` in the branch name replaced by `-`/);
+  assert.match(para, /so two discussions never mix and its relative links still work/);
+  assert.match(para, /chosen once for each folder, before anything moves/, 'a two-pass move never splits one discussion');
+  assert.match(para, /a folder an earlier stopped move of this worktree began is continued, not renamed around/);
+  assert.match(para, /keeps its extension/, 'a loose file renamed on a collision is still Markdown');
+  assert.match(para, /every file that isn't Markdown under all the worktree's `discussions\/` folders first, then all the Markdown/);
+  assert.doesNotMatch(para, /A file whose name is taken there moves under a free name/, 'the file-by-file rename is gone');
+  const own = merge.slice(merge.indexOf('What it does not protect:'));
+  const notProtected = own.slice(0, own.indexOf('\n'));
+  assert.match(notProtected, /keeps a worktree only for Markdown under a `discussions\/` folder, and a folder there that holds no Markdown goes with the worktree/);
+  const where = skill.slice(skill.indexOf('## Where it lives'), skill.indexOf('## Levels'));
+  assert.match(where, /keeps a worktree only for Markdown under a `discussions\/` folder, and a folder there that holds no Markdown goes with the worktree/);
+  const moved = where.slice(where.indexOf('**Moved out of a worktree.**'));
+  const movedPara = moved.slice(0, moved.indexOf('\n'));
+  assert.match(movedPara, /`<slug>\.from-<branch>\/`, with each `\/` in the branch name replaced by `-`/);
+  assert.doesNotMatch(movedPara, /`<name>\.from-<branch>`\)/, 'the file-level rename is gone');
 });
 
 // The opening continues the doc already open, and the step skills defer to When to open one.
