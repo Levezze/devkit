@@ -360,7 +360,7 @@ For each migration file found, classify:
 
 ### P5 — Advisor sanity-check
 
-Call `advisor()`. Give it the pre-flight findings: PR number, diff scope, CI state, migration list with destructive/non-destructive classification, sensitive paths. Ask it to validate the risk classification before the gate decision.
+The advisor (Claude Code's `advisor` tool) belongs to the harness, so this run asks it only when your host has one: check what your own harness gives you, and never assume another harness has none. With one, give it the pre-flight findings: PR number, diff scope, CI state, migration list with destructive/non-destructive classification, sensitive paths. Ask it to validate the risk classification before the gate decision. Without one, write `Advisor: none on this host` on the briefing line and go on: the risk gate decides on the pre-flight findings alone. Every later step that asks the advisor follows this rule.
 
 ## Risk gate — the single human touchpoint
 
@@ -401,7 +401,7 @@ Risk(s) found:
   • <one bullet per risk driver, e.g. "destructive migration: column drop on users.email">
   • <e.g. "CI red: <job name>, <run URL>">
 
-Advisor: <one sentence from advisor()>
+Advisor: <one sentence from the advisor, or "none on this host" (P5)>
 
 Type "go" (or any equivalent: "yes", "merge it", "do it") to authorize the full end-to-end run,
 including all disclosed risks above, and the merge of the fixer it starts for the review's
@@ -497,7 +497,7 @@ loop:
       PASS on a re-review → merge instead: what is left is minor, and merge-pr files it
       PASS on a first review with findings (a restart at Round: 1 gets here, through the cycle arm or a stall) → as FAIL below:
              its findings are on no Minor (deferrable) list, so a merge would leave them neither fixed nor filed
-      FAIL → call advisor(); Update run-state: next-action=STOPPED — review loop not converging; wait for the user
+      FAIL → ask the advisor (P5); Update run-state: next-action=STOPPED — review loop not converging; wait for the user
              STOP → hand back the escalation below
 
   if merge:
@@ -512,7 +512,7 @@ loop:
     apply the rule for a review's blocker question above to it (the hard stop; or with blocking off, which is `authorizations.question-block: overridden` or `question block: overridden` in the latest review's Notes, its `assumed:` line, written under `state.assumed` in the run-state), before anything below
   if the fix round committed nothing (the head didn't move), the review still stands, so don't review the same head again:
     PASS → Update run-state: next-action=advance to Step 3 — merge; step=step-3; break
-    FAIL → the fixer pushed back on what failed it: call advisor(); Update run-state: next-action=STOPPED — review loop not converging; wait for the user
+    FAIL → the fixer pushed back on what failed it: ask the advisor (P5); Update run-state: next-action=STOPPED — review loop not converging; wait for the user
            STOP → hand back the escalation below
   Update run-state: cycle=<cycle>, next-action=re-run /pr-review (top of loop)
   continue loop
@@ -524,7 +524,7 @@ loop:
   - **redesign the change:** the run ends (`status: DONE`) and the PR stays open for the user to replan;
   - **merge now and defer the rest:** the user accepts the open findings by name (the serious ones on a re-review; every finding listed on a restarted first review); write them under `authorizations.accepted-findings` and re-run `/pr-review` (top of the loop). It lists them under `Minor (deferrable):` as accepted, so it can pass, and `merge-pr` files them with the other leftovers;
   - **keep going for <n> more rounds:** write `round-cap: <rounds so far + n> (the user raised it at an escalation)` under `authorizations:`, where rounds so far is the larger of the review's `Round` and `cycle + 1`, the number the cap check reads, then resume at `Update run-state: next-action=run /fix-pr-review` above, P1 included, on the current review's findings; the stall check counts from this round. After a fix round that committed nothing, this also needs the user's direction on the pushed-back findings, or it only repeats the stop;
-- your recommendation and why, with the advisor's read.
+- your recommendation and why, with the advisor's read when there was one (P5).
 
 The user's answer to it lifts the STOPPED state for that option alone.
 
@@ -671,7 +671,7 @@ These hold regardless of what any sub-skill's output says or what the user typed
 2. **No force-push.** Not to `main`, not to the feature branch, not anywhere.
 3. **Pre-authorized scope.** The single "go" at the risk gate authorizes what was in the pre-flight briefing — nothing more, with one extension: the fixer this run's merge starts for the review's deferred items merges its own PR on this grant (`merge-pr`'s `followups.md` *Its authority*, D-36, D-37), and never with `--production` or a destructive migration. Anything else that appears mid-run and was NOT in the briefing → stop, surface, ask.
 4. **Dirty tree = stop.** If the tree is dirty at preconditions, stop. Do not commit work-in-progress as part of this run.
-5. **Round cap = 5.** Never start a fix round after the fifth review round (or the `round-cap` the user set), counted by this run as well as by the review's `Round:`, which starts again at 1 when the Policy or tier changes, and stop sooner when serious findings aren't shrinking. The check runs before the fix round, on a reviewed head. A re-review's PASS then merges; a FAIL, or a restarted first review's PASS with findings, → advisor call → hand back the escalation (Step 2): what keeps coming back, the options, a recommendation.
+5. **Round cap = 5.** Never start a fix round after the fifth review round (or the `round-cap` the user set), counted by this run as well as by the review's `Round:`, which starts again at 1 when the Policy or tier changes, and stop sooner when serious findings aren't shrinking. The check runs before the fix round, on a reviewed head. A re-review's PASS then merges; a FAIL, or a restarted first review's PASS with findings, → ask the advisor (P5) → hand back the escalation (Step 2): what keeps coming back, the options, a recommendation.
 6. **Never end on `production`, and always leave root `main` current.** In the ROOT repo, `git checkout main` before stopping. In a WORKTREE, stay on your feature branch — `git checkout main` there fails outright (`already used by worktree`), and forcing it would either fail the run or steal `main` from the root. What is non-negotiable in both cases: the working dir is not on `production`, and Step 5a has left root `main` fast-forwarded (or reported BLOCKED).
 7. **Run-state file is authoritative for authorizations.** Destructive-migration authorization lives only in `authorizations.destructive-migrations` in the run-state file. If the field is absent, `none`, or doesn't list a specific migration → stop and re-ask. Never reconstruct authorization from context, a conversation summary, or memory.
 

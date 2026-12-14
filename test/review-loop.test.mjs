@@ -287,3 +287,16 @@ test('merge now merges, and keep going re-enters the loop through the run-state 
   assert.match(keep, /next-action=run \/fix-pr-review/);
   assert.match(keep, /P1/);
 });
+
+test('afk-merge asks the advisor only where the host has one, and P5 says so once', () => {
+  const p5 = afk.slice(afk.indexOf('### P5'), afk.indexOf('## Risk gate'));
+  assert.match(p5, /only when (your|the) host has one/i);
+  assert.match(p5, /never assume another harness has none/i);
+  assert.match(p5, /Advisor: none on this host/);
+  assert.match(p5, /pre-flight findings alone/);
+  assert.match(afk, /^Advisor: .*none on this host.*\(P5\)/m, 'the briefing line has the no-advisor form');
+  assert.doesNotMatch(afk, /call `?advisor\(\)/i, 'no unconditional advisor call');
+  const later = afk.replace(p5, '').split('\n').filter((l) => /advisor/i.test(l));
+  assert.ok(later.length >= 4, 'the later uses are still there');
+  for (const l of later) assert.match(l, /\(P5\)/, `points to P5: ${l.trim()}`);
+});
