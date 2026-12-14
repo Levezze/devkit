@@ -296,7 +296,12 @@ test('afk-merge asks the advisor only where the host has one, and P5 says so onc
   assert.match(p5, /pre-flight findings alone/);
   assert.match(afk, /^Advisor: .*none on this host.*\(P5\)/m, 'the briefing line has the no-advisor form');
   assert.doesNotMatch(afk, /call `?advisor\(\)/i, 'no unconditional advisor call');
-  const later = afk.replace(p5, '').split('\n').filter((l) => /advisor/i.test(l));
+  const rule = /never assume another harness has none/gi;
+  assert.equal((afk.match(rule) || []).length, 1, 'the rule is stated once, at P5');
+  const later = afk.replace(p5, '').split('\n').filter((l) => /\badvisor\b/i.test(l));
   assert.ok(later.length >= 4, 'the later uses are still there');
   for (const l of later) assert.match(l, /\(P5\)/, `points to P5: ${l.trim()}`);
+  const stops = later.filter((l) => /FAIL → .*ask the advisor \(P5\)/.test(l));
+  assert.equal(stops.length, 2, 'both non-converging FAIL branches ask the advisor');
+  for (const l of stops) assert.match(l, /next-action=STOPPED — review loop not converging/, `still stops without an advisor: ${l.trim()}`);
 });
