@@ -645,7 +645,7 @@ Seed:    <command run + exit code | n/a — not in diff | skipped — not a re-a
 
 Close-out:  <follows: /documentation-pass --close <plan folder>, then its own /afk-merge run | open slices reported: <IDs> | n/a — no plan, or the plan isn't finished>
 
-Follow-ups: <the `[DEFERRED] Follow-ups from #<N>` issue URL, and who works it: a fixer subagent, this session once this report is printed, the configured agent, or nobody yet | in merge-pr's report | none>
+Follow-ups: <the `[DEFERRED] Follow-ups from #<N>` issue URL, and who works it: a fixer subagent, this session once this report is printed (after the close-out when there is one), with the path of its `fixer-brief.md`, the configured agent, or nobody yet | in merge-pr's report | none>
 
 Cleanup:     <merge-pr's `cleanup:` lines: what was removed, and each worktree kept and why | nothing to remove>
 Root main:   <already current | fast-forwarded N commit(s) | BLOCKED — held by <path> / diverged>

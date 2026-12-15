@@ -126,7 +126,21 @@ test('a self-fixer writes its brief at step 11, before the report, and a close-o
   const merge = read('skills/merge-pr/SKILL.md');
   const s11 = merge.slice(merge.indexOf('Then hand the items on, in every merge'));
   assert.match(s11.slice(0, s11.indexOf('\n')), /write their brief into `fixer-brief\.md` now, before the report/);
+  assert.match(s11.slice(0, s11.indexOf('\n')), /and name its path there/);
   assert.match(read('skills/afk-merge/SKILL.md'), /work them from the `fixer-brief\.md` merge-pr wrote/);
+});
+
+test('an owed self-fix survives a compact through its report line and its open issue', () => {
+  const f = part('**This session as the fixer.**', '**One at a time.**');
+  assert.match(f, /What carries the fix itself across a compact is the report naming that path, and the issue, which stays open until the fix merges/);
+  const merge = read('skills/merge-pr/SKILL.md');
+  const s20 = merge.slice(merge.indexOf('20. **Final report.**'));
+  assert.match(s20.slice(0, s20.indexOf('\n')), /step 11's follow-ups line: the issue and, when this session is the fixer, its `fixer-brief\.md` path/);
+  assert.match(read('skills/afk-merge/SKILL.md'), /this session once this report is printed \(after the close-out when there is one\), with the path of its `fixer-brief\.md`/);
+});
+
+test('a self-fix this session owes but has not started counts as a running fixer', () => {
+  assert.match(part('**One at a time.**', '**A fixer never starts a fixer**'), /A fix this session owes and hasn't started yet counts as a running fixer: add the new items to its `fixer-brief\.md` as one more batch/);
 });
 
 test("a self-fixer's own fixer PR merge skips step 7 like a fixer subagent, then cleans up from the root", () => {
@@ -134,9 +148,11 @@ test("a self-fixer's own fixer PR merge skips step 7 like a fixer subagent, then
   const step7 = merge.slice(merge.indexOf('**Then remove what merged.**'));
   const p = step7.slice(0, step7.indexOf('\n'));
   assert.match(p, /A session that is its own fixer, merging its fixer's PR, skips the checkout, the pull and this cleanup there, as a fixer subagent does/);
-  assert.match(p, /once steps 8 to 10 are done, it moves its working directory to the root checkout and runs this cleanup from there/);
-  assert.match(merge, /a fixer subagent's own worktree stays on its branch, and a session that is its own fixer is back in the root checkout by now/);
-  assert.match(part('**This session as the fixer.**', '**One at a time.**'), /once steps 8 to 10 of its PR's merge are done, move this session's working directory to the root checkout/);
+  assert.match(p, /and keeps the root refresh/);
+  assert.match(p, /once its own pass of steps 8 to 10 is done, it moves its working directory to the root checkout and runs this cleanup from there, with its fixer's PR as `<N>`/);
+  assert.match(p, /a command \*The end\* holds back waits for the root/);
+  assert.match(merge, /a fixer subagent's own worktree stays on its branch, and a session that is its own fixer is back in the root checkout by now; \[`followups\.md`\]\(followups\.md\) \*The end\* and \*This session as the fixer\*/);
+  assert.match(part('**This session as the fixer.**', '**One at a time.**'), /once its own pass of steps 8 to 10 of its PR's merge is done, move this session's working directory to the root checkout and run step 7's cleanup from there, then any command \*The end\* held back/);
 });
 
 test("afk-merge's grant reaches the fixer whoever it is", () => {
