@@ -89,13 +89,34 @@ const part = (from, to) => {
   return fixerRules.slice(a, b);
 };
 
-test('followups.md: the fixer is a subagent of the merging session, one at a time', () => {
+test('followups.md: the fixer is a background subagent, or the merging session itself when it has nothing else to do', () => {
   const f = part('## The fixer', '**Its brief**');
-  assert.match(f, /The fixer is a subagent of the session that merged/);
+  assert.match(f, /When this session has other work[^.]*start a subagent in the background/);
+  assert.match(f, /When it has nothing else to do, this session is the fixer/);
+  assert.match(f, /never start a fixer and then wait idle for its report/i);
+  assert.match(f, /A harness rule that sends background work to a delegated agent says how to start one, not that one must start/);
+  assert.match(f, /every rule in this file for a fixer applies to it/i);
+});
+
+test('followups.md: a session that fixes its own items cleans up and reports to the user itself', () => {
+  const end = part('**The end.**', '**Your part.**');
+  assert.match(end, /A session that is its own fixer[^.]*runs step 7's cleanup itself, from the root checkout/);
+  assert.match(end, /reports to the user directly/);
+});
+
+test('merge-pr and pr-review describe deferred items as work the agent does next', () => {
+  const merge = read('skills/merge-pr/SKILL.md');
+  assert.match(merge, /by a background subagent while you carry on with other work, or by this session itself when it has none/);
+  const review = read('skills/pr-review/SKILL.md');
+  assert.match(review, /describe the `Minor \(deferrable\):` items as work that gets fixed right after the merge, never as a list left for the user/);
+});
+
+test('followups.md: the fixer is one at a time', () => {
+  const f = part('## The fixer', '**Its brief**');
   assert.match(f, /its own worktree on a fresh branch off the updated default branch/);
   assert.match(f, /still running[^.]*send it/i, 'a second merge feeds the running fixer');
   assert.match(f, /can't (reach|message) a running (subagent|one)[^.]*(wait|ends)/i, 'a harness that cannot message a running subagent waits for it');
-  assert.match(f, /no (subagent|background agent)[^.]*waiting/i, 'a harness without one says the issue waits');
+  assert.match(f, /no (subagent|background agent)[^.]*(this session|waiting)/i, 'a harness without one works them itself or says the issue waits');
   assert.match(f, /A fixer never starts a fixer/i);
 });
 
