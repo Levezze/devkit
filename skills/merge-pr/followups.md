@@ -1,6 +1,6 @@
 # Follow-ups: who works the deferred items
 
-A passing review can leave minor items behind. `merge-pr` files them as one issue (its step 11, *Deferred items*) and then hands them on, so they get fixed while the main work moves on instead of piling up as issues.
+A passing review can leave minor items behind. `merge-pr` files them as one issue (its step 11, *Deferred items*) and then hands them on, so they get fixed right after the merge instead of piling up as issues.
 
 ## The setting
 
@@ -9,14 +9,22 @@ Read it as the PR's base commit has it, with `$B` from step 11. A linked worktre
 ```
 Run: ~/.config/devkit/bin/devkit-config followups --project-ref "$B"
 - If it prints instructions, follow them exactly; they replace the default below. A team with a long-running agent typically says: file the issue and stop, that agent picks it up.
-- If it prints `# source: default` and nothing else, start a fixer, as below.
+- If it prints `# source: default` and nothing else, the items get a fixer, as below.
 - If the body is `none`, the issue is all: start nothing, and say so in the report.
 - If it fails (exit 2), show the error, leave the issue as filed, and go on with the report.
 ```
 
 ## The fixer
 
-The fixer is a subagent of the session that merged. Start it in the background, in its own worktree on a fresh branch off the updated default branch, and carry on with your own work: the next slice, the next request. With no subagent or no background agent in this harness, start nothing and say in the report that the issue is waiting.
+The items are fixed right after the merge. Who fixes them depends on what else this session has to do:
+
+- **It has other work** (the next slice, a request waiting, a task it must see through): start the fixer as a subagent in the background, in its own worktree on a fresh branch off the updated default branch, and carry on with that work.
+- **A fixer it started earlier is still running:** send it the items (*One at a time*), never a second fixer.
+- **It has nothing else to do:** this session is the fixer (*This session as the fixer*, below).
+
+Never start a fixer and then wait idle for its report: the user would get the result second-hand, or have to come back and ask. A harness rule that sends background work to a delegated agent says how to start one, not that one must start, so it doesn't change this. With no subagent or no background agent in this harness, this session is the fixer once its other work is done; when the session ends first, say in the report that the issue is waiting.
+
+**This session as the fixer.** Start once everything else this merge belongs to is finished: the rest of merge-pr's report, a close-out it starts, Mode B with `--production`, and an enclosing `/afk-merge` run's final report, with its run-state marked `DONE`. First write the brief, as *Its brief* says, into `fixer-brief.md` in the passing review's run directory, and name that path in the report: it holds the authority, the `questions:` line, the issue, the merged PR and the items, so a compact can't lose them. Then work it exactly as a fixer subagent would, in a new worktree on a fresh branch off the updated default branch, with one difference: you are also the session that started it. So skip the messages between the two. A question that is the user's goes straight to the user, the fixer's report is your report to the user, and *Your part* is yours as written: once the PR has merged, move this session's working directory to the root checkout and run step 7's cleanup from there; a run that opened no PR removes its worktree and branch by hand; post-merge commands *The end* holds back you run as *Your part* says.
 
 **One at a time.** While a fixer you started earlier in this session is still running, send it the new items and their issue number instead of starting a second. Two fixers would edit the same files. A harness that can't message a running subagent waits until that one ends, then starts the next on what came in meanwhile. Items that reach a fixer after its PR is open go in a second PR once the first has merged, and each issue is closed or commented on its own. Each batch you send carries its own authority line and its own `questions:` line, written as for the brief, since two merges can stand on different authority: a batch whose line is `none` holds the merge of the PR it lands in, which then stops at its passing review.
 
