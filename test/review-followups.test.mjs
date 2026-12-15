@@ -102,14 +102,47 @@ test('followups.md: a session that is its own fixer starts last, writes its brie
   const f = part('**This session as the fixer.**', '**One at a time.**');
   assert.match(f, /Start once everything else this merge belongs to is finished/);
   assert.match(f, /Mode B with `--production`, and an enclosing `\/afk-merge` run's final report, with its run-state marked `DONE`/);
-  assert.match(f, /write the brief, as \*Its brief\* says, into `fixer-brief\.md` in the passing review's run directory/);
+  assert.match(f, /write the brief at once[^.]*, as \*Its brief\* says, into `fixer-brief\.md` in the passing review's run directory/);
   assert.match(f, /you are also the session that started it\. So skip the messages between the two/);
   assert.match(f, /move this session's working directory to the root checkout and run step 7's cleanup from there/);
   assert.match(f, /a run that opened no PR removes its worktree and branch by hand/);
-  assert.match(read('skills/merge-pr/SKILL.md'), /A session that is its own fixer runs it from the root checkout once the fixer's PR has merged/);
+  assert.match(read('skills/merge-pr/SKILL.md'), /A session that is its own fixer, merging its fixer's PR,[^.]*runs this cleanup from there/);
   const afk = read('skills/afk-merge/SKILL.md');
   assert.match(afk, /When merge-pr left the deferred items to this session, mark the run-state `DONE` and work them/);
   assert.match(afk, /a fixer subagent, this session once this report is printed/);
+});
+
+test('followups.md: a running fixer wins over other work', () => {
+  const f = part('## The fixer', '**Its brief**');
+  const running = f.indexOf('**A fixer it started earlier is still running:**');
+  assert.ok(running >= 0 && running < f.indexOf('**It has other work**'), 'the running-fixer case comes first, so it wins');
+  assert.match(f, /still running:\*\* send it the items \(\*One at a time\*\), never a second fixer, whatever else this session has to do/);
+});
+
+test('a self-fixer writes its brief at step 11, before the report, and a close-out is not other work', () => {
+  const f = part('**This session as the fixer.**', '**One at a time.**');
+  assert.match(f, /write the brief at once, at merge-pr step 11 and before its report/);
+  assert.match(f, /A close-out this merge starts is part of this merge, not other work/);
+  const merge = read('skills/merge-pr/SKILL.md');
+  const s11 = merge.slice(merge.indexOf('Then hand the items on, in every merge'));
+  assert.match(s11.slice(0, s11.indexOf('\n')), /write their brief into `fixer-brief\.md` now, before the report/);
+  assert.match(read('skills/afk-merge/SKILL.md'), /work them from the `fixer-brief\.md` merge-pr wrote/);
+});
+
+test("a self-fixer's own fixer PR merge skips step 7 like a fixer subagent, then cleans up from the root", () => {
+  const merge = read('skills/merge-pr/SKILL.md');
+  const step7 = merge.slice(merge.indexOf('**Then remove what merged.**'));
+  const p = step7.slice(0, step7.indexOf('\n'));
+  assert.match(p, /A session that is its own fixer, merging its fixer's PR, skips the checkout, the pull and this cleanup there, as a fixer subagent does/);
+  assert.match(p, /once steps 8 to 10 are done, it moves its working directory to the root checkout and runs this cleanup from there/);
+  assert.match(merge, /a fixer subagent's own worktree stays on its branch, and a session that is its own fixer is back in the root checkout by now/);
+  assert.match(part('**This session as the fixer.**', '**One at a time.**'), /once steps 8 to 10 of its PR's merge are done, move this session's working directory to the root checkout/);
+});
+
+test("afk-merge's grant reaches the fixer whoever it is", () => {
+  const afk = read('skills/afk-merge/SKILL.md');
+  assert.doesNotMatch(afk, /the fixer this run's merge starts|the fixer it starts|The fixer a merge starts/, 'the fixer may be this session, not a started agent');
+  assert.equal((afk.match(/fixer of (this run's|the review's|a merge's)\s+deferred items, a subagent or this session/g) || []).length, 5);
 });
 
 test('merge-pr and pr-review describe deferred items as work the agent does next', () => {
@@ -194,7 +227,7 @@ test("afk-merge's grant names the fixer as its one extension", () => {
   assert.match(gate, /Authorization covers everything disclosed in this briefing/);
   assert.match(gate, /fixer[^.]*invariant 3/, "the risk gate's grant names its one extension");
   const briefing = afk.slice(afk.indexOf('AFK Merge — Pre-flight briefing'), afk.indexOf('Wait for explicit authorization.'));
-  assert.match(briefing, /the merge of the fixer it starts/, 'the user is told what their "go" reaches');
+  assert.match(briefing, /the merge of the fixer of the review's\s+deferred items, a subagent or this session/, 'the user is told what their "go" reaches');
   for (const [where, text] of [['risk gate', gate], ['briefing', briefing]]) assert.match(text, /never with `--production` or a destructive migration/, `the ${where} carries invariant 3's carve-out`);
   // A hold line is the user's question, and "go" never answers it.
   const merge = afk.slice(afk.indexOf('### Step 3 — Merge'), afk.indexOf('After merge completes'));
@@ -718,7 +751,7 @@ test('merge-pr says where the cleanup runs and what it reports', () => {
   assert.doesNotMatch(cleanup(), /git-common-dir/, 'the root is not guessed from the git directory');
   assert.ok(merge.indexOf('11. **Final state.**') > 0);
   assert.match(merge.slice(merge.indexOf('11. **Final state.**')), /`cleanup:` lines?/, 'the report carries the cleanup lines');
-  assert.match(merge.slice(merge.indexOf('11. **Final state.**')), /Confirm working dir is on the default branch\*\*[^.]*a fixer's own worktree stays on its branch/, 'step 11 agrees with the rule that keeps a fixer on its branch');
+  assert.match(merge.slice(merge.indexOf('11. **Final state.**')), /Confirm working dir is on the default branch\*\*[^.]*a fixer subagent's own worktree stays on its branch/, 'step 11 agrees with the rule that keeps a fixer on its branch');
   assert.doesNotMatch(cleanup(), /"\$T\/(want|held)"/, 'no scratch file is rewritten per branch: no-clobber would freeze it');
   assert.doesNotMatch(cleanup(), /\|\s*grep -q/, 'no pipeline whose reader can leave early: under pipefail that reads as no match');
   assert.match(step, /A fixer subagent doesn't run it/, 'the session that started a fixer clears what it left');
