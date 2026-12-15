@@ -91,22 +91,36 @@ const part = (from, to) => {
 
 test('followups.md: the fixer is a background subagent, or the merging session itself when it has nothing else to do', () => {
   const f = part('## The fixer', '**Its brief**');
-  assert.match(f, /When this session has other work[^.]*start a subagent in the background/);
-  assert.match(f, /When it has nothing else to do, this session is the fixer/);
+  assert.match(f, /\*\*It has other work\*\*[^\n]*start the fixer as a subagent in the background/);
+  assert.match(f, /\*\*A fixer it started earlier is still running:\*\* send it the items/);
+  assert.match(f, /\*\*It has nothing else to do:\*\* this session is the fixer/);
   assert.match(f, /never start a fixer and then wait idle for its report/i);
   assert.match(f, /A harness rule that sends background work to a delegated agent says how to start one, not that one must start/);
-  assert.match(f, /every rule in this file for a fixer applies to it/i);
 });
 
-test('followups.md: a session that fixes its own items cleans up and reports to the user itself', () => {
-  const end = part('**The end.**', '**Your part.**');
-  assert.match(end, /A session that is its own fixer[^.]*runs step 7's cleanup itself, from the root checkout/);
-  assert.match(end, /reports to the user directly/);
+test('followups.md: a session that is its own fixer starts last, writes its brief down, and holds both roles', () => {
+  const f = part('**This session as the fixer.**', '**One at a time.**');
+  assert.match(f, /Start once everything else this merge belongs to is finished/);
+  assert.match(f, /Mode B with `--production`, and an enclosing `\/afk-merge` run's final report, with its run-state marked `DONE`/);
+  assert.match(f, /write the brief, as \*Its brief\* says, into `fixer-brief\.md` in the passing review's run directory/);
+  assert.match(f, /you are also the session that started it\. So skip the messages between the two/);
+  assert.match(f, /move this session's working directory to the root checkout and run step 7's cleanup from there/);
+  assert.match(f, /a run that opened no PR removes its worktree and branch by hand/);
+  assert.match(read('skills/merge-pr/SKILL.md'), /A session that is its own fixer runs it from the root checkout once the fixer's PR has merged/);
+  const afk = read('skills/afk-merge/SKILL.md');
+  assert.match(afk, /When merge-pr left the deferred items to this session, mark the run-state `DONE` and work them/);
+  assert.match(afk, /a fixer subagent, this session once this report is printed/);
 });
 
 test('merge-pr and pr-review describe deferred items as work the agent does next', () => {
   const merge = read('skills/merge-pr/SKILL.md');
-  assert.match(merge, /by a background subagent while you carry on with other work, or by this session itself when it has none/);
+  assert.match(merge, /by a background subagent while you carry on with other work, or by this session itself when it has none, once this merge's other steps are done/);
+  assert.match(merge, /When the items get a fixer, it says so as work being done now, never as a list left for the user/);
+  for (const [file, re] of [
+    ['README.md', /by a subagent while the session has other work, or by the session itself when it has none/],
+    ['share/workflow-setup.md', /or the merging session itself when it has nothing else to do/],
+    ['skills/setup-devkit/SKILL.md', /by a subagent while the merging session has other work or by that session itself when it has none/],
+  ]) assert.match(read(file), re, file);
   const review = read('skills/pr-review/SKILL.md');
   assert.match(review, /describe the `Minor \(deferrable\):` items as work that gets fixed right after the merge, never as a list left for the user/);
 });
@@ -116,7 +130,8 @@ test('followups.md: the fixer is one at a time', () => {
   assert.match(f, /its own worktree on a fresh branch off the updated default branch/);
   assert.match(f, /still running[^.]*send it/i, 'a second merge feeds the running fixer');
   assert.match(f, /can't (reach|message) a running (subagent|one)[^.]*(wait|ends)/i, 'a harness that cannot message a running subagent waits for it');
-  assert.match(f, /no (subagent|background agent)[^.]*(this session|waiting)/i, 'a harness without one works them itself or says the issue waits');
+  assert.match(f, /no (subagent|background agent)[^.]*waiting/i, 'a harness without one says the issue waits when the session ends first');
+  assert.match(f, /no (subagent|background agent) in this harness, this session is the fixer once its other work is done/i, 'a harness without one works them itself');
   assert.match(f, /A fixer never starts a fixer/i);
 });
 
@@ -706,7 +721,7 @@ test('merge-pr says where the cleanup runs and what it reports', () => {
   assert.match(merge.slice(merge.indexOf('11. **Final state.**')), /Confirm working dir is on the default branch\*\*[^.]*a fixer's own worktree stays on its branch/, 'step 11 agrees with the rule that keeps a fixer on its branch');
   assert.doesNotMatch(cleanup(), /"\$T\/(want|held)"/, 'no scratch file is rewritten per branch: no-clobber would freeze it');
   assert.doesNotMatch(cleanup(), /\|\s*grep -q/, 'no pipeline whose reader can leave early: under pipefail that reads as no match');
-  assert.match(step, /A fixer doesn't run it/, 'the session that started a fixer clears what it left');
+  assert.match(step, /A fixer subagent doesn't run it/, 'the session that started a fixer clears what it left');
   assert.match(step, /window[^.]*remains/i, 'the skill says what re-reading before each removal can not close');
 });
 
