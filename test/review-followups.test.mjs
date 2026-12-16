@@ -119,9 +119,10 @@ test('followups.md: a hold beats a running fixer', () => {
   const f = part('## The fixer', '**Its brief**');
   assert.match(f, /A hold covers the items it names even while a fixer is still running; once it lifts, \*One at a time\* applies/);
   assert.match(f, /say so in the report, naming the passing review's file the fixer's brief will come from/);
+  assert.match(read('skills/afk-merge/SKILL.md'), /^Follow-ups: .*held until <who> lifts it \(review file: <path>\)/m);
 });
 
-test('a self-fixer writes its brief at step 11, before the report, and a close-out is not other work', () => {
+test('a self-fixer writes its brief at step 11, before the report, and a close-out it starts runs before the fix', () => {
   const f = part('**This session as the fixer.**', '**One at a time.**');
   assert.match(f, /write the brief at once, at merge-pr step 11 and before its report/);
   assert.match(f, /A close-out this merge starts runs first, and the fix after it/);
