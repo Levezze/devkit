@@ -47,7 +47,7 @@ For `docs`, `tracking`, `publish`, `links`, `review-rules` and `followups`, ask 
 - `none`: switched off everywhere the project does not set it;
 - no answer: leave the section out, so skills use their built-in default.
 
-`links` is machine-only, so this file or a personal project file is its only home. `followups` says who works the minor items a passing review deferred: left out, they are fixed right after the merge, by a subagent while the merging session has other work or by that session itself when it has none; `none` leaves the filed issue as the whole record; a machine with a long-running agent says so here in the reference's `followups` shape. Done when each of the six is set, `none`, or deliberately left out.
+`links` is machine-only, so this file or a personal project file is its only home. `followups` says who works the minor items a passing review deferred: left out, they are fixed right after the merge, by a background subagent while the merging session moves on; `none` leaves the filed issue as the whole record; a machine with a long-running agent says so here in the reference's `followups` shape. Done when each of the six is set, `none`, or deliberately left out.
 
 ## 4. Write and verify
 
