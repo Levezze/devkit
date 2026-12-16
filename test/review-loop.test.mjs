@@ -292,5 +292,7 @@ test('afk-merge asks no advisor: its reviews already have several models', () =>
   assert.doesNotMatch(afk, /advisor/i);
   assert.doesNotMatch(afk, /### P5/);
   assert.match(afk, /before P1–P4\./);
-  for (const l of afk.split('\n').filter((x) => /FAIL → .*review loop not converging/.test(x))) assert.match(l, /FAIL → (the fixer pushed back on what failed it: )?Update run-state: next-action=STOPPED/, l.trim());
+  const stops = afk.split('\n').filter((x) => /FAIL → .*review loop not converging/.test(x));
+  assert.equal(stops.length, 2, 'both non-converging FAIL branches still stop');
+  for (const l of stops) assert.match(l, /FAIL → (the fixer pushed back on what failed it: )?Update run-state: next-action=STOPPED/, l.trim());
 });

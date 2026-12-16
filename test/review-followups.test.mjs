@@ -93,9 +93,9 @@ test('followups.md: the fixer is a background subagent by default, and it waits 
   const f = part('## The fixer', '**Its brief**');
   assert.match(f, /The items go to a fixer subagent right after the merge, and this session moves on/);
   assert.match(f, /don't wait for its report/);
-  assert.match(f, /While a fixer it started earlier is still running, send it the items instead \(\*One at a time\*\), never a second fixer/);
+  assert.match(f, /While a fixer you started earlier is still running, send it the items instead \(\*One at a time\*\), never a second fixer/);
   assert.match(f, /\*\*Holding them\.\*\* The fixer waits only when told to: the user, or an orchestrator this session reports to, said to hold follow-ups/);
-  assert.match(f, /Nothing else holds it: not a close-out, not other work in this session/);
+  assert.match(f, /Nothing else holds the subagent: not a close-out, not other work in this session/);
   assert.match(f, /A harness rule that sends background work to a delegated agent says how to start the fixer, not whether/);
   assert.doesNotMatch(f, /\*\*It has other work\*\*|\*\*It has nothing else to do/, 'no idle self-fix branch');
   assert.match(part('**This session as the fixer.**', '**One at a time.**'), /^\*\*This session as the fixer\.\*\* Only where the harness has no subagent or no background agent\./);
@@ -115,15 +115,16 @@ test('followups.md: a session that is its own fixer starts last, writes its brie
   assert.match(afk, /a fixer subagent, this session once this report is printed/);
 });
 
-test('followups.md: a running fixer wins over other work', () => {
+test('followups.md: a hold beats a running fixer', () => {
   const f = part('## The fixer', '**Its brief**');
-  assert.ok(f.indexOf('still running, send it the items') < f.indexOf('**Holding them.**'), 'feeding a running fixer comes before any hold');
+  assert.match(f, /A hold covers the items it names even while a fixer is still running; once it lifts, \*One at a time\* applies/);
+  assert.match(f, /say so in the report, naming the passing review's file the fixer's brief will come from/);
 });
 
 test('a self-fixer writes its brief at step 11, before the report, and a close-out is not other work', () => {
   const f = part('**This session as the fixer.**', '**One at a time.**');
   assert.match(f, /write the brief at once, at merge-pr step 11 and before its report/);
-  assert.match(f, /A close-out this merge starts is part of this merge, not other work/);
+  assert.match(f, /A close-out this merge starts runs first, and the fix after it/);
   const merge = read('skills/merge-pr/SKILL.md');
   const s11 = merge.slice(merge.indexOf('Then hand the items on, in every merge'));
   assert.match(s11.slice(0, s11.indexOf('\n')), /write their brief into `fixer-brief\.md` now, before the report/);
@@ -164,7 +165,7 @@ test("afk-merge's grant reaches the fixer whoever it is", () => {
 
 test('merge-pr and pr-review describe deferred items as work the agent does next', () => {
   const merge = read('skills/merge-pr/SKILL.md');
-  assert.match(merge, /By default a background subagent fixes them right after the merge, in its own worktree and PR, while you move on; it waits only when the user or an orchestrator said to hold follow-ups, and this session fixes them itself only where the harness has no subagent/);
+  assert.match(merge, /By default a background subagent fixes them right after the merge, in its own worktree and PR, while you move on; it waits only when the user or an orchestrator said to hold follow-ups, and this session fixes them itself only where the harness has no subagent or no background agent/);
   assert.match(merge, /When the items get a fixer, it says so as work being done now, never as a list left for the user/);
   for (const [file, re] of [
     ['README.md', /by a background subagent while the session moves on/],
