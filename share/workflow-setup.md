@@ -136,7 +136,7 @@ Advisor: on
 
 ### followups: who works a review's deferred items
 
-Machine-wide or project-level. Without this section, `merge-pr` files the items a passing review deferred as one issue, then fixes them right after the merge: a subagent does it while the main work moves on, or the merging session itself when it has nothing else to do (the `merge-pr` skill's `followups.md`). A configured section replaces that in your own words. `none` files the issue and starts nothing. `merge-pr` reads the project's section as the PR's base commit has it, so a change committed in a PR applies from the next merge.
+Machine-wide or project-level. Without this section, `merge-pr` files the items a passing review deferred as one issue, then fixes them right after the merge: a background subagent does it while the main work moves on, or the merging session itself on a harness without subagents (the `merge-pr` skill's `followups.md`). A configured section replaces that in your own words. `none` files the issue and starts nothing. `merge-pr` reads the project's section as the PR's base commit has it, so a change committed in a PR applies from the next merge.
 
 ````markdown
 ## followups

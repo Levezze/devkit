@@ -89,13 +89,16 @@ const part = (from, to) => {
   return fixerRules.slice(a, b);
 };
 
-test('followups.md: the fixer is a background subagent, or the merging session itself when it has nothing else to do', () => {
+test('followups.md: the fixer is a background subagent by default, and it waits only when told to', () => {
   const f = part('## The fixer', '**Its brief**');
-  assert.match(f, /\*\*It has other work\*\*[^\n]*start the fixer as a subagent in the background/);
-  assert.match(f, /\*\*A fixer it started earlier is still running:\*\* send it the items/);
-  assert.match(f, /\*\*It has nothing else to do:\*\* this session is the fixer/);
-  assert.match(f, /never start a fixer and then wait idle for its report/i);
-  assert.match(f, /A harness rule that sends background work to a delegated agent says how to start one, not that one must start/);
+  assert.match(f, /The items go to a fixer subagent right after the merge, and this session moves on/);
+  assert.match(f, /don't wait for its report/);
+  assert.match(f, /While a fixer it started earlier is still running, send it the items instead \(\*One at a time\*\), never a second fixer/);
+  assert.match(f, /\*\*Holding them\.\*\* The fixer waits only when told to: the user, or an orchestrator this session reports to, said to hold follow-ups/);
+  assert.match(f, /Nothing else holds it: not a close-out, not other work in this session/);
+  assert.match(f, /A harness rule that sends background work to a delegated agent says how to start the fixer, not whether/);
+  assert.doesNotMatch(f, /\*\*It has other work\*\*|\*\*It has nothing else to do/, 'no idle self-fix branch');
+  assert.match(part('**This session as the fixer.**', '**One at a time.**'), /^\*\*This session as the fixer\.\*\* Only where the harness has no subagent or no background agent\./);
 });
 
 test('followups.md: a session that is its own fixer starts last, writes its brief down, and holds both roles', () => {
@@ -114,9 +117,7 @@ test('followups.md: a session that is its own fixer starts last, writes its brie
 
 test('followups.md: a running fixer wins over other work', () => {
   const f = part('## The fixer', '**Its brief**');
-  const running = f.indexOf('**A fixer it started earlier is still running:**');
-  assert.ok(running >= 0 && running < f.indexOf('**It has other work**'), 'the running-fixer case comes first, so it wins');
-  assert.match(f, /still running:\*\* send it the items \(\*One at a time\*\), never a second fixer, whatever else this session has to do/);
+  assert.ok(f.indexOf('still running, send it the items') < f.indexOf('**Holding them.**'), 'feeding a running fixer comes before any hold');
 });
 
 test('a self-fixer writes its brief at step 11, before the report, and a close-out is not other work', () => {
@@ -163,12 +164,13 @@ test("afk-merge's grant reaches the fixer whoever it is", () => {
 
 test('merge-pr and pr-review describe deferred items as work the agent does next', () => {
   const merge = read('skills/merge-pr/SKILL.md');
-  assert.match(merge, /by a background subagent while you carry on with other work, or by this session itself when it has none, once this merge's other steps are done/);
+  assert.match(merge, /By default a background subagent fixes them right after the merge, in its own worktree and PR, while you move on; it waits only when the user or an orchestrator said to hold follow-ups, and this session fixes them itself only where the harness has no subagent/);
   assert.match(merge, /When the items get a fixer, it says so as work being done now, never as a list left for the user/);
   for (const [file, re] of [
-    ['README.md', /by a subagent while the session has other work, or by the session itself when it has none/],
-    ['share/workflow-setup.md', /or the merging session itself when it has nothing else to do/],
-    ['skills/setup-devkit/SKILL.md', /by a subagent while the merging session has other work or by that session itself when it has none/],
+    ['README.md', /by a background subagent while the session moves on/],
+    ['README.md', /or by the merging session itself on a harness without subagents\./],
+    ['share/workflow-setup.md', /or the merging session itself on a harness without subagents/],
+    ['skills/setup-devkit/SKILL.md', /by a background subagent while the merging session moves on/],
   ]) assert.match(read(file), re, file);
   const review = read('skills/pr-review/SKILL.md');
   assert.match(review, /describe the `Minor \(deferrable\):` items as work that gets fixed right after the merge, never as a list left for the user/);
