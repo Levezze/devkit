@@ -94,6 +94,22 @@ test('a user can override codex\'s model and effort for one consultation, its re
   assert.doesNotMatch(section(peers, 'codex'), /gpt-/, 'no codex model is pinned');
 });
 
+// Measured: a resumed codex or claude session stays on the model it last ran on, so a one-off override needs undoing.
+test('an override lasts one consultation for every peer', () => {
+  const rule = (cli) => section(peers, cli).split('\n').find((l) => l.startsWith('- **Model:**')) ?? '';
+  for (const cli of ['claude', 'codex', 'agy']) {
+    assert.match(rule(cli), /on every \w+ launch of that consultation, a dead resume's retry included/, `${cli}: every launch, the retry too`);
+    assert.match(rule(cli), /next consultation/, `${cli}: what the next consultation does`);
+  }
+  assert.match(rule('claude'), /account's default/);
+  assert.match(rule('claude'), /`--model default`/, 'claude\'s resume line undoes an override itself');
+  assert.match(rule('codex'), /a resumed session keeps the model and effort it last ran on/);
+  assert.match(rule('codex'), /`"override": true`/, 'the override is recorded where a later consult finds it');
+  assert.match(rule('codex'), /passes the model and effort Codex's config names once/, 'and the next resume puts the default back');
+  assert.match(rule('codex'), /names no model or no effort[^.]*starts fresh/, 'with nothing to pass, a fresh session is the default');
+  assert.match(section(skill, '2. The session file'), /`override`/, 'the session file documents the key');
+});
+
 test('the built-in peer set is every installed CLI minus the host\'s own', () => {
   const rule = section(peers, 'Peers');
   for (const cli of ['claude', 'codex', 'agy']) assert.match(rule, new RegExp(`\`${cli}\``));
@@ -440,6 +456,11 @@ for (const sh of shells) {
           const a = args.split('\n');
           assert.ok(!a.includes('-m') && !a.includes('--model'), 'codex gets no model flag, first turn or resume');
           assert.ok(!args.includes('model_reasoning_effort'), 'and no effort setting');
+        }
+        if (cli === 'claude') {
+          const a = args.split('\n');
+          if (line === lines[1]) assert.equal(a[a.indexOf('--model') + 1], 'default', 'a resumed claude returns to the account\'s default model');
+          else assert.ok(!a.includes('--model'), 'a fresh claude session is on it already');
         }
         if (cli === 'agy') {
           // agy is the one peer pinned, to the model and effort pr-review pins.

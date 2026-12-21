@@ -58,7 +58,7 @@ Each host session gets its own peers: the chat running this consult keeps one se
 }
 ```
 
-A peer with a `session` and a `started` date resumes; any other starts fresh. A later consult in the same chat on another subject resumes the same peers with the new question.
+A peer with a `session` and a `started` date resumes; any other starts fresh. A codex entry can also hold `override`, set when a consult ran it on another model or effort (PEERS.md *codex*). A later consult in the same chat on another subject resumes the same peers with the new question.
 
 Before writing anything there, run PEERS.md's setup line on its own, ending `printf '%s\n' "$D"` (*Session directory*), so the directory is owner-only before it holds a word of the user's, and write into the absolute path it prints. Write the file before launching, so a crash loses nothing you already know: the host's id from `<host>`, and a fresh claude peer's `<uuid>`, which you choose, with `"started": null`: the id is pending until that run is live, when `started` gets today's date. A pending id found later is checked first: its last run's files (the highest-numbered `<run>` for that peer, a `-retry` included) live (PEERS.md *Live when*) → record `started` and resume it; otherwise that run never came back, so the peer starts fresh with a new `<uuid>`. codex and agy name their ids only in their output: write each one the moment that peer is back. A peer whose `.out` exists but whose id never reached the file is recovered from the `.out`, but never from a run with a `.timeout` file: that run is dead (PEERS.md *Live when*).
 

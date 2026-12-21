@@ -31,9 +31,10 @@ Each peer has two lines, the first turn and the resume. Every line runs inside t
 ```
 
 ```bash
-{ claude -p --resume "<id>" --permission-mode dontAsk --allowedTools "Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git rev-parse:*)" --setting-sources "" --strict-mcp-config --output-format json < "$D/<run>.md" > "$D/<run>.out" 2> "$D/<run>.err"; printf '%s\n' "$?" > "$D/<run>.exit"; }
+{ claude -p --resume "<id>" --model default --permission-mode dontAsk --allowedTools "Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git rev-parse:*)" --setting-sources "" --strict-mcp-config --output-format json < "$D/<run>.md" > "$D/<run>.out" 2> "$D/<run>.err"; printf '%s\n' "$?" > "$D/<run>.exit"; }
 ```
 
+- **Model:** the account's default, as in `pr-review`. When the user asks for another, pass it with `--model` on every claude launch of that consultation, a dead resume's retry included. A resumed session keeps the model it last ran on (measured), so the resume line passes `--model default`, which puts the next consultation back on the account's default.
 - **Session id:** the `<uuid>` you chose; the output's `session_id` repeats it.
 - **Answer:** `result` in the JSON on the output's last line (a warning line can come first).
 - **Read-only at the tool:** `dontAsk` refuses every tool the allowlist doesn't name, and Claude Code refuses a git command that writes (`git diff --output=…`). `--setting-sources ""` and `--strict-mcp-config` load none of the user's settings, hooks, MCP servers or `CLAUDE.md`; the login still works. `--bare` is not used: it takes only an API key.
@@ -49,7 +50,7 @@ Each peer has two lines, the first turn and the resume. Every line runs inside t
 { codex exec resume --json -c sandbox_mode='"read-only"' "<id>" - < "$D/<run>.md" > "$D/<run>.out" 2> "$D/<run>.err"; printf '%s\n' "$?" > "$D/<run>.exit"; }
 ```
 
-- **Model:** whatever model and effort Codex's own config names, as in `pr-review`: the lines pin neither. When the user asks for another model or effort, add `-m` with the model, or `-c` with `model_reasoning_effort`, right after `--json` on every codex launch of that consultation, a dead resume's retry included; the next consultation goes back to the default.
+- **Model:** whatever model and effort Codex's own config names, as in `pr-review`: the lines pin neither. When the user asks for another model or effort, add `-m` with the model, or `-c` with `model_reasoning_effort`, right after `--json` on every codex launch of that consultation, a dead resume's retry included, and set `"override": true` on codex's entry in `sessions.json` before launching: a resumed session keeps the model and effort it last ran on (measured). The next consultation that finds the key passes the model and effort Codex's config names once, both flags on its resume line, and removes the key when that run is live. When the config names no model or no effort, codex starts fresh instead, without the key.
 - **Session id:** `thread_id` on the `thread.started` line.
 - **Answer:** the `text` of the last `item.completed` line whose item is an `agent_message`.
 - **Read-only:** the sandbox. `exec resume` has no `-s`, so the resume sets `sandbox_mode` through `-c`; measured, a write there fails with `Operation not permitted`.
@@ -69,7 +70,7 @@ Each peer has two lines, the first turn and the resume. Every line runs inside t
 - **Answer:** `response`, counted only when `status` is `SUCCESS`.
 - **Prompt by path:** `agy -p` reads no stdin, and a process's arguments are visible to every user on the machine (`ps`), so the user's words never go into one. agy gets a short prompt naming its prompt file and opens the file itself, with its file-reading tool, so the repository's path never reaches its shell (measured: from a worktree, under `--sandbox`, it reads the file in the git common dir, and a resume recalls the earlier turn). The `[ -s … ]` test stops a missing or empty prompt file from launching agy at all.
 - **Read-only by request, not by the tool:** `--mode plan` makes agy plan and ask before writing (measured: told to write a file, it asked for approval and wrote nothing), but `--dangerously-skip-permissions` approves any tool it does call, so nothing at the tool stops a write. Without that flag it denies its own shell and answers empty. claude and codex are held read-only by the tool; agy, as in `pr-review`, by its mode.
-- **Model:** pinned to Gemini 4 Neon at high effort, the same pin as `pr-review`. When the user asks for another, change `--model` or `--effort` on every agy launch of that consultation.
+- **Model:** pinned to Gemini 4 Neon at high effort, the same pin as `pr-review`. When the user asks for another, change `--model` or `--effort` on every agy launch of that consultation, a dead resume's retry included. Both lines always pass the pin, so the next consultation is back on it.
 - **Headless traps:** `--dangerously-skip-permissions` is required, or agy soft-denies its shell and still exits 0; the model slug changes (`agy models`).
 - **Found by name:** agy titles a conversation by its first prompt, `/plan ` and its start under `--mode plan`, so `agy conversations list` shows `/plan [peer]-<topic> …`.
 
