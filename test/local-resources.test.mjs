@@ -39,9 +39,11 @@ test('heavy work: busy has a concrete test, and a busy machine gets 1–2 worker
   assert.match(p, /1–2 \(`-n 2`, `--maxWorkers=2`, `--test-concurrency=2`\) when the machine is busy/);
   const busy = sentence(p, 'Busy means');
   assert.match(busy, /load average above the core count/);
-  assert.match(busy, /`uptime` and `nproc`/, 'a portable way to read the load and the cores');
+  assert.match(busy, /on macOS `sysctl -n vm\.loadavg hw\.ncpu`, `uptime` and `nproc` elsewhere/, 'each load reading names its platform: macOS has no nproc');
   assert.match(busy, /memory pressure above normal/);
   assert.match(busy, /`sysctl -n kern\.memorystatus_vm_pressure_level` prints 1 when normal/, 'a check that reports a level');
+  assert.match(busy, /on Linux `some avg10` in `\/proc\/pressure\/memory` is 0 when normal/, 'the memory half has a reading off macOS too');
+  assert.match(busy, /with neither, the load alone decides/, 'a machine with no memory reading still has a test');
   assert.doesNotMatch(p, /`memory_pressure`/, 'that tool applies pressure, and its bare output names no level');
 });
 
@@ -75,6 +77,19 @@ test('heavy work: cleanup covers idle heavy jobs, never work a skill hands on', 
 test('heavy work: the rule names no tracker, URL, remote or home path', () => {
   const p = paragraph();
   assert.doesNotMatch(p, /\b(jira|notion|asana)\b/i, 'no tracker');
+  assert.doesNotMatch(p, /\bLinear\b/, 'no tracker; case-sensitive, since "linear" is also an ordinary word');
   assert.doesNotMatch(p, /https?:\/\/|git@|[\w-]+\/[\w-]+\.git\b/, 'no URL or remote');
   assert.doesNotMatch(p, /\/Users\/|\/home\/|~\//, 'no home path');
+});
+
+test('heavy work: npm test follows the rule, with a fixed worker count', () => {
+  const { scripts } = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+  const runs = scripts.test.split('&&').filter(c => /\bnode --test\b/.test(c));
+  assert.ok(runs.length > 0, 'npm test runs the node test runner');
+  for (const run of runs) {
+    // Node reads its own flags only before the first file, so a cap after the files caps nothing.
+    const cap = run.match(/^\s*node --test --test-concurrency=(\d+)\s/);
+    assert.ok(cap, `a fixed cap comes before the files: ${run}`);
+    assert.ok(cap[1] >= 1 && cap[1] <= 4, 'at most half the cores of an 8-core machine');
+  }
 });
