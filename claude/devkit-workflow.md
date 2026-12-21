@@ -16,6 +16,8 @@ These skills come from devkit. Use them for every code change without waiting to
 
 **Reading docs.** Code, tests, guides and ADRs are current truth. A live plan records intent, and its README §0.1 and §0.3 say what is built. Anything under an `_archive/` folder is history: leave it out of searches for current behavior, and check it against the code before taking it as fact.
 
+**Heavy local work.** Other sessions share this machine. Before a heavy check (a full test suite, a build, a repo-wide typecheck), read the load (`sysctl -n vm.loadavg`, `memory_pressure`, or `uptime`); when it is busy, run with 1–2 workers (`-n 2`, `--maxWorkers=2`), never `-n auto` or another unbounded fan-out. Iterate on targeted tests and run the full suite once, at the PR or merge gate: required verification is scheduled, never skipped. Don't re-run a check whose result for the same commit is already in, or start a job already running for this worktree. A background or unattended session runs heavy jobs at low priority (`taskpolicy -b` on macOS, `nice` elsewhere) and leaves the machine to interactive ones. Stop the background jobs you started before ending a turn.
+
 **Any time, outside the ladder:** `/pseudocode`, `/grilling`, `/domain-modeling`, `/diagnosing-bugs` (find the cause first, then fix through `/implement`), `/discussion-doc` (write the discussion up to read beside the chat; planning, a consult or a long answer opens one unasked), `/consult-peers` (ask the other agent CLIs for a second reading; their sessions resume).
 
 **Not routed:** answering questions, research, reviews, and commands the user asks you to run.
