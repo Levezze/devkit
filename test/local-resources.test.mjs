@@ -23,11 +23,15 @@ const sentence = (p, words) => p.split(/(?<=\.)\s+/).find(s => s.includes(words)
 test('heavy work: unbounded fan-out is never allowed, busy or not', () => {
   const p = paragraph();
   const at = p.indexOf('Never give one unbounded fan-out');
-  assert.ok(at >= 0, 'the ban opens its own sentence');
-  const ban = p.slice(at, p.indexOf(':', at));
+  assert.ok(at >= 0, 'the ban is in the paragraph');
+  assert.match(p.slice(0, at), /\.\s$/, 'the ban opens its own sentence, so no condition comes before it');
+  const colon = p.indexOf(':', at);
+  assert.ok(colon > at, 'the ban ends at a colon');
+  const ban = p.slice(at, colon);
   assert.doesNotMatch(ban, /\bwhen\b|\bif\b/i, 'the ban itself holds no condition');
   assert.match(ban, /`-n auto`/);
   assert.match(p, /pass a fixed worker count, at most half the cores/);
+  assert.match(p, /A check that takes no worker count follows the rest of this rule/, 'a build or typecheck has no worker flag');
 });
 
 test('heavy work: busy has a concrete test, and a busy machine gets 1–2 workers', () => {
@@ -35,17 +39,21 @@ test('heavy work: busy has a concrete test, and a busy machine gets 1–2 worker
   assert.match(p, /1–2 \(`-n 2`, `--maxWorkers=2`, `--test-concurrency=2`\) when the machine is busy/);
   const busy = sentence(p, 'Busy means');
   assert.match(busy, /load average above the core count/);
-  assert.match(busy, /`uptime`/, 'a portable way to read the load');
-  assert.match(busy, /memory pressure/);
+  assert.match(busy, /`uptime` and `nproc`/, 'a portable way to read the load and the cores');
+  assert.match(busy, /memory pressure above normal/);
+  assert.match(busy, /`sysctl -n kern\.memorystatus_vm_pressure_level` prints 1 when normal/, 'a check that reports a level');
+  assert.doesNotMatch(p, /`memory_pressure`/, 'that tool applies pressure, and its bare output names no level');
 });
 
 test('heavy work: the full suite runs at every gate; only same-commit, clean-tree repeats are skipped', () => {
   const p = paragraph();
-  assert.match(p, /once per commit at each gate/);
-  assert.match(p, /each fix round/, 'a fix round is a gate of its own');
+  assert.match(p, /Iterate on targeted tests/);
+  assert.match(p, /once per commit at each gate \(opening the PR, each fix round\)/, 'a fix round is a gate of its own');
   assert.match(p, /never skipped/);
+  assert.match(p, /At the merge, green CI on the reviewed commit is that commit's result/, 'the merge does not re-run a tested commit');
   assert.match(p, /same commit and a clean tree/);
-  assert.match(p, /already running for this worktree \(`pgrep -fl`/);
+  assert.match(p, /or start a second run of one your session already has going/);
+  assert.doesNotMatch(p, /pgrep/, 'a command line cannot tell which worktree a run belongs to');
 });
 
 test('heavy work: background sessions lower their priority without starving the job', () => {
@@ -58,12 +66,15 @@ test('heavy work: background sessions lower their priority without starving the 
 test('heavy work: cleanup covers idle heavy jobs, never work a skill hands on', () => {
   const p = paragraph();
   assert.match(p, /stop the heavy jobs you started that nothing still waits on/);
-  assert.match(sentence(p, 'keeps running'), /a fixer, a peer, a poll, a dev server/);
+  const keep = sentence(p, 'keeps running');
+  assert.match(keep, /a skill hands on, or the user asked for/);
+  assert.match(keep, /a fixer, a peer, a poll, a dev server/);
   assert.doesNotMatch(p, /Stop the background jobs you started/, 'the unscoped rule would kill a fixer or a poll');
 });
 
-test('heavy work: the rule names no project, tracker or repository', () => {
+test('heavy work: the rule names no tracker, URL, remote or home path', () => {
   const p = paragraph();
-  assert.doesNotMatch(p, /\b(jira|linear|notion|asana)\b/i, 'no tracker');
-  assert.doesNotMatch(p, /https?:\/\/|[\w-]+\/[\w-]+\.git\b/, 'no repository or URL');
+  assert.doesNotMatch(p, /\b(jira|notion|asana)\b/i, 'no tracker');
+  assert.doesNotMatch(p, /https?:\/\/|git@|[\w-]+\/[\w-]+\.git\b/, 'no URL or remote');
+  assert.doesNotMatch(p, /\/Users\/|\/home\/|~\//, 'no home path');
 });
