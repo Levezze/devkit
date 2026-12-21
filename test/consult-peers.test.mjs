@@ -94,7 +94,7 @@ test('a user can override codex\'s model and effort for one consultation, its re
   assert.doesNotMatch(section(peers, 'codex'), /gpt-/, 'no codex model is pinned');
 });
 
-// Measured: a resumed codex or claude session stays on the model it last ran on, so a one-off override needs undoing.
+// Measured: a resumed codex or claude session stays on the model it last ran on, so every resume line states the default itself.
 test('an override lasts one consultation for every peer', () => {
   const rule = (cli) => section(peers, cli).split('\n').find((l) => l.startsWith('- **Model:**')) ?? '';
   for (const cli of ['claude', 'codex', 'agy']) {
@@ -104,10 +104,10 @@ test('an override lasts one consultation for every peer', () => {
   assert.match(rule('claude'), /account's default/);
   assert.match(rule('claude'), /`--model default`/, 'claude\'s resume line undoes an override itself');
   assert.match(rule('codex'), /a resumed session keeps the model and effort it last ran on/);
-  assert.match(rule('codex'), /`"override": true`/, 'the override is recorded where a later consult finds it');
-  assert.match(rule('codex'), /passes the model and effort Codex's config names once/, 'and the next resume puts the default back');
-  assert.match(rule('codex'), /names no model or no effort[^.]*starts fresh/, 'with nothing to pass, a fresh session is the default');
-  assert.match(section(skill, '2. The session file'), /`override`/, 'the session file documents the key');
+  assert.match(rule('codex'), /the resume line always passes what the config names now/, 'whatever the session last ran on, config edits included');
+  assert.match(rule('codex'), /config names no model or no effort[^.]*leave that flag out/, 'an unnamed setting has nothing to pass');
+  assert.match(rule('codex'), /override of that setting[^.]*clear `session` and `started`[^.]*next consultation starts codex fresh/, 'so there an override must not outlive its consultation');
+  for (const doc of [peers, skill]) assert.doesNotMatch(doc, /"override"|`override`/, 'no override state to keep or lose');
 });
 
 test('the built-in peer set is every installed CLI minus the host\'s own', () => {
@@ -148,7 +148,7 @@ function world(sh) {
   return { d, repo, run, pwned };
 }
 
-const VALUES = { '<host>': 'claude-b8db694d-41f1-4135-ae2a-c36cef9d19dd', '<topic>': 'consult-peers', '<n>': '1', '<uuid>': '11111111-2222-4333-8444-555555555555', '<id>': '0199aaaa-bbbb-7ccc-8ddd-eeeeffff0000' };
+const VALUES = { '<host>': 'claude-b8db694d-41f1-4135-ae2a-c36cef9d19dd', '<topic>': 'consult-peers', '<n>': '1', '<uuid>': '11111111-2222-4333-8444-555555555555', '<id>': '0199aaaa-bbbb-7ccc-8ddd-eeeeffff0000', '<model>': 'config-model', '<effort>': 'config-effort' };
 
 for (const sh of shells) {
   for (const cli of ['codex', 'claude', 'agy']) {
@@ -454,8 +454,13 @@ for (const sh of shells) {
         if (cli === 'codex') {
           // The same default as pr-review's codex line: the user's own Codex config picks the model and effort.
           const a = args.split('\n');
-          assert.ok(!a.includes('-m') && !a.includes('--model'), 'codex gets no model flag, first turn or resume');
-          assert.ok(!args.includes('model_reasoning_effort'), 'and no effort setting');
+          if (line === lines[1]) {
+            assert.equal(a[a.indexOf('-m') + 1], 'config-model', 'a resumed codex returns to the config\'s model');
+            assert.ok(a.includes('model_reasoning_effort="config-effort"'), 'and to its effort');
+          } else {
+            assert.ok(!a.includes('-m') && !a.includes('--model'), 'a fresh codex session gets no model flag');
+            assert.ok(!args.includes('model_reasoning_effort'), 'and no effort setting');
+          }
         }
         if (cli === 'claude') {
           const a = args.split('\n');
