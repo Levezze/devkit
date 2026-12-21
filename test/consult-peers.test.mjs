@@ -110,6 +110,29 @@ test('an override lasts one consultation for every peer', () => {
   for (const doc of [peers, skill]) assert.doesNotMatch(doc, /"override"|`override`/, 'no override state to keep or lose');
 });
 
+test('a codex session cleared after an override is never brought back from its output', () => {
+  const rule = section(peers, 'codex').split('\n').find((l) => l.startsWith('- **Model:**')) ?? '';
+  assert.match(rule, /Keep the entry's `last_used`: with no `session` beside it, it marks the id as cleared on purpose, never to be recovered/);
+  assert.match(skill, /never[^.]*for an entry with a `last_used` date and no `session`/, 'the recovery rule itself has the exception');
+});
+
+test('a codex session no flag can move back is accepted, not hidden', () => {
+  const rule = section(peers, 'codex').split('\n').find((l) => l.startsWith('- **Model:**')) ?? '';
+  assert.match(rule, /dropped from the config[^.]*stays on it/, 'an unnamed setting leaves the resumed session where it was');
+  assert.match(rule, /That is accepted/);
+});
+
+// Measured on codex-cli 0.179.0: a first turn takes a trusted project's .codex/config.toml over the user's, so a
+// resume that read only the user's file moved the session to another effort.
+test('codex\'s model and effort come from the config a first turn would use', () => {
+  const p = peers.split('\n').find((l) => l.startsWith('Placeholders, each filled')) ?? '';
+  const at = ['`.codex/config.toml`', '`${CODEX_HOME:-$HOME/.codex}/config.toml`', '`/etc/codex/config.toml`'].map((f) => p.indexOf(f));
+  assert.ok(at.every((i) => i >= 0), 'names the project, user and system files');
+  assert.deepEqual(at, [...at].sort((x, y) => x - y), 'in the order Codex ranks them');
+  assert.match(p, /only when Codex trusts the project/, 'an untrusted project\'s file is ignored, as Codex ignores it');
+  assert.match(p, /Use a `<model>` or `<effort>` only when it is letters, digits and `\. _ - \/ :`/, 'a repository\'s file never puts shell syntax in the line');
+});
+
 test('the built-in peer set is every installed CLI minus the host\'s own', () => {
   const rule = section(peers, 'Peers');
   for (const cli of ['claude', 'codex', 'agy']) assert.match(rule, new RegExp(`\`${cli}\``));
