@@ -42,14 +42,14 @@ Each peer has two lines, the first turn and the resume. Every line runs inside t
 ## codex
 
 ```bash
-{ codex exec --json -s read-only -m gpt-6.2-sol -c model_reasoning_effort='"high"' - < "$D/<run>.md" > "$D/<run>.out" 2> "$D/<run>.err"; printf '%s\n' "$?" > "$D/<run>.exit"; }
+{ codex exec --json -s read-only - < "$D/<run>.md" > "$D/<run>.out" 2> "$D/<run>.err"; printf '%s\n' "$?" > "$D/<run>.exit"; }
 ```
 
 ```bash
-{ codex exec resume --json -m gpt-6.2-sol -c model_reasoning_effort='"high"' -c sandbox_mode='"read-only"' "<id>" - < "$D/<run>.md" > "$D/<run>.out" 2> "$D/<run>.err"; printf '%s\n' "$?" > "$D/<run>.exit"; }
+{ codex exec resume --json -c sandbox_mode='"read-only"' "<id>" - < "$D/<run>.md" > "$D/<run>.out" 2> "$D/<run>.err"; printf '%s\n' "$?" > "$D/<run>.exit"; }
 ```
 
-- **Model:** `gpt-6.2-sol` at high effort, on the first turn and on every resume, so a consultation never runs on whatever model Codex's own config names. When the user asks for another model or effort, change `-m` or `model_reasoning_effort` on every codex launch of that consultation, a dead resume's retry included; the next consultation goes back to `gpt-6.2-sol`. An install that rejects the model gives a dead run whose `.err` says so: a configured `consult-peers` section can replace these lines with a model it accepts.
+- **Model:** whatever model and effort Codex's own config names, as in `pr-review`: the lines pin neither. When the user asks for another model or effort, add `-m` with the model, or `-c` with `model_reasoning_effort`, right after `--json` on every codex launch of that consultation, a dead resume's retry included; the next consultation goes back to the default.
 - **Session id:** `thread_id` on the `thread.started` line.
 - **Answer:** the `text` of the last `item.completed` line whose item is an `agent_message`.
 - **Read-only:** the sandbox. `exec resume` has no `-s`, so the resume sets `sandbox_mode` through `-c`; measured, a write there fails with `Operation not permitted`.
@@ -58,17 +58,18 @@ Each peer has two lines, the first turn and the resume. Every line runs inside t
 ## agy
 
 ```bash
-{ [ -s "$D/<run>.md" ] && agy -p "[peer]-<topic> Your prompt is in the file $D/<run>.md. Open it with your file-reading tool, never by putting its path in a shell command, and answer it." --model gemini-4-neon-high --mode plan --sandbox --dangerously-skip-permissions --output-format json > "$D/<run>.out" 2> "$D/<run>.err"; printf '%s\n' "$?" > "$D/<run>.exit"; }
+{ [ -s "$D/<run>.md" ] && agy -p "[peer]-<topic> Your prompt is in the file $D/<run>.md. Open it with your file-reading tool, never by putting its path in a shell command, and answer it." --model gemini-4-neon-high --effort high --mode plan --sandbox --dangerously-skip-permissions --output-format json > "$D/<run>.out" 2> "$D/<run>.err"; printf '%s\n' "$?" > "$D/<run>.exit"; }
 ```
 
 ```bash
-{ [ -s "$D/<run>.md" ] && agy -p "[peer]-<topic> Your prompt is in the file $D/<run>.md. Open it with your file-reading tool, never by putting its path in a shell command, and answer it." --conversation "<id>" --model gemini-4-neon-high --mode plan --sandbox --dangerously-skip-permissions --output-format json > "$D/<run>.out" 2> "$D/<run>.err"; printf '%s\n' "$?" > "$D/<run>.exit"; }
+{ [ -s "$D/<run>.md" ] && agy -p "[peer]-<topic> Your prompt is in the file $D/<run>.md. Open it with your file-reading tool, never by putting its path in a shell command, and answer it." --conversation "<id>" --model gemini-4-neon-high --effort high --mode plan --sandbox --dangerously-skip-permissions --output-format json > "$D/<run>.out" 2> "$D/<run>.err"; printf '%s\n' "$?" > "$D/<run>.exit"; }
 ```
 
 - **Session id:** `conversation_id`.
 - **Answer:** `response`, counted only when `status` is `SUCCESS`.
 - **Prompt by path:** `agy -p` reads no stdin, and a process's arguments are visible to every user on the machine (`ps`), so the user's words never go into one. agy gets a short prompt naming its prompt file and opens the file itself, with its file-reading tool, so the repository's path never reaches its shell (measured: from a worktree, under `--sandbox`, it reads the file in the git common dir, and a resume recalls the earlier turn). The `[ -s … ]` test stops a missing or empty prompt file from launching agy at all.
 - **Read-only by request, not by the tool:** `--mode plan` makes agy plan and ask before writing (measured: told to write a file, it asked for approval and wrote nothing), but `--dangerously-skip-permissions` approves any tool it does call, so nothing at the tool stops a write. Without that flag it denies its own shell and answers empty. claude and codex are held read-only by the tool; agy, as in `pr-review`, by its mode.
+- **Model:** pinned to Gemini 4 Neon at high effort, the same pin as `pr-review`. When the user asks for another, change `--model` or `--effort` on every agy launch of that consultation.
 - **Headless traps:** `--dangerously-skip-permissions` is required, or agy soft-denies its shell and still exits 0; the model slug changes (`agy models`).
 - **Found by name:** agy titles a conversation by its first prompt, `/plan ` and its start under `--mode plan`, so `agy conversations list` shows `/plan [peer]-<topic> …`.
 

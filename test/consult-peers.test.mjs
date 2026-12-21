@@ -90,7 +90,8 @@ test('a user can override codex\'s model and effort for one consultation, its re
   assert.match(model, /`model_reasoning_effort`/, 'names the effort setting to change');
   assert.match(model, /retry/, 'a dead resume\'s retry keeps the override');
   assert.match(model, /next consultation/, 'and the next consultation goes back to the default');
-  assert.match(model, /rejects?/, 'says what to do when the install rejects the pinned model');
+  assert.match(model, /whatever model and effort Codex's own config names, as in `pr-review`/, 'the default is the user\'s own Codex default');
+  assert.doesNotMatch(section(peers, 'codex'), /gpt-/, 'no codex model is pinned');
 });
 
 test('the built-in peer set is every installed CLI minus the host\'s own', () => {
@@ -435,13 +436,16 @@ for (const sh of shells) {
         if (line === lines[1]) assert.match(args, cli === 'agy' ? /--conversation/ : /resume/, 'the second line is the resume, flags intact');
         if (cli === 'codex' && line === lines[1]) assert.ok(args.split('\n').includes('sandbox_mode="read-only"'), 'codex\'s quoted sandbox setting reached it as one argument');
         if (cli === 'codex') {
-          // devkit's own default, never Codex's: a consultation must not run on whatever the user's Codex default is.
+          // The same default as pr-review's codex line: the user's own Codex config picks the model and effort.
           const a = args.split('\n');
-          const m = a.indexOf('-m');
-          assert.ok(m >= 0 && m < a.lastIndexOf('-'), 'codex is given -m before its stdin prompt');
-          assert.equal(a[m + 1], 'gpt-6.2-sol', 'codex runs on gpt-6.2-sol, first turn and resume');
-          const e = a.indexOf('model_reasoning_effort="high"');
-          assert.ok(e > 0 && a[e - 1] === '-c', 'at high effort, as one -c argument');
+          assert.ok(!a.includes('-m') && !a.includes('--model'), 'codex gets no model flag, first turn or resume');
+          assert.ok(!args.includes('model_reasoning_effort'), 'and no effort setting');
+        }
+        if (cli === 'agy') {
+          // agy is the one peer pinned, to the model and effort pr-review pins.
+          const a = args.split('\n');
+          assert.equal(a[a.indexOf('--model') + 1], 'gemini-4-neon-high', 'agy runs on Gemini 4 Neon, first turn and resume');
+          assert.equal(a[a.indexOf('--effort') + 1], 'high', 'at high effort');
         }
       }
       assert.ok(!w.pwned(), 'the prompt or the repository path ran as shell');
