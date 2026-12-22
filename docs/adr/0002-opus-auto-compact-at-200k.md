@@ -1,6 +1,10 @@
 # ADR 0002 — Auto-compact Opus at ~200k via `autoCompactWindow`
 
-- Status: Accepted
+- Status: Deprecated (2026-12-21). The installer option is removed: Claude Code now tunes the
+  window per model (`auto`, 400K on current 1M models), and a fixed top-level
+  `autoCompactWindow` overrides that for every model without its own entry, new ones included.
+  To undo a window the option set, delete `"autoCompactWindow": 233000` from
+  `~/.claude/settings.json`.
 - Date: 2026-06-25
 - Applies to: the installer's opt-in Opus option (`src/installer.js`,
   `src/cli.js`), `claude/settings.json`
