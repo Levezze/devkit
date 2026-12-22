@@ -59,7 +59,7 @@ Before doing anything, sniff the repo to know which commands map to which gates.
    ```bash
    N=<N>; F="<final.md>"; T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; G=$(git rev-parse --show-toplevel); STOPPED=
    stop() { echo "STOP: $*"; STOPPED=1; }
-   field() { grep -m1 "^$1: " "$F" | sed "s/^$1: //"; }
+   field() { grep -m1 "^${1}: " "$F" | sed "s/^${1}: //"; }
    [ "$(grep -m1 '^Verdict: ' "$F")" = "Verdict: PASS" ] || stop "the review's verdict is not PASS"
    R=$(field 'Reviewed head'); BASE_LINE=$(field 'Base')
    [ -n "$R" ] && [ -n "$BASE_LINE" ] || stop "the review has no Reviewed head or Base line"
@@ -69,7 +69,7 @@ Before doing anything, sniff the repo to know which commands map to which gates.
    BASE=$(gh pr view "$N" --json baseRefName -q .baseRefName)
    BASE_OID=$(gh pr view "$N" --json baseRefOid -q .baseRefOid)
    REPO=$(printf '%s\n' "$URL" | sed 's#/pull/[0-9]*$##')
-   norm() { printf '%s\n' "$1" | tr 'A-Z' 'a-z' | sed -E 's#^[a-z+]+://##; s#^[^@/]*@##; s#^([^/:]+):#\1/#; s#\.git/*$##; s#/+$##'; }
+   norm() { printf '%s\n' "${1}" | tr 'A-Z' 'a-z' | sed -E 's#^[a-z+]+://##; s#^[^@/]*@##; s#^([^/:]+):#\1/#; s#\.git/*$##; s#/+$##'; }
    SRC="$REPO.git"; git -C "$G" remote > "$T/remotes" || stop "cannot list remotes"
    while IFS= read -r rem; do
      [ "$(norm "$(git -C "$G" config --get "remote.$rem.url")")" = "$(norm "$REPO")" ] && { SRC=$rem; break; }
@@ -85,7 +85,7 @@ Before doing anything, sniff the repo to know which commands map to which gates.
      [ $? -le 1 ] && HOLDS=none && { [ ! -s "$T/holds" ] || HOLDS=$(git -C "$G" hash-object --stdin < "$T/holds"); } && [ -n "$HOLDS" ] || { HOLDS=; stop "cannot read the PR body's hold lines"; }
    else HOLDS=; stop "cannot read the PR body"; fi
    [ -z "$HOLDS" ] || sed 's/^/HOLD: /' "$T/holds"; echo "holds: ${HOLDS:-unread}"
-   RWT=$(cat "$(dirname "$F")/pr/WT" 2>/dev/null); CO=$G; common() { git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null; }
+   RWT=$(cat "$(dirname "$F")/pr/WT" 2>/dev/null); CO=$G; common() { git -C "${1}" rev-parse --path-format=absolute --git-common-dir 2>/dev/null; }
    [ -n "$RWT" ] && [ -d "$RWT" ] && [ "$(common "$RWT")" = "$(common "$G")" ] && CO=$RWT
    (cd "$CO" && "$CFG" review-rules --project-ref "$BASE_OID" > "$T/policy-rules" && "$CFG" docs --project-ref "$BASE_OID" > "$T/policy-docs") || stop "cannot resolve the base's review policy"
    tr -d '\r' < "$T/body" | tr 'A-Z' 'a-z' | grep -E '^[[:space:]>*_#+-]*([0-9]+[.)][[:space:]]*)?[*_]*tier[*_]*:' | sed -E 's/^[[:space:]>*_#+-]*([0-9]+[.)][[:space:]]*)?[*_]*tier[*_]*:[[:space:]*_]*//; s/[[:space:]*_.]*$//' > "$T/tiers"
@@ -134,7 +134,7 @@ Before doing anything, sniff the repo to know which commands map to which gates.
    DEFAULT=$(git -C "$ROOT" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||'); DEFAULT=${DEFAULT:-main}
    git -C "$ROOT" fetch origin --quiet
    BEHIND=$(git -C "$ROOT" rev-list --count "$DEFAULT..origin/$DEFAULT" 2>/dev/null || echo 0)
-   HOLDER=$(git -C "$ROOT" worktree list | awk -v b="[$DEFAULT]" '$NF==b{print $1}')
+   HOLDER=$(git -C "$ROOT" worktree list | awk -v b="[$DEFAULT]" '$NF==b{print $(1)}')
    if [ "$BEHIND" = "0" ]; then echo "root-refresh: $ROOT $DEFAULT already current"
    elif [ "$HOLDER" != "$ROOT" ]; then echo "root-refresh: BLOCKED — $DEFAULT is $BEHIND behind but held by ${HOLDER:-no worktree}, not the root"
    elif ! git -C "$ROOT" merge-base --is-ancestor "$DEFAULT" "origin/$DEFAULT"; then echo "root-refresh: BLOCKED — $DEFAULT diverged (local commits)"
@@ -168,23 +168,23 @@ Before doing anything, sniff the repo to know which commands map to which gates.
    ```bash
    N="<N>"; R="<repo>"; T=$(mktemp -d) && trap 'rm -rf "$T"' EXIT || T=""
    case $R in *[!A-Za-z0-9._/-]*|-*|/*|*/|*//*|*/*/*/*) R="" ;; */*) ;; *) R="" ;; esac
-   phys() { [ -n "$1" ] && [ -d "$1" ] && (cd "$1" 2>/dev/null && pwd -P); }
-   say() { f=$1; shift; printf "cleanup: $f\n" "$@"; }
+   phys() { [ -n "${1}" ] && [ -d "${1}" ] && (cd "${1}" 2>/dev/null && pwd -P); }
+   say() { f=${1}; shift; printf "cleanup: $f\n" "$@"; }
    HERE=$(phys "$(git rev-parse --show-toplevel 2>/dev/null)")
    DEFAULT=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||'); DEFAULT=${DEFAULT:-main}
    merged_at() {
-     TIP=$(git rev-parse -q --verify "refs/heads/$1^{commit}" 2>/dev/null) || return 1
-     M=$(T_="$TIP" B_="$1" N_="$N" awk -F '\t' '($1 "") == (ENVIRON["T_"] "") && ($2 "") == (ENVIRON["B_"] "") { hit = 1; if (($3 "") != (ENVIRON["N_"] "") && $4 == "fresh") fresh = 1 } END { if (!hit) exit 1; print fresh ? "fresh" : "settled" }' "$T/merged")
+     TIP=$(git rev-parse -q --verify "refs/heads/${1}^{commit}" 2>/dev/null) || return 1
+     M=$(T_="$TIP" B_="${1}" N_="$N" awk -F '\t' '($(1) "") == (ENVIRON["T_"] "") && ($(2) "") == (ENVIRON["B_"] "") { hit = 1; if (($(3) "") != (ENVIRON["N_"] "") && $(4) == "fresh") fresh = 1 } END { if (!hit) exit 1; print fresh ? "fresh" : "settled" }' "$T/merged")
    }
    NL=$(printf '\nx'); NL=${NL%x}
-   held() { H=$(git worktree list --porcelain 2>/dev/null) || return 0; case "$NL$H$NL" in *"${NL}branch refs/heads/$1$NL"*) return 0 ;; esac; return 1; }
+   held() { H=$(git worktree list --porcelain 2>/dev/null) || return 0; case "$NL$H$NL" in *"${NL}branch refs/heads/${1}$NL"*) return 0 ;; esac; return 1; }
    long_lived() {
-     if [ "$1" = "$DEFAULT" ]; then WHY='the default branch'
-     elif ! L=$(gh pr list -R "$R" --base "$1" --state all --limit 1 --json number -q '.[].number' 2>/dev/null < /dev/null); then WHY='the host did not say whether PRs merge into it'
+     if [ "${1}" = "$DEFAULT" ]; then WHY='the default branch'
+     elif ! L=$(gh pr list -R "$R" --base "${1}" --state all --limit 1 --json number -q '.[].number' 2>/dev/null < /dev/null); then WHY='the host did not say whether PRs merge into it'
      elif [ -n "$L" ]; then WHY='PRs merge into this branch'
      else return 1; fi
    }
-   drop() { git update-ref -d "refs/heads/$1" "$TIP" 2>/dev/null || return 1; git config --remove-section "branch.$1" 2>/dev/null; return 0; }
+   drop() { git update-ref -d "refs/heads/${1}" "$TIP" 2>/dev/null || return 1; git config --remove-section "branch.${1}" 2>/dev/null; return 0; }
    judge() {
      P=$(phys "$W")
      if [ -z "$P" ]; then say 'kept %s: its directory is missing' "$W"
@@ -301,7 +301,7 @@ Before doing anything, sniff the repo to know which commands map to which gates.
     N=<N>; P=$(cat "<pathfile>"); TAB=$(printf '\t')
     SHA=$(gh pr view "$N" --json mergeCommit -q .mergeCommit.oid 2>/dev/null)
     REPO=$(gh pr view "$N" --json url -q .url 2>/dev/null | sed 's#/pull/[0-9]*$##')
-    norm() { printf '%s\n' "$1" | tr 'A-Z' 'a-z' | sed -E 's#^[a-z+]+://##; s#^[^@/]*@##; s#^([^/:]+):#\1/#; s#\.git/*$##; s#/+$##'; }
+    norm() { printf '%s\n' "${1}" | tr 'A-Z' 'a-z' | sed -E 's#^[a-z+]+://##; s#^[^@/]*@##; s#^([^/:]+):#\1/#; s#\.git/*$##; s#/+$##'; }
     SRC=$(git remote | while IFS= read -r rem; do
       [ "$(norm "$(git config --get "remote.$rem.url")")" = "$(norm "$REPO")" ] && { printf '%s\n' "$rem"; break; }
     done); SRC=${SRC:-$REPO.git}
@@ -334,10 +334,10 @@ Before doing anything, sniff the repo to know which commands map to which gates.
     else
       S="$SLICE" awk '
         function trim(x) { gsub(/^[ \t`*]+|[ \t`*]+$/, "", x); return x }
-        /^## / { sec = ($0 ~ /^## §0\.3([ \t]|$)/); sc = 0; st = 0; next }
+        /^## / { sec = ($(0) ~ /^## §0\.3([ \t]|$)/); sc = 0; st = 0; next }
         sec && sc && !/^\|/ { sec = 0; next }
         sec && /^\|/ {
-          row = $0; gsub(/\\[|]/, "\001", row); n = split(row, c, "|")
+          row = $(0); gsub(/\\[|]/, "\001", row); n = split(row, c, "|")
           if (!sc) { for (i = 2; i < n; i++) { h = trim(c[i]); if (h == "Slice") a = i; if (h == "Status") b = i }
             if (a && b) { sc = a; st = b; table = 1 }; a = 0; b = 0; next }
           id = trim(c[sc])

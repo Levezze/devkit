@@ -165,23 +165,23 @@ CURF="<state args>"
 CR=$(printf '\r')
 repo_of() {
   RP=""
-  case $1 in
+  case ${1} in
     [Ff][Ii][Ll][Ee]://*) ;;
     *://*) RP=${1#*://}; case $RP in */*) RP=${RP#*/} ;; *) RP="" ;; esac ;;
     /*|.*|~*) ;;
     *:*) case ${1%%:*} in */*) ;; *) RP=${1#*:} ;; esac ;;
   esac
-  printf '%s\n' "$RP" | awk '{ sub(/\/+$/, ""); sub(/\.git$/, ""); n = split($0, p, "/"); if (n >= 2 && p[n - 1] != "" && p[n] != "") print p[n - 1] "/" p[n] }'
+  printf '%s\n' "$RP" | awk '{ sub(/\/+$/, ""); sub(/\.git$/, ""); n = split($(0), p, "/"); if (n >= 2 && p[n - 1] != "" && p[n] != "") print p[n - 1] "/" p[n] }'
 }
 host_of() {
   HO=""
-  case $1 in
+  case ${1} in
     [Ff][Ii][Ll][Ee]://*) ;;
     *://*) HO=${1#*://}; HO=${HO%%/*} ;;
     /*|.*|~*) ;;
     *:*) case ${1%%:*} in */*) ;; *) HO=${1%%:*} ;; esac ;;
   esac
-  printf '%s\n' "${HO##*@}" | awk 'NF { print tolower($0) }'
+  printf '%s\n' "${HO##*@}" | awk 'NF { print tolower($(0)) }'
 }
 sshx() {
   BS=${GIT_SSH_COMMAND:-$(git config --get core.sshCommand 2>/dev/null)}
@@ -194,9 +194,9 @@ sshx() {
   esac
 }
 bounded() {
-  BO=$1; shift
+  BO=${1}; shift
   BX=""
-  [ "$1" != git ] || sshx || { : > "$BO"; return 1; }
+  [ "${1}" != git ] || sshx || { : > "$BO"; return 1; }
   BG=""
   if command -v setsid > /dev/null 2>&1; then BG=setsid
   elif command -v perl > /dev/null 2>&1; then BG=perl
@@ -215,7 +215,7 @@ bounded() {
     sleep 10 & BZ=$!
     wait "$BZ"
     trap '' TERM
-    [ -n "$BG" ] || BL=$(ps -A -o pid= -o ppid= | awk -v r="$BP" '{ k[$1] = $2 } END { t[r] = 1; do { c = 0; for (p in k) if (!(p in t) && (k[p] in t)) { t[p] = 1; c = 1 } } while (c); for (p in t) if (p != r) print p; print r }')
+    [ -n "$BG" ] || BL=$(ps -A -o pid= -o ppid= | awk -v r="$BP" '{ k[$(1)] = $(2) } END { t[r] = 1; do { c = 0; for (p in k) if (!(p in t) && (k[p] in t)) { t[p] = 1; c = 1 } } while (c); for (p in t) if (p != r) print p; print r }')
     for s in TERM KILL; do
       if [ -n "$BG" ]; then kill -"$s" -- -"$BP"; kill -CONT -- -"$BP"
       else printf '%s\n' "$BL" | while read -r p; do kill -"$s" "$p"; kill -CONT "$p"; done
@@ -227,11 +227,11 @@ bounded() {
   kill "$BK" 2>/dev/null; wait "$BK" 2>/dev/null
   return "$BRC"
 }
-canon() { printf '%s\n' "$1" | awk '{ h = tolower($0); if (h == "ssh.github.com") h = "github.com"; print h }'; }
-hostport() { HP=""; case $1 in *:*) HP=${1#*:} ;; esac; [ "$HP" != 443 ] || HP=""; printf '%s%s\n' "$(canon "${1%%:*}")" "${HP:+:$HP}"; }
+canon() { printf '%s\n' "${1}" | awk '{ h = tolower($(0)); if (h == "ssh.github.com") h = "github.com"; print h }'; }
+hostport() { HP=""; case ${1} in *:*) HP=${1#*:} ;; esac; [ "$HP" != 443 ] || HP=""; printf '%s%s\n' "$(canon "${1%%:*}")" "${HP:+:$HP}"; }
 on_host() {
   OH=""; OS=""
-  case $1 in
+  case ${1} in
     [Ff][Ii][Ll][Ee]://*) return 1 ;;
     [Ss][Ss][Hh]://*|[Gg][Ii][Tt]+[Ss][Ss][Hh]://*|[Ss][Ss][Hh]+[Gg][Ii][Tt]://*) OS=1; OH=${1#*://}; OH=${OH%%/*} ;;
     *://*) OH=${1#*://}; OH=${OH%%/*} ;;
@@ -243,15 +243,15 @@ on_host() {
   OW=$OH; OH=${OH%%:*}; OD=${OU:+$OU@}$OH
   case $OU in -*) return 1 ;; esac
   case $OH in ''|-*) return 1 ;; esac
-  [ -n "$OS" ] || { [ "$(hostport "$OW")" = "$2" ]; return; }
+  [ -n "$OS" ] || { [ "$(hostport "$OW")" = "${2}" ]; return; }
   [ -n "$F" ] && sshx || return 1
-  if [ -n "$BX" ]; then bounded "$F" sh -c "$BX -G \"\$1\"" sh "$OD" < /dev/null || return 1
+  if [ -n "$BX" ]; then bounded "$F" sh -c "$BX -G \"\${1}\"" sh "$OD" < /dev/null || return 1
   else case ${GIT_SSH##*/} in ssh) bounded "$F" "$GIT_SSH" -G "$OD" < /dev/null || return 1 ;; *) return 1 ;; esac
   fi
-  OH=$(awk '$1 == "hostname" { n++; h = $2 } END { if (n == 1) print h }' "$F")
+  OH=$(awk '$(1) == "hostname" { n++; h = $(2) } END { if (n == 1) print h }' "$F")
   [ -n "$OH" ] && [ "$(canon "$OH")" = "${2%%:*}" ]
 }
-is_pr_url() { printf '%s\n' "$1" | awk '!/^https:\/\/[A-Za-z0-9.-]+(:[0-9]+)?\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\/pull\/[0-9]+$/ || NR > 1 { bad = 1 } END { exit bad }'; }
+is_pr_url() { printf '%s\n' "${1}" | awk '!/^https:\/\/[A-Za-z0-9.-]+(:[0-9]+)?\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\/pull\/[0-9]+$/ || NR > 1 { bad = 1 } END { exit bad }'; }
 p1() {
   [ -n "$F" ] || { echo "STOP: cannot make a scratch file"; return; }
   [ -f "$ARGS" ] || { printf 'STOP: no args file at %s\n' "$ARGS"; return; }
@@ -268,12 +268,12 @@ p1() {
     case $(printf '%s\n' "$L" | awk 'NF { n++ } END { print n + 0 }') in
       0) echo "pr: none"; return ;;
       1) U=$(printf '%s\n' "$L" | awk 'NF { print; exit }') ;;
-      *) printf 'STOP: more than one open PR from a branch of this name; rerun with the PR URL: %s\n' "$(printf '%s\n' "$L" | awk 'NF { printf "%s%s", (n++ ? " " : ""), $0 }')"; return ;;
+      *) printf 'STOP: more than one open PR from a branch of this name; rerun with the PR URL: %s\n' "$(printf '%s\n' "$L" | awk 'NF { printf "%s%s", (n++ ? " " : ""), $(0) }')"; return ;;
     esac
   fi
   is_pr_url "$U" || { echo "STOP: not a pull request URL"; return; }
   V=$(gh pr view "$U" --json number,url,state,headRefName,baseRefName,headRefOid,headRepositoryOwner,headRepository -q '[.number, .url, .state, .headRefName, .baseRefName, .headRefOid, .headRepositoryOwner.login, .headRepository.name] | @tsv' 2>/dev/null) || { echo "STOP: gh can't read the PR"; return; }
-  f() { printf '%s\n' "$V" | awk -F '\t' -v i="$1" 'NR == 1 { print $i }'; }
+  f() { printf '%s\n' "$V" | awk -F '\t' -v i="${1}" 'NR == 1 { print $i }'; }
   N=$(f 1); PU=$(f 2)
   case $N in ''|*[!0-9]*) echo "STOP: gh gave no PR number"; return ;; esac
   is_pr_url "$PU" || { printf 'STOP: gh gave no pull request URL for PR #%s\n' "$N"; return; }
@@ -295,13 +295,13 @@ p1() {
   BAD=$(printf '%s\n' "$PURLS" | while IFS= read -r PURL; do
     [ -n "$PURL" ] || continue
     OS=""; ME=$(repo_of "$PURL"); MH=$(host_of "$PURL")
-    [ -n "$ME" ] && printf '%s\n' "$ME" | M="$WANT" awk '{ exit tolower($0) != tolower(ENVIRON["M"]) }' && on_host "$PURL" "$PH" || { printf '%s\n' "${ME:-?} on ${MH:-?}${OS:+$SSHNOTE}"; break; }
+    [ -n "$ME" ] && printf '%s\n' "$ME" | M="$WANT" awk '{ exit tolower($(0)) != tolower(ENVIRON["M"]) }' && on_host "$PURL" "$PH" || { printf '%s\n' "${ME:-?} on ${MH:-?}${OS:+$SSHNOTE}"; break; }
   done)
   [ -z "$BAD" ] || { printf "STOP: PR #%s's head is %s/%s on %s, but this branch pushes to %s; %s\n" "$N" "$(f 7)" "$(f 8)" "$(host_of "$PU")" "$BAD" "$FIX"; return; }
   [ "$(f 4)" = "$D" ] || { printf 'STOP: the head branch of PR #%s is not where this branch pushes (%s); %s\n' "$N" "$D" "$FIX"; return; }
   R=$(gh pr view "$N" --json url -q .url 2>/dev/null) || R=""
   [ "$R" = "$PU" ] || { printf 'STOP: #%s in this checkout is %s, not %s; run gh repo set-default for the PR'"'"'s repository\n' "$N" "${R:-unreadable}" "$PU"; return; }
-  S=/tmp/afk-merge-$(printf '%s\n' "$PU" | awk -F / '{ h = tolower($3); gsub(/:/, "_", h); print h "~" tolower($4) "~" tolower($5) "-PR" $7 }').md
+  S=/tmp/afk-merge-$(printf '%s\n' "$PU" | awk -F / '{ h = tolower($(3)); gsub(/:/, "_", h); print h "~" tolower($(4)) "~" tolower($(5)) "-PR" $(7) }').md
   if [ "$S" != "$CUR" ] && [ -f "$S" ] && grep -q '^status: ACTIVE' "$S"; then
     printf "STOP: %s is an active run this run is not updating; if it is this run's file, give its path exactly as printed; else ask the user\n" "$S"; return
   fi
@@ -579,7 +579,7 @@ ROOT=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
 DEFAULT=$(git -C "$ROOT" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||'); DEFAULT=${DEFAULT:-main}
 git -C "$ROOT" fetch origin --quiet
 BEHIND=$(git -C "$ROOT" rev-list --count "$DEFAULT..origin/$DEFAULT" 2>/dev/null || echo 0)
-HOLDER=$(git -C "$ROOT" worktree list | awk -v b="[$DEFAULT]" '$NF==b{print $1}')
+HOLDER=$(git -C "$ROOT" worktree list | awk -v b="[$DEFAULT]" '$NF==b{print $(1)}')
 if [ "$BEHIND" = "0" ]; then echo "root-refresh: $ROOT $DEFAULT already current"
 elif [ "$HOLDER" != "$ROOT" ]; then echo "root-refresh: BLOCKED — $DEFAULT is $BEHIND behind but held by ${HOLDER:-no worktree}, not the root"
 elif ! git -C "$ROOT" merge-base --is-ancestor "$DEFAULT" "origin/$DEFAULT"; then echo "root-refresh: BLOCKED — $DEFAULT diverged (local commits)"

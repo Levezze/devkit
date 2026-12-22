@@ -767,7 +767,7 @@ test('merge-pr says where the cleanup runs and what it reports', () => {
   assert.match(step, /root checkout/);
   assert.match(step, /never .*remote branch/i);
   assert.doesNotMatch(cleanup(), /--force|push|worktree prune|branch -q -D|branch -D/, 'no forced removal, no remote change, no prune, no delete by name alone');
-  assert.match(cleanup(), /update-ref -d "refs\/heads\/\$1" "\$TIP"/, 'the branch goes only while it still holds the checked commit');
+  assert.match(cleanup(), /update-ref -d "refs\/heads\/\$\{1\}" "\$TIP"/, 'the branch goes only while it still holds the checked commit');
   assert.doesNotMatch(cleanup(), /git-common-dir/, 'the root is not guessed from the git directory');
   assert.ok(merge.indexOf('11. **Final state.**') > 0);
   assert.match(merge.slice(merge.indexOf('11. **Final state.**')), /`cleanup:` lines?/, 'the report carries the cleanup lines');

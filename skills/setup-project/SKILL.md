@@ -55,10 +55,10 @@ Done when you know each pattern and the file it goes in.
 
    ```bash
    add_ignore() {  # add_ignore <file> <pattern>
-     mkdir -p "$(dirname "$1")"
-     grep -qxF -- "$2" "$1" 2>/dev/null && return
-     [ -s "$1" ] && [ -n "$(tail -c1 "$1")" ] && echo >> "$1"
-     printf '%s\n' "$2" >> "$1"
+     mkdir -p "$(dirname "${1}")"
+     grep -qxF -- "${2}" "${1}" 2>/dev/null && return
+     [ -s "${1}" ] && [ -n "$(tail -c1 "${1}")" ] && echo >> "${1}"
+     printf '%s\n' "${2}" >> "${1}"
    }
    ```
 
