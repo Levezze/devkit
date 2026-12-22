@@ -55,9 +55,9 @@ sshx() {
   esac
 }
 bounded() {
-  BO=$1; shift
+  BO=${1}; shift
   BX=""
-  [ "$1" != git ] || sshx || { : > "$BO"; return 1; }
+  [ "${1}" != git ] || sshx || { : > "$BO"; return 1; }
   BG=""
   if command -v setsid > /dev/null 2>&1; then BG=setsid
   elif command -v perl > /dev/null 2>&1; then BG=perl
@@ -76,7 +76,7 @@ bounded() {
     sleep 10 & BZ=$!
     wait "$BZ"
     trap '' TERM
-    [ -n "$BG" ] || BL=$(ps -A -o pid= -o ppid= | awk -v r="$BP" '{ k[$1] = $2 } END { t[r] = 1; do { c = 0; for (p in k) if (!(p in t) && (k[p] in t)) { t[p] = 1; c = 1 } } while (c); for (p in t) if (p != r) print p; print r }')
+    [ -n "$BG" ] || BL=$(ps -A -o pid= -o ppid= | awk -v r="$BP" '{ k[$(1)] = $(2) } END { t[r] = 1; do { c = 0; for (p in k) if (!(p in t) && (k[p] in t)) { t[p] = 1; c = 1 } } while (c); for (p in t) if (p != r) print p; print r }')
     for s in TERM KILL; do
       if [ -n "$BG" ]; then kill -"$s" -- -"$BP"; kill -CONT -- -"$BP"
       else printf '%s\n' "$BL" | while read -r p; do kill -"$s" "$p"; kill -CONT "$p"; done
@@ -119,11 +119,11 @@ elif ! { LC_ALL=C tr '\0' '\n' < "$W/changed" > "$W/known" && { LC_ALL=C grep -v
 elif [ -s "$W/unknown" ]; then
   echo "STOP: these listed paths are not changed files; copy each file's path, unquoted, from the listing:"; cat "$W/unknown"
 elif ! while IFS= read -r p || [ -n "$p" ]; do
-       if [ -d "$p" ] && [ ! -L "$p" ] && ! GIT_LITERAL_PATHSPECS=1 git ls-files -s -- "$p" | awk '$1 == "160000"' | grep -q .; then printf '%s\n' "$p"; fi
+       if [ -d "$p" ] && [ ! -L "$p" ] && ! GIT_LITERAL_PATHSPECS=1 git ls-files -s -- "$p" | awk '$(1) == "160000"' | grep -q .; then printf '%s\n' "$p"; fi
      done < "$LIST" > "$W/dirs"; then echo "STOP: cannot check the listed paths for directories"
 elif [ -s "$W/dirs" ]; then
   echo "STOP: these listed paths are directories (an untracked nested checkout would be committed as an empty gitlink); list their files instead, or ask the user:"; cat "$W/dirs"
-elif [ -n "$REMOTE" ] && { ! bounded "$W/head" git ls-remote --symref "$REMOTE" HEAD || ADV=$(awk '$1 == "ref:" && $3 == "HEAD" { sub("^refs/heads/", "", $2); print $2 }' "$W/head"); [ "$BRANCH" = "$ADV" ]; }; then
+elif [ -n "$REMOTE" ] && { ! bounded "$W/head" git ls-remote --symref "$REMOTE" HEAD || ADV=$(awk '$(1) == "ref:" && $(3) == "HEAD" { sub("^refs/heads/", "", $(2)); print $(2) }' "$W/head"); [ "$BRANCH" = "$ADV" ]; }; then
   printf 'STOP: %s is protected; switch to a feature branch\n' "$BRANCH"
 elif [ -n "$REMOTE" ] && [ -z "$ADV" ] && [ -z "$CACHED" ]; then printf "STOP: the remote's default branch is unknown (remote: %s)\n" "$REMOTE"
 elif ! tr '\n' '\0' < "$LIST" > "$W/nul"; then echo "STOP: cannot write the NUL-separated list"

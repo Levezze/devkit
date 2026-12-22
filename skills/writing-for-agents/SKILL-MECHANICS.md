@@ -1,6 +1,6 @@
 # Skill mechanics
 
-The skill-specific branch of [`writing-for-agents`](SKILL.md): what changes when the document is a skill (frontmatter, the invocation choice, and router skills). Everything else about writing it is the universal reference in `SKILL.md`.
+The skill-specific branch of [`writing-for-agents`](SKILL.md): what changes when the document is a skill (frontmatter, the invocation choice, dollar signs in shell blocks, and router skills). Everything else about writing it is the universal reference in `SKILL.md`.
 
 ## Invocation
 
@@ -12,6 +12,10 @@ Two choices, trading the two loads:
 Pick model-invocation only when the agent must reach the skill on its own, or another skill must. If it only ever fires by hand, make it user-invoked and pay no context load.
 
 Shared reference that two user-invoked skills both need can live in neither: with no descriptions, neither can fire the other. Push it to a plain file outside the skill system: external reference any skill can point at.
+
+## Dollar signs in shell blocks
+
+Claude Code fills in `$ARGUMENTS`, `$0`, `$1`, … anywhere in a `SKILL.md`, code blocks included, before the agent sees it: an awk `$0` in a skill loaded with `122` reads `122`. In a `SKILL.md`, write a shell parameter as `${1}` and an awk field as `$(1)`. Both mean the same to the shell and to awk, and every agent reads them as written. (`\$1` works only in Claude Code; the other agents see the backslash.) Files a skill points to are read as they are.
 
 ## Splitting by invocation
 

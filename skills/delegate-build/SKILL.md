@@ -209,13 +209,13 @@ CUR=$(git symbolic-ref --quiet --short HEAD 2>/dev/null) || CUR=""
 NOW=$(git rev-parse --show-toplevel 2>/dev/null) || NOW=""
 EXT=$(git rev-parse --verify --quiet "<commit>^{commit}") || EXT=""
 NEW=$(git rev-parse --verify --quiet "<base>^{commit}") || NEW=""
-OLD=$(P="$P" awk '{ i = index($0, " "); if (substr($0, i + 1) == ENVIRON["P"]) print substr($0, 1, i - 1) }' "$RUN/frozen")
+OLD=$(P="$P" awk '{ i = index($(0), " "); if (substr($(0), i + 1) == ENVIRON["P"]) print substr($(0), 1, i - 1) }' "$RUN/frozen")
 if [ -z "$TOP" ] || [ "$NOW" != "$TOP" ] || [ "$CUR" != "$MB" ] || ! cd "$TOP"; then echo "STOP: this is $CUR in $NOW; the ledger says $MB in $TOP: ask the user"
 elif [ -z "$P" ] || [ -z "$EXT" ] || [ -z "$NEW" ] || [ -z "$OLD" ] || [ "$OLD" != "${OLD%%[!0-9a-f]*}" ]; then echo "STOP: $P has no single baseline, or a commit is missing"
 elif ! git merge-base --is-ancestor "$OLD" "$EXT" || ! git merge-base --is-ancestor "$EXT" "$NEW"; then echo "STOP: the extension is not between the old baseline and the new chunk base"
 elif ! git diff --quiet "$OLD" "$EXT^" -- ":(literal)$P"; then echo "STOP: $P changed after its baseline and before your extension: show the user git diff $OLD $EXT^ -- $P"
 elif ! git diff --quiet "$EXT" "$NEW" -- ":(literal)$P"; then echo "STOP: $P changed after your extension"
-else P="$P" N="$NEW" awk '{ i = index($0, " "); if (substr($0, i + 1) == ENVIRON["P"]) print ENVIRON["N"] " " ENVIRON["P"]; else print }' "$RUN/frozen" > "$RUN/frozen.new" && mv "$RUN/frozen.new" "$RUN/frozen" && echo "baseline of $P is $NEW"; fi
+else P="$P" N="$NEW" awk '{ i = index($(0), " "); if (substr($(0), i + 1) == ENVIRON["P"]) print ENVIRON["N"] " " ENVIRON["P"]; else print }' "$RUN/frozen" > "$RUN/frozen.new" && mv "$RUN/frozen.new" "$RUN/frozen" && echo "baseline of $P is $NEW"; fi
 ```
 
 ## Step 4 — Review gate (you, at high effort; NON-optional)
@@ -238,14 +238,14 @@ the diff from the base would also show the sibling's.
 ```bash
 RUN="<run>"; BR="<branch>"
 MB=$(sed -n 's/^manager-branch //p' "$RUN/ledger"); TOP=$(sed -n 's/^manager-toplevel //p' "$RUN/ledger")
-BASE=$(awk -v b="$BR" '$1 == "attempt" && $2 == b { sub(/^base=/, "", $3); print $3 }' "$RUN/ledger")
+BASE=$(awk -v b="$BR" '$(1) == "attempt" && $(2) == b { sub(/^base=/, "", $(3)); print $(3) }' "$RUN/ledger")
 CUR=$(git symbolic-ref --quiet --short HEAD 2>/dev/null) || CUR=""
 NOW=$(git rev-parse --show-toplevel 2>/dev/null) || NOW=""
 if [ -z "$TOP" ] || [ "$NOW" != "$TOP" ] || [ "$CUR" != "$MB" ] || ! cd "$TOP"; then echo "STOP: this is $CUR in $NOW; the ledger says $MB in $TOP: ask the user"
 elif [ -z "$BASE" ]; then echo "STOP: $BR has no attempt in $RUN/ledger"
 elif ! git rev-parse --verify --quiet "refs/heads/$BR" >/dev/null; then echo "STOP: no branch $BR: the coder stopped before creating it; delegate the chunk again"
 else
-  WT=$(git worktree list --porcelain | awk -v b="branch refs/heads/$BR" '/^worktree /{ w = substr($0, 10) } $0 == b { print w }')
+  WT=$(git worktree list --porcelain | awk -v b="branch refs/heads/$BR" '/^worktree /{ w = substr($(0), 10) } $(0) == b { print w }')
   if [ -n "$WT" ] && [ ! -d "$WT" ]; then git worktree unlock "$WT" 2>/dev/null; git worktree remove --force "$WT" && WT=""; fi
   [ -n "$WT" ] || { WT="$(mktemp -d "$RUN/wt.XXXXXX")/wt" && git worktree add -q "$WT" "$BR"; } || WT=""
   WTOP=$(cd "$(git -C "$WT" rev-parse --show-toplevel 2>/dev/null)" 2>/dev/null && pwd -P) || WTOP=""
@@ -326,7 +326,7 @@ lists every path in `<run>/paths`, both sides of a rename included.
 ```bash
 RUN="<run>"; BR="<branch>"; TIP="<tip>"
 MB=$(sed -n 's/^manager-branch //p' "$RUN/ledger"); TOP=$(sed -n 's/^manager-toplevel //p' "$RUN/ledger")
-LAST=$(awk -v b="$BR" '$1 == "review" && $2 == b { l = $3 " " $4 } END { print l }' "$RUN/ledger")
+LAST=$(awk -v b="$BR" '$(1) == "review" && $(2) == b { l = $(3) " " $(4) } END { print l }' "$RUN/ledger")
 CUR=$(git symbolic-ref --quiet --short HEAD 2>/dev/null) || CUR=""
 NOW=$(git rev-parse --show-toplevel 2>/dev/null) || NOW=""
 if [ -z "$TOP" ] || [ "$NOW" != "$TOP" ] || [ "$CUR" != "$MB" ] || ! cd "$TOP"; then echo "STOP: this is $CUR in $NOW; the ledger says $MB in $TOP: ask the user"
@@ -386,7 +386,7 @@ TOP=$(sed -n 's/^manager-toplevel //p' "$RUN/ledger")
 if [ -z "$TOP" ] || ! cd "$TOP"; then echo "STOP: no checkout recorded in $RUN/ledger"
 else
   git for-each-ref --format='%(refname:short)' "$PAT" | while IFS= read -r BR; do
-    WT=$(git worktree list --porcelain | awk -v b="branch refs/heads/$BR" '/^worktree /{ w = substr($0, 10) } $0 == b { print w }')
+    WT=$(git worktree list --porcelain | awk -v b="branch refs/heads/$BR" '/^worktree /{ w = substr($(0), 10) } $(0) == b { print w }')
     if [ -n "$WT" ]; then git worktree unlock "$WT" 2>/dev/null; git worktree remove --force "$WT" || { echo "STOP: could not remove $WT"; continue; }; fi
     git branch -q -D "$BR" && echo "removed $BR"
   done

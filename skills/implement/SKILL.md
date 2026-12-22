@@ -61,9 +61,9 @@ Read README §0.1–§0.6, `prd.md` (the `US-n` this slice carries), the slice's
     return n <= dim
   }
   BEGIN { if (!real(today)) { print "STOP: today is not a real date: " today; bad = 1; exit 1 } }
-  /^## / { s = ($0 ~ /^## §0\.4 /); t = 0; next }
+  /^## / { s = ($(0) ~ /^## §0\.4 /); t = 0; next }
   s && /^\|/ {
-    split($0, c, "|"); id = trim(c[2]); d = trim(c[3])
+    split($(0), c, "|"); id = trim(c[2]); d = trim(c[3])
     if (!t) { t = (id == "ID" && d == "Not before" && trim(c[4]) == "Why"); if (t) found = 1; next }
     if (id == "" || id ~ /^:?-+:?$/) next
     if (!real(d)) print "frozen: " id " (unreadable date: " d ")"
@@ -108,9 +108,9 @@ sshx() {
   esac
 }
 bounded() {
-  BO=$1; shift
+  BO=${1}; shift
   BX=""
-  [ "$1" != git ] || sshx || { : > "$BO"; return 1; }
+  [ "${1}" != git ] || sshx || { : > "$BO"; return 1; }
   BG=""
   if command -v setsid > /dev/null 2>&1; then BG=setsid
   elif command -v perl > /dev/null 2>&1; then BG=perl
@@ -129,7 +129,7 @@ bounded() {
     sleep 10 & BZ=$!
     wait "$BZ"
     trap '' TERM
-    [ -n "$BG" ] || BL=$(ps -A -o pid= -o ppid= | awk -v r="$BP" '{ k[$1] = $2 } END { t[r] = 1; do { c = 0; for (p in k) if (!(p in t) && (k[p] in t)) { t[p] = 1; c = 1 } } while (c); for (p in t) if (p != r) print p; print r }')
+    [ -n "$BG" ] || BL=$(ps -A -o pid= -o ppid= | awk -v r="$BP" '{ k[$(1)] = $(2) } END { t[r] = 1; do { c = 0; for (p in k) if (!(p in t) && (k[p] in t)) { t[p] = 1; c = 1 } } while (c); for (p in t) if (p != r) print p; print r }')
     for s in TERM KILL; do
       if [ -n "$BG" ]; then kill -"$s" -- -"$BP"; kill -CONT -- -"$BP"
       else printf '%s\n' "$BL" | while read -r p; do kill -"$s" "$p"; kill -CONT "$p"; done
@@ -144,7 +144,7 @@ bounded() {
 F=$(mktemp) && trap 'rm -f "$F"' EXIT || F=""
 DEFAULT=""; ANSWERED=""
 if [ -n "$REMOTE" ] && [ -n "$F" ]; then
-  ! bounded "$F" git ls-remote --symref "$REMOTE" HEAD || { ANSWERED=1; DEFAULT=$(awk '$1 == "ref:" && $3 == "HEAD" { sub("^refs/heads/", "", $2); print $2 }' "$F"); }
+  ! bounded "$F" git ls-remote --symref "$REMOTE" HEAD || { ANSWERED=1; DEFAULT=$(awk '$(1) == "ref:" && $(3) == "HEAD" { sub("^refs/heads/", "", $(2)); print $(2) }' "$F"); }
   if [ -z "$DEFAULT" ]; then
     DEFAULT=$(git symbolic-ref --quiet "refs/remotes/$REMOTE/HEAD" 2>/dev/null) || DEFAULT=""
     DEFAULT=${DEFAULT#"refs/remotes/$REMOTE/"}
@@ -157,19 +157,19 @@ PUSH=""
 [ -n "$PUSH" ] || PUSH=$REMOTE
 repo_of() {
   RP=""
-  case $1 in
+  case ${1} in
     [Ff][Ii][Ll][Ee]://*) ;;
     *://*) RP=${1#*://}; case $RP in */*) RP=${RP#*/} ;; *) RP="" ;; esac ;;
     /*|.*|~*) ;;
     *:*) case ${1%%:*} in */*) ;; *) RP=${1#*:} ;; esac ;;
   esac
-  printf '%s\n' "$RP" | awk '{ sub(/\/+$/, ""); sub(/\.git$/, ""); n = split($0, p, "/"); if (n >= 2 && p[n - 1] != "" && p[n] != "") print p[n - 1] "/" p[n] }'
+  printf '%s\n' "$RP" | awk '{ sub(/\/+$/, ""); sub(/\.git$/, ""); n = split($(0), p, "/"); if (n >= 2 && p[n - 1] != "" && p[n] != "") print p[n - 1] "/" p[n] }'
 }
-canon() { printf '%s\n' "$1" | awk '{ h = tolower($0); if (h == "ssh.github.com") h = "github.com"; print h }'; }
-hostport() { HP=""; case $1 in *:*) HP=${1#*:} ;; esac; [ "$HP" != 443 ] || HP=""; printf '%s%s\n' "$(canon "${1%%:*}")" "${HP:+:$HP}"; }
+canon() { printf '%s\n' "${1}" | awk '{ h = tolower($(0)); if (h == "ssh.github.com") h = "github.com"; print h }'; }
+hostport() { HP=""; case ${1} in *:*) HP=${1#*:} ;; esac; [ "$HP" != 443 ] || HP=""; printf '%s%s\n' "$(canon "${1%%:*}")" "${HP:+:$HP}"; }
 on_host() {
   OH=""; OS=""
-  case $1 in
+  case ${1} in
     [Ff][Ii][Ll][Ee]://*) return 1 ;;
     [Ss][Ss][Hh]://*|[Gg][Ii][Tt]+[Ss][Ss][Hh]://*|[Ss][Ss][Hh]+[Gg][Ii][Tt]://*) OS=1; OH=${1#*://}; OH=${OH%%/*} ;;
     *://*) OH=${1#*://}; OH=${OH%%/*} ;;
@@ -181,12 +181,12 @@ on_host() {
   OW=$OH; OH=${OH%%:*}; OD=${OU:+$OU@}$OH
   case $OU in -*) return 1 ;; esac
   case $OH in ''|-*) return 1 ;; esac
-  [ -n "$OS" ] || { [ "$(hostport "$OW")" = "$2" ]; return; }
+  [ -n "$OS" ] || { [ "$(hostport "$OW")" = "${2}" ]; return; }
   [ -n "$F" ] && sshx || return 1
-  if [ -n "$BX" ]; then bounded "$F" sh -c "$BX -G \"\$1\"" sh "$OD" < /dev/null || return 1
+  if [ -n "$BX" ]; then bounded "$F" sh -c "$BX -G \"\${1}\"" sh "$OD" < /dev/null || return 1
   else case ${GIT_SSH##*/} in ssh) bounded "$F" "$GIT_SSH" -G "$OD" < /dev/null || return 1 ;; *) return 1 ;; esac
   fi
-  OH=$(awk '$1 == "hostname" { n++; h = $2 } END { if (n == 1) print h }' "$F")
+  OH=$(awk '$(1) == "hostname" { n++; h = $(2) } END { if (n == 1) print h }' "$F")
   [ -n "$OH" ] && [ "$(canon "$OH")" = "${2%%:*}" ]
 }
 URL=""; [ "$PUSH" = . ] || URL=$(git remote get-url --push "$PUSH" 2>/dev/null) || URL=""
@@ -194,8 +194,8 @@ HEADREPO=$(repo_of "$URL")
 BASEREPO=""; BASEDEF=""; BASEHOST=""; CMP=$REMOTE
 if [ -n "$F" ] && [ -n "$BRANCH" ] && bounded "$F" gh repo view --json url,defaultBranchRef -q '[.url, .defaultBranchRef.name] | @tsv'; then
   BASEREPO=$(cat "$F")
-  BASEDEF=$(printf '%s\n' "$BASEREPO" | awk -F '\t' 'NR == 1 { print $2 }')
-  BASEREPO=$(printf '%s\n' "$BASEREPO" | awk -F '\t' 'NR == 1 { sub(/^[^:\/]*:\/\//, "", $1); sub(/\/+$/, "", $1); print $1 }')
+  BASEDEF=$(printf '%s\n' "$BASEREPO" | awk -F '\t' 'NR == 1 { print $(2) }')
+  BASEREPO=$(printf '%s\n' "$BASEREPO" | awk -F '\t' 'NR == 1 { sub(/^[^:\/]*:\/\//, "", $(1)); sub(/\/+$/, "", $(1)); print $(1) }')
   BASEHOST=${BASEREPO%%/*}; BASEHOST=$(hostport "${BASEHOST##*@}")
   [ -z "$HEADREPO" ] || on_host "$URL" "$BASEHOST" || HEADREPO=""
 fi
@@ -204,7 +204,7 @@ if [ -n "$BASEDEF" ]; then
   BR=$({ printf '%s\n' "$REMOTE"; git remote; } | while IFS= read -r r; do
     [ -n "$r" ] || continue
     U=$(git remote get-url "$r" 2>/dev/null) || continue
-    if repo_of "$U" | B="${BASEREPO#*/}" awk '{ m = tolower($0) == tolower(ENVIRON["B"]) } END { exit !m }' && on_host "$U" "$BASEHOST"; then printf '%s\n' "$r"; break; fi
+    if repo_of "$U" | B="${BASEREPO#*/}" awk '{ m = tolower($(0)) == tolower(ENVIRON["B"]) } END { exit !m }' && on_host "$U" "$BASEHOST"; then printf '%s\n' "$r"; break; fi
   done)
   [ -z "$BR" ] || { CMP=$BR; DEFAULT=$BASEDEF; }
 fi
@@ -224,9 +224,9 @@ else
     PR=unknown; PRURL=""
     if [ -n "$BASEREPO" ] && [ -n "$HEADREPO" ] && bounded "$F" gh pr list --repo "$BASEREPO" --head "$BRANCH" --base "$PRBASE" --state open --json number,headRepositoryOwner,headRefName,baseRefName,headRepository,url -q '.[] | [.number, .headRepositoryOwner.login, .headRefName, .baseRefName, .headRepository.name, .url] | @tsv'; then
       PRS=$(cat "$F")
-      MATCH=$(printf '%s\n' "$PRS" | O="$OWNER" N="$NAME" B="$BRANCH" D="$PRBASE" awk -F '\t' 'tolower($2) == tolower(ENVIRON["O"]) && tolower($5) == tolower(ENVIRON["N"]) && $3 == ENVIRON["B"] && $4 == ENVIRON["D"] { print "#" $1 "\t" $6 }')
-      PR=$(printf '%s\n' "$MATCH" | awk -F '\t' 'NF { printf "%s%s", (n++ ? " " : ""), $1 }')
-      PRURL=$(printf '%s\n' "$MATCH" | awk -F '\t' 'NF { print $2; exit }')
+      MATCH=$(printf '%s\n' "$PRS" | O="$OWNER" N="$NAME" B="$BRANCH" D="$PRBASE" awk -F '\t' 'tolower($(2)) == tolower(ENVIRON["O"]) && tolower($(5)) == tolower(ENVIRON["N"]) && $(3) == ENVIRON["B"] && $(4) == ENVIRON["D"] { print "#" $(1) "\t" $(6) }')
+      PR=$(printf '%s\n' "$MATCH" | awk -F '\t' 'NF { printf "%s%s", (n++ ? " " : ""), $(1) }')
+      PRURL=$(printf '%s\n' "$MATCH" | awk -F '\t' 'NF { print $(2); exit }')
     fi
     case $PR in
       *" "*) printf 'STOP: more than one open PR from %s:%s into %s: %s\n' "$HEADREPO" "$BRANCH" "$PRBASE" "$PR" ;;
@@ -240,16 +240,16 @@ else
           if (!(b in built)) { built[b] = 1; seen[++nb] = b }
         }
       }
-      /^## / { sec = ($0 ~ /^## §3\.[0-9n]+\.9([ \t]|$)/); next }
+      /^## / { sec = ($(0) ~ /^## §3\.[0-9n]+\.9([ \t]|$)/); next }
       sec && /^\|/ {
-        row = $0; gsub(/\\[|]/, "\001", row)
+        row = $(0); gsub(/\\[|]/, "\001", row)
         nc = split(row, c, "|")
         for (i = 2; i < nc; i++) { h = c[i]; gsub(/^[ \t]+|[ \t]+$/, "", h); if (tolower(h) == "depends on") dcol = i }
         id = c[2]; gsub(/^[ \t]+|[ \t]+$/, "", id)
         if (id ~ /^U[0-9]+\.[0-9]+$/ && !(id in unit)) { unit[id] = 1; units[++nu] = id; deps[id] = dcol ? c[dcol] : "" }
         next
       }
-      sec && /^Built:/ { record(substr($0, 7)) }
+      sec && /^Built:/ { record(substr($(0), 7)) }
       END {
         if (!nu) { print "STOP: §3.n.9 lists no units"; exit 1 }
         record(ENVIRON["RUN_BUILT"])

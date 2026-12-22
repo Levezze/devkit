@@ -112,11 +112,11 @@ The first review of a PR is the full audit, and everything worth fixing gets fix
 The block applies the `Base:` and `Policy:` rule and the last three. The `PR:` and tier checks stay with you: neither is in `<run>/pr/`. When they leave a previous review standing, write its `final.md` path into `<run>/pr/PREV_REVIEW` with your file tool and run this at step 4. It prints this review's `Round:` line, and a `why:` line when that is a first review. On a re-review it also writes the range's start to `<run>/pr/PREV_HEAD` and builds `<run>/previous.md` (**Telling every reviewer**); on a first review, and on a stop, it removes both, so nothing an earlier run of the block left can pass for a re-review. A `STOP` line → stop and show it.
 
 ```bash
-L() { cat "<run>/pr/$1"; }; F=$(L PREV_REVIEW); H=$(L HEAD_OID); WT=$(L WT); PREV=; OLD=; LINE=; T="<run>/pr/previous.tmp"
-field() { grep -m1 "^$1: " "$F" | sed "s/^$1: //"; }
-full() { case $1 in *[!0-9a-f]*) return 1 ;; esac; [ "${#1}" = 40 ] || [ "${#1}" = 64 ]; }
-first() { rm -f "<run>/previous.md" "<run>/pr/PREV_HEAD"; printf 'Round: 1 — first review\nwhy: %s\n' "$1"; }
-stop() { rm -f "<run>/previous.md" "<run>/pr/PREV_HEAD"; echo "STOP: $1"; }
+L() { cat "<run>/pr/${1}"; }; F=$(L PREV_REVIEW); H=$(L HEAD_OID); WT=$(L WT); PREV=; OLD=; LINE=; T="<run>/pr/previous.tmp"
+field() { grep -m1 "^${1}: " "$F" | sed "s/^${1}: //"; }
+full() { case ${1} in *[!0-9a-f]*) return 1 ;; esac; [ "${#1}" = 40 ] || [ "${#1}" = 64 ]; }
+first() { rm -f "<run>/previous.md" "<run>/pr/PREV_HEAD"; printf 'Round: 1 — first review\nwhy: %s\n' "${1}"; }
+stop() { rm -f "<run>/previous.md" "<run>/pr/PREV_HEAD"; echo "STOP: ${1}"; }
 R=$(field 'Reviewed head'); ROUND=$(field Round); N=${ROUND%%[!0-9]*}; N=${N:-1}; B=$(field Base)
 if ! full "$R"; then stop "the previous review names no reviewed head"
 elif ! git -C "$WT" cat-file -e "$H^{commit}" 2> /dev/null; then stop "the PR head is not in this checkout"
@@ -138,7 +138,7 @@ else
   esac
 fi
 if [ -n "$PREV" ]; then
-  { { if [ -n "$OLD" ]; then awk '{ l[NR] = $0 } /^## Pushed back$/ { cut = NR } END { n = cut ? cut - 1 : NR; if (cut && l[n] == "") n--; for (i = 1; i <= n; i++) print l[i] }' "$OLD"; else cat "$F"; fi; } &&
+  { { if [ -n "$OLD" ]; then awk '{ l[NR] = $(0) } /^## Pushed back$/ { cut = NR } END { n = cut ? cut - 1 : NR; if (cut && l[n] == "") n--; for (i = 1; i <= n; i++) print l[i] }' "$OLD"; else cat "$F"; fi; } &&
     printf '\n## Pushed back\n\n' && git -C "$WT" log --first-parent --format=%B "$PREV..$H" > "<run>/pr/range-messages" &&
     { grep '^Pushed back: ' "<run>/pr/range-messages" || echo none; }
   } > "$T" && mv "$T" "<run>/previous.md" && printf '%s\n' "$PREV" > "<run>/pr/PREV_HEAD" && echo "$LINE" ||
@@ -184,10 +184,10 @@ Each review then records its round in the file, so the file is the PR's review t
    WT=$(git rev-parse --show-toplevel) || echo "STOP: not in a checkout of the repo"
    if [ "$(git -C "$WT" rev-parse HEAD)" != "$HEAD_OID" ]; then
      git -C "$WT" worktree list --porcelain > "$RUN/pr/worktrees"
-     W=$(awk -v h="HEAD $HEAD_OID" '/^worktree /{w=substr($0, 10)} $0 == h {print w; exit}' "$RUN/pr/worktrees")
+     W=$(awk -v h="HEAD $HEAD_OID" '/^worktree /{w=substr($(0), 10)} $(0) == h {print w; exit}' "$RUN/pr/worktrees")
      [ -n "$W" ] && WT=$W
    fi
-   norm() { printf '%s\n' "$1" | tr 'A-Z' 'a-z' | sed -E 's#^[a-z+]+://##; s#^[^@/]*@##; s#^([^/:]+):#\1/#; s#\.git/*$##; s#/+$##'; }
+   norm() { printf '%s\n' "${1}" | tr 'A-Z' 'a-z' | sed -E 's#^[a-z+]+://##; s#^[^@/]*@##; s#^([^/:]+):#\1/#; s#\.git/*$##; s#/+$##'; }
    SRC="$REPO.git"; git -C "$WT" remote > "$RUN/pr/remotes" || echo "STOP: cannot list remotes"
    while IFS= read -r rem; do
      [ "$(norm "$(git -C "$WT" config --get "remote.$rem.url")")" = "$(norm "$REPO")" ] && { SRC=$rem; break; }
@@ -198,7 +198,7 @@ Each review then records its round in the file, so the file is the PR's review t
    git -C "$WT" status --porcelain --untracked-files=no > "$RUN/pr/status" || echo "STOP: git status failed"
    sed 's/^/STOP: local edit: /' "$RUN/pr/status"
    git -C "$WT" diff --name-only -z --no-renames "$MERGE_BASE" "$HEAD_OID" > "$RUN/pr/changed" || echo "STOP: cannot diff the PR"
-   save() { printf '%s\n' "$2" > "$RUN/pr/$1"; }
+   save() { printf '%s\n' "${2}" > "$RUN/pr/${1}"; }
    save N "$N"; save WT "$WT"; save BASE "$BASE"; save BASE_OID "$BASE_OID"; save HEAD_OID "$HEAD_OID"
    save MERGE_BASE "$MERGE_BASE"; save CROSS "$CROSS"
    ```
@@ -208,7 +208,7 @@ Each review then records its round in the file, so the file is the PR's review t
    - `<run>/pr/changed` is the PR's changed-file list, NUL-separated, from the pinned diff `$MERGE_BASE..$HEAD_OID`. Every later step takes the PR's files from it or from that diff, never from `gh pr diff`, which follows the live PR. Read it with `tr '\0' '\n' < "<run>/pr/changed"`.
    - Any `STOP` line → stop and show it. For a wrong HEAD or a local edit, tell the user that you and the peers would review different code from the PR; a clean `gh pr checkout <pr>` fixes it.
 
-   Shell variables don't survive between calls, and names a contributor picks (a branch, a path, a directory) can hold shell syntax (`feat/$(…)` is a valid branch name), so never paste one into a command. Each later block loads what it uses from `<run>/pr/`, e.g. `L() { cat "<run>/pr/$1"; }; WT=$(L WT); HEAD_OID=$(L HEAD_OID)`, and expands it only in double quotes. A value you must hand a block (a plan path) goes into a file under `<run>/pr/` through your file-writing tool, never through the shell. `<headRefOid>` in prose is `$HEAD_OID`, and "the checkout" is `$WT`.
+   Shell variables don't survive between calls, and names a contributor picks (a branch, a path, a directory) can hold shell syntax (`feat/$(…)` is a valid branch name), so never paste one into a command. Each later block loads what it uses from `<run>/pr/`, e.g. `L() { cat "<run>/pr/${1}"; }; WT=$(L WT); HEAD_OID=$(L HEAD_OID)`, and expands it only in double quotes. A value you must hand a block (a plan path) goes into a file under `<run>/pr/` through your file-writing tool, never through the shell. `<headRefOid>` in prose is `$HEAD_OID`, and "the checkout" is `$WT`.
 
    Create the run directory (above), then `<run>/main.md` with this canonical skeleton — agents and the resume mechanism rely on the exact section names:
 
@@ -238,8 +238,8 @@ Each review then records its round in the file, so the file is the PR's review t
    Then capture, once, what sets this review's **policy**: the PR body, and the base's resolved `review-rules` and `docs`. Every later step reads these saved copies, never a fresh one, and `<run>/pr/POLICY` hashes the same bytes. Run it as one call; any `STOP` line → stop and show it. It writes `<run>/pr/CAPTURED` last, and only when nothing stopped, so a resumed review can tell a finished capture from one cut off halfway:
 
    ```bash
-   L() { cat "<run>/pr/$1"; }; P="<run>/pr"; CFG=~/.config/devkit/bin/devkit-config; ok=1; rm -f "$P/CAPTURED"
-   stop() { ok=; echo "STOP: $1"; }
+   L() { cat "<run>/pr/${1}"; }; P="<run>/pr"; CFG=~/.config/devkit/bin/devkit-config; ok=1; rm -f "$P/CAPTURED"
+   stop() { ok=; echo "STOP: ${1}"; }
    gh pr view "$(L N)" --json body -q .body > "$P/body" || stop "cannot read the PR body"
    (cd "$(L WT)" && "$CFG" review-rules --project-ref "$(L BASE_OID)" > "$P/policy-rules" && "$CFG" docs --project-ref "$(L BASE_OID)" > "$P/policy-docs") || stop "cannot resolve the base's review policy"
    tr -d '\r' < "$P/body" | tr 'A-Z' 'a-z' | grep -E '^[[:space:]>*_#+-]*([0-9]+[.)][[:space:]]*)?[*_]*tier[*_]*:' | sed -E 's/^[[:space:]>*_#+-]*([0-9]+[.)][[:space:]]*)?[*_]*tier[*_]*:[[:space:]*_]*//; s/[[:space:]*_.]*$//' > "$P/tiers"
@@ -267,7 +267,7 @@ Each review then records its round in the file, so the file is the PR's review t
    A plan inside the repository is read from the PR head's tree, never from the checkout: a tracked symlink there could point anywhere on this machine. Write its paths, relative to the repository root and one per line (a folder or a file), to `<run>/pr/PLAN` with your file-writing tool, then run this as one call. It copies each regular file (mode `100644` or `100755`) at `$HEAD_OID` into `<run>/intent/` under a name it picks, records the original path in `<run>/intent/index`, and skips a symlink, a submodule or anything else. Any `STOP` line → stop and show it. The index is one line per copy, so a plan file whose name holds a newline is refused, as step 4 refuses a touched one: such a name could forge a line. Every first field is then `<run>/intent/plan-<n>`, so never open a first field from the index that isn't. The plan line is checked against each copy as it is made, never by reading the index back. Also write `<run>/pr/DIRECTIVES`: the paths, one per line, of the plan's directive (its README, or its PRD when it has no README) and the active slice's design doc, and nothing else. Only those can carry the plan line:
 
    ```bash
-   L() { cat "<run>/pr/$1"; }; WT=$(L WT); HEAD_OID=$(L HEAD_OID); OUT="<run>/intent"; i=0; TAB=$(printf '\t'); NL=$(printf '\nx'); NL=${NL%x}
+   L() { cat "<run>/pr/${1}"; }; WT=$(L WT); HEAD_OID=$(L HEAD_OID); OUT="<run>/intent"; i=0; TAB=$(printf '\t'); NL=$(printf '\nx'); NL=${NL%x}
    mkdir -p "$OUT" && : > "$OUT/index" || echo "STOP: cannot write the plan index"
    while IFS= read -r p || [ -n "$p" ]; do
      [ -n "$p" ] || continue
@@ -311,8 +311,8 @@ Each review then records its round in the file, so the file is the PR's review t
    Copy the touched files, on every tier, before any reviewer reads one. A touched file is read from `$HEAD_OID`, never from the checkout, as the rubric's **Reading touched files** says. Its name comes from the PR, so it never goes into a command: this one call copies each touched regular file (mode `100644` or `100755`) at `$HEAD_OID` into `<run>/head/` under a name it picks, records the original path in `<run>/head/index`, and names every other touched path. It writes `<run>/head/COPIED` last, and only when nothing stopped: an unreadable `<run>/pr/changed` stops it too, since the loop would never run and the empty index would look whole. Any `STOP` line → stop and show it, before any peer launches: a file that can't be copied would otherwise get a diff-only review that looks like a symlink's. The index is one line per copy, so a touched name holding a newline is refused here, as git-commit's direct-commit fallback refuses one; every first field is then `<run>/head/file-<n>`.
 
    ```bash
-   L() { cat "<run>/pr/$1"; }; WT=$(L WT); HEAD_OID=$(L HEAD_OID); OUT="<run>/head"; i=0; TAB=$(printf '\t'); NL=$(printf '\nx'); NL=${NL%x}; ok=1
-   stop() { ok=; echo "STOP: $1"; }
+   L() { cat "<run>/pr/${1}"; }; WT=$(L WT); HEAD_OID=$(L HEAD_OID); OUT="<run>/head"; i=0; TAB=$(printf '\t'); NL=$(printf '\nx'); NL=${NL%x}; ok=1
+   stop() { ok=; echo "STOP: ${1}"; }
    mkdir -p "$OUT" && rm -f "$OUT/COPIED" && : > "$OUT/index" || stop "cannot write the index"
    [ -f "<run>/pr/changed" ] && [ -r "<run>/pr/changed" ] || stop "cannot read the changed-file list <run>/pr/changed"
    while IFS= read -r -d '' p; do
@@ -335,12 +335,12 @@ Each review then records its round in the file, so the file is the PR's review t
    Now decide whether this is a re-review (**Re-reviews**). Its block writes `<run>/previous.md` and the range's start, `<run>/pr/PREV_HEAD`: the previous review's `Reviewed head:`, or for a same-head rerun its `since <sha>`. On a re-review, run this to write `<run>/delta.diff`; any `STOP` line → stop and show it:
 
    ```bash
-   L() { cat "<run>/pr/$1"; }; PREV=$(L PREV_HEAD); M=
+   L() { cat "<run>/pr/${1}"; }; PREV=$(L PREV_HEAD); M=
    case $PREV in *[!0-9a-f]*|'') echo "STOP: PREV_HEAD is not a commit id" ;; *)
      [ -z "$(git -C "$(L WT)" rev-list --first-parent --merges "$PREV..$(L HEAD_OID)" 2>&1)" ] || M=--remerge-diff
      git -C "$(L WT)" log --first-parent $M --no-renames --name-only -z --format= "$PREV..$(L HEAD_OID)" > "<run>/pr/delta-paths" &&
      LC_ALL=C sort -z -u "<run>/pr/delta-paths" "<run>/pr/changed" > "<run>/pr/delta-all" &&
-     xargs -0 sh -c '[ $# -gt 3 ] || exit 0; w=$1 a=$2 b=$3; shift 3; GIT_LITERAL_PATHSPECS=1 git -C "$w" diff --no-renames "$a" "$b" -- "$@"' sh "$(L WT)" "$PREV" "$(L HEAD_OID)" < "<run>/pr/delta-all" > "<run>/delta.diff" || echo "STOP: cannot diff the re-review range" ;;
+     xargs -0 sh -c '[ $# -gt 3 ] || exit 0; w=${1} a=${2} b=${3}; shift 3; GIT_LITERAL_PATHSPECS=1 git -C "$w" diff --no-renames "$a" "$b" -- "$@"' sh "$(L WT)" "$PREV" "$(L HEAD_OID)" < "<run>/pr/delta-all" > "<run>/delta.diff" || echo "STOP: cannot diff the re-review range" ;;
    esac
    ```
 
@@ -375,7 +375,7 @@ Each review then records its round in the file, so the file is the PR's review t
 
    Launch the tier's peer count from the available peers, first in order first (on a re-review, last round's peers first, **Peer sessions**), all in the background so they work while you audit. Record each launched peer, its output path and its `<session>` under `## Tier and peers` before launching it.
 
-5. **Read the diff in full**, pinned to the commits under review: `L() { cat "<run>/pr/$1"; }; git -C "$(L WT)" diff --no-renames "$(L MERGE_BASE)" "$(L HEAD_OID)"`. Then read the touched files in full, from the copies step 4 made: diffs hide context. Each line of `<run>/head/index` is a copy, a tab, and the path it came from. Read the copies with your file tools, and review every path step 4 named `from the diff only` from the diff. On a re-review, read `<run>/previous.md` and `<run>/delta.diff` (**Re-reviews**) instead of the full diff, then the touched files the range and the previous findings point at.
+5. **Read the diff in full**, pinned to the commits under review: `L() { cat "<run>/pr/${1}"; }; git -C "$(L WT)" diff --no-renames "$(L MERGE_BASE)" "$(L HEAD_OID)"`. Then read the touched files in full, from the copies step 4 made: diffs hide context. Each line of `<run>/head/index` is a copy, a tab, and the path it came from. Read the copies with your file tools, and review every path step 4 named `from the diff only` from the diff. On a re-review, read `<run>/previous.md` and `<run>/delta.diff` (**Re-reviews**) instead of the full diff, then the touched files the range and the previous findings point at.
 
 6. **Sub-agent audit** (Claude Code: the `code-reviewer` agent; in a harness without subagents, skip this step and let your own audit cover it). Run it in parallel with steps 7–8. The brief MUST include:
    - the rubric path, the intent paths, `<run>/rules.md`, and `<run>/head/index`, so it reads touched files from those copies;
@@ -385,7 +385,7 @@ Each review then records its round in the file, so the file is the PR's review t
 7. **Grep gates.** Append a one-line result for each gate to `## Grep gates` as it runs; do not batch.
    - **File-size gate (always run).** Flag any file the PR pushes *across* ~1000 lines (≤1000 on the base ref, >1000 on the head ref), and any already-oversized file it grows. A file the PR shrinks is never flagged, including one it moves: a rename is measured against its old path. Crossing is a decomposition smell, not an auto-fail: "this file crossed ~1k lines; decompose first, or is there a structural reason to keep it whole?"
      ```bash
-     L() { cat "<run>/pr/$1"; }; WT=$(L WT); MB=$(L MERGE_BASE); H=$(L HEAD_OID)
+     L() { cat "<run>/pr/${1}"; }; WT=$(L WT); MB=$(L MERGE_BASE); H=$(L HEAD_OID)
      git -C "$WT" diff -z --name-status -M "$MB" "$H" > "<run>/pr/moves" || echo "STOP: cannot diff the PR"
      while IFS= read -r -d '' st; do
        IFS= read -r -d '' f; old=$f
