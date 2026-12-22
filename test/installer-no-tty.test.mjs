@@ -1,9 +1,8 @@
 // install.js with no terminal on stdin (CI, a piped run, an agent shell).
 // - Without an opt-in (--yes or DEVKIT_YES=1) it only says what it would install.
 // - With one, every prompt takes its default or skip value and says so, and nothing that
-//   already exists at a destination is changed: not a copied file, not a linked one, not
-//   ~/.claude/settings.json through the auto-compact preference. The unattended default is
-//   Minimal, which leaves instruction files alone: the workflow section comes with the skills.
+//   already exists at a destination is changed: not a copied file, not a linked one. The
+//   unattended default is Minimal, which leaves instruction files alone: the workflow section comes with the skills.
 // Run: node --test test/*.test.mjs
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';

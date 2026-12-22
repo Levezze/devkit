@@ -373,6 +373,8 @@ Choose "Overwrite all remaining" if you want the installer to refresh every mana
 
 A skill devkit removes leaves a dangling link in each environment it was installed to (`wayfinder`, for example, which devkit no longer vendors). `/sync-skills` reports it as "installed skill is not present in devkit/skills"; delete the link, or install the upstream skill in its place.
 
+If you once answered yes to the installer's old "Auto-compact Opus at ~200k" question, delete `"autoCompactWindow": 233000` from `~/.claude/settings.json`: it overrides Claude Code's own per-model default ([ADR 0002](docs/adr/0002-opus-auto-compact-at-200k.md)).
+
 ## Testing The Installer
 
 The smoke test runs the installer against a temporary `HOME` and verifies the filesystem contract: symlinked skill directories, Claude and Cursor agents, copied settings, idempotency, and valid skill frontmatter.

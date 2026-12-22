@@ -3,10 +3,10 @@
 - Status: Deprecated (2026-12-21). The installer option is removed: Claude Code now tunes the
   window per model (`auto`, 400K on current 1M models), and a fixed top-level
   `autoCompactWindow` overrides that for every model without its own entry, new ones included.
-  To undo a window the option set, delete `"autoCompactWindow": 233000` from
-  `~/.claude/settings.json`.
+  To undo the option, delete `"autoCompactWindow": 233000` from `~/.claude/settings.json`, and
+  `CLAUDE_CODE_DISABLE_1M_CONTEXT` from its `env` if an older version of the option left it.
 - Date: 2026-06-25
-- Applies to: the installer's opt-in Opus option (`src/installer.js`,
+- Applied to: the installer's opt-in Opus option (`src/installer.js`,
   `src/cli.js`), `claude/settings.json`
 - Source: Claude Code bundle **v2.1.191** — reverse-engineered, **will drift**.
   Re-verify against the installed bundle before trusting the constants below.
@@ -82,7 +82,7 @@ Set the `settings.json` key:
   turn brushes the boundary; this is negligible, not a hard guarantee.
 - **Entitlement-dependent.** A user without 1M-context access falls to
   `modelMax = 200000` → `window = min(200000, 233000) = 200000` → trigger ~167k.
-  It still compacts; it just fires earlier. Documented in the README.
+  It still compacts; it just fires earlier.
 - These constants are reverse-engineered from a specific bundle build and are not
   a public contract. If a future Claude Code changes the `33000` headroom, the
   clamp logic, or the schema bounds, re-derive before relying on `233000`.
