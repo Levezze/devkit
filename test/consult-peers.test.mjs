@@ -112,8 +112,9 @@ test('an override lasts one consultation for every peer', () => {
 
 test('a codex session cleared after an override is never brought back from its output', () => {
   const rule = section(peers, 'codex').split('\n').find((l) => l.startsWith('- **Model:**')) ?? '';
-  assert.match(rule, /Keep the entry's `last_used`: with no `session` beside it, it marks the id as cleared on purpose, never to be recovered/);
-  assert.match(skill, /never[^.]*for an entry with a `last_used` date and no `session`/, 'the recovery rule itself has the exception');
+  assert.match(rule, /Write the cleared id as `cleared` on the entry/, 'the file says which id was dropped');
+  assert.match(skill, /never the id the entry names as `cleared`/, 'the recovery rule itself has the exception');
+  assert.match(skill, /A newer run's id is recovered as usual/, 'only that id is barred, not every later one');
 });
 
 test('a codex session no flag can move back is accepted, not hidden', () => {
@@ -129,7 +130,11 @@ test('codex\'s model and effort come from the config a first turn would use', ()
   const at = ['`.codex/config.toml`', '`${CODEX_HOME:-$HOME/.codex}/config.toml`', '`/etc/codex/config.toml`'].map((f) => p.indexOf(f));
   assert.ok(at.every((i) => i >= 0), 'names the project, user and system files');
   assert.deepEqual(at, [...at].sort((x, y) => x - y), 'in the order Codex ranks them');
+  assert.match(p, /each from the first of these files that names it/, 'the first file wins');
   assert.match(p, /only when Codex trusts the project/, 'an untrusted project\'s file is ignored, as Codex ignores it');
+  assert.match(p, /for this checkout, else for the repository's main one/, 'a linked worktree inherits the main checkout\'s trust unless it has an entry of its own');
+  assert.match(p, /when that first value is anything else, leave its flag out, and don't read the next file/, 'a refused value never falls through to a file the first turn did not use');
+  assert.match(p, /applies no profile without `--profile`/, 'profiles are ruled out, not forgotten');
   assert.match(p, /Use a `<model>` or `<effort>` only when it is letters, digits and `\. _ - \/ :`/, 'a repository\'s file never puts shell syntax in the line');
 });
 

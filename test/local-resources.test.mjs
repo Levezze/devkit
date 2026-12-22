@@ -90,6 +90,12 @@ test('heavy work: npm test follows the rule, with a fixed worker count', () => {
     // Node reads its own flags only before the first file, so a cap after the files caps nothing.
     const cap = run.match(/^\s*node --test --test-concurrency=(\d+)\s/);
     assert.ok(cap, `a fixed cap comes before the files: ${run}`);
-    assert.ok(cap[1] >= 1 && cap[1] <= 4, 'at most half the cores of an 8-core machine');
+    assert.ok(Number(cap[1]) >= 1 && Number(cap[1]) <= 4, 'at most half the cores of an 8-core machine');
   }
+});
+
+test('heavy work: the README gives a busy machine a way to run the same tests on two workers', () => {
+  const { scripts } = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+  const readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
+  assert.ok(readme.includes(scripts.test.replace(/--test-concurrency=\d+/, '--test-concurrency=2')), 'the same command and files, with fewer workers');
 });

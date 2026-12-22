@@ -438,6 +438,12 @@ Unit and behaviour tests, including the workflow config resolver:
 npm test
 ```
 
+It runs four test files at a time. On a busy machine, run the same tests on two workers (a flag added after `npm test --` lands behind the file names, where Node ignores it):
+
+```bash
+node scripts/test-opus-200k.mjs && node --test --test-concurrency=2 test/*.test.mjs scripts/test-skill-sync-replicate.mjs
+```
+
 ## Customizing
 
 ### Add A Skill
