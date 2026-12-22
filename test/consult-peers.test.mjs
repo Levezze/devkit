@@ -110,6 +110,36 @@ test('an override lasts one consultation for every peer', () => {
   for (const doc of [peers, skill]) assert.doesNotMatch(doc, /"override"|`override`/, 'no override state to keep or lose');
 });
 
+test('a codex session cleared after an override is never brought back from its output', () => {
+  const rule = section(peers, 'codex').split('\n').find((l) => l.startsWith('- **Model:**')) ?? '';
+  assert.match(rule, /Write the cleared id as `cleared` on the entry/, 'the file says which id was dropped');
+  assert.match(rule, /or names one refused above, leave that flag out; after an override of that setting, clear/, 'a refused value can\'t undo an override either');
+  assert.match(skill, /An entry may also carry `cleared`/, 'the file\'s format names the field');
+  assert.match(skill, /never the id the entry names as `cleared`/, 'the recovery rule itself has the exception');
+  assert.match(skill, /A newer run's id is recovered as usual/, 'only that id is barred, not every later one');
+});
+
+test('a codex session no flag can move back is accepted, not hidden', () => {
+  const rule = section(peers, 'codex').split('\n').find((l) => l.startsWith('- **Model:**')) ?? '';
+  assert.match(rule, /dropped from the config[^.]*stays on it/, 'an unnamed setting leaves the resumed session where it was');
+  assert.match(rule, /That is accepted/);
+});
+
+// Measured on codex-cli 0.179.0: a first turn takes a trusted project's .codex/config.toml over the user's, so a
+// resume that read only the user's file moved the session to another effort.
+test('codex\'s model and effort come from the config a first turn would use', () => {
+  const p = peers.split('\n').find((l) => l.startsWith('Placeholders, each filled')) ?? '';
+  const at = ['`.codex/config.toml`', '`${CODEX_HOME:-$HOME/.codex}/config.toml`', '`/etc/codex/config.toml`'].map((f) => p.indexOf(f));
+  assert.ok(at.every((i) => i >= 0), 'names the project, user and system files');
+  assert.deepEqual(at, [...at].sort((x, y) => x - y), 'in the order Codex ranks them');
+  assert.match(p, /each from the first of these files that names it/, 'the first file wins');
+  assert.match(p, /only when Codex trusts the project/, 'an untrusted project\'s file is ignored, as Codex ignores it');
+  assert.match(p, /this checkout's own entry decides, and only a checkout with none takes the repository's main one's/, 'a linked worktree inherits the main checkout\'s trust, but its own untrusted entry wins');
+  assert.match(p, /when that first value is anything else, leave its flag out, and don't read the next file/, 'a refused value never falls through to a file the first turn did not use');
+  assert.match(p, /applies no profile without `--profile`/, 'profiles are ruled out, not forgotten');
+  assert.match(p, /Use a `<model>` or `<effort>` only when it is letters, digits and `\. _ - \/ :`/, 'a repository\'s file never puts shell syntax in the line');
+});
+
 test('the built-in peer set is every installed CLI minus the host\'s own', () => {
   const rule = section(peers, 'Peers');
   for (const cli of ['claude', 'codex', 'agy']) assert.match(rule, new RegExp(`\`${cli}\``));
