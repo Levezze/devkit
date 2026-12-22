@@ -17,7 +17,7 @@ const files = fs.readdirSync(skills).map((d) => path.join(skills, d, 'SKILL.md')
 const load = (text, args) => text.replace(/(\\?)\$(?:ARGUMENTS\[(\d+)\]|(\d+))/g, (m, esc, a, b) =>
   esc ? m.slice(1) : args[Number(a ?? b)] ?? m);
 
-test('loading a skill with arguments leaves every skill file as written', () => {
+test('loading a skill with arguments replaces no $N or $ARGUMENTS[N] in any skill file', () => {
   assert.ok(files.length > 20, 'the skills were not found');
   const args = Array.from({ length: 100 }, (_, i) => `ARG${i}`);
   const changed = [];
