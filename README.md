@@ -81,7 +81,7 @@ npm install
 node install.js
 ```
 
-Without a terminal on stdin (CI, a piped run, an agent shell), `node install.js` writes nothing: it prints what it would install and exits 0. To install unattended, pass `--yes` (or `-y`), or set `DEVKIT_YES=1`. Every prompt then takes its default and prints one line saying so: minimal mode, all environments, existing files kept (copied or linked), API keys skipped, a symlinked instruction file skipped, and `~/.claude/settings.json` left alone by the auto-compact preference. Minimal mode leaves instruction files alone, since the workflow section comes with the Skills package. `DEVKIT_MODE=full` picks Full mode instead, which adds the section to each instruction file and keeps every other byte (see [Instruction Files](#instruction-files)). `DEVKIT_AI_ENVS` picks the environments, `DEVKIT_OPUS_200K` applies the preference, and `DEVKIT_PERSONAL=1` adds the opt-in personal section. An unattended install exits 1 when any file fails to install.
+Without a terminal on stdin (CI, a piped run, an agent shell), `node install.js` writes nothing: it prints what it would install and exits 0. To install unattended, pass `--yes` (or `-y`), or set `DEVKIT_YES=1`. Every prompt then takes its default and prints one line saying so: minimal mode, all environments, existing files kept (copied or linked), API keys skipped, and a symlinked instruction file skipped. Minimal mode leaves instruction files alone, since the workflow section comes with the Skills package. `DEVKIT_MODE=full` picks Full mode instead, which adds the section to each instruction file and keeps every other byte (see [Instruction Files](#instruction-files)). `DEVKIT_AI_ENVS` picks the environments, and `DEVKIT_PERSONAL=1` adds the opt-in personal section. An unattended install exits 1 when any file fails to install.
 
 A skipped API key leaves its `__NAME__` placeholder in the installed file (for example `~/.mcp.json`). Edit that file, or put the key in devkit's `.env` and re-run in a terminal, choosing to overwrite it.
 
@@ -199,57 +199,6 @@ effort: xhigh
 ```
 
 As of the current Claude Code docs, `best` resolves to the most capable available model and is currently equivalent to `opus`; on Anthropic API, `opus` resolves to Opus 4.7 on Claude Code v2.1.111 or later. `xhigh` is the recommended default effort level for Opus 4.7. Use `max` only when you deliberately want unconstrained deeper reasoning for the current session.
-
-#### Auto-compact Opus at ~200k
-
-Claude Code ships Opus on a 1M context window, so auto-compact only fires near
-1M tokens — a 200k-sized conversation never compacts and silently grows. If you
-want Opus to auto-compact at ~200k instead, this option sets it up.
-
-**How the trigger works.** Claude Code fires auto-compact when
-`tokens >= window - 33000`, where `window = min(modelMax, autoCompactWindow)`.
-Setting `autoCompactWindow` to **233000** gives `233000 - 33000 = 200000` — so
-compaction kicks in at ~200k. The `33000` (a 20k output buffer + a 13k floor) is
-hardcoded in Claude Code; it is the reason you cannot compact at *exactly* the
-ceiling. Mechanism decoded from the Claude Code bundle — see
-[`docs/adr/0002-opus-auto-compact-at-200k.md`](docs/adr/0002-opus-auto-compact-at-200k.md).
-
-**Keep the 1M model on.** The window is clamped to `min(modelMax, autoCompactWindow)`.
-To reach 233000 you need `modelMax = 1,000,000`, i.e. the normal 1M Opus. So this
-option does **not** set `CLAUDE_CODE_DISABLE_1M_CONTEXT` — and if an older devkit
-version left that flag in your settings, enabling this option removes it (the flag
-caps `modelMax` at 200000, which would drop the trigger back to ~167k).
-
-`/context` will still show a 1M ceiling — that's expected. The conversation just
-compacts at ~200k, leaving ~800k of headroom; cost is unchanged because input
-stays around 200k and never enters the 1M premium tier.
-
-> **Requires 1M-context access.** If your account does not have Claude Code's 1M
-> context, `modelMax` is 200000, the window clamps to `min(200000, 233000) = 200000`,
-> and the trigger lands at ~167k instead of 200k. It still compacts — just a bit
-> earlier. There is no way to push it past `modelMax - 33000`.
-
-The installer offers this as an **opt-in, off by default**. When Claude's
-`settings.json` is part of the install, it asks:
-
-```text
-? Auto-compact Opus at ~200k tokens (sets autoCompactWindow=233000)? (y/N)
-```
-
-Answering yes patches `~/.claude/settings.json` to add:
-
-```json
-"autoCompactWindow": 233000
-```
-
-The patch is idempotent and preserves your other settings (and strips a stale
-`CLAUDE_CODE_DISABLE_1M_CONTEXT` env flag if present). Re-running the installer and
-answering no removes the key again — but only when it still equals `233000`, so a
-custom value you set yourself is never clobbered. For non-interactive installs, set
-`DEVKIT_OPUS_200K=1` (or `0`) to skip the prompt; left unset, a non-interactive
-install does not touch `settings.json` at all. You can also set
-`"autoCompactWindow"` by hand at any time. Restart Claude Code to apply — settings
-are read at launch.
 
 ## Source Of Truth
 
@@ -424,6 +373,8 @@ Choose "Overwrite all remaining" if you want the installer to refresh every mana
 
 A skill devkit removes leaves a dangling link in each environment it was installed to (`wayfinder`, for example, which devkit no longer vendors). `/sync-skills` reports it as "installed skill is not present in devkit/skills"; delete the link, or install the upstream skill in its place.
 
+If you once answered yes to the installer's old "Auto-compact Opus at ~200k" question, delete `"autoCompactWindow": 233000` from `~/.claude/settings.json`: it overrides Claude Code's own per-model default ([ADR 0002](docs/adr/0002-opus-auto-compact-at-200k.md)).
+
 ## Testing The Installer
 
 The smoke test runs the installer against a temporary `HOME` and verifies the filesystem contract: symlinked skill directories, Claude and Cursor agents, copied settings, idempotency, and valid skill frontmatter.
@@ -441,7 +392,7 @@ npm test
 It runs four test files at a time. On a busy machine, run the same tests on two workers (a flag added after `npm test --` lands behind the file names, where Node ignores it):
 
 ```bash
-node scripts/test-opus-200k.mjs && node --test --test-concurrency=2 test/*.test.mjs scripts/test-skill-sync-replicate.mjs
+node --test --test-concurrency=2 test/*.test.mjs scripts/test-skill-sync-replicate.mjs
 ```
 
 ## Customizing

@@ -1,9 +1,8 @@
 // install.js with no terminal on stdin (CI, a piped run, an agent shell).
 // - Without an opt-in (--yes or DEVKIT_YES=1) it only says what it would install.
 // - With one, every prompt takes its default or skip value and says so, and nothing that
-//   already exists at a destination is changed: not a copied file, not a linked one, not
-//   ~/.claude/settings.json through the auto-compact preference. The unattended default is
-//   Minimal, which leaves instruction files alone: the workflow section comes with the skills.
+//   already exists at a destination is changed: not a copied file, not a linked one. The
+//   unattended default is Minimal, which leaves instruction files alone: the workflow section comes with the skills.
 // Run: node --test test/*.test.mjs
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -136,22 +135,12 @@ test('-y is the same opt-in as --yes', () => {
   assert.ok(fs.existsSync(path.join(home, '.claude', 'settings.json')), 'nothing was installed');
 });
 
-test('DEVKIT_OPUS_200K without an opt-in still writes nothing', () => {
-  const home = freshHome();
-  seedExisting(home);
-  const before = snapshot(home);
-  const r = install(home, { env: { DEVKIT_OPUS_200K: '0' } });
-  assert.equal(r.status, 0, r.out);
-  assert.match(r.out, /would install/i, r.out);
-  assert.deepEqual(snapshot(home), before);
-});
-
-test('DEVKIT_OPUS_200K=1 with --yes sets the auto-compact window on a fresh install', () => {
+test('an install never sets an auto-compact window, even with the retired DEVKIT_OPUS_200K', () => {
   const home = freshHome();
   const r = install(home, { args: ['--yes'], env: { DEVKIT_OPUS_200K: '1' } });
   assert.equal(r.status, 0, r.out);
   const settings = JSON.parse(fs.readFileSync(path.join(home, '.claude', 'settings.json'), 'utf8'));
-  assert.equal(settings.autoCompactWindow, 233000);
+  assert.equal('autoCompactWindow' in settings, false);
 });
 
 test('a failed install exits non-zero', () => {

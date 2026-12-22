@@ -1,7 +1,7 @@
 import inquirer from 'inquirer';
 import chalk from 'chalk';
 import { aiEnvironments, packages, modes, getFilesForPackages, getAllItems, withSetupPrerequisites, instructionSections } from './packages.js';
-import { installFiles, applyOpus200kPreference, currentOpus200kPreference, isLinkedFromDevkit, sectionsPresent, uninstallSections } from './installer.js';
+import { installFiles, isLinkedFromDevkit, sectionsPresent, uninstallSections } from './installer.js';
 import { setupHints } from './setup-offer.js';
 import { ask } from './prompt.js';
 
@@ -138,21 +138,6 @@ async function selectItems(selectedEnvironments, aiOnly) {
   }, allItems.filter(item => item.package === 'settings'), 'settings items');
 }
 
-// Opt-in (off by default): make Opus auto-compact at ~200k by setting
-// "autoCompactWindow": 233000 in settings.json (keeps the 1M model so the window
-// can reach it). Only offered when Claude's settings.json is part of the install.
-async function selectOpus200k() {
-  if (process.env.DEVKIT_OPUS_200K === '1') return true;
-  if (process.env.DEVKIT_OPUS_200K === '0') return false;
-  // Non-interactive (CI/headless/piped): null means "leave settings.json untouched",
-  // which is not the same as re-applying the current state (that migrates old keys).
-  return ask({
-    type: 'confirm',
-    message: 'Auto-compact Opus at ~200k tokens (sets autoCompactWindow=233000)?',
-    default: currentOpus200kPreference()
-  }, null, 'leave ~/.claude/settings.json untouched');
-}
-
 // Confirm installation
 async function confirmInstall(fileCount) {
   return ask({
@@ -286,10 +271,6 @@ export async function runCLI(argv = process.argv.slice(2)) {
     filesToInstall = withPersonalOptIn(filesToInstall, selectedEnvironments);
     noteMissingWorkflowSection(filesToInstall, selectedEnvironments);
 
-    // Opus auto-compact-at-200k preference — only relevant when Claude settings.json is installed
-    const claudeSettingsInstalled = filesToInstall.some(file => file.dest === '~/.claude/settings.json');
-    const opus200k = claudeSettingsInstalled ? await selectOpus200k() : null;
-
     // Show summary
     console.log('');
     console.log(chalk.cyan(`Environments: ${selectedEnvironments.map(env => aiEnvironments[env].name).join(', ')}`));
@@ -310,19 +291,6 @@ export async function runCLI(argv = process.argv.slice(2)) {
     // Install
     const results = await installFiles(filesToInstall, { environments: selectedEnvironments });
     if (results.failed > 0) process.exitCode = 1;
-
-    // Apply Opus auto-compact-at-200k preference after settings.json is in place (idempotent).
-    // null: nobody answered, so settings.json is left exactly as it is.
-    if (opus200k !== null) {
-      const result = applyOpus200kPreference(opus200k);
-      if (result.changed) {
-        console.log(chalk.green(opus200k
-          ? '  ✓ Opus set to auto-compact at ~200k (autoCompactWindow=233000)'
-          : '  ✓ Opus auto-compact override removed (back to default)'));
-      } else if (opus200k && result.reason !== 'already') {
-        console.log(chalk.yellow(`  ! Could not set auto-compact preference (${result.reason}); add "autoCompactWindow": 233000 to ~/.claude/settings.json by hand`));
-      }
-    }
 
     // The setup skills run inside an agent, so the installer only says what to type.
     const hints = setupHints({ installedFiles: filesToInstall, isAvailable: isLinkedFromDevkit });
