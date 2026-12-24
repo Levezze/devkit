@@ -1,0 +1,99 @@
+// The files that can hold an API key: devkit's .env and ~/.mcp.json. Only their owner reads them,
+// and the key goes to the server through its environment, since a command line shows in the process
+// list.
+// Run: node --test test/installer-private-files.test.mjs
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { installFilesInTerminal } from './helpers/installer-terminal.mjs';
+
+const MCP = { src: 'claude/mcp.json', dest: '~/.mcp.json', name: 'Claude mcp.json', mode: 'copy' };
+const SETTINGS = { src: 'claude/settings.json', dest: '~/.claude/settings.json', name: 'Claude settings.json', mode: 'copy' };
+const modeOf = file => (fs.statSync(file).mode & 0o777).toString(8);
+
+function freshHome(t) {
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'devkit-private-')));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  return { home, mcp: path.join(home, '.mcp.json'), env: path.join(home, 'devkit.env') };
+}
+
+function writeMode(file, content, mode) {
+  fs.writeFileSync(file, content);
+  fs.chmodSync(file, mode);
+}
+
+test('both files are created readable by their owner only, and a file that holds no key is not', (t) => {
+  const { home, mcp, env } = freshHome(t);
+  const r = installFilesInTerminal(home, [MCP, SETTINGS], { key: 'typed-key' });
+  assert.equal(r.results?.copied, 2, r.out);
+  assert.equal(modeOf(mcp), '600');
+  assert.equal(modeOf(env), '600');
+  assert.equal(modeOf(path.join(home, '.claude', 'settings.json')), '644');
+});
+
+test('~/.mcp.json is never readable by others, not even while it is being written', (t) => {
+  const { home } = freshHome(t);
+  const r = installFilesInTerminal(home, [MCP], {
+    key: 'typed-key',
+    before: `const real = fs.writeFileSync;
+      fs.writeFileSync = (file, data, ...rest) => {
+        real(file, data, ...rest);
+        if (String(data).includes('typed-key')) console.log('WROTE ' + (fs.statSync(file).mode & 0o777).toString(8));
+      };`,
+  });
+  assert.deepEqual(r.out.match(/^WROTE .*$/gm), ['WROTE 600', 'WROTE 600'], r.out);
+});
+
+test('files that are already there are tightened, overwritten or not, and their content is kept', (t) => {
+  for (const overwrite of ['overwrite', 'skip']) {
+    const { home, mcp, env } = freshHome(t);
+    writeMode(mcp, '{"mine": "mcp"}\n', 0o644);
+    writeMode(env, 'CONTEXT7_API_KEY=saved-key\n', 0o664);
+    const r = installFilesInTerminal(home, [MCP], { overwrite });
+    assert.equal(r.results?.failed, 0, r.out);
+    assert.equal(modeOf(mcp), '600', overwrite);
+    assert.equal(modeOf(env), '600', overwrite);
+    assert.equal(fs.readFileSync(env, 'utf8'), 'CONTEXT7_API_KEY=saved-key\n');
+    const text = fs.readFileSync(mcp, 'utf8');
+    if (overwrite === 'skip') assert.equal(text, '{"mine": "mcp"}\n');
+    else assert.match(text, /saved-key/);
+    assert.match(r.out, /devkit\.env.*only you can read it now/, r.out);
+  }
+});
+
+test('a stricter mode is not loosened, and a kept file that holds no key is left alone', (t) => {
+  const { home, mcp } = freshHome(t);
+  writeMode(mcp, '{"mine": "mcp"}\n', 0o400);
+  const settings = path.join(home, '.claude', 'settings.json');
+  fs.mkdirSync(path.dirname(settings));
+  writeMode(settings, '{}\n', 0o664);
+  const r = installFilesInTerminal(home, [MCP, SETTINGS], { overwrite: 'skip' });
+  assert.equal(r.results?.skipped, 2, r.out);
+  assert.equal(modeOf(mcp), '400');
+  assert.equal(modeOf(settings), '664');
+  assert.doesNotMatch(r.out, /only you can read it now/, r.out);
+});
+
+test('a kept link is not followed: what it points at keeps its mode, and the report says so', (t) => {
+  const { home, mcp } = freshHome(t);
+  const real = path.join(home, 'shared.json');
+  writeMode(real, '{"mine": "mcp"}\n', 0o644);
+  fs.symlinkSync(real, mcp);
+  const r = installFilesInTerminal(home, [MCP], { overwrite: 'skip' });
+  assert.equal(r.results?.failed, 0, r.out);
+  assert.equal(modeOf(real), '644');
+  assert.ok(r.out.includes(`chmod 600 ${real}`), r.out);
+});
+
+test('the key is in the server environment and in no command line', (t) => {
+  const { home, mcp } = freshHome(t);
+  const r = installFilesInTerminal(home, [MCP], { key: 'typed-key' });
+  assert.equal(r.results?.copied, 1, r.out);
+  const { mcpServers } = JSON.parse(fs.readFileSync(mcp, 'utf8'));
+  assert.equal(mcpServers.context7.env.CONTEXT7_API_KEY, 'typed-key');
+  for (const [id, { command, args }] of Object.entries(mcpServers)) {
+    assert.doesNotMatch([command, ...args].join(' '), /typed-key|api-key|__[A-Z0-9_]+__/, id);
+  }
+});

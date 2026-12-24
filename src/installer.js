@@ -70,8 +70,35 @@ function saveEnv(vars) {
     if (at === -1) lines.push(`${key}=${value}`);
     else lines[at] = `${key}=${value}`;
   }
-  fs.writeFileSync(envPath, lines.join('\n') + '\n', 'utf-8');
+  // The mode is for a new file; resolveApiKeys has already tightened an existing one.
+  fs.writeFileSync(envPath, lines.join('\n') + '\n', { encoding: 'utf-8', mode: PRIVATE });
 }
+
+// A file that can hold an API key is for its owner only.
+const PRIVATE = 0o600;
+
+// Takes everyone else's access off such a file when it is already there. Its content is not touched,
+// so this also goes for one the user keeps. A link is not followed: the file it points at may be
+// shared on purpose, so the user is told instead.
+function tighten(filePath) {
+  try {
+    if (!exists(filePath)) return;
+    const mode = fs.statSync(filePath).mode & 0o777;
+    if ((mode & 0o077) === 0) return;
+    if (fs.lstatSync(filePath).isSymbolicLink()) {
+      const real = fs.realpathSync(filePath);
+      console.log(chalk.yellow(`  ! ${filePath} can hold an API key, and other users of this machine can open the file it links to. To stop that: chmod 600 ${real}`));
+      return;
+    }
+    fs.chmodSync(filePath, mode & 0o700);
+    console.log(chalk.gray(`  ${filePath} can hold an API key: only you can read it now`));
+  } catch (error) {
+    console.log(chalk.yellow(`  ! Could not make ${filePath} readable only by you: ${error.message}`));
+  }
+}
+
+// A token in a source file that stands for an API key.
+const PLACEHOLDER = /__([A-Z0-9_]+)__/g;
 
 // Scan source files for __PLACEHOLDER__ tokens: key -> destinations that carry it
 function findPlaceholders(files) {
@@ -80,7 +107,7 @@ function findPlaceholders(files) {
     const srcPath = path.join(ROOT_DIR, file.src);
     try {
       const content = fs.readFileSync(srcPath, 'utf-8');
-      for (const match of content.matchAll(/__([A-Z0-9_]+)__/g)) {
+      for (const match of content.matchAll(PLACEHOLDER)) {
         if (!keys.has(match[1])) keys.set(match[1], new Set());
         keys.get(match[1]).add(file.dest);
       }
@@ -91,6 +118,7 @@ function findPlaceholders(files) {
 
 // Prompt user for any missing API keys before installation
 async function resolveApiKeys(files) {
+  tighten(envFilePath());
   const envVars = loadEnv();
   // Without a terminal an existing destination is always kept, so only a file about to be
   // copied fresh can carry a placeholder, and only those count.
@@ -133,7 +161,7 @@ async function resolveApiKeys(files) {
 
 // Substitute __PLACEHOLDER__ tokens in file content
 function substituteEnvVars(content, envVars) {
-  return content.replace(/__([A-Z0-9_]+)__/g, (match, key) => {
+  return content.replace(PLACEHOLDER, (match, key) => {
     return envVars[key] ?? match;
   });
 }
@@ -211,6 +239,7 @@ async function copyFile(file, envVars) {
     const shouldOverwrite = await handleExistingFile(destPath, file.name);
     if (!shouldOverwrite) {
       console.log(chalk.gray(`  ○ Skipped ${file.name}`));
+      if (findPlaceholders([file]).size > 0) tighten(destPath);
       return { success: true, skipped: true, file };
     }
   }
@@ -221,7 +250,7 @@ async function copyFile(file, envVars) {
     // The source is read before anything at the destination changes.
     const content = substituteEnvVars(fs.readFileSync(srcPath, 'utf-8'), envVars);
     ensureDir(destDir);
-    replaceFileAtomically(destPath, content);
+    replaceFileAtomically(destPath, content, findPlaceholders([file]).size > 0 ? PRIVATE : undefined);
     console.log(chalk.green(`  ✓ Copied ${file.name}`));
     return { success: true, skipped: false, file };
   } catch (error) {

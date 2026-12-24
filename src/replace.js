@@ -52,8 +52,9 @@ export function replaceSymlinkAtomically(target, destPath) {
   replaceAtomically(destPath, staged => fs.symlinkSync(target, staged));
 }
 
-export function replaceFileAtomically(destPath, content) {
-  replaceAtomically(destPath, staged => fs.writeFileSync(staged, content, 'utf-8'));
+// The file has `mode` (less the umask) from the moment it exists, so a private one is never open.
+export function replaceFileAtomically(destPath, content, mode = 0o666) {
+  replaceAtomically(destPath, staged => fs.writeFileSync(staged, content, { encoding: 'utf-8', mode }));
 }
 
 // Puts a symlink where a directory is: the directory is moved aside, and moved back when the link

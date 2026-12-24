@@ -3,8 +3,8 @@
     "context7": {
       "type": "stdio",
       "command": "npx",
-      "args": ["-y", "@upstash/context7-mcp@4.9.14", "--api-key", "__CONTEXT7_API_KEY__"],
-      "env": {}
+      "args": ["-y", "@upstash/context7-mcp@4.9.14"],
+      "env": { "CONTEXT7_API_KEY": "__CONTEXT7_API_KEY__" }
     },
     "playwright": {
       "type": "stdio",
