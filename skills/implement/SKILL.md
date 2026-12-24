@@ -293,7 +293,7 @@ fi
 
 **Status.** Set the slice's §0.3 status to `in progress` and README §0.1 to `build in progress`, next action `build U<n>.<u>`, and update tracking as [`../../share/planner/views.md`](../../share/planner/views.md)'s *each checkpoint and close* row says (it writes the *Tracker* cell). Commit all of it before the first unit. In AFK, a link no `links` rule matches stays in `links.local.md` without asking, and the close report lists it.
 
-**The minimum.** Settle what this PR must hold, what must get done but can be its own PR, and what can wait, as [`request-log.md`](../../share/planner/request-log.md) *When* says: an interactive run asks once, before the first unit; `--afk` posts its split and starts.
+**The minimum.** Settle what this PR must hold, what must get done but can be its own PR, and what can wait, as [`request-log.md`](../../share/planner/request-log.md) *When* says: an interactive run asks once, before the first unit, in the same message as its other questions; a tiny fix asks nothing, since the fix is what the PR must hold; `--afk` posts its split and starts.
 
 **Plan line.** `--afk` writes `Questions: do not block merge` under a marker line, so the line itself still matches exactly:
 
@@ -337,7 +337,7 @@ Before the PR, in every mode and size: find the docs whose claims this change ma
 
 ## 5. Open the PR
 
-Run the request log's check first, and build or settle every `this PR` row still open. Then one closing commit, then the PR:
+Run the request log's check first, and build every `this PR` row still open; one you can't finish goes as [`request-log.md`](../../share/planner/request-log.md) *Closing* says, which never stops `--afk`. Then one closing commit, then the PR, whose URL goes on the log's `pr:` line:
 
 1. **The closing commit** holds the docs updates; in AFK, the marked plan line (§1 *Plan line*) in the active slice's `design.md` (once, when the plan lives in this repo: `pr-review` honours it only there or in the plan's README/PRD, from the PR head's tree); and, when every unit of the slice, in this run or an earlier one, is built (the *Already built* block, run again now, prints `slice: complete`), the slice's §0.3 status set to `done` with README §0.1's next action moved to the next eligible slice, so the status lands with the merge.
 
@@ -368,4 +368,4 @@ Run the request log's check first, and build or settle every `this PR` row still
 
 **AFK.** Read `gh pr view <PR URL> --json isCrossRepository -q .isCrossRepository`, with the URL §5 step 3 handed off, so it reads this PR and not a same-named branch's PR in `gh`'s default repository. Run `/afk-merge <PR URL> --no-question-block` when the plan line can't reach the review: no plan folder, a plan outside the PR's repository, or a fork PR (`true`, or no answer). Otherwise run `/afk-merge <PR URL>`. Always pass the URL: `/afk-merge` then works on exactly this PR, and never looks it up again by branch name, which a same-named branch in another fork also matches. It records the questions file from the PR body in its run-state and prints it in its final report.
 
-**Close.** Before going on (interactive) or handing off (AFK), report the PR URL, the units built and not built, the log's open rows by level (`~/.config/devkit/bin/devkit-requests open`), every question with its id and status, the docs line, the `Close-out:` line, every ADR the run wrote, any link kept local, and README §0.1's next action (or, for a plan without a planner README, the plan edits it still needs).
+**Close.** Before going on (interactive) or handing off (AFK), report the PR URL, the units built and not built, the request log's open rows by level (run its check first), every question with its id and status, the docs line, the `Close-out:` line, every ADR the run wrote, any link kept local, and README §0.1's next action (or, for a plan without a planner README, the plan edits it still needs).

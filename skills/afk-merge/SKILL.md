@@ -534,6 +534,7 @@ merge-pr's own hard gates apply without override:
 
 - **Red CI at merge time**: if CI was green at pre-flight but went red after fix commits, merge-pr will stop. Report clearly with the run URL. This is legitimate — something changed.
 - **A hold line in the PR body**: merge-pr's gate prints each `Holds the merge:` line as `HOLD:`, and "go" never answers it, so step 6's `<holds>` stays `none` and the merge stops. Stop the run as soon as the gate prints one, before merge-pr's step-4 build, with `next-action: STOPPED — the PR body holds the merge; wait for the user`, and put the `HOLD:` lines to the user, verbatim; the merge waits until their answer is applied and the line removed.
+- **An open `this PR` row in the request log**: merge-pr's step 5 builds what this run can finish and leaves the merge. The head has moved, so go back to Step 2 with the next review, its round cap included. A row only the user can finish doesn't hold the merge; it goes first on the report's `Requests:` line.
 - **Destructive migration prompt inside merge-pr**: pass "destructive ok" **only** for migrations listed in `authorizations.destructive-migrations` in the run-state file. Any migration not in that field → stop; it's new information, not pre-authorized. Never re-derive authorization from context.
 
 After merge completes: update run-state `merge-sha: <sha>`, `step: step-4`, `next-action: run post-merge migrate/seed`.
@@ -613,7 +614,13 @@ step: close-out
 next-action: write status: DONE and step: done, then start /documentation-pass --close <plan folder>
 ```
 
-Print the final report and stop, unless the run-state has a `close-out:` line: then mark it `DONE` and start that close-out, as *A merge that completes a plan* says. When merge-pr left the deferred items to this session, mark the run-state `DONE` and work them from the `fixer-brief.md` merge-pr wrote and named in its report, as merge-pr's `followups.md` *This session as the fixer* says, after the close-out when there is one. Then go on to the request log's open `must do` rows (*Closing* in `~/.config/devkit/share/planner/request-log.md`): each is its own PR, with its own run and pre-flight gate. (CLAUDE.md's "always finish on `main`" is satisfied by 5b: on `main` when you are in the root, on your own feature branch when you are in a worktree — never on `production` either way.)
+Print the final report. Then stop, unless the run-state has a `close-out:` line, merge-pr left the deferred items to this session, or the request log merge-pr checked has an open `must do` row. Then do what there is, in this order, with the run-state marked `DONE` before the first:
+
+1. The close-out, as *A merge that completes a plan* says.
+2. When merge-pr left the deferred items to this session, mark the run-state `DONE` and work them from the `fixer-brief.md` merge-pr wrote and named in its report, as merge-pr's `followups.md` *This session as the fixer* says.
+3. That log's open `must do` rows (*Closing* in `~/.config/devkit/share/planner/request-log.md`): each is its own PR, with its own run and pre-flight gate. A fixer's run and a close-out's leave them to the session that started them.
+
+(CLAUDE.md's "always finish on `main`" is satisfied by 5b: on `main` when you are in the root, on your own feature branch when you are in a worktree — never on `production` either way.)
 
 ## Final report
 

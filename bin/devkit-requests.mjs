@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // devkit-requests — check a request log against the chat it was taken from.
 //
-//   devkit-requests             every message the log does not account for
+//   devkit-requests             the messages this work's log is missing, then what is still open
+//   devkit-requests <log>       the same for one log, by its path or file name, from anywhere
 //   devkit-requests show <id>   one message in full
-//   devkit-requests open        what is still open in the log, by level
 //
 // A request log is <git common dir>/devkit/requests/<work>.md, written by the agent as
 // share/planner/request-log.md says. This script only reads: the log, and the record the harness
@@ -13,9 +13,10 @@
 //
 // Claude Code's record is ${CLAUDE_CONFIG_DIR:-~/.claude}/projects/*/<CLAUDE_CODE_SESSION_ID>.jsonl;
 // Codex's is ${CODEX_HOME:-~/.codex}/{sessions,archived_sessions}/**/rollout-*-<CODEX_THREAD_ID>.jsonl.
-// Neither format is documented. What the harness is known to add is left out; anything else of
-// unknown origin is printed as unclassified, and a record that can't be read is an error, so a
-// format change shows instead of passing for a clean log.
+// Neither format is documented, so it never calls a log complete that it could not check: what the
+// harness is known to add is left out, anything else of unknown origin is printed as unclassified,
+// Claude Code's own queue is compared with what was delivered, and a record that can't be read is
+// an error. Not read: answers to Codex's own request_user_input.
 // Exit: 0 done, 2 something could not be checked (stderr says what).
 
 import crypto from 'crypto';
@@ -24,27 +25,38 @@ import os from 'os';
 import path from 'path';
 import { execFileSync } from 'child_process';
 
-const USAGE = 'usage: devkit-requests [show <id> | open]';
+const USAGE = 'usage: devkit-requests [<log> | show <id>]';
 const BY_HAND = 'check the conversation by hand';
 const ID = /\bm-[0-9a-f]{8}\b/g;
 const RECENT = 10;
 const LONG = 1500;
 const LONG_REPLY = 600;
+const LONG_ROW = 160;
 
 let failed = false;
 function warn(message) {
   console.error(`devkit-requests: ${message}`);
   failed = true;
 }
+class Stop extends Error {}
 function die(message) {
-  warn(message);
-  process.exit(2);
+  throw new Stop(message);
 }
 function git(...args) {
   try {
     return execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
   } catch {
     return '';
+  }
+}
+// What a read gives, or undefined with a warning; a file or folder that isn't there is no error.
+function reading(what, read) {
+  try {
+    return read();
+  } catch (e) {
+    if (!e.code) throw e;
+    if (e.code !== 'ENOENT') warn(`cannot read ${what} (${e.code}); ${BY_HAND}`);
+    return undefined;
   }
 }
 
@@ -84,57 +96,75 @@ const textOf = content => {
   return content.map(c => (c?.type === 'text' ? c.text ?? '' : c?.type ? `[${c.type}]` : '')).filter(Boolean).join('\n');
 };
 
-// Text the harness sends in the user's place, and a subagent handing its own result back.
-const NOT_THE_USER = [
-  '[Request interrupted by user', '<local-command-', '<task-notification', '<ci-monitor-event', '<side-sessions-event',
-  'This session is being continued from a previous conversation', 'Delegated task finished.', 'Delegated task node:',
-  'Note: the T3 server restarted', 'Background command completed (exit ', 'Update on pull request #',
+// Text the harness sends in the user's place: blocks in tags, which the user's words can follow,
+// and notices, which are only told from a person's words by their exact shape.
+const TAGGED = /^<(system-reminder|task-notification|local-command-[a-z]+|ci-monitor-event|side-sessions-event)\b[^>]*>[\s\S]*?<\/\1>\s*/;
+const NOTICES = [
+  /^\[Request interrupted by user[^\]]*\]$/,
+  /^This session is being continued from a previous conversation/,
+  /^Delegated task node:delegated-task:/,
+  /^Note: the T3 server restarted, and this background work was cancelled/,
+  /^Background command completed \(exit -?\d+\): /,
+  /^Update on pull request #\d+ \(https?:\/\/\S+\), which T3 Code is watching for you/,
 ];
+const RELAYED = /^Another Claude session sent a message:\s*/;
 const HAND_BACK = /^<agent-message[^>]*>\s*\[Subagent hand-back\]/;
-const FROM_AGENT = ['[T3 Code: the agent in T3 thread', '<cross-session-message'];
+const FROM_AGENT = /^(\[T3 Code: the agent in T3 thread|<cross-session-message\b|<agent-message\b)/;
+
+// The text without what the harness put in front of it; plain() also gives a typed command as it was typed.
+function untagged(raw) {
+  let text = raw.trim();
+  for (let tagged; (tagged = text.match(TAGGED));) text = text.slice(tagged[0].length);
+  return text;
+}
+function plain(raw) {
+  const text = untagged(raw);
+  if (!/^<command-(name|message)>/.test(text)) return text;
+  const part = name => text.match(new RegExp(`<command-${name}>([\\s\\S]*?)</command-${name}>`))?.[1].trim() ?? '';
+  return `${part('name')} ${part('args')}`.trim();
+}
 
 // What a message says and who sent it, or null when the harness wrote it.
-function read(raw) {
-  let text = raw.trim().replace(/^Another Claude session sent a message:\s*/, '');
-  for (let reminder; (reminder = text.match(/^<system-reminder>[\s\S]*?<\/system-reminder>\s*/));) text = text.slice(reminder[0].length);
-  if (!text || HAND_BACK.test(text) || NOT_THE_USER.some(start => text.startsWith(start))) return null;
-  // The app's own commands (/model, /compact) start with their name, a skill with its message.
-  if (text.startsWith('<command-name>')) return null;
-  if (text.startsWith('<command-message>')) {
-    const args = text.match(/<command-args>([\s\S]*?)<\/command-args>/)?.[1].trim();
-    return args ? { from: 'user', text: `${text.match(/<command-name>(.*?)<\/command-name>/)?.[1] ?? ''} ${args}`.trim() } : null;
-  }
-  return { from: FROM_AGENT.some(start => text.startsWith(start)) ? 'another agent' : 'user', text };
+function read(raw, { typed = false } = {}) {
+  const relayed = RELAYED.test(raw.trim());
+  const text = plain(raw.trim().replace(RELAYED, ''));
+  if (!text || HAND_BACK.test(text) || (!typed && NOTICES.some(shape => shape.test(text)))) return null;
+  // The app's own commands (/model, /compact) are recorded with their name first, a skill with its message.
+  if (untagged(raw).startsWith('<command-name>')) return null;
+  return { from: relayed || FROM_AGENT.test(text) ? 'another agent' : 'user', text };
 }
 
 const answered = pairs => ({
   from: 'user, answering a question',
-  text: pairs.map(([question, answer]) => `${question}\n→ ${[answer].flat().join(', ')}`).join('\n'),
+  text: pairs.map(([question, answer, note]) => `${question}\n→ ${[answer].flat().join(', ')}${note ? `\n  note: ${note}` : ''}`).join('\n'),
 });
-const SAID = /To tell you how to proceed, the user said:\n([\s\S]+)/;
+const REFUSED = /^The user doesn't want to proceed with this tool use\.[\s\S]*?To tell you how to proceed, the user said:\n([\s\S]+)/;
 const NO_ANSWER = '[User did not answer this question';
+
+const claudeContent = d => (d.attachment ? d.attachment.prompt : d.message?.content);
 
 function fromClaude(d) {
   if (d.isSidechain) return null;
   const queued = d.type === 'attachment' && d.attachment?.type === 'queued_command' ? d.attachment : null;
   if (d.type !== 'user' && !queued) return null;
-  const content = queued ? queued.prompt : d.message?.content;
+  const content = claudeContent(d);
   const results = Array.isArray(content) ? content.filter(c => c?.type === 'tool_result') : [];
   if (results.length) {
-    const answers = Object.entries(d.toolUseResult?.answers ?? {}).filter(([, a]) => !String(a).startsWith(NO_ANSWER));
-    if (answers.length) return answered(answers);
-    const comment = results.filter(r => r.is_error).map(r => textOf(r.content).match(SAID)?.[1]).find(Boolean);
+    const { answers = {}, annotations = {} } = d.toolUseResult ?? {};
+    const given = Object.entries(answers).filter(([, a]) => !String(a).startsWith(NO_ANSWER));
+    if (given.length) return answered(given.map(([question, a]) => [question, a, annotations[question]?.notes]));
+    const comment = results.filter(r => r.is_error).map(r => textOf(r.content).match(REFUSED)?.[1]).find(Boolean);
     return comment ? { from: 'user, refusing a tool call', text: comment.trim() } : null;
   }
   if (d.isCompactSummary || queued?.commandMode === 'task-notification') return null;
   const origin = (queued?.origin ?? d.origin)?.kind;
   if (origin === 'task-notification') return null;
-  const message = read(textOf(content));
+  const message = read(textOf(content), { typed: origin === 'human' });
   if (!message) return null;
   if (origin === 'peer') return { ...message, from: 'another agent' };
   if (origin && origin !== 'human') return { ...message, from: `unclassified (${origin})` };
   // With no origin, the meta flag marks what the harness injected: skill bodies, image notes.
-  if (d.isMeta || queued?.isMeta) return null;
+  if ((d.isMeta || queued?.isMeta) && message.from === 'user') return null;
   return message;
 }
 
@@ -166,9 +196,7 @@ function fromCodex(d, subagent) {
 }
 
 function walk(dir, match, depth = 4) {
-  let entries;
-  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return []; }
-  return entries.flatMap(e => {
+  return (reading(dir, () => fs.readdirSync(dir, { withFileTypes: true })) ?? []).flatMap(e => {
     const p = path.join(dir, e.name);
     if (e.isDirectory()) return depth ? walk(p, match, depth - 1) : [];
     return match(e.name) ? [p] : [];
@@ -184,50 +212,72 @@ function recordFiles(tool, session) {
 }
 
 const REPLY = /^The user has read this reply[^:]*:\s*([\s\S]*)$/;
+const flat = raw => plain(raw).replace(/<\/?pasted_content[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
 
-// Every message of one chat, oldest first.
+// Every message of one chat, oldest first, or null when it has no record to read.
 function messagesOf(chat) {
   const [, tool, session] = chat.match(/^(claude|codex)-(.+)$/);
   const files = recordFiles(tool, session);
   if (!files.length) {
     warn(`no record found for ${chat}, so its messages were not read; ${BY_HAND}`);
-    return [];
+    return null;
   }
   const messages = new Map();
   const replies = [];
   const byRecord = new Map();
+  const queue = [];
+  const delivered = new Set();
   let unread = 0;
-  for (const file of files) {
-    let subagent = false;
-    const needles = tool === 'claude' ? ['"type":"user"', '"queued_command"', '"hook_additional_context"'] : ['"role":"user"', '"session_meta"'];
-    for (const { text, whole } of linesHolding(file, needles)) {
-      // Most of a record is tool output; only an answer or a refusal in it is the user's.
-      if (text.includes('"type":"tool_result"') && !text.includes('"answers"') && !text.includes('the user said:')) continue;
-      let d;
-      try { d = JSON.parse(text); } catch { if (whole) unread++; continue; }
-      if (d.type === 'session_meta') { subagent = typeof d.payload?.source === 'object' && d.payload.source !== null; continue; }
-      if (d.attachment?.type === 'hook_additional_context') {
-        const reply = [d.attachment.content].flat().map(c => String(c).match(REPLY)?.[1]).find(Boolean);
-        if (reply) replies.push({ text: reply.trim().replace(/^"([\s\S]*)"$/, '$1'), row: d.attachment.answersRow, parent: d.parentUuid });
-        continue;
-      }
-      const message = tool === 'claude' ? fromClaude(d) : fromCodex(d, subagent);
-      if (!message) continue;
-      const time = Date.parse(d.timestamp);
-      if (Number.isNaN(time)) { unread++; continue; }
-      const key = d.uuid ?? d.payload?.id ?? `${d.timestamp} ${message.text}`;
-      const found = { id: idFor(key), chat, time, ...message };
-      messages.set(found.id, found);
-      byRecord.set(key, found);
-      if (d.attachment?.source_uuid) byRecord.set(d.attachment.source_uuid, found);
+  const add = (key, time, message) => {
+    const found = { id: idFor(key), chat, time, ...message };
+    messages.set(found.id, found);
+    byRecord.set(key, found);
+    return found;
+  };
+  const take = ({ text, whole }, state) => {
+    // Most of a record is tool output; only an answer or a refusal in it is the user's.
+    if (text.includes('"type":"tool_result"') && !text.includes('"answers"') && !text.includes('the user said:')) return;
+    let d;
+    try { d = JSON.parse(text); } catch { if (whole) unread++; return; }
+    if (d.type === 'session_meta') { state.subagent = Boolean(d.payload?.source?.subagent); return; }
+    const time = Date.parse(d.timestamp);
+    if (d.type === 'queue-operation') {
+      if (d.operation === 'enqueue' && typeof d.content === 'string') queue.push({ time, content: d.content, key: `${d.timestamp} ${d.content}` });
+      return;
     }
+    if (d.attachment?.type === 'hook_additional_context') {
+      const reply = [d.attachment.content].flat().map(c => String(c).match(REPLY)?.[1]).find(Boolean);
+      if (reply) replies.push({ text: reply.trim().replace(/^"([\s\S]*)"$/, '$1'), row: d.attachment.answersRow, parent: d.parentUuid, key: d.uuid, time });
+      return;
+    }
+    if (tool === 'claude' && (d.type === 'user' || d.attachment)) delivered.add(flat(textOf(claudeContent(d))));
+    const message = tool === 'claude' ? fromClaude(d) : fromCodex(d, state.subagent);
+    if (!message) return;
+    if (Number.isNaN(time)) { unread++; return; }
+    const found = add(d.uuid ?? d.payload?.id ?? `${d.timestamp} ${message.text}`, time, message);
+    if (d.attachment?.source_uuid) byRecord.set(d.attachment.source_uuid, found);
+  };
+  const needles = tool === 'claude' ? ['"user"', '"queued_command"', '"hook_additional_context"', '"queue-operation"'] : ['"user"', '"session_meta"'];
+  for (const file of files) {
+    const state = { subagent: false };
+    reading(file, () => { for (const line of linesHolding(file, needles)) take(line, state); });
   }
   for (const reply of replies) {
     const message = byRecord.get(reply.row) ?? byRecord.get(reply.parent);
     if (message) message.reply = reply.text;
+    else add(reply.key, reply.time, { from: 'the app, in your voice', text: `quick reply: ${reply.text}` });
+  }
+  // The queue is a second record of what the user sent while the agent worked. Several entries can
+  // be delivered as one message, so a long one counts as delivered when a message holds it.
+  for (const { time, content, key } of queue) {
+    const text = flat(content);
+    const start = text.slice(0, 200);
+    if (delivered.has(text) || (text.length >= 40 && [...delivered].some(d => d.includes(start)))) continue;
+    const message = read(content);
+    if (message?.from === 'user') add(key, time, { ...message, from: 'user, queued; nothing shows the agent got it' });
   }
   if (unread) warn(`${unread} line${unread === 1 ? '' : 's'} of the record of ${chat} could not be read; ${BY_HAND}`);
-  if (!messages.size && !unread) warn(`no message was recognised in the record of ${chat}: its format may have changed; ${BY_HAND}`);
+  if (!messages.size && !unread) warn(`no message was recognised in the record of ${chat}: it can't be opened, or its format has changed; ${BY_HAND}`);
   return [...messages.values()].sort((a, b) => a.time - b.time);
 }
 
@@ -239,11 +289,14 @@ function stamp(time) {
   return `${local}${offset < 0 ? '-' : '+'}${two(Math.abs(offset) / 60)}:${two(Math.abs(offset) % 60)}`;
 }
 
+const cut = (text, max, note = '') => (text.length <= max ? text : `${text.slice(0, max).trimEnd()} …${note}`);
+
 function show(message, { full = false } = {}) {
-  const cut = (text, max, note) => (full || text.length <= max ? text : `${text.slice(0, max).trimEnd()} … [cut: ${note}]`);
+  const most = max => (full ? Infinity : max);
+  const note = ` [cut: devkit-requests show ${message.id} prints all of it]`;
   console.log(`${message.id} · ${stamp(message.time)} · ${message.from}`);
-  console.log(cut(message.text, LONG, `devkit-requests show ${message.id} prints all of it`));
-  if (message.reply) console.log(`  quick reply: ${cut(message.reply, LONG_REPLY, `devkit-requests show ${message.id}`)}`);
+  console.log(cut(message.text, most(LONG), note));
+  if (message.reply) console.log(`  quick reply: ${cut(message.reply, most(LONG_REPLY), note)}`);
   console.log('');
 }
 
@@ -251,21 +304,28 @@ function show(message, { full = false } = {}) {
 
 const CHAT = /^((?:claude|codex)-[A-Za-z0-9-]+) since (\S+)$/;
 
-function readLogs(dir) {
-  let names;
-  try { names = fs.readdirSync(dir).filter(n => n.endsWith('.md')).sort(); } catch { return []; }
-  return names.map(name => {
-    const file = path.join(dir, name);
-    const text = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
-    const head = text.split(/^\|/m, 1)[0];
-    const field = key => head.match(new RegExp(`^${key}: (.*)$`, 'm'))?.[1].trim() ?? '';
-    const chats = [...head.matchAll(/^chat: (.*)$/gm)].map(([line, value]) => {
-      const m = value.trim().match(CHAT);
-      const since = m ? Date.parse(m[2]) : NaN;
-      if (Number.isNaN(since)) die(`${file}: cannot read the line "${line}"; it is "chat: <claude|codex>-<session id> since <ISO time>"`);
-      return { chat: m[1], since };
+function readLogs(dirs) {
+  return dirs.flatMap(dir => {
+    // The fallback folder is in /tmp, where another user could have made it first.
+    const owner = reading(dir, () => fs.statSync(dir))?.uid;
+    if (owner === undefined) return [];
+    if (process.getuid && owner !== process.getuid()) { warn(`${dir} belongs to another user, so it was not read`); return []; }
+    const names = reading(dir, () => fs.readdirSync(dir)) ?? [];
+    return names.filter(n => n.endsWith('.md')).sort().flatMap(name => {
+      const file = path.join(dir, name);
+      const text = reading(file, () => fs.readFileSync(file, 'utf8'))?.replace(/\r\n/g, '\n');
+      if (text === undefined) return [];
+      const field = key => text.match(new RegExp(`^${key}:(.*)$`, 'm'))?.[1].trim() ?? '';
+      const chats = [];
+      const unreadable = [];
+      for (const [line, value] of text.matchAll(/^chat:(.*)$/gm)) {
+        const m = value.trim().match(CHAT);
+        const since = m ? Date.parse(m[2]) : NaN;
+        if (Number.isNaN(since)) unreadable.push(line);
+        else chats.push({ chat: m[1], since });
+      }
+      return { file, text, chats, unreadable, branch: field('branch'), pr: field('pr'), done: /^done\b/i.test(field('status')) };
     });
-    return { file, text, chats, branch: field('branch'), active: field('status') === 'ACTIVE' };
   });
 }
 
@@ -276,7 +336,10 @@ function openRows(log) {
   const table = log.text.split('\n').filter(l => l.startsWith('|'))
     .map(l => l.replace(/\\\|/g, '\u0001').split('|').slice(1, -1).map(c => c.replaceAll('\u0001', '|').trim()));
   const at = table.findIndex(cells => cells.includes('Status') && cells.includes('Needed'));
-  if (at === -1) die(`${log.file}: no table with the columns Status and Needed; read it by hand`);
+  if (at === -1) {
+    warn(`${log.file}: no table with the columns Status and Needed; read it by hand`);
+    return null;
+  }
   const column = name => table[at].indexOf(name);
   return table.slice(at + 1).filter(cells => !cells.every(c => /^:?-*:?$/.test(c))).map(cells => {
     const cell = name => cells[column(name)] ?? '';
@@ -286,96 +349,123 @@ function openRows(log) {
   }).filter(row => !CLOSED.test(row.status.toLowerCase()));
 }
 
+const nameOf = log => `${log.file} (${[`branch ${log.branch || 'none'}`, log.pr].filter(Boolean).join(', ')})`;
+
 function printOpen(log) {
-  console.log(`${log.file} (branch ${log.branch || 'none'})`);
+  console.log(nameOf(log));
   const rows = openRows(log);
-  if (!rows.length) console.log('nothing open');
-  for (const level of [...LEVELS, undefined]) {
+  if (rows && !rows.length) console.log('nothing open');
+  for (const level of rows ? [...LEVELS, undefined] : []) {
     const here = rows.filter(r => r.level === level);
     if (!here.length) continue;
     console.log(`${level ?? 'no level'}: ${here.length}`);
     for (const r of here) {
       const detail = level && r.needed.length > level.length ? ` · ${r.needed}` : '';
-      console.log(`  ${r.id} · ${r.status || 'no status'}${detail} · ${r.words}`);
+      console.log(`  ${r.id} · ${r.status || 'no status'}${detail} · ${cut(r.words, LONG_ROW)}`);
     }
   }
   console.log('');
 }
 
-// ---- Commands ----
+// ---- The command ----
 
-const [command, arg, ...extra] = process.argv.slice(2);
-const usable = command === undefined || (command === 'open' && arg === undefined) || (command === 'show' && /^m-[0-9a-f]{8}$/.test(arg ?? ''));
-if (!usable || extra.length) die(USAGE);
+const startLine = chat => `chat: ${chat} since <time>`;
 
-const common = git('rev-parse', '--path-format=absolute', '--git-common-dir');
-if (!common) die('not inside a git repository; run it from the checkout you work in');
-const dir = path.join(common, 'devkit', 'requests');
-const branch = git('branch', '--show-current');
-const logs = readLogs(dir);
-const active = logs.filter(l => l.active);
+function main([command, arg, ...extra]) {
+  const showing = command === 'show';
+  if (extra.length || (showing ? !/^m-[0-9a-f]{8}$/.test(arg ?? '') : arg !== undefined)) die(USAGE);
+  const common = git('rev-parse', '--path-format=absolute', '--git-common-dir');
+  if (!common) die('not inside a git repository; run it from the checkout you work in');
+  const dir = path.join(common, 'devkit', 'requests');
+  const fallback = path.join('/tmp', `devkit-requests-${process.getuid?.() ?? 'user'}`, common.replace(/[\\/]/g, '-'));
+  const logs = readLogs([dir, fallback]);
+  // Claude Code started from a Codex shell inherits Codex's id, and the other way round, so both
+  // can be set. Each has to be in the log, or it is reported.
+  const here = [];
+  if (process.env.CLAUDE_CODE_SESSION_ID) here.push(`claude-${process.env.CLAUDE_CODE_SESSION_ID}`);
+  if (process.env.CODEX_THREAD_ID) here.push(`codex-${process.env.CODEX_THREAD_ID}`);
 
-// Claude Code started from a Codex shell inherits Codex's id, and the other way round, so both
-// can be set; the log's `chat:` lines say which one is meant.
-const here = [];
-if (process.env.CLAUDE_CODE_SESSION_ID) here.push(`claude-${process.env.CLAUDE_CODE_SESSION_ID}`);
-if (process.env.CODEX_THREAD_ID) here.push(`codex-${process.env.CODEX_THREAD_ID}`);
-const named = list => list.map(l => `${l.file} (branch ${l.branch || 'none'})`).join(', ');
-const listed = log => log.chats.some(c => here.includes(c.chat));
-const mine = active.filter(l => listed(l) || (branch && l.branch === branch));
-
-if (command === 'open') {
-  const onBranch = active.filter(l => branch && l.branch === branch);
-  const wanted = onBranch.length ? onBranch : active;
-  if (!wanted.length) console.log(`no active request log in this repository (${dir})`);
-  wanted.forEach(printOpen);
-  const others = active.filter(l => !wanted.includes(l));
-  if (others.length) console.log(`Also active: ${named(others)}`);
-  process.exit(failed ? 2 : 0);
-}
-
-if (!here.length) die(`neither CLAUDE_CODE_SESSION_ID nor CODEX_THREAD_ID is set, so this chat has no record to read; ${BY_HAND}`);
-
-if (command === 'show') {
-  const chats = new Set([...here, ...active.flatMap(l => l.chats.map(c => c.chat))]);
-  for (const chat of chats) {
-    const message = messagesOf(chat).find(m => m.id === arg);
-    if (message) { show(message, { full: true }); process.exit(0); }
+  if (showing) {
+    const chats = new Set([...here, ...logs.flatMap(l => l.chats.map(c => c.chat))]);
+    for (const chat of chats) {
+      const message = messagesOf(chat)?.find(m => m.id === arg);
+      if (!message) continue;
+      show(message, { full: true });
+      failed = false;
+      return;
+    }
+    die(`no message ${arg} in ${[...chats].join(', ') || 'any chat a log names'}`);
   }
-  die(`no message ${arg} in ${[...chats].join(', ')}`);
-}
 
-const known = new Set(logs.flatMap(l => l.text.match(ID) ?? []));
-const since = new Map();
-for (const { chat, since: time } of mine.flatMap(l => l.chats)) since.set(chat, Math.min(time, since.get(chat) ?? Infinity));
-
-let total = 0;
-let missing = 0;
-for (const [chat, start] of since) {
-  const messages = messagesOf(chat).filter(m => m.time >= start);
-  const unlogged = messages.filter(m => !known.has(m.id));
-  total += messages.length;
-  missing += unlogged.length;
-  if (unlogged.length) console.log(`chat ${chat}\n`);
-  unlogged.forEach(m => show(m));
-}
-
-if (!mine.some(listed)) {
-  if (mine.length) console.log(`this chat is not in ${mine.map(l => l.file).join(', ')}. Its recent messages:\n`);
-  else {
-    console.log(`no request log names this chat or the branch ${branch || '(detached)'}. A log goes in ${dir}.`);
-    if (active.length) console.log(`Active here: ${named(active)}`);
-    console.log('Recent messages of this chat:\n');
+  const branch = git('branch', '--show-current');
+  const names = (log, chat) => log.chats.some(c => c.chat === chat);
+  const active = logs.filter(l => !l.done);
+  const mine = command === undefined
+    ? active.filter(l => here.some(chat => names(l, chat)) || (branch && l.branch === branch))
+    : logs.filter(l => l.file === path.resolve(command) || path.basename(l.file) === command);
+  if (command !== undefined && !mine.length) die(`no request log ${command} in ${dir}\n${USAGE}`);
+  if (!here.length && !mine.length) {
+    die(`neither CLAUDE_CODE_SESSION_ID nor CODEX_THREAD_ID is set and no log is on this branch, so there is nothing to read; ${BY_HAND}${active.length ? `. Active here: ${active.map(nameOf).join(', ')}` : ''}`);
   }
-  for (const chat of here) {
-    messagesOf(chat).filter(m => !known.has(m.id)).slice(-RECENT).forEach(m => show(m));
-    console.log(`Add this line to the log, with the time of the message that asked for the work:\nchat: ${chat} since <time>\n`);
-  }
-}
 
-if (mine.length) {
+  const known = new Set(logs.flatMap(l => l.text.match(ID) ?? []));
+  const since = new Map();
+  for (const { chat, since: time } of mine.flatMap(l => l.chats)) since.set(chat, Math.min(time, since.get(chat) ?? Infinity));
+  for (const log of mine) {
+    for (const line of log.unreadable) warn(`${log.file}: cannot read the line "${line}"; it is "chat: <claude|codex>-<session id> since <ISO time>"`);
+  }
+
+  let total = 0;
+  let missing = 0;
+  for (const [chat, start] of since) {
+    const all = messagesOf(chat);
+    const messages = all?.filter(m => m.time >= start) ?? [];
+    if (all?.length && !messages.length) {
+      warn(`no message in ${chat} since ${stamp(start)}, and its last one is from ${stamp(all.at(-1).time)}: correct the time on its "chat:" line`);
+    }
+    const unlogged = messages.filter(m => !known.has(m.id));
+    total += messages.length;
+    missing += unlogged.length;
+    if (unlogged.length) console.log(`chat ${chat}\n`);
+    unlogged.forEach(m => show(m));
+  }
+
+  const unlisted = here.filter(chat => !mine.some(l => names(l, chat)));
+  if (command !== undefined) {
+    if (!since.size) warn(`${mine.map(l => l.file).join(', ')} names no chat to read; ${BY_HAND}`);
+    for (const chat of unlisted) console.log(`This chat is not in that log. If any of the work was asked for here, add the line, with the time it was first asked for:\n${startLine(chat)}\n`);
+  } else {
+    if (!here.length) warn(`neither CLAUDE_CODE_SESSION_ID nor CODEX_THREAD_ID is set, so this chat's own messages were not read; ${BY_HAND}`);
+    for (const chat of unlisted) {
+      if (mine.length) console.log(`this chat is not in ${mine.map(l => l.file).join(', ')}. Its recent messages:\n`);
+      else {
+        console.log(`no request log names this chat or the branch ${branch || '(detached)'}. A log goes in ${dir}, or in ${fallback} when the harness won't let you write there.`);
+        if (active.length) console.log(`Active here: ${active.map(nameOf).join(', ')}`);
+        console.log('Recent messages of this chat:\n');
+      }
+      const unlogged = (messagesOf(chat) ?? []).filter(m => !known.has(m.id));
+      unlogged.slice(-RECENT).forEach(m => show(m));
+      if (unlogged.length > RECENT) console.log(`${unlogged.length - RECENT} earlier ones are not shown.`);
+      console.log(`Add this line to the log, with the time of the message that asked for the work, and run this again:\n${startLine(chat)}\n`);
+    }
+  }
+
+  mine.forEach(printOpen);
+  if (!mine.length) return;
   if (missing) console.log(`${missing} not in the log`);
-  else if (!failed) console.log(`all ${total} messages are in the log`);
-  console.log(`log: ${mine.map(l => l.file).join(', ')}`);
+  else if (!failed && (command !== undefined || !unlisted.length)) {
+    const from = since.size === 1 ? ` (from ${stamp([...since.values()][0])})` : '';
+    console.log(`all ${total} message${total === 1 ? ' is' : 's are'} in the log${from}`);
+  }
 }
-process.exit(failed ? 2 : 0);
+
+// A reader that closes early (head) is no error. The exit code is set, never forced: exiting now
+// would drop what a slow pipe has not taken yet.
+process.stdout.on('error', e => { if (e.code !== 'EPIPE') throw e; });
+try {
+  main(process.argv.slice(2));
+} catch (e) {
+  if (!(e instanceof Stop)) throw e;
+  warn(e.message);
+}
+process.exitCode = failed ? 2 : 0;

@@ -33,7 +33,7 @@ Headings look like `## §3.2.5 Refactors first`. Fixed sub-headings inside a wal
 | `Q-n` | question | README §0.6 while open; asked in a round; answered → `→ D-n` |
 | `P-n` | parked on purpose | README §0.7 |
 | `R-n` | grill round | a heading in `transcript.md` |
-| `REQ-n` | something the user asked for during the build | a row in the work's local request log ([`request-log.md`](request-log.md)) |
+| `REQ-n` | something the user asked for during the build | a row in the work's local request log ([`request-log.md`](request-log.md)); counted per log, and never cited in a commit or PR, since nobody else has the log |
 
 A D row's `ADR` cell is `yes` when the grill judged the decision worth an ADR ([`rounds.md`](rounds.md) *ADRs*), else empty. The PR that writes the ADR replaces `yes` with the ADR's path: the plan points at its ADRs, and an ADR never points back. A D that replaces a struck through D whose cell holds a path takes over that path, which moves to its own cell (`plan-implementation` step 1, `implement`, `documentation-pass --close`). When the replacing D's cell already holds a path of its own, it keeps it, and the struck D's ADR gets `- Status: Superseded by ADR-NNNN` instead. A §0.5 table without the column reads as no ADR for any row, so older plans need no edit.
 

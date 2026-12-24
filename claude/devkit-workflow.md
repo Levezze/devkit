@@ -12,7 +12,7 @@ These skills come from devkit. Use them for every code change without waiting to
 
 **Questions** are `blocker: true` when it's unclear the change meets the user's intent, else `blocker: false`. Interactive runs ask a blocker before building on it. Unattended runs (`--afk`, `--no-question-block`) never stop for a question: they take the most reversible option, record it as `assumed:`, and report every question at the end. The skills' own approval gates still stop them, such as `/afk-merge`'s pre-flight risk gate and a destructive migration that gate did not disclose.
 
-**Request log.** While you build, everything the user asks for goes into the work's log before you reply or act, in their words; it is how a request survives a compaction. After a compaction, or in a new session on the same work, run `~/.config/devkit/bin/devkit-requests` first: it prints each message the log is missing. The rules are in `~/.config/devkit/share/planner/request-log.md`.
+**Request log.** While you build, everything the user asks for goes into the work's log before you reply or act, in their words; it is how a request survives a compaction. After a compaction, or in a new session on the same work, run `~/.config/devkit/bin/devkit-requests` first: it prints each message the log is missing, then what is still open. The rules are in `~/.config/devkit/share/planner/request-log.md`.
 
 **Config:** skills read `~/.config/devkit/bin/devkit-config <section>` (docs, tracking, publish, links, review-peers, review-rules, consult-peers, followups) at the step that needs it. The plan folder is the source of truth; trackers and published issues are views of it.
 

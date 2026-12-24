@@ -9,16 +9,20 @@ The agent the user talks to keeps it, from `/implement`'s start until every row 
 `<git common dir>/devkit/requests/<work>.md`, where `<work>` is `<plan>-S<n>` for a slice, else the branch's slug. Every worktree shares that folder, removing a worktree keeps it, and git never commits it. It holds the user's own words, so nothing from it goes into a commit, a PR, an issue or a tracker except as a neutral summary. Make the folder first, owner-only, and write the file into the path this prints:
 
 ```bash
-D=$(git rev-parse --path-format=absolute --git-common-dir) && D="$D/devkit/requests" && mkdir -p "$D" && chmod 700 "$D" && printf '%s\n' "$D"
+G=$(git rev-parse --path-format=absolute --git-common-dir) && D="$G/devkit/requests"
+mkdir -p "$D" 2>/dev/null && chmod 700 "$D" 2>/dev/null && ( : > "$D/.write" ) 2>/dev/null && rm -f "$D/.write" ||
+  { D="/tmp/devkit-requests-$(id -u)/$(printf '%s' "$G" | tr / -)"; mkdir -p "$D" && chmod 700 "${D%/*}" "$D"; }
+printf '%s\n' "$D"
 ```
 
-Outside a repository, or when the harness won't let you write there, keep the file in the scratch folder your harness gives you, else `/tmp`, say so in one line, and check it by hand. Link it in the chat when you create it.
+Some harnesses don't let you write under `.git` (a sandboxed Codex), or would ask the user each time. The block then gives a folder in `/tmp`, which the script reads too: say in one line that the log is there, since `/tmp` is cleaned out now and then. Link the log in the chat when you create it.
 
 ```markdown
 # Requests: <what the work is>
 
 status: ACTIVE
 branch: <the branch it is being built on>
+pr: <its URL, once it is open>
 chat: claude-<session id> since <time of the message that asked for the work>
 
 | ID | Asked | Your words | Status | Priority | Needed | Where it went | Msg |
@@ -29,9 +33,9 @@ chat: claude-<session id> since <time of the message that asked for the work>
 Not requests: m-3a4b5c6d, m-7e8f9a0b
 ```
 
-- **`branch:`** follows the work: a follow-up PR's branch replaces it.
-- **`chat:`** is one line per chat that worked on this, each with its own start. The script prints the line to add.
-- **`status:`** becomes `DONE` when no row is open.
+- **`branch:`** and **`pr:`** follow the work: a follow-up PR's replace them.
+- **`chat:`** is one line per chat that worked on this, with the time its first request for the work was sent. The script prints the line to add. Cursor and Antigravity have none.
+- **`status:`** stays `ACTIVE` until the PR has merged and no row is open, then becomes `DONE`: a finished log is no longer checked.
 
 ## The rows
 
@@ -55,17 +59,17 @@ A request that arrives during the build starts as `must do`. It is `this PR` whe
 
 1. **At the start.** Write the log and its first rows, then settle the minimum for this PR: what has to be in it, what has to get done but can be its own PR and by when, and what can wait. Unless the user already said, ask once, with your proposed split, in the same message as your other questions. A tiny fix asks nothing: the fix is `this PR`. An unattended run posts its split as an assumption and starts.
 2. **When a message arrives**, write its rows before you reply or act on it. Run the check for its id; a message that asks for nothing goes on the `Not requests` line. A `quick reply` printed under a message is one the app already gave in your voice: whatever it promised is part of the row.
-3. **Check** at every unit's commit, after a compaction, at the start of a new session on this work, before opening the PR, before the merge and before the final report. Run it from the checkout you work in, and give every message it prints a row or a place on the `Not requests` line:
+3. **Check** at every commit, a fix round's included, after a compaction, at the start of a new session on this work, before opening the PR, before the merge and before the final report. Run it from the checkout you work in:
 
    ```bash
    ~/.config/devkit/bin/devkit-requests
    ```
 
-   It only reads. `devkit-requests show <id>` prints a long message whole, and `devkit-requests open` lists the open rows by level. When it exits 2, or isn't installed (an older install: re-running devkit's installer adds it), or the harness is one it can't read (Cursor, Antigravity), say so and go through the conversation by hand.
+   It prints each message the log is missing, then the rows still open. Give every message a row or a place on the `Not requests` line; the open rows are the work you still have, which after a compaction may be more than you remember. It only reads. `devkit-requests show <id>` prints a long message whole, and `devkit-requests <log>` checks one log from any checkout or session. When it exits 2, or isn't installed (an older install: re-running devkit's installer adds it), or the harness is one it can't read (Cursor, Antigravity), say so and go through the conversation by hand.
 
 ## Closing
 
-- **Before the merge**, finish every open `this PR` row. For one you can't finish, an interactive run asks the user whether it can move to a later PR. An unattended run never stops for it: when only the user can finish it, the run merges and names that row first in its report.
+- **Before the PR opens, and again before the merge**, finish every open `this PR` row. For one you can't finish, an interactive run asks the user whether it can move to a later PR. An unattended run never stops for it: when only the user can finish it, the run goes on, leaves the row open and names it first in its report.
 - **After the merge**, the open `must do` rows are the next work, on the same log: set `branch:` to the new branch and go on, without waiting to be asked.
-- **`can wait` rows** go where the project tracks work ([`views.md`](views.md) *Tracking*), else to the plan's README §0.7; with neither, they stay in the log and the report lists them. The row then says `later (<link>)`.
+- **`can wait` rows** go where the project tracks work ([`views.md`](views.md) *Tracking*), else to the plan's README §0.7, in the PR's closing commit; with neither, they stay in the log and the report lists them. The row then says `later (<link>)`.
 - **The final report** lists every row still open, by level, with why, and links the log.
