@@ -155,7 +155,7 @@ export const packages = {
 //   a read-only review: its hand-off to fix-pr-review and merge-pr applies only inside a request
 //   to merge, so it doesn't bring them;
 //   fix-pr-review commits through git-commit, whose script reads share/shell; afk-merge runs pr,
-//   merge-pr and fix-pr-review;
+//   merge-pr and fix-pr-review, and its script reads share/shell;
 // - implement codes through tdd, or hands the typing to low-effort-coder, opens the PR with pr,
 //   hands an AFK run to afk-merge, runs scripts that read share/shell, and reads the plan layout
 //   from share/planner (via plan-implementation), the questions format from fix-pr-review and the
@@ -204,7 +204,7 @@ const PREREQUISITES = {
   'skills/adversarial-reviewer': ['bin/devkit-config.mjs'],
   'skills/consult-peers': ['bin/devkit-config.mjs'],
   'skills/merge-pr': ['skills/pr-review', 'share/planner', 'bin/devkit-requests.mjs', 'skills/fix-pr-review', 'skills/pr', 'skills/documentation-pass'],
-  'skills/afk-merge': ['skills/pr', 'skills/merge-pr', 'skills/fix-pr-review'],
+  'skills/afk-merge': ['share/shell', 'skills/pr', 'skills/merge-pr', 'skills/fix-pr-review'],
   'skills/plan-implementation': ['bin/devkit-config.mjs', 'share/planner', 'skills/write-a-prd', 'skills/prd-to-issues', 'skills/pseudocode', 'skills/setup-project', 'skills/discussion-doc', 'skills/domain-modeling', 'skills/build-chore', 'skills/build-fix'],
   'skills/write-a-prd': ['bin/devkit-config.mjs', 'share/planner'],
   'share/planner': ['bin/devkit-config.mjs'],

@@ -7,6 +7,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { newRunScript } from './helpers/afk-merge.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -190,7 +191,7 @@ test('U1.6: merge-pr starts the close-out when a merge completes the plan; afk-m
   assert.match(afkMerge, /its own `\/afk-merge <PR URL>` run/);
   // Inside /afk-merge, merge-pr leaves the close-out to it, so post-merge Steps 4 and 5 finish first.
   assert.match(step, /Inside an `\/afk-merge` run, don't run it here/);
-  const afkPlan = afkMerge.slice(afkMerge.indexOf('**A merge that completes a plan.**'));
+  const afkPlan = afkMerge.slice(afkMerge.indexOf('**A merge that completes a plan**'));
   assert.match(afkPlan, /Step 4 and Step 5/);
   assert.match(afkPlan, /final report is printed/);
   assert.match(afkMerge, /unless the run-state has a `close-out:` line/);
@@ -203,17 +204,16 @@ test('U1.6: merge-pr starts the close-out when a merge completes the plan; afk-m
 // the file, the file itself says to retire it before the close-out starts, and the close-out runs
 // from the structured close-out: field, never from free text in the file.
 test('afk-merge keeps a pending close-out recoverable until it starts', () => {
-  const format = afkMerge.slice(afkMerge.indexOf('**Format:**'), afkMerge.indexOf('**Authorization field is the safety gate.**'));
-  assert.match(format, /^close-out: <plan folder>$/m, 'the Format block lists close-out: as a value only');
-  assert.match(format, /step: [^\n]*\| close-out \| done/, 'close-out is a step');
-  const plan = afkMerge.slice(afkMerge.indexOf('**A merge that completes a plan.**'), afkMerge.indexOf('### Step 4'));
+  assert.match(newRunScript, /^#   close-out: <plan folder> {2,}added only when the merge completed a plan$/m, 'the format lists close-out: as a value only');
+  assert.match(newRunScript, /step: [^\n]*\| close-out \| done/, 'close-out is a step');
+  const plan = afkMerge.slice(afkMerge.indexOf('**A merge that completes a plan**'), afkMerge.indexOf('### Step 4'));
   assert.match(plan, /`status: ACTIVE`/);
   assert.match(plan, /`step: close-out`/);
   assert.match(plan, /`status: DONE`[^\n]*then run `\/documentation-pass --close/);
   const step5 = afkMerge.slice(afkMerge.indexOf('### Step 5'), afkMerge.indexOf('## Final report'));
   assert.match(step5, /^next-action: write status: DONE and step: done, then start \/documentation-pass --close <plan folder>$/m,
     'the persisted next-action retires the file before the close-out starts');
-  const resume = afkMerge.slice(afkMerge.indexOf('## Resuming?'), afkMerge.indexOf('## Preconditions'));
+  const resume = read('skills/afk-merge/RESUME.md');
   const rule = workflowGlobal.slice(workflowGlobal.indexOf('## Resumable procedures'), workflowGlobal.indexOf('## CBC in plan mode'));
   for (const text of [resume, rule]) {
     const carve = text.slice(text.indexOf('file at `step: close-out`**'));

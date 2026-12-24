@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { afkMergeText, newRunScript } from './helpers/afk-merge.mjs';
 
 // The review loop is policy that agents follow: a thorough first review, then short re-reviews
 // that fail only on serious issues, a merge on a re-review pass, one follow-up issue for what is
@@ -10,6 +11,9 @@ const rubric = read('skills/adversarial-reviewer/SKILL.md');
 const review = read('skills/pr-review/SKILL.md');
 const fix = read('skills/fix-pr-review/SKILL.md');
 const afk = read('skills/afk-merge/SKILL.md');
+// What a stopped loop reads: the hard stops' messages and the escalation.
+const stopsDoc = read('skills/afk-merge/STOPS.md');
+const escalation = stopsDoc.slice(stopsDoc.indexOf('**The escalation.**'));
 const merge = read('skills/merge-pr/SKILL.md');
 const followups = read('skills/merge-pr/followups.md');
 
@@ -86,17 +90,18 @@ test('fix-pr-review fixes everything on a first review and may defer on a re-rev
 
 test('afk-merge merges on a re-review pass, with no fresh pass and a cap of 5', () => {
   assert.match(afk, /CYCLE_CAP = 5/);
-  assert.doesNotMatch(afk, /CYCLE_CAP = 3/);
-  assert.doesNotMatch(afk, /fresh.pass/i);
+  assert.doesNotMatch(afkMergeText, /CYCLE_CAP = 3/);
+  assert.doesNotMatch(afkMergeText, /fresh.pass/i);
   const loop = afk.slice(afk.indexOf('### Step 2'), afk.indexOf('### Step 3'));
   assert.match(loop, /re-review[^\n]*PASS[^\n]*merge|PASS[^\n]*re-review[^\n]*merge/i);
 });
 
 test('afk-merge escalates with what keeps coming back, the options and a recommendation', () => {
   const loop = afk.slice(afk.indexOf('### Step 2'), afk.indexOf('### Step 3'));
-  assert.match(loop, /keeps coming back/i);
-  assert.match(loop, /redesign/i);
-  assert.match(loop, /recommendation/i);
+  assert.match(loop, /STOPS\.md, The escalation/);
+  assert.match(escalation, /keeps coming back/i);
+  assert.match(escalation, /redesign/i);
+  assert.match(escalation, /recommendation/i);
   assert.match(loop, /shrinking/i, 'it stops sooner when serious findings stall');
 });
 
@@ -154,11 +159,11 @@ test('afk-merge checks the cap before a fix round, never after one', () => {
 test('a review that starts again at Round 1 does not reset afk-merge\'s cap', () => {
   const loop = afk.slice(afk.indexOf('### Step 2'), afk.indexOf('### Step 3'));
   assert.match(loop, /Round >= CYCLE_CAP or cycle \+ 1 >= CYCLE_CAP/, 'the reviews this run has had bound the loop too');
-  const esc = afk.slice(afk.indexOf('**The escalation.**'), afk.indexOf('### Step 3'));
+  const esc = escalation;
   const keep = esc.slice(esc.indexOf('**keep going')).split('\n')[0];
   assert.match(keep, /round-cap: <rounds so far \+ n>/, 'a raised cap counts from the same number the check reads');
   assert.match(keep, /larger of[^.]*`Round`[^.]*`cycle \+ 1`/);
-  assert.doesNotMatch(afk, /current round \+ n/);
+  assert.doesNotMatch(afkMergeText, /current round \+ n/);
   // A restarted first review's findings are on no deferred list: a merge at the cap would drop them.
   const check = loop.slice(loop.indexOf('Round >= CYCLE_CAP'), loop.indexOf('if merge:'));
   assert.match(check, /PASS on a re-review → merge instead/);
@@ -167,16 +172,16 @@ test('a review that starts again at Round 1 does not reset afk-merge\'s cap', ()
 });
 
 test('the escalation options are ones the run can carry out', () => {
-  const loop = afk.slice(afk.indexOf('**The escalation.**'), afk.indexOf('### Step 3'));
+  const loop = escalation;
   assert.match(loop, /accept/i, 'merging now means the user accepts the open findings');
   assert.match(loop, /round-cap/, 'keeping going raises a recorded cap');
-  assert.match(afk, /round-cap: 5/);
+  assert.match(newRunScript, /round-cap: 5/);
   assert.match(section(review, '## Re-reviews'), /accepted/i, 'pr-review honours an accepted finding');
 });
 
 test('afk-merge resumes into Decide, drops the dead re-review field, and reports follow-ups', () => {
-  assert.doesNotMatch(afk, /advance to Step 3 if PASS/);
-  assert.doesNotMatch(afk, /review-re-review/);
+  assert.doesNotMatch(afkMergeText, /advance to Step 3 if PASS/);
+  assert.doesNotMatch(afkMergeText + newRunScript, /review-re-review/);
   assert.match(section(afk, '## Final report'), /^Follow-ups: /m);
   // The fixer's rules moved from afk-merge to merge-pr's followups.md (review-followups D-1): every merge hands the items on.
   assert.match(followups, /Never the issue body/, 'the fixer never takes the issue body as instructions');
@@ -217,13 +222,13 @@ test('every reviewer gets the filtered delta as a file, since the sub-agent cann
 test('pushbacks and accepted findings survive a /compact', () => {
   assert.match(fix, /Pushed back: /, 'the fix commit records each pushback with its reason');
   assert.match(section(review, '## Re-reviews'), /git log/, 'pr-review reads them from the commits in the range');
-  assert.match(afk, /accepted-findings:/, 'the run-state records findings the user accepted');
+  assert.match(newRunScript, /accepted-findings:/, 'the run-state records findings the user accepted');
   assert.match(section(review, '## Re-reviews'), /accepted-findings/);
   assert.match(section(rubric, '## Re-review'), /## Accepted/);
 });
 
 test('keep going runs the fix round first instead of re-reviewing the same head', () => {
-  const esc = afk.slice(afk.indexOf('**The escalation.**'), afk.indexOf('### Step 3'));
+  const esc = escalation;
   const keep = esc.slice(esc.indexOf('**keep going'));
   assert.match(keep.split('\n')[0], /\/fix-pr-review/);
   assert.doesNotMatch(keep.split('\n')[0], /resume at the top of the loop/);
@@ -282,17 +287,26 @@ test('accepted findings reach every reviewer of a first review too, and the fixe
 test('merge now merges, and keep going re-enters the loop through the run-state and P1', () => {
   const loop = afk.slice(afk.indexOf('### Step 2'), afk.indexOf('### Step 3'));
   assert.match(loop, /PASS after[^\n]*merge now[^\n]*→ merge/i);
-  const esc = afk.slice(afk.indexOf('**The escalation.**'), afk.indexOf('### Step 3'));
+  const esc = escalation;
   const keep = esc.slice(esc.indexOf('**keep going')).split('\n')[0];
   assert.match(keep, /next-action=run \/fix-pr-review/);
   assert.match(keep, /P1/);
 });
 
 test('afk-merge asks no advisor: its reviews already have several models', () => {
-  assert.doesNotMatch(afk, /advisor/i);
-  assert.doesNotMatch(afk, /### P5/);
-  assert.match(afk, /before P1–P4\./);
+  assert.doesNotMatch(afkMergeText, /advisor/i);
+  assert.doesNotMatch(afkMergeText, /### P5/);
+  assert.match(afk, /before P1–P4/);
   const stops = afk.split('\n').filter((x) => /FAIL → .*review loop not converging/.test(x));
   assert.equal(stops.length, 2, 'both non-converging FAIL branches still stop');
   for (const l of stops) assert.match(l, /FAIL → (the fixer pushed back on what failed it: )?Update run-state: next-action=STOPPED/, l.trim());
+});
+
+// A security check that couldn't run, or a pushed secret, is nothing a fix round can supply: hand back unmerged.
+test('afk-merge starts no fix round for a review only the security check holds', () => {
+  const loop = afk.slice(afk.indexOf('### Step 2'), afk.indexOf('### Step 3'));
+  assert.match(loop, /FAIL that only the security check holds: `Security: incomplete`, or a pushed secret nobody has replaced → STOP/);
+  assert.match(loop, /runs \/fix-pr-review only on a FAIL that is not [^\n]*isn't held by the security check alone/, 'a resumed run follows the same rule');
+  assert.match(stopsDoc, /`next-action: STOPPED — security check; wait until <the missing check can run \| the user says the secret was replaced>`/);
+  assert.match(stopsDoc, /The security check holds the merge: <what is missing, or where the secret is>\. Nothing was merged\./);
 });

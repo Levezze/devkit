@@ -137,7 +137,7 @@ test('the docs say when a followups change applies, and whose worktree the hour 
 
 test('afk-merge: an assumption a fix round records has a field in the run-state', () => {
   const afkText = read('skills/afk-merge/SKILL.md');
-  assert.match(afkText, /^  assumed: none \| /m, 'the format has the field');
+  assert.match(read('skills/afk-merge/scripts/new-run.sh'), /^#   assumed: none \| /m, 'the format has the field');
   assert.match(afkText, /its `assumed:` line, written under `state\.assumed`/);
   assert.doesNotMatch(afkText, /its `assumed:` line in the run-state\)/);
   assert.match(afkText, /from the run-state for one a fix round raised \(its `state\.assumed`\)/, 'the final report reads the same field');

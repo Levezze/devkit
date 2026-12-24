@@ -5,6 +5,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { afkMergeText } from './helpers/afk-merge.mjs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { shells, HOSTILE, HOSTILE_DIR } from './helpers/pr-fixture.mjs';
@@ -111,7 +112,7 @@ test('followups.md: a session that is its own fixer starts last, writes its brie
   assert.match(f, /a run that opened no PR removes its worktree and branch by hand/);
   assert.match(read('skills/merge-pr/SKILL.md'), /A session that is its own fixer, merging its fixer's PR,[^.]*runs this cleanup from there/);
   const afk = read('skills/afk-merge/SKILL.md');
-  assert.match(afk, /When merge-pr left the deferred items to this session, mark the run-state `DONE` and work them/);
+  assert.match(afk, /merge-pr left the deferred items to this session[^\n]*Mark the run-state `DONE`, then do those/);
   assert.match(afk, /a fixer subagent, this session once this report is printed/);
 });
 
@@ -161,7 +162,7 @@ test("a self-fixer's own fixer PR merge skips step 7 like a fixer subagent, then
 test("afk-merge's grant reaches the fixer whoever it is", () => {
   const afk = read('skills/afk-merge/SKILL.md');
   assert.doesNotMatch(afk, /the fixer this run's merge starts|the fixer it starts|The fixer a merge starts/, 'the fixer may be this session, not a started agent');
-  assert.equal((afk.match(/fixer of (this run's|the review's|a merge's)\s+deferred items, a subagent or this session/g) || []).length, 5);
+  assert.equal((afk.match(/fixer of (this run's|the review's|a merge's)\s+deferred items, a subagent or this session/g) || []).length, 4);
 });
 
 test('merge-pr and pr-review describe deferred items as work the agent does next', () => {
@@ -244,7 +245,7 @@ test("afk-merge's grant names its two extensions, what the user asks for during 
   assert.match(step5, /This run is that authority/);
   assert.match(step5, /fixer[^.]*invariant 3/, "the sub-skill override names the fixer");
   const gate = afk.slice(afk.indexOf('Wait for explicit authorization.'), afk.indexOf('Once given:', afk.indexOf('Wait for explicit authorization.')));
-  assert.match(gate, /Authorization covers everything disclosed in this briefing/);
+  assert.match(gate, /It covers what the briefing shows/);
   assert.match(gate, /fixer[^.]*invariant 3/, "the risk gate's grant names the fixer");
   const briefing = afk.slice(afk.indexOf('AFK Merge — Pre-flight briefing'), afk.indexOf('Wait for explicit authorization.'));
   assert.match(briefing, /the merge of the fixer of the review's\s+deferred items, a subagent or this session/, 'the user is told what their "go" reaches');
@@ -399,8 +400,8 @@ test('merge-pr: with no issue filed, the handoff still has a path', () => {
 
 test('afk-merge no longer carries its own follow-ups rule', () => {
   const afk = read('skills/afk-merge/SKILL.md');
-  assert.doesNotMatch(afk, /Follow-ups \(optional\)/);
-  assert.doesNotMatch(afk, /you may start one/);
+  assert.doesNotMatch(afkMergeText, /Follow-ups \(optional\)/);
+  assert.doesNotMatch(afkMergeText, /you may start one/);
   assert.match(afk, /^Follow-ups: /m, 'the final report still names the issue');
 });
 
@@ -904,10 +905,10 @@ test('the workflow section: after the PR opens the loop runs without ending the 
 });
 
 test('afk-merge is permissions: it quotes no stop the sub-skills no longer have', () => {
-  assert.doesNotMatch(afk, /After presenting findings, stop and wait/);
-  assert.doesNotMatch(afk, /STOP and wait for user decision on the pushback rows/);
-  assert.doesNotMatch(afk, /pushback gate/);
-  assert.doesNotMatch(afk, /"just go/);
+  assert.doesNotMatch(afkMergeText, /After presenting findings, stop and wait/);
+  assert.doesNotMatch(afkMergeText, /STOP and wait for user decision on the pushback rows/);
+  assert.doesNotMatch(afkMergeText, /pushback gate/);
+  assert.doesNotMatch(afkMergeText, /"just go/);
   const override = afk.slice(afk.indexOf('## Authorization override'), afk.indexOf('## Run-state file'));
   assert.match(override, /merge authority/);
   assert.match(override, /risk gate/);

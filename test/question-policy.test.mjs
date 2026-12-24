@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { afkMergeText, newRunScript } from './helpers/afk-merge.mjs';
 
 // Questions are policy that agents follow, so these pin the policy's wording where every skill
 // that applies it can find it: the definition, the verdict rule and the override.
@@ -30,8 +31,8 @@ test('a blocker question fails the review unless the no-block override is set', 
 });
 
 test('afk-merge keeps the override across a compact, in its authorizations', () => {
-  const state = afk.slice(afk.indexOf('authorizations:'), afk.indexOf('state:'));
-  assert.match(state, /question-block:/);
+  assert.match(newRunScript, /question-block: blocking \| overridden \(--no-question-block\)/);
+  assert.match(afk, /while `authorizations\.question-block` says `overridden`/);
   assert.match(afk, /decisions I made without you/i);
 });
 
@@ -42,7 +43,7 @@ test('merge-pr no longer parses questions, and lists them after the merge', () =
 });
 
 test('the carry-forward machinery is gone', () => {
-  for (const doc of [review, afk, merge, read('skills/fix-pr-review/SKILL.md')]) {
+  for (const doc of [review, afkMergeText, merge, read('skills/fix-pr-review/SKILL.md')]) {
     assert.doesNotMatch(doc, /- answered:|answer:` line|carry(ing)? forward/i);
   }
 });
@@ -63,12 +64,12 @@ test('the PR comment carries question ids and neutral summaries, never the quest
 test('afk-merge resume never fixes past a hard stop, and takes a rerun with --no-question-block', () => {
   const loop = afk.slice(afk.indexOf('### Step 2'), afk.indexOf('### Step 3'));
   const toFix = loop.split('\n').filter((l) => /\/fix-pr-review|actionable = true/.test(l) && /FAIL/.test(l) && !/STOPPED/.test(l));
-  assert.ok(toFix.length >= 3, toFix.join('\n'));
+  assert.ok(toFix.length >= 1, 'the next-action a resume follows');
   for (const l of toFix) {
     assert.match(l, /peer shortfall/, l);
     assert.match(l, /blocker/, l);
   }
-  const resume = afk.slice(afk.indexOf('**If both pass:**'), afk.indexOf('## Preconditions'));
+  const resume = read('skills/afk-merge/RESUME.md');
   assert.match(resume, /--no-question-block/);
   assert.match(resume, /question-block: overridden/);
   assert.match(resume, /every other (grant|authorization)/);
@@ -89,8 +90,7 @@ test('implement records blocker questions in fix-pr-review\'s format and, AFK, w
 
 // A later session, merge-pr --production included, finds the questions through the PR body.
 test('afk-merge and merge-pr report the PR\'s Assumptions & Deviations and the plan\'s open questions', () => {
-  const state = afk.slice(afk.indexOf('<!-- afk-merge run-state -->'), afk.indexOf('log:'));
-  assert.match(state, /questions-file:/);
+  assert.match(newRunScript, /questions-file: pending/);
   const report = afk.slice(afk.indexOf('## Final report'), afk.indexOf('## Safety invariants'));
   assert.match(report, /Assumptions & Deviations/);
   assert.match(report, /open questions/i);
@@ -103,7 +103,7 @@ test('afk-merge and merge-pr report the PR\'s Assumptions & Deviations and the p
 });
 
 test('no skill still says the plan line is added by hand', () => {
-  for (const doc of [review, afk, readme]) assert.doesNotMatch(doc, /until (then|one does),? (it is )?add(ed)? (it )?by hand/i);
+  for (const doc of [review, afkMergeText, readme]) assert.doesNotMatch(doc, /until (then|one does),? (it is )?add(ed)? (it )?by hand/i);
 });
 
 // A partial slice ships with a Not built section; a story deferred there for frozen scope or a
@@ -186,8 +186,8 @@ test('/pr keeps a caller body\'s Part of and never adds Closes for that issue', 
 });
 
 test('afk-merge records an unreadable Questions file line and reports it', () => {
-  const state = afk.slice(afk.indexOf('<!-- afk-merge run-state -->'), afk.indexOf('log:'));
-  assert.match(state, /questions-file:.*unreadable/);
+  assert.match(newRunScript, /questions-file:.*unreadable/);
+  assert.match(afk, /Set `questions-file:`[^\n]*`unreadable`/);
   const report = afk.slice(afk.indexOf('## Final report'), afk.indexOf('## Safety invariants'));
   assert.match(report, /unreadable/);
 });
