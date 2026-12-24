@@ -1,6 +1,6 @@
 import inquirer from 'inquirer';
 import chalk from 'chalk';
-import { aiEnvironments, packages, modes, getFilesForPackages, getAllItems, withSetupPrerequisites, instructionSections } from './packages.js';
+import { aiEnvironments, packages, modes, getFilesForPackages, getAllItems, withPrerequisites, instructionSections } from './packages.js';
 import { UnknownEnvironmentError, parseEnvironmentList } from './skill-sync.js';
 import { installFiles, isLinkedFromDevkit, sectionsPresent, uninstallSections } from './installer.js';
 import { setupHints } from './setup-offer.js';
@@ -250,7 +250,7 @@ export async function runCLI(argv = process.argv.slice(2)) {
           console.log(chalk.yellow('\nNo items selected. Exiting.'));
           return;
         }
-        filesToInstall = withSetupPrerequisites(selectedItems);
+        filesToInstall = withPrerequisites(selectedItems);
         break;
       }
     }

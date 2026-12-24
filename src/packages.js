@@ -247,7 +247,7 @@ export function directPrerequisites(src) {
 // The packages a prerequisite can come from.
 const PREREQUISITE_PACKAGES = ['skills', 'agents'];
 
-export function withSetupPrerequisites(items) {
+export function withPrerequisites(items) {
   const out = [...items];
   const sameEnv = (file, item) => !file.environments || !item.environments
     || file.environments.some(env => item.environments.includes(env));

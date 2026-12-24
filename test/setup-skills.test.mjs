@@ -11,7 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setupHints } from '../src/setup-offer.js';
 import { discoverSkills } from '../src/skill-sync.js';
-import { getFilesForPackages, getAllItems, withSetupPrerequisites, directPrerequisites, ROUTING_SKILL_SRCS } from '../src/packages.js';
+import { getFilesForPackages, getAllItems, withPrerequisites, directPrerequisites, ROUTING_SKILL_SRCS } from '../src/packages.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -75,7 +75,7 @@ test('picking one setup skill alone in manual mode also installs its prerequisit
   for (const skill of ['setup-devkit', 'setup-project']) {
     const picked = getAllItems(['claude']).filter(item => item.src === `skills/${skill}`);
     assert.equal(picked.length, 1);
-    const files = withSetupPrerequisites(picked);
+    const files = withPrerequisites(picked);
     for (const src of ['bin/devkit-config.mjs', 'share/workflow-setup.md']) {
       const entry = files.find(f => f.src === src);
       assert.ok(entry, `${skill} alone does not bring ${src}`);
@@ -86,11 +86,11 @@ test('picking one setup skill alone in manual mode also installs its prerequisit
 
 test('prerequisites are added once and only for the setup skills', () => {
   const items = getAllItems(['claude']);
-  const both = withSetupPrerequisites(items.filter(i => /^skills\/setup-/.test(i.src) || i.src === 'bin/devkit-config.mjs'));
+  const both = withPrerequisites(items.filter(i => /^skills\/setup-/.test(i.src) || i.src === 'bin/devkit-config.mjs'));
   assert.equal(both.filter(f => f.src === 'bin/devkit-config.mjs').length, 1);
   assert.equal(both.filter(f => f.src === 'share/workflow-setup.md').length, 1);
   const other = items.filter(i => i.src === 'skills/tdd');
-  assert.deepEqual(withSetupPrerequisites(other), other);
+  assert.deepEqual(withPrerequisites(other), other);
 });
 
 // Both skills point at one shared reference installed beside the resolver, so it must be
@@ -126,11 +126,11 @@ test('picking a review skill alone also installs the resolver, and pr-review its
   for (const skill of ['pr-review', 'fix-pr-review', 'adversarial-reviewer']) {
     const picked = getAllItems(['claude']).filter(item => item.src === `skills/${skill}`);
     assert.equal(picked.length, 1);
-    const files = withSetupPrerequisites(picked);
+    const files = withPrerequisites(picked);
     assert.equal(files.filter(f => f.src === 'bin/devkit-config.mjs').length, 1, `${skill} alone does not bring the resolver`);
     assert.ok(!files.some(f => f.src === 'share/workflow-setup.md'), `${skill} does not need the setup reference`);
   }
-  const pr = withSetupPrerequisites(getAllItems(['codex']).filter(item => item.src === 'skills/pr-review'));
+  const pr = withPrerequisites(getAllItems(['codex']).filter(item => item.src === 'skills/pr-review'));
   const rubric = pr.filter(f => f.src === 'skills/adversarial-reviewer');
   assert.equal(rubric.length, 1, 'pr-review alone does not bring its rubric for the same environment');
   assert.match(rubric[0].dest, /\.codex\/skills/);
@@ -157,7 +157,7 @@ const STUB_NEEDS = {
 for (const [skill, needs] of Object.entries({ ...PLANNER_NEEDS, ...STUB_NEEDS })) {
   test(`picking ${skill} alone brings ${needs.join(', ')}`, () => {
     for (const env of ['claude', 'codex', 'cursor', 'antigravity']) {
-      const files = withSetupPrerequisites(getAllItems([env]).filter(item => item.src === `skills/${skill}`));
+      const files = withPrerequisites(getAllItems([env]).filter(item => item.src === `skills/${skill}`));
       for (const src of needs) {
         const found = files.filter(f => f.src === src);
         assert.equal(found.length, 1, `${skill} alone does not bring ${src} for ${env}`);
@@ -174,7 +174,7 @@ test('setup-project checks for every skill the workflow section routes to', () =
 });
 
 test('picking merge-pr alone brings pr-review and, through it, the resolver and rubric', () => {
-  const files = withSetupPrerequisites(getAllItems(['claude']).filter(item => item.src === 'skills/merge-pr'));
+  const files = withPrerequisites(getAllItems(['claude']).filter(item => item.src === 'skills/merge-pr'));
   for (const src of ['skills/pr-review', 'bin/devkit-config.mjs', 'skills/adversarial-reviewer']) {
     assert.equal(files.filter(f => f.src === src).length, 1, `merge-pr alone does not bring ${src}`);
   }
@@ -182,22 +182,22 @@ test('picking merge-pr alone brings pr-review and, through it, the resolver and 
 
 test('picking merge-pr alone brings the skills its fixer runs; pr-review alone stays a review', () => {
   for (const env of ['claude', 'codex', 'cursor', 'antigravity']) {
-    const merge = withSetupPrerequisites(getAllItems([env]).filter(item => item.src === 'skills/merge-pr'));
+    const merge = withPrerequisites(getAllItems([env]).filter(item => item.src === 'skills/merge-pr'));
     for (const src of ['skills/fix-pr-review', 'skills/pr']) assert.equal(merge.filter(f => f.src === src).length, 1, `merge-pr alone does not bring ${src} for ${env}`);
-    const review = withSetupPrerequisites(getAllItems([env]).filter(item => item.src === 'skills/pr-review'));
+    const review = withPrerequisites(getAllItems([env]).filter(item => item.src === 'skills/pr-review'));
     for (const src of ['skills/fix-pr-review', 'skills/merge-pr']) assert.equal(review.filter(f => f.src === src).length, 0, `pr-review alone brings ${src} for ${env}`);
   }
 });
 
 test('picking afk-merge alone brings the skills it runs and, through them, the resolver and rubric', () => {
-  const files = withSetupPrerequisites(getAllItems(['claude']).filter(item => item.src === 'skills/afk-merge'));
+  const files = withPrerequisites(getAllItems(['claude']).filter(item => item.src === 'skills/afk-merge'));
   for (const src of ['skills/pr', 'skills/merge-pr', 'skills/fix-pr-review', 'skills/git-commit', 'skills/pr-review', 'bin/devkit-config.mjs', 'skills/adversarial-reviewer']) {
     assert.equal(files.filter(f => f.src === src).length, 1, `afk-merge alone does not bring ${src}`);
   }
 });
 
 test('picking fix-pr-review alone brings git-commit, which its commit step runs', () => {
-  const files = withSetupPrerequisites(getAllItems(['claude']).filter(item => item.src === 'skills/fix-pr-review'));
+  const files = withPrerequisites(getAllItems(['claude']).filter(item => item.src === 'skills/fix-pr-review'));
   assert.equal(files.filter(f => f.src === 'skills/git-commit').length, 1);
 });
 
@@ -205,7 +205,7 @@ test('picking fix-pr-review alone brings git-commit, which its commit step runs'
 // through pr, so a manual pick brings both, and git-commit's agent where the environment has agents.
 test('picking documentation-pass alone brings git-commit and pr, which its close-out PR runs', () => {
   for (const env of ['claude', 'codex', 'cursor', 'antigravity']) {
-    const files = withSetupPrerequisites(getAllItems([env]).filter(item => item.src === 'skills/documentation-pass'));
+    const files = withPrerequisites(getAllItems([env]).filter(item => item.src === 'skills/documentation-pass'));
     for (const src of ['skills/git-commit', 'skills/pr']) {
       const found = files.filter(f => f.src === src);
       assert.equal(found.length, 1, `documentation-pass alone does not bring ${src} for ${env}`);
@@ -221,13 +221,13 @@ test('picking documentation-pass alone brings git-commit and pr, which its close
 // the installer writes.
 test('setup-project brings the section writer and points at its installed path', () => {
   const picked = getAllItems(['claude']).filter(i => i.src === 'skills/setup-project');
-  const writer = withSetupPrerequisites(picked).find(f => f.src === 'bin/devkit-section.mjs');
+  const writer = withPrerequisites(picked).find(f => f.src === 'bin/devkit-section.mjs');
   assert.ok(writer, 'setup-project alone does not bring bin/devkit-section.mjs');
   assert.equal(writer.mode, 'link');
   assert.equal(writer.dest, '~/.config/devkit/bin/devkit-section');
   const doc = fs.readFileSync(path.join(ROOT, 'skills', 'setup-project', 'SKILL.md'), 'utf8');
   assert.ok(doc.includes(writer.dest), 'setup-project does not run the installed writer');
-  assert.ok(!withSetupPrerequisites(getAllItems(['claude']).filter(i => i.src === 'skills/setup-devkit'))
+  assert.ok(!withPrerequisites(getAllItems(['claude']).filter(i => i.src === 'skills/setup-devkit'))
     .some(f => f.src === 'bin/devkit-section.mjs'), 'setup-devkit does not need the writer');
 });
 
@@ -236,7 +236,7 @@ test('setup-project brings the section writer and points at its installed path',
 // fix-pr-review, and finds the plan through the resolver; a manual pick brings all of them.
 test('picking implement alone brings the skills it hands off to and the resolver', () => {
   for (const env of ['claude', 'codex']) {
-    const files = withSetupPrerequisites(getAllItems([env]).filter(item => item.src === 'skills/implement'));
+    const files = withPrerequisites(getAllItems([env]).filter(item => item.src === 'skills/implement'));
     for (const src of ['skills/tdd', 'skills/delegate-build', 'skills/pr', 'skills/afk-merge', 'skills/merge-pr', 'skills/fix-pr-review', 'skills/git-commit', 'skills/plan-implementation', 'skills/pr-review', 'skills/adversarial-reviewer', 'bin/devkit-config.mjs']) {
       assert.equal(files.filter(f => f.src === src).length, 1, `implement alone does not bring ${src} for ${env}`);
     }
@@ -261,7 +261,7 @@ const AGENT_NEEDS = {
 for (const [skill, agent] of Object.entries(AGENT_NEEDS)) {
   test(`picking ${skill} alone brings the ${agent} agent where the environment has agents`, () => {
     for (const [env, dir] of [['claude', '~/.claude/agents'], ['cursor', '~/.cursor/agents']]) {
-      const files = withSetupPrerequisites(getAllItems([env]).filter(item => item.src === `skills/${skill}`));
+      const files = withPrerequisites(getAllItems([env]).filter(item => item.src === `skills/${skill}`));
       const found = files.filter(f => f.src === `claude/agents/${agent}.md`);
       assert.equal(found.length, 1, `${skill} alone does not bring ${agent} for ${env}`);
       assert.equal(found[0].dest, `${dir}/${agent}.md`);
@@ -270,7 +270,7 @@ for (const [skill, agent] of Object.entries(AGENT_NEEDS)) {
       assert.equal(found[0].mode, 'link');
     }
     for (const env of ['codex', 'antigravity']) {
-      const files = withSetupPrerequisites(getAllItems([env]).filter(item => item.src === `skills/${skill}`));
+      const files = withPrerequisites(getAllItems([env]).filter(item => item.src === `skills/${skill}`));
       assert.ok(!files.some(f => f.src.startsWith('claude/agents/')), `${skill} brings an agent for ${env}, which has no agent target`);
     }
   });
@@ -279,7 +279,7 @@ for (const [skill, agent] of Object.entries(AGENT_NEEDS)) {
 // The planner's shared docs live in share/planner/, installed at ~/.config/devkit/share/planner/,
 // so a skill that only reads them gets that one target, not the planner skills and setup-project.
 const PLANNER_SKILLS = ['skills/plan-implementation', 'skills/plan-feature', 'skills/write-a-prd', 'skills/prd-to-issues', 'skills/pseudocode', 'skills/setup-project'];
-const picked = (env, skill) => withSetupPrerequisites(getAllItems([env]).filter(item => item.src === `skills/${skill}`));
+const picked = (env, skill) => withPrerequisites(getAllItems([env]).filter(item => item.src === `skills/${skill}`));
 
 test('the shared planner docs are their own install target', () => {
   const target = getAllItems(['claude']).filter(i => i.src === 'share/planner');
@@ -336,7 +336,7 @@ test('write-a-prd and prd-to-issues bring the shared planner docs, not the plann
 test('every skill\'s walk ends with one copy of each file', { timeout: 10000 }, () => {
   for (const env of ['claude', 'codex', 'cursor', 'antigravity']) {
     for (const item of getAllItems([env]).filter(i => i.src.startsWith('skills/'))) {
-      const keys = withSetupPrerequisites([item]).map(f => `${f.src} ${f.dest}`);
+      const keys = withPrerequisites([item]).map(f => `${f.src} ${f.dest}`);
       assert.equal(new Set(keys).size, keys.length, `${item.src} on ${env}`);
     }
   }
@@ -385,7 +385,7 @@ test('every sibling-skill file a skill reads comes with it on a manual pick', ()
     if (/share\/planner\//.test(text)) reads.add('share/planner');
     assert.doesNotMatch(text, /plan-implementation\/shared\//, `${skill} still points at the old shared folder`);
     for (const env of ['claude', 'codex']) {
-      const files = withSetupPrerequisites(getAllItems([env]).filter(i => i.src === `skills/${skill}`));
+      const files = withPrerequisites(getAllItems([env]).filter(i => i.src === `skills/${skill}`));
       for (const r of reads) if (!files.some(f => f.src === r)) gaps.push(`${skill} -> ${r} (${env})`);
     }
   }
@@ -408,7 +408,7 @@ test('every agent a skill names comes with it wherever that agent installs', () 
     for (const agent of agentNames.filter(a => new RegExp(`(^|[^a-z-])${a}([^a-z-]|$)`).test(text))) {
       for (const env of ['claude', 'cursor', 'codex', 'antigravity']) {
         const target = agentFiles.find(f => f.src === `claude/agents/${agent}.md` && f.environments.includes(env));
-        const files = withSetupPrerequisites(getAllItems([env]).filter(i => i.src === `skills/${skill}`));
+        const files = withPrerequisites(getAllItems([env]).filter(i => i.src === `skills/${skill}`));
         const got = files.filter(f => f.src === `claude/agents/${agent}.md`);
         if (target && got.length !== 1) gaps.push(`${skill} -> ${agent} (${env})`);
         if (!target && got.length) gaps.push(`${skill} brings ${agent} on ${env}, which has no target for it`);
@@ -428,7 +428,7 @@ test('every skill that runs devkit-config installs it', () => {
   });
   const gaps = [];
   for (const skill of discoverSkills(ROOT)) {
-    const files = withSetupPrerequisites(getAllItems(['claude']).filter(i => i.src === `skills/${skill}`));
+    const files = withPrerequisites(getAllItems(['claude']).filter(i => i.src === `skills/${skill}`));
     const own = markdown(path.join(ROOT, 'skills', skill)).join('\n');
     const shared = files.some(f => f.src === 'share/planner') ? markdown(path.join(ROOT, 'share', 'planner')).join('\n') : '';
     if ((own + shared).includes(RESOLVER) && !files.some(f => f.src === 'bin/devkit-config.mjs')) gaps.push(skill);

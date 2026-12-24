@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { getAllItems, withSetupPrerequisites } from '../src/packages.js';
+import { getAllItems, withPrerequisites } from '../src/packages.js';
 import { isolatedGitEnv } from './helpers/git-env.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -170,7 +170,7 @@ test('the workflow section names the check and the rules, for the session that s
 test('every skill that runs the check brings it, and the rules, when picked alone', () => {
   for (const skill of ['implement', 'fix-pr-review', 'merge-pr', 'afk-merge']) {
     for (const env of ['claude', 'codex', 'cursor', 'antigravity']) {
-      const files = withSetupPrerequisites(getAllItems([env]).filter(i => i.src === `skills/${skill}`));
+      const files = withPrerequisites(getAllItems([env]).filter(i => i.src === `skills/${skill}`));
       const script = files.filter(f => f.src === 'bin/devkit-requests.mjs');
       assert.equal(script.length, 1, `${skill} for ${env}`);
       assert.equal(script[0].dest, '~/.config/devkit/bin/devkit-requests');

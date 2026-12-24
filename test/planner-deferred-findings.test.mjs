@@ -82,10 +82,10 @@ test('every planner lookup stops on any failure, not only exit 2', async () => {
     }
   }
   assert.match(section(opening, 'Run: ~/.config/devkit/bin/devkit-config', '```\n\nRun every'), /resolver/, 'names the missing resolver');
-  const { getAllItems, withSetupPrerequisites } = await import('../src/packages.js');
+  const { getAllItems, withPrerequisites } = await import('../src/packages.js');
   for (const skill of ['plan-feature', 'plan-implementation', 'prd-to-issues', 'write-a-prd', 'pseudocode']) {
     for (const env of ['claude', 'codex']) {
-      const files = withSetupPrerequisites(getAllItems([env]).filter(i => i.src === `skills/${skill}`));
+      const files = withPrerequisites(getAllItems([env]).filter(i => i.src === `skills/${skill}`));
       assert.ok(files.some(f => f.src === 'bin/devkit-config.mjs'), `${skill} on ${env} installs without the resolver`);
     }
   }

@@ -9,7 +9,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { upsertSection } from '../src/managed-section.js';
-import { modes, packages, getFilesForPackages, getAllItems, withSetupPrerequisites, missingRoutingSkills } from '../src/packages.js';
+import { modes, packages, getFilesForPackages, getAllItems, withPrerequisites, missingRoutingSkills } from '../src/packages.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const URL = 'https://example.invalid/fork/devkit';
@@ -196,7 +196,7 @@ test('the workflow section is installed only with the skills it routes to', () =
     for (const f of workflowFiles(files)) assert.deepEqual(missingRoutingSkills(files, f), [], f.dest);
   }
   // A manual pick of the section alone lacks them, and says which.
-  const alone = withSetupPrerequisites(getAllItems(['codex']).filter(i => i.mode === 'section' && i.section === 'workflow'));
+  const alone = withPrerequisites(getAllItems(['codex']).filter(i => i.mode === 'section' && i.section === 'workflow'));
   assert.equal(alone.length, 1);
   assert.deepEqual(missingRoutingSkills(alone, alone[0]).sort(),
     ['bin/devkit-config.mjs', 'skills/build-chore', 'skills/build-fix', 'skills/build-prototype', 'skills/build-refactor', 'skills/implement', 'skills/plan-feature', 'skills/plan-implementation', 'skills/plan-project']);
@@ -217,9 +217,9 @@ test('Minimal, the unattended default, leaves instruction files alone and says w
 test('a manual pick of the section without its skills is skipped with one line naming the package', () => {
   const home = freshHome();
   const r = spawnSync(process.execPath, ['--input-type=module', '-e', `
-    const { getAllItems, withSetupPrerequisites } = await import(${JSON.stringify(path.join(ROOT, 'src/packages.js'))});
+    const { getAllItems, withPrerequisites } = await import(${JSON.stringify(path.join(ROOT, 'src/packages.js'))});
     const { installFiles } = await import(${JSON.stringify(path.join(ROOT, 'src/installer.js'))});
-    const items = withSetupPrerequisites(getAllItems(['codex']).filter(i => i.mode === 'section' && i.section === 'workflow'));
+    const items = withPrerequisites(getAllItems(['codex']).filter(i => i.mode === 'section' && i.section === 'workflow'));
     const results = await installFiles(items);
     process.exit(results.failed ? 1 : 0);
   `], { cwd: ROOT, env: { PATH: process.env.PATH, HOME: home, DEVKIT_ENV_FILE: path.join(home, 'devkit.env'), DEVKIT_REPO_URL: URL }, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', timeout: 30000 });

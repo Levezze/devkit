@@ -587,15 +587,16 @@ export async function installFiles(files, { environments } = {}) {
   const sectionFiles = files.filter(file => file.mode === 'section');
   const repoUrl = sectionFiles.length ? repoUrlFor(ROOT_DIR) : null;
   const legacyReported = new Set();
-  // Worked out when the first section is reached, once this run's links are done.
-  let blocked = null;
+  // What goes into each file, and which files are held back. Worked out when the first section is
+  // reached, once this run's links are done.
+  let sectionPlan = null;
 
   // Sections never reach copyFile or linkFile: an instruction file is added to, never replaced.
   // They come last, so the workflow section can check the links it routes to are really there.
   const ordered = [...files.filter(file => file.mode !== 'section'), ...sectionFiles];
   for (const file of ordered) {
     const result = file.mode === 'section'
-      ? await installSection(file, repoUrl, legacyReported, blocked ??= preflightSections(sectionFiles, repoUrl))
+      ? await installSection(file, repoUrl, legacyReported, sectionPlan ??= preflightSections(sectionFiles, repoUrl))
       : file.mode === 'link'
         ? await linkFile(file)
         : await copyFile(file, envVars);
