@@ -297,6 +297,10 @@ While it builds, `/implement` keeps a log of everything you ask for: your words,
 
 The first review of a PR is the full audit, and its fixes cover everything worth fixing, small things included. A later review of the same PR is a re-review: it first re-checks what the previous review found, then reads only what changed since, and fails only on a serious issue (a broken story or missed intent, a real bug, security or data loss, red CI, a broken exported contract). Everything else goes under `Minor (deferrable):` and never fails it. A re-review resumes the claude and agy peers that reviewed the previous round, so each checks the fixes against its own findings; codex, whose review mode keeps no session, starts fresh. The ids sit in `.git/devkit/review-sessions/<pr>.json`, one entry per round (a peer shortfall records none), which doubles as the PR's review trail. A re-review that passes merges; `merge-pr` files what is left as one `[DEFERRED] Follow-ups from #<N>` issue, labelled `deferred`, and it is fixed right after the merge: by a background subagent while the session moves on (the `followups` section can change that). After the merge it also removes the worktree and local branch of every merged PR, and leaves anything dirty, locked or unmerged alone, along with a worktree whose PR merged within the hour (never this merge's own, which goes at once), a branch other PRs merge into, the worktree the merging session itself stands in (the next merge from elsewhere removes that one) and any worktree holding devkit's own never-committed files. Discussion docs in a kept worktree are moved to the main checkout, and the worktree goes once every file moved; the merging session's own worktree has its docs moved last. Other ignored files go with a removed worktree. Once a PR is open the agent runs review, fixes, re-review and merge in one go: it comes back to you only for a decision that is yours, such as a blocker question or a merge it has no authority for, or when you asked only for a review. `/afk-merge` stops at five rounds, or sooner when serious findings stop shrinking, and hands you what keeps coming back, the options and a recommendation.
 
+### Security check
+
+Every review also gets a light security check, on docs-only PRs, on fix rounds and with peers switched off too: a separate reader takes a few minutes to look for leaked secrets, exposed data, missing access checks, known malicious packages (looked up by name and version at osv.dev; private packages are left out) and broken security principles. The principles are the ones in your `review-rules` section, where `/plan:security` puts them. Its result is the review's `Security:` line, and `merge-pr` refuses a review where that isn't `pass`.
+
 ### Review questions
 
 Every question a review raises is marked a blocker or not. A blocker is a question without whose answer the reviewer can't tell whether the change meets your intent, a user story or an acceptance criterion; it fails the review until you answer it. Everything else (polish, follow-ups, small calls) is listed in the review (the PR comment names it only by id and a neutral summary), doesn't hold the merge, and `merge-pr` asks you about it after the merge. `implement` and `fix-pr-review` record the questions where the plan keeps its open questions: README §0.6 in a planner plan, else `questions.md`.
@@ -347,12 +351,13 @@ Agents install for Claude Code and Cursor. In Manual mode, every picked skill br
 | `/plan-implementation` | Plan one slice down to the code: context map, code plan, walkthrough, design doc |
 | `/plan:security` | Plan how to protect a whole project: what is worth protecting, today's attacks, who has access, what to do first |
 | `/pr` | Create a clean pull request description and PR |
-| `/pr-review` | Run a diligent end-of-cycle PR review |
+| `/pr-review` | Review a PR before it merges, with a security check beside it (tools that show a skill's own name list it as `review:pr`) |
 | `/prd-to-issues` | Break a PRD into vertical-slice issues, published where `publish` says |
 | `/pseudocode` | Walk a planned change as pseudocode per unit, then ask what it exposes |
 | `/review:architecture` | Review a repository's structure: boundaries, coupling, shallow modules; compares better designs |
 | `/review:code-quality` | Find what a repository has twice, no longer uses or replaced but kept, and which version stays |
 | `/review:implementation` | Follow a repository's main flows and check they do what they were meant to, failures included |
+| `/review:pr-security` | Check one PR for leaked secrets, exposed data, missing access checks and bad packages, in a few minutes; `/pr-review` starts it on every PR |
 | `/review:security` | Review a repository for ways data, access or money could leak or be misused |
 | `/setup-devkit` | Interview you and write your machine-wide workflow config |
 | `/setup-project` | Interview you and write this repo's workflow config, shared or personal |

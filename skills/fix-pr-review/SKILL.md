@@ -194,7 +194,7 @@ On `ready to commit`, commit through the **`/git-commit` skill**: it dispatches 
 
 A `STOP` → act on it as git-commit says. The plan's questions file (`README.md` or `questions.md`) is included only when you wrote to it (see **Open questions are not findings**). Conventional commit format. No AI watermarks, no `Co-Authored-By: Claude` lines, no bot attributions. Match the branch prefix to the commit prefix (`fix/*` → `fix:`, `feat/*` → `feat:`).
 
-Commit message body should reference the review round and the load-bearing fixes — not enumerate every line touched. Example body line: `Addresses Codex + self-review on PR #N: dedup snapshot lookup, plug missing 404 path, add cascade-cycle test.` Add one line per finding pushed back on, `Pushed back: <file:line> — <finding> — <reason>`: the next re-review reads them from the commits, which survive a `/compact` where this conversation doesn't.
+Commit message body should reference the review round and the load-bearing fixes — not enumerate every line touched. Example body line: `Addresses Codex + self-review on PR #N: dedup snapshot lookup, plug missing 404 path, add cascade-cycle test.` Add one line per finding pushed back on, `Pushed back: <file:line> — <finding> — <reason>`: the next re-review reads them from the commits, which survive a `/compact` where this conversation doesn't. A finding marked `(security)` is described there, and in the PR, in neutral words that don't show the hole.
 
 When this work has a request log, run its check after the commit, `~/.config/devkit/bin/devkit-requests`, and give each message it prints a row or a place on its `Not requests` line: a long review is where a request gets lost. A fixer subagent skips this.
 

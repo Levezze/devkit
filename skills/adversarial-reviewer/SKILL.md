@@ -83,6 +83,9 @@ A test was modified alongside the code it covers.
 ### Wrapper smell
 A function whose body only forwards to another layer (`return lowerLayer.x(...args)`), where the project's layering puts the orchestration in this layer. A signature built from `Parameters<typeof other.x>` or `ReturnType<typeof other.x>` gives it away.
 
+### Duplicate smell
+New code for something the repository, a package it already uses or the language itself does. Search before you accept a new helper, type, component or script, by what it does and not only by its name, and cite the one that exists.
+
 ### Hand-wave smell
 TODO, "deferred", "follow-up", "tracked" and "temporary" comments mark work left undone. Flag every one. A `TODO(#NN)` passes only when the linked issue exists, has a clear scope and is in the active backlog.
 

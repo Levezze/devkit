@@ -17,7 +17,8 @@ const read = p => fs.readFileSync(path.join(ROOT, p), 'utf8');
 const PROCEDURE = 'share/review/repo-review.md';
 const REVIEWS = { 'review-architecture': 'Review Architecture', 'review-code-quality': 'Review Code Quality', 'review-implementation': 'Review Implementation', 'review-security': 'Review Security' };
 const SECURITY = { 'plan-security': 'Plan Security', 'build-security': 'Build Security' };
-const GROUPED = { ...REVIEWS, ...SECURITY };
+const PR_SECURITY = 'skills/review-pr-security/SKILL.md';
+const GROUPED = { ...REVIEWS, ...SECURITY, 'review-pr-security': 'Review PR Security' };
 const TEXTS = [PROCEDURE, ...Object.keys(GROUPED).map(s => `skills/${s}/SKILL.md`), 'skills/review-architecture/REFERENCE.md', 'skills/plan-security/ACCESS.md', 'skills/plan-security/PLAN.md'];
 
 for (const [folder, display] of Object.entries(GROUPED)) {
@@ -60,7 +61,8 @@ test('the shared procedure is installed for every tool', () => {
 });
 
 test('every command and file the reviews name exists', () => {
-  const commands = new Set(discoverSkillNames(ROOT).map(s => readSkillMetadata(ROOT, s).name));
+  // a skill answers to its folder's name too: /pr-review is review:pr
+  const commands = new Set(discoverSkillNames(ROOT).flatMap(s => [s, readSkillMetadata(ROOT, s).name]));
   for (const file of TEXTS) {
     const text = read(file);
     for (const [, name] of text.matchAll(/`\/([a-z][a-z0-9:-]*)/g)) assert.ok(commands.has(name), `${file} sends the agent to /${name}, which is not a skill`);
@@ -154,4 +156,37 @@ test('every GitHub check the planner names only reads', () => {
     assert.equal(define, 'look() { gh api --hostname "$H" --method GET --paginate "$@"; }', 'each block runs on its own');
     for (const line of checks) assert.match(line, /^look "(repos\/\$R|orgs\/\$O)/, `not a read-only check: ${line}`);
   }
+});
+
+// The light check runs beside every PR review. The merge gate enforces that it passed
+// (merge-pr-gate.test.mjs); these hold the parts an agent could skip without anyone noticing.
+test('every PR review starts the security check, with no peers and on a fix round too', () => {
+  const review = read('skills/pr-review/SKILL.md');
+  const launch = review.indexOf('**Security check.**');
+  assert.ok(launch >= 0 && launch < review.indexOf('The tier\'s peer count comes from'), 'it starts before the step that can launch no peer');
+  const step = review.slice(launch, review.indexOf('\n\n', launch));
+  assert.match(step, /every tier and every round, with peers switched off too/);
+  assert.match(step, /\.\.\/review-pr-security\/SKILL\.md/);
+  assert.match(step, /<run>\/security\.md/);
+  assert.match(review, /^Security: pass \| fail \| incomplete$/m);
+});
+
+test('picking pr-review alone brings the security check', () => {
+  for (const env of ['claude', 'codex', 'cursor', 'antigravity']) {
+    const srcs = withSetupPrerequisites(getAllItems([env]).filter(i => i.src === 'skills/pr-review')).map(f => f.src);
+    assert.equal(srcs.filter(s => s === 'skills/review-pr-security').length, 1, env);
+  }
+});
+
+test('the security check runs nothing from the change and never repeats a secret', () => {
+  const text = read(PR_SECURITY);
+  assert.match(text, /installs nothing and runs none of its code/);
+  assert.match(text, /never its value/);
+  assert.match(text, /every commit/, 'a secret added and removed again is still out');
+});
+
+test('a package name from the change never reaches the shell', () => {
+  const block = read(PR_SECURITY).match(/```bash\n([\s\S]*?)```/)[1];
+  assert.match(block, /--data-binary "@\$\{?\w+\}?"/);
+  assert.doesNotMatch(block, /<(name|package|version)>/);
 });

@@ -52,6 +52,7 @@ Before doing anything, sniff the repo to know which commands map to which gates.
 
    Then run the block below as **one** shell call, from any checkout of the repo, with `<N>` the PR number and `<final.md>` that review's path (both yours: a number, and a file under the review's own `/tmp` run directory); its variables don't survive into a later call. Values come from `gh` and the review file into variables and are only ever expanded in double quotes, never pasted into the block. It passes only when:
    - the review's first `Verdict:` line is exactly `Verdict: PASS`;
+   - its `Security:` line is `pass`: the light security check ran beside the review and found nothing that blocks;
    - its `PR:` line is this PR's URL;
    - its `Reviewed head:` is the PR head, fetched from the PR's own repository through the remote whose URL names it (any transport), else the URL `gh` reports;
    - the PR targets the same branch from the same merge base as its `Base:` line (the base branch gaining commits doesn't count);
@@ -61,6 +62,7 @@ Before doing anything, sniff the repo to know which commands map to which gates.
    stop() { echo "STOP: $*"; STOPPED=1; }
    field() { grep -m1 "^${1}: " "$F" | sed "s/^${1}: //"; }
    [ "$(grep -m1 '^Verdict: ' "$F")" = "Verdict: PASS" ] || stop "the review's verdict is not PASS"
+   [ "$(field 'Security')" = pass ] || stop "the review has no passing security check"
    R=$(field 'Reviewed head'); BASE_LINE=$(field 'Base')
    [ -n "$R" ] && [ -n "$BASE_LINE" ] || stop "the review has no Reviewed head or Base line"
    URL=$(gh pr view "$N" --json url -q .url)
@@ -101,7 +103,7 @@ Before doing anything, sniff the repo to know which commands map to which gates.
    [ "$Q" = false ] || stop "the base branch uses a merge queue, or gh can't say whether it does: a queued merge lands later, so the policy can't be rechecked at merge time"
    [ -z "$STOPPED" ] && echo "accepted head: $HEAD_OID"
    ```
-   Any `STOP` line → STOP. Only a clean run prints `accepted head: <sha>`, the one commit step 6 may merge. The gate also prints `holds: none`, or each `Holds the merge:` line of the PR body as `HOLD: <line>` and their digest as `holds: <digest>`. A line counts when it starts with those words after any indent, list marker, task-list box (`- [ ]`), `>` or bold, in any case; the words later in a line, as in a sentence, don't count. A body or hold lines it can't read print `holds: unread` beside a `STOP`, never `holds: none`. A hold is no stop and leaves the review standing: step 5 reads it. Every stop means the review doesn't cover what would merge: run a fresh `/pr-review`. A review written before `Policy:` existed has no such line and needs one too. A base branch with a merge queue is a stop this skill can't clear: `gh pr merge` would only enqueue the PR, and the queue merges it later against a base this gate never saw. Merge it by hand once you've checked the policy yourself. A FAIL caused by blocker questions needs the user's answers first (or the no-block override); a fix round can't answer them.
+   Any `STOP` line → STOP. Only a clean run prints `accepted head: <sha>`, the one commit step 6 may merge. The gate also prints `holds: none`, or each `Holds the merge:` line of the PR body as `HOLD: <line>` and their digest as `holds: <digest>`. A line counts when it starts with those words after any indent, list marker, task-list box (`- [ ]`), `>` or bold, in any case; the words later in a line, as in a sentence, don't count. A body or hold lines it can't read print `holds: unread` beside a `STOP`, never `holds: none`. A hold is no stop and leaves the review standing: step 5 reads it. Every stop means the review doesn't cover what would merge: run a fresh `/pr-review`. A review written before the `Policy:` or `Security:` line existed needs one too. A base branch with a merge queue is a stop this skill can't clear: `gh pr merge` would only enqueue the PR, and the queue merges it later against a base this gate never saw. Merge it by hand once you've checked the policy yourself. A FAIL caused by blocker questions needs the user's answers first (or the no-block override); a fix round can't answer them.
 
 4. **Local production-build gate (when applicable).** Some repos exercise their production-build path ONLY at deploy time. Tests + typecheck + lint do NOT cover this path — Server Component constraints, route static analysis, image optimization, env-var binding, bundler config can all fail at build time without tripping any other gate.
    - Detect: build script in `package.json` and a framework that has a distinct prod build path (`next`, `vite`, `astro`, `remix`, `nuxt`, `sveltekit`); or a `Dockerfile` whose RUN steps include a build; or `cargo build --release`. Repo's `CLAUDE.md` may pin a specific command.

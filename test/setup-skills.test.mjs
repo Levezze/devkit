@@ -287,14 +287,15 @@ test('picking merge-pr alone brings the shared planner docs and no planner skill
   // The fixer merge-pr starts opens a PR (pr) and fixes its review (fix-pr-review, which commits
   // through git-commit and its agent), so those come too. A merge that completes a plan starts its
   // close-out through documentation-pass, which brings the ADR rule (domain-modeling) and its agent.
-  // It checks the request log before it merges, so the checker comes too. Still no planner skill
+  // It checks the request log before it merges, so the checker comes too, and its review starts
+  // the security check. Still no planner skill
   // and no setup-project.
-  for (const [env, count] of [['claude', 14], ['cursor', 14], ['codex', 11], ['antigravity', 11]]) {
+  for (const [env, count] of [['claude', 15], ['cursor', 15], ['codex', 12], ['antigravity', 12]]) {
     const files = picked(env, 'merge-pr');
     assert.deepEqual(files.map(f => f.src).sort(), [
-      'bin/devkit-config.mjs', 'bin/devkit-requests.mjs', 'share/planner', 'skills/adversarial-reviewer', 'skills/merge-pr', 'skills/pr-review',
+      'bin/devkit-config.mjs', 'bin/devkit-requests.mjs', 'share/planner', 'skills/adversarial-reviewer', 'skills/merge-pr', 'skills/pr-review', 'skills/review-pr-security',
       'skills/pr', 'skills/fix-pr-review', 'skills/git-commit', 'skills/documentation-pass', 'skills/domain-modeling',
-      ...(count === 14 ? ['claude/agents/code-reviewer.md', 'claude/agents/git-master.md', 'claude/agents/documentation-scholar.md'] : []),
+      ...(count === 15 ? ['claude/agents/code-reviewer.md', 'claude/agents/git-master.md', 'claude/agents/documentation-scholar.md'] : []),
     ].sort(), env);
     for (const src of PLANNER_SKILLS) assert.ok(!files.some(f => f.src === src), `${env}: merge-pr brought ${src}`);
     assert.equal(files.length, count, env);
