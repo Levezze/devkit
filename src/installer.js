@@ -28,6 +28,14 @@ function envFilePath() {
   return process.env.DEVKIT_ENV_FILE || path.join(ROOT_DIR, '.env');
 }
 
+// One line of .env as [name, value], or null for a comment, a blank line or anything else.
+function parseEnvLine(line) {
+  const trimmed = line.trim();
+  const eq = trimmed.indexOf('=');
+  if (trimmed.startsWith('#') || eq === -1) return null;
+  return [trimmed.slice(0, eq).trim(), trimmed.slice(eq + 1).trim()];
+}
+
 // Load .env file into a key-value map
 function loadEnv() {
   const envPath = envFilePath();
@@ -35,11 +43,8 @@ function loadEnv() {
   try {
     const content = fs.readFileSync(envPath, 'utf-8');
     for (const line of content.split('\n')) {
-      const trimmed = line.trim();
-      if (!trimmed || trimmed.startsWith('#')) continue;
-      const eq = trimmed.indexOf('=');
-      if (eq === -1) continue;
-      vars[trimmed.slice(0, eq).trim()] = trimmed.slice(eq + 1).trim();
+      const entry = parseEnvLine(line);
+      if (entry) vars[entry[0]] = entry[1];
     }
   } catch {
     // .env is optional
@@ -47,10 +52,24 @@ function loadEnv() {
   return vars;
 }
 
-// Save resolved vars back to .env for future runs
+// Save the keys typed in this run to .env for future runs. The file is the user's, so every other
+// line stays as it is: a name already there gets its value where it stands (the last one, which is
+// the one loadEnv uses), and a new one goes at the end.
 function saveEnv(vars) {
   const envPath = envFilePath();
-  const lines = Object.entries(vars).map(([k, v]) => `${k}=${v}`);
+  let content = '';
+  try {
+    content = fs.readFileSync(envPath, 'utf-8');
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+  const lines = content.replace(/\n$/, '').split('\n');
+  if (content === '') lines.pop();
+  for (const [key, value] of Object.entries(vars)) {
+    const at = lines.findLastIndex(line => parseEnvLine(line)?.[0] === key);
+    if (at === -1) lines.push(`${key}=${value}`);
+    else lines[at] = `${key}=${value}`;
+  }
   fs.writeFileSync(envPath, lines.join('\n') + '\n', 'utf-8');
 }
 
@@ -80,7 +99,7 @@ async function resolveApiKeys(files) {
     ? copied
     : copied.filter(file => file.mode !== 'link' && !exists(expandPath(file.dest)));
   const needed = findPlaceholders(writable);
-  let changed = false;
+  const typed = {};
 
   for (const [key, dests] of needed) {
     if (envVars[key]) continue;
@@ -100,13 +119,12 @@ async function resolveApiKeys(files) {
     }, '', `skipped; ${[...dests].join(', ')} keeps the __${key}__ placeholder. To fill it in later, edit that file, or put ${key} in devkit's .env and re-run in a terminal, choosing to overwrite it`);
 
     if (value.trim()) {
-      envVars[key] = value.trim();
-      changed = true;
+      envVars[key] = typed[key] = value.trim();
     }
   }
 
-  if (changed) {
-    saveEnv(envVars);
+  if (Object.keys(typed).length > 0) {
+    saveEnv(typed);
     console.log(chalk.gray('  Saved to .env for future runs'));
   }
 
