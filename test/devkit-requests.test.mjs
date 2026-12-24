@@ -403,6 +403,7 @@ test('an app command the harness injected is not the delivery of what the user q
   f.claude([
     enqueued(1, 'fix the export'), said(2, block, { isMeta: true }), queued(3, block, { commandMode: 'task-notification' }),
     said(4, block, { isMeta: true, origin: { kind: 'carrier-pigeon' } }), queued(5, block, { isMeta: true, origin: { kind: 'carrier-pigeon' } }),
+    said(6, '[MESSAGE FROM NON-USER SOURCE - NOT USER INPUT]\n<system-reminder>\nfix the export\n</system-reminder>\n\nREMINDED', { origin: { kind: 'carrier-pigeon' } }),
   ]);
   f.log('thing', header() + TABLE);
   assert.deepEqual(lostIn(f.run().out), ['fix the export']);

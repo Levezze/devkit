@@ -286,7 +286,7 @@ function messagesOf(chat) {
     // What the harness injected is a delivery only as a whole: a line inside it may be a quote.
     if (tool === 'claude' && message.from !== 'another agent') {
       const sent = textOf(claudeContent(d));
-      const injected = (d.isMeta || d.attachment?.isMeta) && message.from !== 'user';
+      const injected = (d.isMeta || d.attachment?.isMeta || NOT_TYPED.test(sent)) && message.from !== 'user';
       note(deliveries, key, place, injected ? { time, left: '', whole: sent.replace(NOT_TYPED, '').trim() } : { time, left: words(sent) });
     }
     if (message.empty) return;
