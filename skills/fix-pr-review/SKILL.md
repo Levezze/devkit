@@ -196,6 +196,8 @@ A `STOP` → act on it as git-commit says. The plan's questions file (`README.md
 
 Commit message body should reference the review round and the load-bearing fixes — not enumerate every line touched. Example body line: `Addresses Codex + self-review on PR #N: dedup snapshot lookup, plug missing 404 path, add cascade-cycle test.` Add one line per finding pushed back on, `Pushed back: <file:line> — <finding> — <reason>`: the next re-review reads them from the commits, which survive a `/compact` where this conversation doesn't.
 
+When this work has a request log, run its check after the commit, `~/.config/devkit/bin/devkit-requests`, and give each message it prints a row or a place on its `Not requests` line: a long review is where a request gets lost. A fixer subagent skips this.
+
 If `/git-commit` reports nothing to commit, don't create an empty commit, and don't push. The head didn't move, so the review still stands and another review of it would only repeat this one. First, when step 4 raised a blocker question that is still unanswered, print the summary (step 8's block, with `Commit:` and `Pushed:` as `none`) and end the turn with that question, whatever the verdict: the old PASS doesn't cover it. Under the no-block override (`pr-review` **Questions**), record your pick as its `assumed:` line and go on. Otherwise:
 
 - **The review was a PASS** (what was left was deferred or pushed back): when the enclosing request reaches the merge, go on to `/merge-pr`.
