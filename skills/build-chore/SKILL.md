@@ -9,7 +9,7 @@ The user wants one small thing now. Do it, say what you skipped, and be done.
 
 **Is it one?** It fits in one sitting, everybody would agree when it is done, and undoing it is one revert. It isn't one when it touches stored data, sign-in or permissions, payments, a contract other code depends on, or a major version of a dependency, or when nobody has decided yet how it should behave. Then say so in one line and go where it belongs: something broken → `/build:fix`; the same behaviour in a better shape → `/build:refactor`; the rest → `/plan-implementation`. The same goes for a chore that grows while you work on it.
 
-**Around it.** The branch, the request log, the docs, the PR and what follows are [`/implement`](../implement/SKILL.md)'s: its §0, §4, §5 and §6, as its plan-less path says. Every `../` path is relative to this skill's real directory: resolve it with `realpath` first. `--afk` means what it means there.
+**Around it.** The branch, the request log, the docs, the PR and what follows are [`/implement`](../implement/SKILL.md)'s: its §0, the *Plan-less path* in §1, §2, and §4 to §6. The questions asked here are that path's questions. This skill takes the place of §3's coding; its commits and checks stay. Every `../` path is relative to this skill's real directory: resolve it with `realpath` first. `--afk` means what it means there.
 
 1. **Look first.** Is it there already, or half there? Use that instead of adding a second one.
 2. **Ask at most two questions**, each with your recommendation, and none when the request says it all. *Unattended:* take the reading that is easiest to undo and note it as `assumed:`.

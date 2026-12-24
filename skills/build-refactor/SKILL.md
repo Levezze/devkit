@@ -7,7 +7,7 @@ description: "Changes the structure of code and nothing it does: merging duplica
 
 A better shape, with the same behaviour for everyone who uses it.
 
-**Around it.** The branch, the request log, the docs, the PR and what follows are [`/implement`](../implement/SKILL.md)'s: its §0, §4, §5 and §6, as its plan-less path says. Every `../` path is relative to this skill's real directory: resolve it with `realpath` first. `--afk` means what it means there. More than one PR of work, or the new shape is still open → `/plan-implementation` first.
+**Around it.** The branch, the request log, the docs, the PR and what follows are [`/implement`](../implement/SKILL.md)'s: its §0, the *Plan-less path* in §1, §2, and §4 to §6. The questions asked here are that path's questions. This skill takes the place of §3's coding; its commits and checks stay. Every `../` path is relative to this skill's real directory: resolve it with `realpath` first. `--afk` means what it means there. More than one PR of work → `/plan-feature` first; the new shape is still open → `/plan-implementation`.
 
 ## 1. Before you move anything
 
@@ -15,7 +15,7 @@ A better shape, with the same behaviour for everyone who uses it.
 - **Write down what must stay the same:** results, errors, side effects and their order, stored data, public names, speed where it matters.
 - **Find everyone who uses it**: callers, routes, jobs, configuration, generated code, other repositories. A search with no hits is no proof.
 - **Check that the tests would notice.** Break the behaviour on purpose and see whether one fails, then undo that. Where none does, add tests for what the code does today, as a commit of its own. If today's behaviour turns out to be wrong, that is `/build:fix`'s, not this PR's.
-- **Look who else is in these files.** Another open PR there goes first.
+- **Look who else is in these files.** An open PR that changes the same lines goes first, or you agree on the order with whoever works on it. Go on with the rest.
 
 ## 2. Move in small steps
 

@@ -2,11 +2,11 @@
 
 These skills come from devkit. Use them for every code change without waiting to be asked: say in one line which one you picked, and switch if the user redirects.
 
-**Pick by where the work starts:**
-- One small thing, now → `/build:chore`; two questions at most.
+**Pick by the kind of work first, then by its size:**
 - Something is broken, wrong or slow → `/build:fix`: the cause first, then the fix.
-- The same behaviour in a better structure → `/build:refactor`.
 - Not clear whether it works, or which way → `/build:prototype`: logged experiments, never merged.
+- The same behaviour in a better structure → `/build:refactor`.
+- One small thing, now, that changes no contract others use → `/build:chore`; two questions at most.
 - One slice (fits one PR, design mostly clear) → `/plan:implementation`, then `/implement`.
 - Several slices, or the intent is still foggy → `/plan:feature`, then `/plan:implementation` per slice, then `/implement`.
 - A new project, or where an existing one goes next → `/plan:project`.
@@ -26,4 +26,4 @@ These skills come from devkit. Use them for every code change without waiting to
 
 **Any time, beside these:** `/pseudocode`, `/grilling`, `/domain-modeling`, `/discussion-doc` (write the discussion up to read beside the chat; planning, a consult or a long answer opens one unasked), `/consult-peers` (ask the other agent CLIs for a second reading; their sessions resume), `/plan:status` (where things stand and what waits for the user), `/review:concept` (an idea or a plan, before it is built), `/review:ui` (the running app, as a person sees it), and four reviews of a whole repository's merged code: `/review:architecture`, `/review:code-quality`, `/review:implementation` and `/review:security` (one open PR goes to `/pr-review`, which starts the light `/review:pr-security` beside every review). `/plan:security` plans how to protect the whole project and keeps that plan outside the repository; `/build:security` does its account and settings work.
 
-**Not routed:** answering questions, research, reviews, and commands the user asks you to run.
+**Needs no build skill:** answering questions, research, and commands the user asks you to run. A review or a status question has its own skill, above.

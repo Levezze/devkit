@@ -11,7 +11,7 @@ The plan was usually written by an agent, out of a long conversation. So check t
 
 Every `../` path is relative to this skill's real directory: resolve it with `realpath` first.
 
-**May you wait for answers?** Not when the user said they are away, or the run was started with `--afk`. Such a run is **unattended**: where a step asks the user, take its unattended line.
+**Unattended** means started with `--afk`, or the user said they are away: where a step asks them, take its *Unattended* line.
 
 ## 1. Is it what they said?
 

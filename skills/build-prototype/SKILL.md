@@ -30,15 +30,15 @@ Pick ways that differ in kind, not in detail:
 - **E2, the obvious way:** what most people would build;
 - **E3, something wild:** one that breaks an assumption everybody makes.
 
-Each gets its own branch, `proto/<topic>/E1-<name>`, in its own worktree, from the same starting point. They don't share code while they run. When the harness offers other models, let different ones build different experiments, with the same question and the same measure: they don't all think alike.
+Each gets its own branch, `proto/<topic>/E1-<name>`, in its own worktree, from the same starting point. They share nothing while they run: no code, and each its own ports, database, queues and files. When the harness offers other models, let different ones build different experiments, with the same question and the same measure: they don't all think alike.
 
 Speed comes first here: no tests first, no clean-up, no edge cases. But it has to **run**, and somebody has to look at it. "It compiles" answers nothing.
 
-**Write the log while it happens**, not afterwards, in one file for the topic (the `discussion-doc` skill says where; outside it, `docs/discussions/<topic>/`, kept out of git):
+**Write the log while it happens**, not afterwards. You keep it, not the agents that run the experiments, in one file for the topic (the `discussion-doc` skill says where; outside it, `docs/discussions/<topic>/`, kept out of git):
 
-| ID | What and why | Model | Branch, last commit | What happened, with proof | Cost |
+| ID | What and why | Model | Branch, first and last commit | What happened, with proof | Cost |
 |---|---|---|---|---|---|
-| E1 | <the idea, and what you expect> | <which> | `proto/…`, `<id>` | <numbers, screenshot, output> | <time, money> |
+| E1 | <the idea, and what you expect> | <which> | `proto/…`, `<id>..<id>` | <numbers, screenshot, output> | <time, money> |
 
 A failed experiment stays in the log with its reason: it is worth as much as a good one. Commit each before you compare them. An experiment that raises a better question may change the next one; write down that it did. Stop at the limit, answered or not.
 

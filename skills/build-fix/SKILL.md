@@ -9,7 +9,7 @@ Why does this happen, and what is the smallest change that ends it?
 
 **No cause, no fix.** A change that hides the symptom without explaining it brings the problem back somewhere else. Read the code all you like, but don't settle on an explanation before §1 is done.
 
-**Around it.** The branch, the request log, the docs, the PR and what follows are [`/implement`](../implement/SKILL.md)'s: its §0, §4, §5 and §6, as its plan-less path says. This skill takes the place of its coding step. Every `../` path is relative to this skill's real directory: resolve it with `realpath` first. `--afk` means what it means there. Asked only for the cause: do §1 and §2, report, and change nothing.
+**Around it.** The branch, the request log, the docs, the PR and what follows are [`/implement`](../implement/SKILL.md)'s: its §0, the *Plan-less path* in §1, §2, and §4 to §6. The questions asked here are that path's questions. This skill takes the place of §3's coding; its commits and checks stay. Every `../` path is relative to this skill's real directory: resolve it with `realpath` first. `--afk` means what it means there. Asked only for the cause: do §1 and §2, report, and change nothing.
 
 **Secrets.** You will show commands, outputs and captured requests. Write `<REDACTED>` for every key, token and personal detail, and quote only the lines that matter.
 
@@ -25,7 +25,7 @@ It has to show the user's problem and not a neighbour's, give the same answer ev
 
 ## 2. Find the cause
 
-Write down three to five explanations, the likeliest first, each with what it predicts: "if it is X, then changing Y makes it stop". Show the list and go on without waiting; the user may know which ones are out.
+Write down every explanation that could be true, the likeliest first, each with what it predicts: "if it is X, then changing Y makes it stop". Show the list and go on without waiting; the user may know which ones are out.
 
 Test them one at a time, changing one thing at a time. A debugger or a few logs at the right border beat logs everywhere; mark yours with one word you can search for later. When something is slow, measure before you change anything.
 

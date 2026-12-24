@@ -11,7 +11,7 @@ A feature has an end: it ships and its plan is archived. A project has none. It 
 
 Every `../` path is relative to this skill's real directory: resolve it with `realpath` first.
 
-**May you wait for answers?** Not when the user said they are away, or the run was started with `--afk`. Such a run is **unattended**: where a step asks the user, take its unattended line and mark the choice `assumed:` in the plan.
+**Unattended** means started with `--afk`, or the user said they are away: where a step asks them, take its *Unattended* line and mark the choice `assumed:` in the plan.
 
 ## 1. Start from what exists
 
@@ -64,7 +64,7 @@ Cut the work into features, each something a person would notice. The first one 
 
 Put each one in **Now**, **Next** or **Later**, with no detail beyond a line or two. Two or three in Now is plenty. What you can feel coming but can't put into words yet goes under *Not clear yet*, and what the user ruled out goes under *Out*, with the reason, so it doesn't come back by accident.
 
-Write a date only when the user gave one, with what depends on it. Who does what gets a line when more than one person works on it.
+Say roughly how long the next stage takes, as a range, with what it assumes and how sure you are. A date is a promise: write one only when the user gave it, with what depends on it. Who does what gets a line when more than one person works on it.
 
 **Hand on:** the first Now feature → `/plan-feature`, or `/plan-implementation` when it fits one PR. Its README's `Up:` line links back to `project.md`. A project that will hold people's data, money or accounts → `/plan:security` before the first user. The board, when there is one, follows [`views.md`](../../share/planner/views.md). *Unattended:* stop at the plan, unless the request said to build.
 

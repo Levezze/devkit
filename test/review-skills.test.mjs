@@ -227,10 +227,10 @@ test('a package name from the change never reaches the shell', () => {
 
 test('the build skills leave everything around the change to the parts of implement they name', () => {
   const implement = read('skills/implement/SKILL.md');
-  for (const heading of ['## 0. Start', '## 4. Docs impact', '## 5. Open the PR', '## 6. Go on, or hand off']) assert.ok(implement.includes(`\n${heading}\n`), heading);
+  for (const heading of ['## 0. Start', '## 1. Load the contract', '## 2. Questions', '## 3. Build each unit', '## 4. Docs impact', '## 5. Open the PR', '## 6. Go on, or hand off']) assert.ok(implement.includes(`\n${heading}\n`), heading);
   assert.match(implement, /^\*\*Plan-less path/m);
   for (const folder of ['build-chore', 'build-fix', 'build-refactor']) {
-    assert.match(read(`skills/${folder}/SKILL.md`), /\]\(\.\.\/implement\/SKILL\.md\)'s: its §0, §4, §5 and §6, as its plan-less path says/, folder);
+    assert.match(read(`skills/${folder}/SKILL.md`), /\]\(\.\.\/implement\/SKILL\.md\)'s: its §0, the \*Plan-less path\* in §1, §2, and §4 to §6\..*takes the place of §3's coding; its commits and checks stay/, folder);
     for (const env of ['claude', 'codex', 'cursor', 'antigravity']) {
       const srcs = withSetupPrerequisites(getAllItems([env]).filter(i => i.src === `skills/${folder}`)).map(f => f.src);
       for (const src of ['skills/implement', 'skills/tdd', 'skills/plan-implementation', 'skills/pr-review']) assert.equal(srcs.filter(s => s === src).length, 1, `${folder} alone does not bring ${src} for ${env}`);
@@ -241,7 +241,7 @@ test('the build skills leave everything around the change to the parts of implem
 test('the status skill collects with commands that only read', () => {
   const block = read('skills/plan-status/SKILL.md').match(/```bash\n([\s\S]*?)```/)[1];
   const commands = block.trim().split('\n').flatMap(line => line.split('; ')).map(c => c.trim());
-  const reads = /^(git fetch -q --all$|git worktree list$|git for-each-ref |gh (pr|issue) list |[DG]=\$\(git (symbolic-ref --quiet --short|rev-parse) |grep -l |command ls )/;
+  const reads = /^(git fetch -q --all$|git worktree list$|git for-each-ref |gh (pr|issue) list |[DG]=\$\(git (symbolic-ref --quiet --short|rev-parse) |T="\/tmp\/|find [^;]* -name '\*\.md'( -exec grep -l '\^status: ACTIVE' \{\} \+)? 2>\/dev\/null$)/;
   for (const command of commands) assert.match(command, reads, `not a known read-only command: ${command}`);
 });
 

@@ -9,12 +9,12 @@ Can a real person do what this is for, and does it look right while they do?
 
 Look at the running app. Code that reads well and tests that pass say nothing about a button that is off the screen. Every `../` path is relative to this skill's real directory: resolve it with `realpath` first.
 
-**May you wait for answers?** Not when the user said they are away, or the run was started with `--afk`. Such a run is **unattended**: where a step asks the user, take its unattended line.
+**Unattended** means started with `--afk`, or the user said they are away: where a step asks them, take its *Unattended* line.
 
 ## 1. What, and where
 
 - **What:** the stories or screens the user named, else the ones this change touches. The stories are in the plan's PRD.
-- **The repository's guide:** `docs/guides/e2e-playwright-test.md`, or what the instruction files name instead. When there is one, follow it: its environments, test accounts, steps, limits, and its own modes and flags.
+- **The repository's guide:** `docs/guides/e2e-playwright-test.md`, or what the instruction files name instead. When there is one, follow it: its environments, test accounts, steps, limits, and its own modes and flags. Asked to run the guide, walk the mode the user named once, from its preparation to its clean-up, and name each step you skipped; look at the three sizes in §3 only when they asked for that too.
 - **The look it should have:** the design guide, the design file, the screens next to it.
 - **Which app:** a local one, or a test environment made for this. **Production** only with a yes for this run, and then only looking: no sign-ups, no orders, no messages. *Unattended:* never production.
 - **Test accounts and made-up data only.** No real payment. A password comes from the harness's private input or the repository's own setup, never through the chat, and it isn't written down anywhere. Something only a person can do (a code from their phone) → ask the user. *Unattended:* mark that story as not walked, and go on with the others.
@@ -38,7 +38,7 @@ At each stop, take a picture and *look* at it: say what you see, then compare it
 - **For everyone:** all of it works with the keyboard alone, you can see where the focus is, fields have labels, text stands out from its background, and it still works when enlarged. Dark mode, when there is one.
 - **Behind it:** errors in the console, failed requests, a wrong page that flashes by.
 
-A label that was changed on purpose isn't a fault: carry on, and note it for the guide. Something that really fails: keep the picture, the console and the request, leave that story, and go on with the next.
+A label that was changed on purpose isn't a fault: carry on, and note it for the guide. Something that really fails: keep the picture, the console and the request, without its headers, cookies and personal data, leave that story, and go on with the next.
 
 ## 4. What you found
 

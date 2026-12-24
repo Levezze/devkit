@@ -17,13 +17,16 @@ What really happened comes first, what somebody wrote about it second.
 
 ```bash
 git fetch -q --all; D=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD || echo origin/main)
-gh pr list --state open --limit 50 --json number,title,url,isDraft,reviewDecision,updatedAt,headRefName,statusCheckRollup --jq '.[] | [.number, .updatedAt, .title, (if .isDraft then "draft" else "open" end), .reviewDecision, ([.statusCheckRollup[]? | .conclusion // .state // empty | select(. != "SUCCESS" and . != "SKIPPED" and . != "NEUTRAL" and . != "")] | unique | join("+")), .url] | @tsv'
-gh pr list --state merged --limit 30 --json number,title,mergedAt,url --jq '.[] | [.mergedAt, .number, .title, .url] | @tsv'
-gh issue list --state open --label deferred --limit 50 --json number,title,url --jq '.[] | [.number, .title, .url] | @tsv'
+gh pr list --state open --limit 200 --json number,title,url,isDraft,reviewDecision,updatedAt,headRefName,statusCheckRollup --jq '.[] | [.number, .updatedAt, .title, (if .isDraft then "draft" else "open" end), .reviewDecision, ([.statusCheckRollup[]? | .conclusion // .state // empty | select(. != "SUCCESS" and . != "SKIPPED" and . != "NEUTRAL" and . != "")] | unique | join("+")), .url] | @tsv'
+gh pr list --state merged --search "merged:>=<since, YYYY-MM-DD>" --limit 200 --json number,title,mergedAt,url --jq '.[] | [.mergedAt, .number, .title, .url] | @tsv'
+gh issue list --state open --label deferred --limit 200 --json number,title,url --jq '.[] | [.number, .title, .url] | @tsv'
 git worktree list
 git for-each-ref --sort=-committerdate --count=30 --no-merged "$D" --format='%(committerdate:short) %(refname:short) %(upstream:track)' refs/heads
-G=$(git rev-parse --path-format=absolute --git-common-dir); grep -l '^status: ACTIVE' "$G"/devkit/requests/*.md 2>/dev/null; command ls -t "$G"/devkit/reviews/*.md 2>/dev/null
+G=$(git rev-parse --path-format=absolute --git-common-dir); T="/tmp/devkit-requests-$(id -u)/$(printf '%s' "$G" | git hash-object --stdin)"
+find "$G/devkit/requests" "$T" -name '*.md' -exec grep -l '^status: ACTIVE' {} + 2>/dev/null; find "$G/devkit/reviews" -name '*.md' 2>/dev/null
 ```
+
+A list that comes back with 200 lines was cut off: say so, or ask for the rest.
 
 Then read:
 
