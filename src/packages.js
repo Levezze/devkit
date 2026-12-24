@@ -149,8 +149,9 @@ export const packages = {
 // without:
 // - the setup skills need the resolver and their shared reference, and setup-project the
 //   section writer;
-// - the review skills need the resolver, and pr-review copies the adversarial-reviewer rubric
-//   and briefs review-pr-security's reader from its siblings;
+// - the review skills need the resolver, and pr-review copies the adversarial-reviewer rubric,
+//   briefs review-pr-security's reader from its siblings and captures the review policy with
+//   share/review's scripts;
 // - merge-pr's gate needs a pr-review run, the fixer it starts opens a PR with pr and fixes its
 //   review with fix-pr-review, and its close reads share/planner's views.md. Its gate hashes the
 //   review policy with share/review's policy.sh, as pr-review does. pr-review alone is
@@ -199,7 +200,7 @@ const BUILD_NEEDS = ['skills/implement', 'skills/tdd', 'skills/plan-implementati
 const PREREQUISITES = {
   'skills/setup-devkit': SETUP_PREREQUISITE_SRCS,
   'skills/setup-project': [...SETUP_PREREQUISITE_SRCS, 'bin/devkit-section.mjs'],
-  'skills/pr-review': ['bin/devkit-config.mjs', 'bin/devkit-requests.mjs', 'skills/adversarial-reviewer', 'skills/review-pr-security', 'claude/agents/code-reviewer.md'],
+  'skills/pr-review': ['bin/devkit-config.mjs', 'bin/devkit-requests.mjs', 'share/review', 'skills/adversarial-reviewer', 'skills/review-pr-security', 'claude/agents/code-reviewer.md'],
   'skills/review-pr-security': ['bin/devkit-config.mjs'],
   'skills/git-commit': ['claude/agents/git-master.md', 'share/shell'],
   'skills/fix-pr-review': ['bin/devkit-config.mjs', 'bin/devkit-requests.mjs', 'skills/git-commit'],

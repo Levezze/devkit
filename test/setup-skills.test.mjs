@@ -134,6 +134,7 @@ test('picking a review skill alone also installs the resolver, and pr-review its
   const rubric = pr.filter(f => f.src === 'skills/adversarial-reviewer');
   assert.equal(rubric.length, 1, 'pr-review alone does not bring its rubric for the same environment');
   assert.match(rubric[0].dest, /\.codex\/skills/);
+  assert.equal(pr.filter(f => f.src === 'share/review').length, 1, 'pr-review alone does not bring the policy scripts it runs');
 });
 
 // The planners read their shared procedure, the resolver and the skills they call from sibling

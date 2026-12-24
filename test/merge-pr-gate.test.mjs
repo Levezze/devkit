@@ -4,24 +4,22 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { isolatedGitEnv } from './helpers/git-env.mjs';
-import { prFixture, setGh, setIssues, pushCommit, runScript, pwned, shells, stepBlock, runFile, upperSchemeRemote, installDevkitConfig, HOSTILE } from './helpers/pr-fixture.mjs';
+import { prFixture, setGh, setIssues, pushCommit, pwned, shells, runFile, upperSchemeRemote, installDevkitConfig, HOSTILE } from './helpers/pr-fixture.mjs';
 
 const skill = fs.readFileSync(process.env.MERGE_PR_SKILL || new URL('../skills/merge-pr/SKILL.md', import.meta.url), 'utf8');
-const review = fs.readFileSync(new URL('../skills/pr-review/SKILL.md', import.meta.url), 'utf8');
 
 const isolated = isolatedGitEnv('merge-gate-home-');
 installDevkitConfig(isolated.home);
 const fixtures = [];
 after(() => { isolated.cleanup(); for (const f of fixtures) fs.rmSync(f.d, { recursive: true, force: true }); });
 
-// The base's review policy as pr-review records it: its step 0 setup, then the capture block that
-// follows it, run as documented. merge-pr must reach the same hash on its own.
+// The base's review policy as pr-review records it: its step 0 scripts, run as it calls them.
+// merge-pr must reach the same hash on its own.
 function reviewPolicy(f, sh = shells[0]) {
   const run = fs.mkdtempSync(path.join(f.d, 'run-'));
-  const fill = (block) => block.replaceAll('<pr>', '7').replaceAll('<run>', run);
-  const setup = runScript(f, sh, 'setup.sh', fill(stepBlock(review, '0. **Set up.**', '1. **Intent sources.**')), f.wt);
+  const setup = runFile(f, sh, 'skills/pr-review/scripts/setup.sh', ['7', run], f.wt);
   assert.doesNotMatch(setup, /STOP/, setup);
-  const out = runScript(f, sh, 'policy.sh', fill(stepBlock(review, '0. **Set up.**', '1. **Intent sources.**', 1)), f.wt);
+  const out = runFile(f, sh, 'skills/pr-review/scripts/capture.sh', [run], f.wt);
   assert.doesNotMatch(out, /STOP/, out);
   const policy = fs.readFileSync(path.join(run, 'pr/POLICY'), 'utf8').trim();
   assert.match(policy, /^[0-9a-f]{40,64}$/, policy);
