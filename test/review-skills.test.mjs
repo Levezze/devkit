@@ -154,6 +154,8 @@ test('every GitHub check the planner names only reads', () => {
   for (const block of github) {
     const [define, ...checks] = block.trim().split('\n');
     assert.equal(define, 'look() { gh api --hostname "$H" --method GET --paginate "$@"; }', 'each block runs on its own');
+    const guard = 'N=$(look "repos/$R" --jq .full_name); [ "$N" = "$R" ] || { echo "STOP: asked for $R, got $N"; exit 1; }';
+    if (block === github[0]) assert.equal(checks.shift(), guard, 'nothing is read before the right repository answered');
     for (const line of checks) assert.match(line, /^look "(repos\/\$R|orgs\/\$O)/, `not a read-only check: ${line}`);
   }
 });

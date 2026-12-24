@@ -471,6 +471,10 @@ loop:
         Answer them (they go into the plan's open questions, README §0.6 or questions.md, or here with no plan folder), or rerun
         /afk-merge --no-question-block to let me pick and record my assumptions. Other findings: <summary>."
         A fix round can't answer them. Never pick an option yourself while blocking.
+    Verdict == FAIL, and `Security: incomplete` is all that fails it
+      → No fix round can supply a check that couldn't run. Run /pr-review again once; still incomplete →
+        update run-state: review-verdict=FAIL, review-findings-file=<run>/final.md, next-action=STOPPED — security check incomplete; wait until <the missing check> can run
+      → STOP → hand back: "The security check couldn't finish: <what is missing>. Nothing was merged."
     These stops hold on a resumed run too: they are not a sub-skill's stop-and-wait. A resumed run
     whose next-action starts STOPPED does nothing until the user says the cause is fixed.
 

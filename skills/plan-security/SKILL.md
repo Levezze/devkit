@@ -27,13 +27,13 @@ Read the guides, the architecture notes, the deployment and the last plan first,
 
 - What is this product, and what would somebody want from it: data, money, the know-how, a way to its users?
 - Which data would hurt people most if it got out? Health, identity, location, payment and children's data come first.
-- How many people use it now, how many next year, and what happens when it is down for a day?
+- How many people use it now, how many next year, and how much goes through it on a normal and on a busy day? What happens when it is down for a day?
 - Who builds it, runs it, pays for it, and who could get everything back if the main account were lost?
 - Which laws, contracts or customers expect something?
 - For something people install: what does it download and run on their machines, and who can change that?
 - Which systems and accounts may you look at?
 
-On a repeat visit, ask only what changed since the last date. *Unattended:* answer from what you read and mark it as inferred. What you may look at, unless the request says otherwise: the project's repositories, their settings and the services they name, reading only, with the sign-ins this machine already has. Not somebody's personal account, mail or files.
+On a repeat visit, ask only what changed since the last date. *Unattended:* answer from what you read and mark it as inferred. What you may look at, unless the request says otherwise: the project's repositories, their settings, and the project's own accounts at the services they use, reading only, with the sign-ins this machine already has. Check first that the sign-in is in the project's organisation. One you aren't sure about is a gap to list, and somebody's personal account, mail or files are never yours to open.
 
 Write one line per thing worth protecting: where it lives, where it travels, who can reach it, what protects it, how it would be recovered. Backups, the build, suppliers, the developers' machines and the agents with tool access belong in it.
 
@@ -57,7 +57,7 @@ A hole anyone could use now, or signs of a break-in, at any step: stop and do §
 
 ## 5. A second reading
 
-Ask the peers through `/consult-peers`, each time in a fresh session. Describe the kind of product, its size, the kinds of data and what protects them, in general words: no names, no plan, no logs, no exact weak spots. Ask what is missing, which claim needs better proof, and which cheap protection should come first. With no peer available, a fresh subagent gets the same question.
+Ask the peers with `/consult-peers`' first-turn lines, but not with its usual brief: a new session that isn't kept, started in an empty folder, with no quotes, paths or transcript, and the answer in the plan instead of a discussion document. Describe the kind of product, its size, the kinds of data and what protects them, in general words: no names, no plan, no logs, no exact weak spots. Ask what is missing, which claim needs better proof, and which cheap protection should come first. With no peer available, a fresh subagent gets the same question.
 
 When the code itself needs a proper look, run `/review:security` on each repository; its findings feed the ranking.
 
