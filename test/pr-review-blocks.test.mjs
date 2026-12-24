@@ -88,6 +88,20 @@ for (const sh of shells) {
     assert.match(setup(f, sh, f.wt), /STOP: local edit: .*workflow\.local\.md/);
   });
 
+  // An interrupted review picks up from main.md's sections, so a second run must not start it over.
+  test(`${sh}: step 0 starts main.md with the pinned commits, and never overwrites it`, () => {
+    const f = fixture();
+    setGh(f, { title: 'a $(touch pwned) title' });
+    assert.doesNotMatch(setup(f, sh, f.wt), /STOP/);
+    const main = () => fs.readFileSync(path.join(f.run, 'main.md'), 'utf8');
+    assert.match(main(), new RegExp(`^- Reviewed head: ${f.git(f.wt, 'rev-parse', 'HEAD')}\\n- Round:\\n- Base: main @ ${f.mb}$`, 'm'));
+    assert.match(main(), /pull\/7: a \$\(touch pwned\) title$/m);
+    for (const h of ['Intent sources', 'Tier and peers', 'Grep gates', 'Files reviewed', 'Findings (append as discovered)', 'Synthesis notes']) assert.ok(main().includes(`\n## ${h}\n`), h);
+    fs.appendFileSync(path.join(f.run, 'main.md'), 'a finding\n');
+    setup(f, sh, f.wt);
+    assert.match(main(), /a finding\n$/);
+  });
+
   // The policy inputs are read once; the reviewers and the hash use those same bytes.
   test(`${sh}: step 0 saves the policy inputs once and hashes them from any directory`, () => {
     const f = fixture();
@@ -608,7 +622,7 @@ test('the rubric is copied before the peer count can skip the launches', () => {
 test('the touched files are copied before the peer count can skip the launches', () => {
   const copy = review.indexOf('scripts/touched-files.sh');
   assert.ok(copy > 0 && copy < review.indexOf('When it is 0, launch nothing'), 'the copies precede the launches');
-  assert.match(review, /^\s*\| `<files>` \| `<run>\/head\/index`/m);
+  assert.match(fs.readFileSync(repoFile('skills/pr-review/PEERS.md'), 'utf8'), /^\| `<files>` \| `<run>\/head\/index`/m);
 });
 
 test('the plan line implement writes, under its marker, still matches step 1\'s exact-line grep', () => {
@@ -629,14 +643,15 @@ test('steps 1 to 3 read the saved policy inputs, never a fresh copy', () => {
   assert.doesNotMatch(steps, /devkit-config"? (docs|review-rules) --project-ref/);
   assert.doesNotMatch(steps, /--json [\w,]*body/);
   assert.match(steps, /<run>\/pr\/body/);
-  assert.match(steps, /<run>\/pr\/tiers/);
+  assert.match(review.slice(review.indexOf('## Tiers'), review.indexOf('## Questions')), /<run>\/pr\/tiers/);
   assert.doesNotMatch(steps, /closingIssuesReferences/, 'the closing issues come from the hashed selectors');
   assert.match(steps, /<run>\/pr\/selectors/);
 });
 
 test('a resumed review restarts when a capture never finished', () => {
-  const resume = review.slice(review.indexOf('### Resuming an interrupted review'), review.indexOf('## Empirical gate'));
+  assert.match(review, /\[`resume\.md`\]\(resume\.md\)/);
+  const resume = fs.readFileSync(repoFile('skills/pr-review/resume.md'), 'utf8');
   assert.match(resume, /<run>\/pr\/CAPTURED/);
   assert.match(resume, /<run>\/head\/COPIED/);
-  assert.match(resume, /fresh run/);
+  assert.match(resume, /start a fresh review in a new run directory/);
 });

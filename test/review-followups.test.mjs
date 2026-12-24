@@ -796,13 +796,13 @@ test('pr-review: the enclosing request decides what follows the findings', () =>
 test('pr-review: a skill that runs the loop decides the next step, and a first review gets its fix round', () => {
   const keep = review.slice(review.indexOf('enclosing request decides'), review.indexOf('## Run directory'));
   assert.match(keep, /`\/afk-merge`[^.]*(return|hand)[^.]*verdict/i, 'afk-merge keeps its Decide step, round cap and run-state');
-  assert.match(keep, /One PASS goes to `\/fix-pr-review` first: a first review that still lists findings/, 'a passing first review with findings is fixed before the merge');
+  assert.match(keep, /A first review that passes but lists findings under [^.]* goes to `\/fix-pr-review` first/, 'a passing first review with findings is fixed before the merge');
 });
 
 test('pr-review itself stays read-only', () => {
-  assert.match(review, /^## Read-only — NEVER apply fixes$/m);
-  assert.match(review, /Do NOT edit code, tests, configs, or documentation in response to findings\./);
-  assert.match(review, /Do NOT delegate fixes to subagents\./);
+  assert.match(review, /^## Read-only: never apply fixes$/m);
+  assert.match(review, /Never edit code, tests, config or docs, commit, or push/);
+  assert.match(review, /Subagents and peers here only read/);
   assert.match(review, /fixes are `\/fix-pr-review`'s/i, 'going on means handing over, not fixing from here');
 });
 

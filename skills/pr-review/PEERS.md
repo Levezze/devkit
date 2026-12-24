@@ -35,7 +35,7 @@ L() { cat "<run>/pr/$1"; }; WT=$(L WT); BASE_OID=$(L BASE_OID); HEAD_OID=$(L HEA
 | `<session>` | a peer's session id: for claude's first review a fresh lowercase UUID (`uuidgen \| tr A-F a-f`), on a resume the previous round's id. Letters, digits and `-` only (see **Review sessions**) |
 | `<name>` | `[review]-` and the basename of `<run>`: agy's prompt starts with it, so its conversation can be found |
 
-Every placeholder sits inside double quotes, so each expands once, as data.
+Every placeholder sits inside double quotes, so each expands once, as data. A configured line that puts one anywhere else: stop and show it to the user.
 
 `<run>` is the review's private run directory under `/tmp` (pr-review step 0). Every peer's sandbox can read `/tmp`, so every path a peer needs lives there.
 
@@ -170,7 +170,7 @@ A re-review resumes each peer that reviewed the previous round, so it checks the
 C=$(git -C "<worktree>" rev-parse --path-format=absolute --git-common-dir) && mkdir -p "$C/devkit/review-sessions" && printf '%s\n' "$C/devkit/review-sessions"
 ```
 
-`review-sessions/<pr>.json` there, written with your file tool, one entry per round (a review that ends `FAIL (peer shortfall)` records none):
+`review-sessions/<pr>.json` there, written with your file tool, one entry per round. A review run again at the same head replaces that round's entry; one that ends `FAIL (peer shortfall)` records none, since it judged nothing. When the file can't be written, say so in Notes and go on: the next round starts its peers fresh. List every launched peer: `live` says whether its run was live, and `session` is `null` when it has no id or its run was dead.
 
 ```json
 {"repo": "<owner>/<name>", "pr": 7, "rounds": [
@@ -182,7 +182,7 @@ C=$(git -C "<worktree>" rev-parse --path-format=absolute --git-common-dir) && mk
 
 Where each id comes from:
 - A resumed peer keeps the `<session>` its resume line named: a resumed conversation keeps the title of its first round, so no lookup by this round's name can find it. The rules below are for a fresh launch only.
-- `claude`: the `<session>` its first-review line names, a fresh UUID recorded under `## Tier and peers` before it launches; a fresh launch after a dead resume takes a new one.
+- `claude`: the `<session>` its first-review line names, a fresh UUID recorded under `## Tier and peers` before it launches; a fresh launch after a dead resume takes a new one, and the round records that new id.
 - `agy`: its prompt starts with `<name>`, and under `--mode plan` agy titles a conversation `/plan ` and the prompt's start (measured), so once its run is live this prints the id, or nothing when no conversation carries the name:
 
 ```bash

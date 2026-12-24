@@ -23,7 +23,7 @@ test('the rubric marks every question blocker: true|false, intent first', () => 
 });
 
 test('a blocker question fails the review unless the no-block override is set', () => {
-  const verdict = review.slice(review.indexOf('11. **Synthesize.**'), review.indexOf('### Resuming'));
+  const verdict = review.slice(review.indexOf('11. **Synthesize.**'), review.indexOf('## Output'));
   assert.match(verdict, /blocker question/);
   assert.match(verdict, /no-block override/);
   for (const doc of [review, afk, readme]) {
@@ -54,7 +54,7 @@ test('the carry-forward machinery is gone', () => {
 test('the PR comment carries question ids and neutral summaries, never the question text', () => {
   const step = review.slice(review.indexOf('10. **Questions.**'), review.indexOf('11. **Synthesize.**'));
   assert.match(step, /`Q<k>`/);
-  assert.match(step, /no URLs/);
+  assert.match(step, /no person, workspace, source or URL/);
   assert.match(step, /the id alone/);
   assert.match(step, /never the question text/);
   const fix = read('skills/fix-pr-review/SKILL.md');
@@ -120,7 +120,7 @@ test('a story the PR lists as not built, frozen or needing a human, is deferred,
 // A unit skipped only because it depends on a frozen or human unit carries that root reason, so
 // the review defers its story instead of failing a partial slice in an unattended run.
 test('a story skipped through a dependency on a deferred unit is deferred too', () => {
-  for (const doc of [rubric, review]) assert.match(doc, /Depends on/);
+  assert.match(rubric, /Depends on/);
   assert.match(read('skills/implement/pr-body.md'), /\(via U<n>\.<u>\)/);
 });
 
@@ -152,10 +152,10 @@ test('implement resumes an in-progress slice without rebuilding its built units'
 });
 
 test('a Not built unit defers only its own work; every buildable unit is still verified', () => {
-  for (const doc of [rubric, review]) {
-    assert.match(doc, /every buildable unit's acceptance checks/i);
-    assert.match(doc, /any story the unit carries/);
-  }
+  // The rubric owns what a Not built unit defers; pr-review's verdict step sends the reader there.
+  assert.match(review, /`## Not built` counts as the rubric's \*\*Output\*\* says/);
+  assert.match(rubric, /every buildable unit's acceptance checks/i);
+  assert.match(rubric, /any story the unit carries/);
 });
 
 test('an interactive run removes a leftover plan line in its status commit', () => {
@@ -207,12 +207,12 @@ test('a resumed slice whose units are all built still opens its PR, and closes t
 });
 
 test('a story with one unit deferred and another built is judged on the built units', () => {
-  for (const doc of [rubric, review]) assert.match(doc, /partly deferred/);
+  assert.match(rubric, /partly deferred/);
 });
 
 // Round 3.
 test('a Not built unit backed by §0.4 is deferred only while its row is still frozen', () => {
-  for (const doc of [rubric, review]) assert.match(doc, /still frozen/);
+  assert.match(rubric, /still frozen/);
 });
 
 test('built units are recorded in the design doc inside each unit commit, and resume reads that record', () => {

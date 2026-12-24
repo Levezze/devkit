@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Pins what a review reads: the checkout that holds the PR's head, the head, the base and the merge base, the changed-file list. Saves each under <run>/pr/ and prints STOP lines for what is wrong.
+# Pins what a review reads: the checkout that holds the PR's head, the head, the base and the merge base, the changed-file list. Saves each under <run>/pr/ and prints STOP lines for what is wrong. Then starts <run>/main.md, the audit the review writes into as it goes.
 # Arguments: <PR number> <run directory>
 #
 # Run from the checkout of the PR's head, or from any checkout of the repository when a worktree of
@@ -32,4 +32,11 @@ git -C "$WT" diff --name-only -z --no-renames "$MERGE_BASE" "$HEAD_OID" > "$RUN/
 save() { printf '%s\n' "$2" > "$RUN/pr/$1"; }
 save N "$N"; save WT "$WT"; save BASE "$BASE"; save BASE_OID "$BASE_OID"; save HEAD_OID "$HEAD_OID"
 save MERGE_BASE "$MERGE_BASE"; save CROSS "$CROSS"
-[ -z "$STOPPED" ]
+[ -z "$STOPPED" ] || exit 1
+[ ! -e "$RUN/main.md" ] || exit 0
+TITLE=$(gh pr view "$N" --json title -q .title); BRANCH=$(gh pr view "$N" --json headRefName -q .headRefName)
+{ printf '# Review of PR #%s: main audit\n\n' "$N"
+  printf -- '- PR: %s\n' "$REPO/pull/$N: $TITLE"
+  printf -- '- Branch: %s into %s\n- Reviewed head: %s\n- Round:\n- Base: %s @ %s\n- Run: %s\n' "$BRANCH" "$BASE" "$HEAD_OID" "$BASE" "$MERGE_BASE" "$RUN"
+  printf '\n## %s\n' 'Intent sources' 'Tier and peers' 'Grep gates' 'Files reviewed' 'Findings (append as discovered)' 'Synthesis notes'
+} > "$RUN/main.md" || { echo "STOP: cannot write main.md"; exit 1; }

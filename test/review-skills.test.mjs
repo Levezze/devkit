@@ -44,7 +44,7 @@ for (const [folder, display] of Object.entries(GROUPED)) {
 
 // The merge skills run on every change, so their text is paid for on every change: a rare case goes
 // into a file beside the skill, and shell code into its scripts/ folder.
-const MAX_WORDS = { 'merge-pr': 3000 };
+const MAX_WORDS = { 'merge-pr': 3000, 'pr-review': 3000 };
 for (const [folder, max] of Object.entries(MAX_WORDS)) {
   test(`${folder} stays within ${max} words`, () => {
     const words = read(`skills/${folder}/SKILL.md`).split(/\s+/).filter(Boolean).length;
@@ -219,6 +219,9 @@ test('every PR review starts the security check, with no peers and on a fix roun
   assert.match(step, /every tier and every round, with peers switched off too/);
   assert.match(step, /\.\.\/review-pr-security\/SKILL\.md/);
   assert.match(step, /<run>\/security\.md/);
+  assert.match(step, /previous review has `Security: pass`, it reads[^;]*every commit of that range; after a `fail` or `incomplete` it checks the whole PR again/, 'an unfinished check never passes on a later round that read only what changed');
+  assert.match(review, /keeps the `Security:` line at `incomplete`/);
+  assert.match(review, /a FAIL that only the security check holds/, 'no fix round can clear it, so the turn ends there');
   assert.match(review, /^Security: pass \| fail \| incomplete$/m);
 });
 

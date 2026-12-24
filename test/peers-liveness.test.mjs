@@ -116,6 +116,9 @@ const BASE = 'b'.repeat(40);
 const SESSION = '11111111-2222-4333-8444-555555555555';
 const NAME = '[review]-pr-review-7-20261207-aBc123';
 const skill = fs.readFileSync(new URL('../skills/pr-review/SKILL.md', import.meta.url), 'utf8');
+const reReview = fs.readFileSync(new URL('../skills/pr-review/re-review.md', import.meta.url), 'utf8');
+const peerSessions = reReview.slice(reReview.indexOf('## Peer sessions'));
+const peerResults = skill.slice(skill.indexOf('**Peer results.**'), skill.indexOf('10. **Questions.**'));
 const argsOf = (w) => fs.readFileSync(path.join(w.d, 'args'), 'utf8').split('\n');
 
 function filler() {
@@ -737,19 +740,19 @@ test('the read-only contract names the review-sessions ledger and what happens w
 });
 
 test('a re-review prefers last round\'s live reviewers, then fills by fallback order', () => {
-  const sessions = skill.slice(skill.indexOf('**Peer sessions.**'), skill.indexOf('**Accepted findings.**'));
+  const sessions = peerSessions;
   assert.match(sessions, /previous round's live (reviewers|peers)[^\n]*still available/i);
   assert.match(sessions, /up to the tier's count/i);
 });
 
 test('the ledger is looked up by the previous review\'s run, and a rerun replaces its own round', () => {
-  const sessions = skill.slice(skill.indexOf('**Peer sessions.**'), skill.indexOf('**Accepted findings.**'));
+  const sessions = peerSessions;
   assert.match(sessions, /`run`/);
-  assert.match(skill, /replac[a-z]* (that|this|its) round's entry|replaces? the entry/i);
+  assert.match(sessionText(), /replac[a-z]* (that|this|its) round's entry|replaces? the entry/i);
 });
 
 test('a known previous run with no ledger entry starts fresh; only a review with no run falls back to the head', () => {
-  const sessions = skill.slice(skill.indexOf('**Peer sessions.**'), skill.indexOf('**Accepted findings.**'));
+  const sessions = peerSessions;
   assert.match(sessions, /no (such )?round[^\n]*(start|starts) fresh/i);
   assert.match(sessions, /names no run[^\n]*`head`/i);
 });
@@ -758,22 +761,21 @@ test('the ledger records whether each peer was live, and that is what picks last
   const start = peers.indexOf('\n## Review sessions\n');
   const sessions = peers.slice(start, peers.indexOf('\n## ', start + 1));
   assert.match(sessions, /"live": true/);
-  assert.match(skill.slice(skill.indexOf('**Peer sessions.**'), skill.indexOf('**Accepted findings.**')), /`live`/);
-  const step9 = skill.slice(skill.indexOf('**Peer results.**'), skill.indexOf('10. **Questions.**'));
-  assert.match(step9, /`live`/);
+  assert.match(peerSessions, /`live`/);
+  assert.match(sessions, /`live` says whether its run was live/);
+  assert.match(peerResults, /Record the round[^\n]*`PEERS\.md` \*\*Review sessions\*\*/, 'step 9 sends the reader there');
 });
 
 test('a same-head rerun names its previous run, and a dead resume\'s live relaunch records its new id', () => {
-  const sessions = skill.slice(skill.indexOf('**Peer sessions.**'), skill.indexOf('**Accepted findings.**'));
+  const sessions = peerSessions;
   assert.match(sessions, /same head[^\n]*previous[^\n]*(rerun|run again)/i);
-  const step9 = skill.slice(skill.indexOf('**Peer results.**'), skill.indexOf('10. **Questions.**'));
-  assert.match(step9, /relaunch[^\n]*new id/i);
+  assert.match(sessionText(), /fresh launch after a dead resume[^\n]*records that new id/i);
 });
 
 // A first review always starts its peers fresh, so running one again at the same head must too:
 // only a re-review run again resumes its round's peers.
 test('a same-head rerun resumes its round\'s peers only when it re-runs a re-review', () => {
-  const sessions = skill.slice(skill.indexOf('**Peer sessions.**'), skill.indexOf('**Accepted findings.**'));
+  const sessions = peerSessions;
   assert.match(sessions, /same head rerun of a re-review[^\n]*peers resume/i);
   assert.match(sessions, /first review run again[^\n]*fresh/i);
 });
@@ -781,19 +783,16 @@ test('a same-head rerun resumes its round\'s peers only when it re-runs a re-rev
 // A shortfall judged nothing; recording it would let a rerun's dead round replace the completed
 // round's entry, and the next re-review would resume nobody.
 test('a review that ends FAIL (peer shortfall) records nothing in the review-sessions ledger', () => {
-  const sessions = skill.slice(skill.indexOf('**Peer sessions.**'), skill.indexOf('**Accepted findings.**'));
-  assert.match(sessions, /`FAIL \(peer shortfall\)` records nothing/);
-  const step9 = skill.slice(skill.indexOf('**Peer results.**'), skill.indexOf('10. **Questions.**'));
-  const record = step9.split('\n').find((l) => l.includes('review-sessions/<pr>.json'));
+  assert.match(sessionText(), /`FAIL \(peer shortfall\)` records none/);
+  const record = peerResults.split('\n').find((l) => l.includes('review-sessions/<pr>.json'));
   assert.ok(record, 'step 9 has the ledger write');
   assert.match(record, /`FAIL \(peer shortfall\)`[^\n]*(nothing|skip)/i, 'the shortfall exception sits where the write happens');
 });
 
 test('claude\'s review id is recorded before launch, and a dead resume relaunches under a new id', () => {
   assert.match(skill, /record[^\n]*(UUID|`<session>`)[^\n]*before (it )?launch/i);
-  assert.match(skill, /dead resume[^\n]*new (UUID|`<session>`)/i);
-  const step9 = skill.slice(skill.indexOf('**Peer results.**'), skill.indexOf('10. **Questions.**'));
-  assert.match(step9, /dead resume/i);
+  assert.match(peerSessions, /dead resume[^\n]*new (UUID|`<session>`)/i);
+  assert.match(peerResults, /dead resume/i);
 });
 
 test('a pointer config inherits the built-in resume lines, and setup documents <session> and <name>', () => {
@@ -812,5 +811,5 @@ test('re-reviews resume the previous round\'s claude and agy from review-session
   assert.match(sessions, /`codex`[^\n]*fresh/);
   assert.match(skill, /review-sessions/);
   assert.match(skill, /dead resume/i);
-  assert.match(skill, /first review[^\n]*fresh/i);
+  assert.match(peerSessions, /first review[^\n]*fresh/i);
 });

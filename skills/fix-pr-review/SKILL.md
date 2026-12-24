@@ -51,7 +51,7 @@ A review is input, not an order, your own included; the default is to fix. Push 
 
 ### 4. Pushbacks
 
-None → just go on. Otherwise show each before you edit: the claim, its evidence, why you disagree, what you suggest. Don't wait: fix the rest. Its `Pushed back:` line in the commit and the summary is what the next `/pr-review` weighs. The user can overrule one at any time.
+None → just go on. Otherwise show each before you edit: the claim, its evidence, why you disagree, what you suggest. It doesn't wait for the user: fix the rest. Its `Pushed back:` line in the commit and the summary is what the next `/pr-review` weighs. The user can overrule one.
 
 - A pushback that turns on what the user meant (asked for, or out of scope?) is a blocker question. Record it with the plan's open questions, as raised by `fix-pr-review`, and on the summary's `Blocker questions:` line, which a calling skill reads. Don't settle it yourself; go on with the others.
 - A `clarify` row stays unapplied and goes in the summary with what you need to know. If the answer decides whether the change does what the user wants, it's a blocker question.
