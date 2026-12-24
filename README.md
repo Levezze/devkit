@@ -439,6 +439,10 @@ node scripts/sync-skills.js --apply --force-import=notebooklm
 
 If more than one selected environment has that external skill, qualify the source, such as `--force-import=claude/notebooklm`.
 
+### Raise An MCP Server Version
+
+`claude/mcp.json` names an exact version for each server, and `test/mcp-servers.test.mjs` refuses `@latest` or none: npx runs whatever the name points at when an agent starts. To raise one, run `npm view <package> time --json`, take the newest version that is at least a week old, and edit the file. An installed `~/.mcp.json` changes only when you re-run `node install.js` in a terminal and overwrite it.
+
 ### Add An Agent
 
 1. Create `claude/agents/<agent-name>.md`.
