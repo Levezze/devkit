@@ -110,7 +110,7 @@ Each component checks whether it is already installed and prompts before reinsta
 | Claude settings | `~/.claude/settings.json`, `~/.mcp.json` (`settings.local.json` is yours; devkit never writes it) |
 | Skills | `~/.claude/skills/<name>`, `~/.codex/skills/<name>`, `~/.cursor/skills/<name>`, `~/.gemini/config/skills/<name>` |
 | Subagents | `~/.claude/agents/<name>.md`, `~/.cursor/agents/<name>.md` |
-| Workflow config resolver | `~/.config/devkit/bin/devkit-config`, plus `~/.config/devkit/share/workflow-setup.md` for the setup skills, `~/.config/devkit/share/planner/` (the planner's shared docs, read by the planners, `/write-a-prd`, `/prd-to-issues`, `/pseudocode`, `/implement`, `/merge-pr`, `/documentation-pass` and `/discussion-doc`; their document format comes from `/discussion-doc`), `~/.config/devkit/bin/devkit-requests` for the [request log](#request-log), and `~/.config/devkit/bin/devkit-section` for `/setup-project` (see [Workflow Config](#workflow-config)) |
+| Workflow config resolver | `~/.config/devkit/bin/devkit-config`, plus `~/.config/devkit/share/workflow-setup.md` for the setup skills, `~/.config/devkit/share/planner/` (the planner's shared docs, read by the planners, `/write-a-prd`, `/prd-to-issues`, `/pseudocode`, `/implement`, `/merge-pr`, `/documentation-pass` and `/discussion-doc`; their document format comes from `/discussion-doc`), `~/.config/devkit/share/review/` (the procedure the four `/review:*` skills share), `~/.config/devkit/bin/devkit-requests` for the [request log](#request-log), and `~/.config/devkit/bin/devkit-section` for `/setup-project` (see [Workflow Config](#workflow-config)) |
 | Optional shell config | `~/.zshrc` |
 
 Settings files that need placeholder substitution are copied. Skills and subagents are symlinked back to this repo. Instruction files get a managed section. T3 Code discovers skills per provider from these same directories (`~/.claude/skills`, `~/.codex/skills`, and `~/.gemini/config/skills`) and automatically links `~/.gemini/config/skills` and `~/.gemini/AGENTS.md` into its isolated Antigravity profile.
@@ -341,7 +341,6 @@ Agents install for Claude Code and Cursor. In Manual mode, every picked skill br
 | `/grill-with-docs` | Grill a plan while recording ADRs and a glossary (runs `grilling` + `domain-modeling`) |
 | `/handoff` | Write a handoff document for another team, repo, or agent |
 | `/implement` | Build a designed slice, or a tiny fix, up to an open PR, then go on to `/pr-review`; with `--afk`, hand it to `/afk-merge` |
-| `/improve-codebase-architecture` | Find module-deepening architecture improvements |
 | `/merge-pr` | Merge a PR to main behind its checks and post-merge gates, remove its worktree and hand deferred review items to a fixer; the merge that completes a plan starts its close-out PR (`/documentation-pass --close`) |
 | `/plan-feature` | Plan multi-slice work: living PRD with user stories, Now/Next/Later roadmap, slices |
 | `/plan-implementation` | Plan one slice down to the code: context map, code plan, walkthrough, design doc |
@@ -349,6 +348,10 @@ Agents install for Claude Code and Cursor. In Manual mode, every picked skill br
 | `/pr-review` | Run a diligent end-of-cycle PR review |
 | `/prd-to-issues` | Break a PRD into vertical-slice issues, published where `publish` says |
 | `/pseudocode` | Walk a planned change as pseudocode per unit, then ask what it exposes |
+| `/review:architecture` | Review a repository's structure: boundaries, coupling, shallow modules; compares better designs |
+| `/review:code-quality` | Find what a repository has twice, no longer uses or replaced but kept, and which version stays |
+| `/review:implementation` | Follow a repository's main flows and check they do what they were meant to, failures included |
+| `/review:security` | Review a repository for ways data, access or money could leak or be misused |
 | `/setup-devkit` | Interview you and write your machine-wide workflow config |
 | `/setup-project` | Interview you and write this repo's workflow config, shared or personal |
 | `/sync-skills` | Audit and repair Claude Code, Codex, Cursor, and Antigravity skill synchronization |
@@ -361,7 +364,7 @@ Agents install for Claude Code and Cursor. In Manual mode, every picked skill br
 
 `/ask`, `/teach`, `/to-questionnaire`, `/wait-what` and `/triage` run only when you type them; the agent never picks them on its own.
 
-Retired skills stay as stubs that point to their replacement and never load on their own: `/grill-me` → `/grilling`, `/ubiquitous-language` → `/domain-modeling`, `/review-code` → `/adversarial-reviewer`, and `/evaluate` and `/document` → the intent section and the docs step of `/implement`, which `/pr-review` checks.
+Retired skills stay as stubs that point to their replacement and never load on their own: `/grill-me` → `/grilling`, `/ubiquitous-language` → `/domain-modeling`, `/review-code` → `/adversarial-reviewer`, `/improve-codebase-architecture` → `/review:architecture`, and `/evaluate` and `/document` → the intent section and the docs step of `/implement`, which `/pr-review` checks.
 
 ## Updating
 
@@ -452,7 +455,7 @@ Some skills were adapted from [Matt Pocock's skills collection](https://github.c
 - `/write-a-prd`
 - `/prd-to-issues`
 - `/triage` (adapted: reads `grilling` and `domain-modeling` from devkit's `skills/` directory and writes `GLOSSARY.md`)
-- `/improve-codebase-architecture`
+- `/review:architecture` (from `/improve-codebase-architecture`)
 - `/tdd`
 - `/grilling`
 - `/grill-with-docs`

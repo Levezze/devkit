@@ -1,4 +1,6 @@
 interface:
   display_name: "Improve Codebase Architecture"
-  short_description: "Explore a codebase to find opportunities for architectural improvement, focusing on making the codebase more testable by deepening shallow modules."
-  default_prompt: "Use the /improve-codebase-architecture skill: Explore a codebase to find opportunities for architectural improvement, focusing on making the codebase more testable by deepening shallow modules."
+  short_description: "Retired: replaced by review:architecture."
+  default_prompt: "Use the /improve-codebase-architecture skill: Retired: replaced by review:architecture."
+policy:
+  allow_implicit_invocation: false

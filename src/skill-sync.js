@@ -219,8 +219,9 @@ function titleCaseSkillName(name) {
     ['ui', 'UI'],
   ]);
 
+  // A grouped skill is named `<group>:<name>`, e.g. `review:code-quality`.
   return name
-    .split('-')
+    .split(/[-:]/)
     .map(part => acronyms.get(part) ?? part.charAt(0).toUpperCase() + part.slice(1))
     .join(' ');
 }

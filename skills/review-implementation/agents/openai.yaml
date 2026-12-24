@@ -1,0 +1,4 @@
+interface:
+  display_name: "Review Implementation"
+  short_description: "Checks whether merged code does what it was meant to do: follows the main flows from start to end and looks for wrong results, failures nobody handles, lost data, waste, and tests that prove nothing."
+  default_prompt: "Use the /review:implementation skill: Checks whether merged code does what it was meant to do: follows the main flows from start to end and looks for wrong results, failures nobody handles, lost data, waste, and tests that prove nothing."

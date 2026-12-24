@@ -20,6 +20,7 @@ const RETIRED = {
   'review-code': 'adversarial-reviewer',
   evaluate: 'implement',
   document: 'implement',
+  'improve-codebase-architecture': 'review:architecture',
 };
 
 for (const [skill, replacement] of Object.entries(RETIRED)) {

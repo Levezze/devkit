@@ -124,6 +124,8 @@ export const packages = {
       // The planner's shared docs, read by the planners and by skills that only need the plan
       // layout (merge-pr, pseudocode, write-a-prd, prd-to-issues), so those don't bring the planner.
       { src: 'share/planner', dest: '~/.config/devkit/share/planner', name: 'shared planner docs' },
+      // The procedure the four repository-wide reviews share (/review:architecture and the rest).
+      { src: 'share/review', dest: '~/.config/devkit/share/review', name: 'shared review procedure' },
       // /setup-project writes the workflow section into a repo's CLAUDE.md / AGENTS.md through this,
       // with the installer's markers and rules.
       { src: 'bin/devkit-section.mjs', dest: '~/.config/devkit/bin/devkit-section', name: 'devkit-section writer' },
@@ -178,6 +180,9 @@ export const packages = {
 //   does. The planners and pseudocode write their documents through discussion-doc, so it comes
 //   with them; grilling and diagnosing-bugs only name it, for when one is already open, so they don't bring it.
 //   The walk adds each file once, so a cycle ends it;
+// - the repository-wide reviews follow one procedure, share/review, which gets a second reading from
+//   consult-peers and sends what it finds to implement and the planners; review-architecture also
+//   reads domain-modeling's ADR-FORMAT.md;
 // - a retired skill's stub names its replacements, so picking the stub brings them, and
 //   grill-with-docs reads grilling and domain-modeling;
 // - consult-peers runs the resolver for its own section and carries its own launch lines, so it
@@ -192,6 +197,9 @@ export const packages = {
 //   environment has a target for it; setup-skills.test.mjs checks every agent a skill names.
 // Prerequisites are followed transitively.
 export const SETUP_PREREQUISITE_SRCS = ['bin/devkit-config.mjs', 'share/workflow-setup.md'];
+// What share/review sends an agent to. The skills are listed here and not under share/review, which
+// is one file for every environment and would bring them for all of them.
+const REVIEW_NEEDS = ['share/review', 'skills/consult-peers', 'skills/implement', 'skills/plan-implementation', 'skills/plan-feature'];
 const PREREQUISITES = {
   'skills/setup-devkit': SETUP_PREREQUISITE_SRCS,
   'skills/setup-project': [...SETUP_PREREQUISITE_SRCS, 'bin/devkit-section.mjs'],
@@ -205,6 +213,11 @@ const PREREQUISITES = {
   'skills/plan-implementation': ['bin/devkit-config.mjs', 'share/planner', 'skills/write-a-prd', 'skills/prd-to-issues', 'skills/pseudocode', 'skills/setup-project', 'skills/discussion-doc', 'skills/domain-modeling'],
   'skills/write-a-prd': ['bin/devkit-config.mjs', 'share/planner'],
   'share/planner': ['bin/devkit-config.mjs'],
+  'share/review': ['bin/devkit-config.mjs'],
+  'skills/review-architecture': [...REVIEW_NEEDS, 'skills/domain-modeling'],
+  'skills/review-code-quality': REVIEW_NEEDS,
+  'skills/review-implementation': REVIEW_NEEDS,
+  'skills/review-security': REVIEW_NEEDS,
   'skills/prd-to-issues': ['share/planner', 'skills/write-a-prd'],
   'skills/plan-feature': ['skills/plan-implementation', 'skills/grilling', 'skills/write-a-prd', 'skills/prd-to-issues', 'skills/discussion-doc'],
   'skills/pseudocode': ['share/planner', 'skills/discussion-doc'],
@@ -212,6 +225,7 @@ const PREREQUISITES = {
   'skills/grill-with-docs': ['skills/grilling', 'skills/domain-modeling'],
   'skills/ubiquitous-language': ['skills/domain-modeling'],
   'skills/review-code': ['skills/adversarial-reviewer'],
+  'skills/improve-codebase-architecture': ['skills/review-architecture'],
   'skills/evaluate': ['skills/implement', 'skills/pr-review'],
   'skills/delegate-build': ['claude/agents/low-effort-coder.md', 'skills/git-commit'],
   'skills/documentation-pass': ['claude/agents/documentation-scholar.md', 'skills/domain-modeling', 'share/planner', 'skills/git-commit', 'skills/pr'],

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Review Code Quality"
+  short_description: "Finds what a codebase has twice, no longer uses, replaced but kept, or made hard to read."
+  default_prompt: "Use the /review:code-quality skill: Finds what a codebase has twice, no longer uses, replaced but kept, or made hard to read."

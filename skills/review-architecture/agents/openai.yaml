@@ -1,0 +1,4 @@
+interface:
+  display_name: "Review Architecture"
+  short_description: "Reviews the structure of a repository or system: boundaries, coupling, shallow modules, and parts that are hard to change or test."
+  default_prompt: "Use the /review:architecture skill: Reviews the structure of a repository or system: boundaries, coupling, shallow modules, and parts that are hard to change or test."
