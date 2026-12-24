@@ -7,7 +7,9 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 export const ROOT_DIR = path.resolve(__dirname, '..');
 
-const ENVIRONMENTS = {
+// Each tool's skills folder, under the home folder. The one list of them: the installer builds its
+// skill destinations from it too (src/packages.js).
+export const ENVIRONMENTS = {
   claude: ['.claude', 'skills'],
   codex: ['.codex', 'skills'],
   cursor: ['.cursor', 'skills'],

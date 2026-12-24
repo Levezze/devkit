@@ -1,4 +1,4 @@
-import { discoverSkillNames } from './skill-sync.js';
+import { ENVIRONMENTS, discoverSkillNames } from './skill-sync.js';
 
 // Package definitions for AI coding settings installer
 
@@ -112,10 +112,7 @@ export const packages = {
     category: 'skills',
     defaultMode: 'link',
     files: [
-      ...skillFilesForEnvironment('claude', '~/.claude/skills'),
-      ...skillFilesForEnvironment('codex', '~/.codex/skills'),
-      ...skillFilesForEnvironment('cursor', '~/.cursor/skills'),
-      ...skillFilesForEnvironment('antigravity', '~/.gemini/config/skills'),
+      ...Object.entries(ENVIRONMENTS).flatMap(([environment, parts]) => skillFilesForEnvironment(environment, `~/${parts.join('/')}`)),
       // Skills call the resolver by absolute path: GUI agent shells often lack the user's PATH.
       { src: 'bin/devkit-config.mjs', dest: '~/.config/devkit/bin/devkit-config', name: 'devkit-config resolver' },
       // Shared reference for /setup-devkit and /setup-project, installed beside the resolver they
