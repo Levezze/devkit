@@ -631,10 +631,6 @@ function moved(file, t, roots, existing) {
   return now.path === t.path ? null : retargeted(file, now.path, existing);
 }
 
-// statuses: created | updated | unchanged | skipped-symlink | legacy-link | failed
-// `prefix` is the text a new file starts with, ahead of the section. With `approvedPath`, every
-// write must land on exactly that path, link or not.
-// A rejected confirmSymlink (Ctrl-C at the prompt) propagates to the caller.
 // The result a write would give because the file no longer resolves to the path the user
 // approved, or null when it still does, nothing was approved, or the file cannot be resolved
 // (the write reports that itself). Lets a caller check the approval before its own checks.
@@ -695,6 +691,11 @@ export function previewSections(file, sections, roots) {
   return null;
 }
 
+// Puts one section into the file.
+// statuses: created | updated | unchanged | skipped-symlink | legacy-link | failed
+// `prefix` is the text a new file starts with, ahead of the section. With `approvedPath`, every
+// write must land on exactly that path, link or not.
+// A rejected confirmSymlink (Ctrl-C at the prompt) propagates to the caller.
 // `alongside`: every section ({ id, body, url }) going into this file in the same run, this one
 // among them. None is written when any is in doubt, checked again after the symlink prompt.
 export async function applySectionToFile(file, { id, body, url, confirmSymlink, prefix = '', roots, approvedPath, alongside }) {
