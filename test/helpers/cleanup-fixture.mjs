@@ -1,14 +1,14 @@
 // The fixture for merge-pr's cleanup of merged worktrees and branches (step 7, "Then remove what
-// merged"): a scratch repository, a stub gh and a stub git, and the block as the skill has it.
+// merged"): a scratch repository, a stub gh and a stub git, and the script the skill calls.
 // A test file calls cleanupFixtures() once and registers `dispose` with node:test's after().
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { gitIn, stepBlock } from './pr-fixture.mjs';
+import { gitIn, repoFile } from './pr-fixture.mjs';
 import { isolatedGitEnv } from './git-env.mjs';
 
-const merge = fs.readFileSync(new URL('../../skills/merge-pr/SKILL.md', import.meta.url), 'utf8');
+const CLEANUP = repoFile('skills/merge-pr/scripts/cleanup.sh');
 
 export function cleanupFixtures() {
   // No GIT_* variable of the caller's reaches the fixtures: under a git hook, GIT_DIR or
@@ -17,7 +17,7 @@ export function cleanupFixtures() {
   const gitEnv = isolated.env;
   const REAL_GIT = spawnSync('sh', ['-c', 'command -v git'], { env: gitEnv, encoding: 'utf8' }).stdout.trim();
   const scratch = [];
-  const cleanup = () => stepBlock(merge, '**Then remove what merged', '8. **Detect post-merge work.**');
+  const cleanup = () => fs.readFileSync(CLEANUP, 'utf8');
   // Git's environment settings that change how a pathspec is read. A check for `*.local.md` must
   // find a nested file under each: noglob reads the star literally, glob stops it at a slash.
   const PATHSPEC_SETTINGS = [{ GIT_LITERAL_PATHSPECS: '1' }, { GIT_NOGLOB_PATHSPECS: '1' }, { GIT_GLOB_PATHSPECS: '1' }, { GIT_ICASE_PATHSPECS: '1' }];
@@ -95,13 +95,10 @@ printf '%s\\n' "$repo" >> "${d}/gh.asked"
       return f.prs;
     };
     f.takesPrs = (branch) => fs.writeFileSync(path.join(d, `gh.base.${branch.replace(/[^A-Za-z0-9]/g, '_')}`), '');
-    // Runs the block as merge-pr hands it over: `<N>` filled with the PR this merge just merged,
-    // and `<repo>` with that PR's repository. `repo: null` leaves the placeholder as it is.
+    // Runs the script as merge-pr calls it: the PR this merge just merged, then that PR's
+    // repository. `repo: null` leaves the repository out.
     f.run = (sh, cwd = root, pr = '', opts = [], extra = {}, repo = 'o/r') => {
-      const file = path.join(d, 'cleanup.sh');
-      const block = cleanup().replace('<N>', String(pr));
-      fs.writeFileSync(file, repo === null ? block : block.replace('<repo>', repo));
-      const r = spawnSync(sh, [...opts, file], { cwd, env: { ...gitEnv, ...extra, PATH: `${d}/bin:${gitEnv.PATH}` }, encoding: 'utf8' });
+      const r = spawnSync(sh, [...opts, CLEANUP, String(pr), ...(repo === null ? [] : [repo])], { cwd, env: { ...gitEnv, ...extra, PATH: `${d}/bin:${gitEnv.PATH}` }, encoding: 'utf8' });
       return { out: `${r.stdout}${r.stderr}`, status: r.status };
     };
     f.branches = () => git(root, 'for-each-ref', '--format=%(refname)', 'refs/heads').split('\n');

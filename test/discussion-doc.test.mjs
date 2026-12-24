@@ -4,8 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { shells, stepBlock } from './helpers/pr-fixture.mjs';
-import { runSkillScript, script } from './helpers/scripts.mjs';
+import { runSkillScript, script, shells } from './helpers/scripts.mjs';
 import { isolatedGitEnv } from './helpers/git-env.mjs';
 
 // discussion-doc owns how discussion documents are written and cited. Agents follow it as prose,
@@ -81,7 +80,7 @@ after(() => { for (const d of dirs) fs.rmSync(d, { recursive: true, force: true 
 const tmp = (prefix) => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix))); dirs.push(d); return d; };
 
 const FROZEN = script('skills/implement/scripts/frozen.sh');
-const roadmapBlock = stepBlock(read('skills/merge-pr/SKILL.md'), '**Roadmap row.**', '## Mode B');
+const ROADMAP = script('skills/merge-pr/scripts/roadmap.sh');
 const README = dated('# Plan\n\n## §0.3 Roadmap\n\n| Slice | Bucket | Stories | Blocked by | Status | Tracker | Published |\n|---|---|---|---|---|---|---|\n| S1 | Now | US-1 | — | done | | |\n\n## §0.4 Frozen scope\n\n| ID | Not before | Why |\n|---|---|---|\n| S2 | 2999-01-01 | later |\n\n## §0.5 Decisions\n');
 
 for (const sh of shells) {
@@ -97,8 +96,7 @@ for (const sh of shells) {
     fs.writeFileSync(file, README);
     const args = path.join(d, 'args');
     fs.writeFileSync(args, `${file}\nS1\n`);
-    fs.writeFileSync(path.join(d, 'roadmap.sh'), roadmapBlock.replaceAll('<args>', args));
-    const r = spawnSync(sh, [path.join(d, 'roadmap.sh')], { cwd: d, encoding: 'utf8' });
+    const r = spawnSync(sh, [ROADMAP, args], { cwd: d, encoding: 'utf8' });
     assert.match(`${r.stdout}${r.stderr}`, /^roadmap: S1 done$/m);
   });
 }
@@ -120,8 +118,7 @@ for (const sh of shells) {
       assert.match(runSkillScript(sh, FROZEN, [d], { cwd: d, env: { ...process.env, IMPLEMENT_TODAY: '2026-12-07' } }), /^frozen: S2 until 2999-01-01$/m);
       const args = path.join(d, 'args');
       fs.writeFileSync(args, `${file}\nS1\n`);
-      fs.writeFileSync(path.join(d, 'roadmap.sh'), roadmapBlock.replaceAll('<args>', args));
-      const r = spawnSync(sh, [path.join(d, 'roadmap.sh')], { cwd: d, encoding: 'utf8' });
+      const r = spawnSync(sh, [ROADMAP, args], { cwd: d, encoding: 'utf8' });
       assert.match(`${r.stdout}${r.stderr}`, /^roadmap: S1 done$/m);
     });
   }

@@ -3,12 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isolatedGitEnv } from './helpers/git-env.mjs';
-import { prFixture, setGh, runScript, pwned, shells, stepBlock } from './helpers/pr-fixture.mjs';
+import { prFixture, setGh, runFile, pwned, shells } from './helpers/pr-fixture.mjs';
 
 // merge-pr step 11 reads the plan files a PR body names (its questions file, the plan README)
 // from the merge commit's tree, never from the checkout: the path is the PR author's text.
-const skill = fs.readFileSync(new URL('../skills/merge-pr/SKILL.md', import.meta.url), 'utf8');
-const block = stepBlock(skill, '**Plan files from the PR body.**', '## Mode B');
 
 const isolated = isolatedGitEnv('merge-plan-files-home-');
 const fixtures = [];
@@ -36,7 +34,7 @@ function fixture() {
 
 function read(f, sh, p) {
   fs.writeFileSync(path.join(f.d, 'qpath'), `${p}\n`);
-  return runScript(f, sh, 'plan-file.sh', block.replaceAll('<N>', '7').replaceAll('<pathfile>', path.join(f.d, 'qpath')), f.g);
+  return runFile(f, sh, 'skills/merge-pr/scripts/plan-file.sh', ['7', path.join(f.d, 'qpath')], f.g);
 }
 
 function fileOf(out) {

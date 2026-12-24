@@ -648,34 +648,3 @@ test('a resumed review restarts when a capture never finished', () => {
   assert.match(resume, /<run>\/head\/COPIED/);
   assert.match(resume, /fresh run/);
 });
-
-// The tier picker reads <run>/pr/tiers, and merge-pr must extract the same values to reach the same hash.
-test('pr-review and merge-pr extract Tier lines the same way', () => {
-  const merge = fs.readFileSync(new URL('../skills/merge-pr/SKILL.md', import.meta.url), 'utf8');
-  const extract = (doc) => doc.match(/tr -d '\\r' < "\$\w+\/body" \| (.*) > "\$\w+\/tiers"/)?.[1];
-  assert.ok(extract(review), 'pr-review extracts the Tier lines');
-  assert.equal(extract(merge), extract(review));
-  assert.match(review, /git -C "\$\(L WT\)" hash-object --stdin/);
-  assert.match(merge, /git -C "\$G" hash-object --stdin/);
-});
-
-// The policy hash: the same inputs, extracted the same way and in the same order, in both skills.
-test('pr-review and merge-pr hash the same policy inputs the same way', () => {
-  const merge = fs.readFileSync(new URL('../skills/merge-pr/SKILL.md', import.meta.url), 'utf8');
-  const selectors = (doc) => doc.match(/^\s*(\{ for k in slice design 'questions file'; do .*) > "\$\w+\/selectors"$/m)?.[1].replace(/\$[PT]\//g, '$X/');
-  assert.ok(selectors(review), 'pr-review extracts the Slice, Design, Questions file and Part of lines and the closing issues');
-  assert.equal(selectors(merge), selectors(review));
-  const bodies = (doc) => doc.match(/^\s*(\{ sed -n 's\/\^issue: .*"\$\w+\/selectors"; done < "\$\w+\/refs")$/m)?.[1].replace(/\$[PT]\//g, '$X/');
-  assert.ok(bodies(review), 'pr-review digests each issue body');
-  const repo = (doc) => doc.match(/^\s*REPO=\$\(.* --json url -q \.url( \| sed 's#\/pull\/\[0-9\]\*\$##'\))/m)?.[1] ?? doc.match(/^\s*REPO=\$\(printf '%s\\n' "\$URL"( \| sed 's#\/pull\/\[0-9\]\*\$##'\))$/m)?.[1];
-  assert.ok(review.includes(`REPO=$(gh pr view "$(L N)" --json url -q .url | sed 's#/pull/[0-9]*$##')`), 'pr-review derives the base repository from the PR URL');
-  assert.equal(repo(merge), repo(review), 'both gates derive the base repository the same way');
-  assert.equal(bodies(merge), bodies(review));
-  const issues = (doc) => doc.match(/^\s*gh pr view "[^"]+" (--json closingIssuesReferences .*) > "\$\w+\/issues" \|\| stop .*$/m)?.[1];
-  assert.ok(issues(review), 'pr-review reads the closing issues');
-  assert.equal(issues(merge), issues(review));
-  const inputs = (doc) => doc.match(/\{ (sed 1d "\$\w+\/policy-rules";.*) \} \| git -C "[^"]+" hash-object --stdin/)?.[1].replace(/\$[PT]\//g, '$X/');
-  assert.ok(inputs(review), 'pr-review hashes the policy inputs');
-  assert.equal(inputs(merge), inputs(review));
-  assert.match(inputs(review), /cat "\$X\/tiers"; echo '-- slice'; cat "\$X\/selectors"/);
-});

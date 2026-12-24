@@ -29,6 +29,10 @@ Before doing anything, sniff the repo to know which commands map to which gates.
 
 **Project docs win over defaults.** If `CLAUDE.md` says "deploy auto-runs on merge to main; check Cloud Build in europe-west1" or "no e2e exists, run `make smoke` instead" or "production migrations need `PROD_CONFIRM=yes` env var" — those override the generic defaults below. Read them before running any command in this skill.
 
+## Scripts
+
+`<skill>` is this skill's real directory: resolve it once with `realpath`, since an installed skill is a symlink. Each script's header says what it does and why.
+
 ## Invocation forms
 
 - `/merge-pr` — resolve PR from current branch.
@@ -58,50 +62,7 @@ Before doing anything, sniff the repo to know which commands map to which gates.
    - the PR targets the same branch from the same merge base as its `Base:` line (the base branch gaining commits doesn't count);
    - its `Policy:` is the base's review policy now: `review-rules` and `docs` resolved at the PR's current base commit, the values of the PR body's `Tier:` lines, its `Slice:`, `Design:`, `Questions file:` and `Part of` lines, the PR's closing issues by URL and a digest of the body of each closing or `Part of` issue in the PR's base repository (one elsewhere is hashed by reference only, never read), hashed as `pr-review` step 0 does. A base commit that changes a review rule, the docs location or the tier requirement voids the review, as does a body edit that changes a tier, points at another slice or plan, or closes another issue, and an edit to one of those issues' bodies; any other base commit or edit doesn't. A base-repository issue it can't read stops the merge. The local layers (`workflow.local.md`) are resolved in the checkout the review ran in, which its run directory records; when that is no longer a checkout of this repository, they are resolved here, and a differing result names both checkouts: merge from one with the reviewed local file, or review again.
    ```bash
-   N=<N>; F="<final.md>"; T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; G=$(git rev-parse --show-toplevel); STOPPED=
-   stop() { echo "STOP: $*"; STOPPED=1; }
-   field() { grep -m1 "^${1}: " "$F" | sed "s/^${1}: //"; }
-   [ "$(grep -m1 '^Verdict: ' "$F")" = "Verdict: PASS" ] || stop "the review's verdict is not PASS"
-   [ "$(field 'Security')" = pass ] || stop "the review has no passing security check"
-   R=$(field 'Reviewed head'); BASE_LINE=$(field 'Base')
-   [ -n "$R" ] && [ -n "$BASE_LINE" ] || stop "the review has no Reviewed head or Base line"
-   URL=$(gh pr view "$N" --json url -q .url)
-   [ -n "$URL" ] && [ "$(field 'PR')" = "$URL" ] || stop "the review is of another PR"
-   HEAD_OID=$(gh pr view "$N" --json headRefOid -q .headRefOid)
-   BASE=$(gh pr view "$N" --json baseRefName -q .baseRefName)
-   BASE_OID=$(gh pr view "$N" --json baseRefOid -q .baseRefOid)
-   REPO=$(printf '%s\n' "$URL" | sed 's#/pull/[0-9]*$##')
-   norm() { printf '%s\n' "${1}" | tr 'A-Z' 'a-z' | sed -E 's#^[a-z+]+://##; s#^[^@/]*@##; s#^([^/:]+):#\1/#; s#\.git/*$##; s#/+$##'; }
-   SRC="$REPO.git"; git -C "$G" remote > "$T/remotes" || stop "cannot list remotes"
-   while IFS= read -r rem; do
-     [ "$(norm "$(git -C "$G" config --get "remote.$rem.url")")" = "$(norm "$REPO")" ] && { SRC=$rem; break; }
-   done < "$T/remotes"
-   { git -C "$G" fetch -q "$SRC" "pull/$N/head" && [ "$(git -C "$G" rev-parse FETCH_HEAD)" = "$HEAD_OID" ]; } || stop "could not fetch the PR head, or it moved"
-   git -C "$G" fetch -q "$SRC" "$BASE_OID" || stop "could not fetch the base"
-   [ "$R" = "$HEAD_OID" ] || stop "the code changed after the review"
-   MB=$(git -C "$G" merge-base "$BASE_OID" "$HEAD_OID") && [ "$BASE @ $MB" = "$BASE_LINE" ] || stop "the base changed after the review"
-   POLICY=$(field 'Policy'); CFG=~/.config/devkit/bin/devkit-config
-   [ -n "$POLICY" ] || stop "the review has no Policy line"
-   if gh pr view "$N" --json body -q .body > "$T/body"; then
-     tr -d '\r' < "$T/body" | grep -i -E '^[[:space:]>*_#+-]*([0-9]+[.)][[:space:]]*)?(\[[ xX]\][[:space:]]*)?[*_]*holds the merge[*_]*:' > "$T/holds"
-     [ $? -le 1 ] && HOLDS=none && { [ ! -s "$T/holds" ] || HOLDS=$(git -C "$G" hash-object --stdin < "$T/holds"); } && [ -n "$HOLDS" ] || { HOLDS=; stop "cannot read the PR body's hold lines"; }
-   else HOLDS=; stop "cannot read the PR body"; fi
-   [ -z "$HOLDS" ] || sed 's/^/HOLD: /' "$T/holds"; echo "holds: ${HOLDS:-unread}"
-   RWT=$(cat "$(dirname "$F")/pr/WT" 2>/dev/null); CO=$G; common() { git -C "${1}" rev-parse --path-format=absolute --git-common-dir 2>/dev/null; }
-   [ -n "$RWT" ] && [ -d "$RWT" ] && [ "$(common "$RWT")" = "$(common "$G")" ] && CO=$RWT
-   (cd "$CO" && "$CFG" review-rules --project-ref "$BASE_OID" > "$T/policy-rules" && "$CFG" docs --project-ref "$BASE_OID" > "$T/policy-docs") || stop "cannot resolve the base's review policy"
-   tr -d '\r' < "$T/body" | tr 'A-Z' 'a-z' | grep -E '^[[:space:]>*_#+-]*([0-9]+[.)][[:space:]]*)?[*_]*tier[*_]*:' | sed -E 's/^[[:space:]>*_#+-]*([0-9]+[.)][[:space:]]*)?[*_]*tier[*_]*:[[:space:]*_]*//; s/[[:space:]*_.]*$//' > "$T/tiers"
-   gh pr view "$N" --json closingIssuesReferences -q '.closingIssuesReferences[].url' > "$T/issues" || stop "cannot read the PR's closing issues"
-   { for k in slice design 'questions file'; do tr -d '\r' < "$T/body" | grep -i -E "^[[:space:]>*_#+-]*([0-9]+[.)][[:space:]]*)?[*_]*${k}[*_]*:" | sed -E "s/^([^:]*[^*_:])?\*\*[^*_:[:space:]][^*_:]*:\*\*[[:space:]]*/${k}: /; s/^([^:]*[^*_:])?__[^*_:[:space:]][^*_:]*:__[[:space:]]*/${k}: /; s/^([^:]*[^*_:])?\*[^*_:[:space:]][^*_:]*:\*[[:space:]]*/${k}: /; s/^([^:]*[^*_:])?_[^*_:[:space:]][^*_:]*:_[[:space:]]*/${k}: /; s/^[^:]*:[[:space:]]*/${k}: /; s/[[:space:]]*\$//"; done; tr -d '\r' < "$T/body" | grep -i -E '^[[:space:]>*_#+-]*([0-9]+[.)][[:space:]]*)?[*_]*part of[*_]*[[:space:]]+(#[0-9]+|https?://[^[:space:]]+)[[:space:]]*$' | sed -E 's/^.*[[:space:]]([^[:space:]]+)[[:space:]]*$/part of: \1/'; LC_ALL=C sort -u "$T/issues" | sed -n 's/^\([^[:space:]][^[:space:]]*\)$/issue: \1/p'; } > "$T/selectors"
-   { sed -n 's/^issue: //p' "$T/selectors"; sed -n 's/^part of: //p' "$T/selectors"; } > "$T/refs"; i=0; while IFS= read -r r; do i=$((i + 1)); case $r in "#"*) n=${r#?};; "$REPO/issues/"*) n=${r#"$REPO/issues/"};; *) n=;; esac; case $n in ''|*[!0-9]*) printf 'issue body: %s not read\n' "$r" >> "$T/selectors"; continue;; esac; gh issue view "$REPO/issues/$n" --json body -q .body < /dev/null > "$T/issue-$i" || { stop "cannot read issue $r"; continue; }; printf 'issue body: %s %s\n' "$r" "$(GIT_DIR=/dev/null git hash-object --no-filters --stdin < "$T/issue-$i")" >> "$T/selectors"; done < "$T/refs"
-   NOW=$({ sed 1d "$T/policy-rules"; echo '-- docs'; sed 1d "$T/policy-docs"; echo '-- tier'; cat "$T/tiers"; echo '-- slice'; cat "$T/selectors"; } | git -C "$G" hash-object --stdin)
-   if [ "$POLICY" = "$NOW" ]; then :
-   elif [ -n "$RWT" ] && [ "$CO" != "$RWT" ]; then stop "the review resolved its local policy in $RWT, which is no longer a checkout of this repository, and the policy resolved in $G differs: run the merge from a checkout with the reviewed workflow.local.md, or a fresh /pr-review"
-   else stop "the base's review policy changed after the review"; fi
-   HOST=${REPO#*://}; HOST=${HOST%%/*}; OWNER=${REPO%/*}; OWNER=${OWNER##*/}; NAME=${REPO##*/}
-   Q=$(gh api --hostname "$HOST" graphql -F n="$N" -f o="$OWNER" -f r="$NAME" -f query='query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){isMergeQueueEnabled}}}' -q .data.repository.pullRequest.isMergeQueueEnabled)
-   [ "$Q" = false ] || stop "the base branch uses a merge queue, or gh can't say whether it does: a queued merge lands later, so the policy can't be rechecked at merge time"
-   [ -z "$STOPPED" ] && echo "accepted head: $HEAD_OID"
+   bash "<skill>/scripts/gate.sh" <N> "<final.md>"
    ```
    Any `STOP` line → STOP. Only a clean run prints `accepted head: <sha>`, the one commit step 6 may merge. The gate also prints `holds: none`, or each `Holds the merge:` line of the PR body as `HOLD: <line>` and their digest as `holds: <digest>`. A line counts when it starts with those words after any indent, list marker, task-list box (`- [ ]`), `>` or bold, in any case; the words later in a line, as in a sentence, don't count. A body or hold lines it can't read print `holds: unread` beside a `STOP`, never `holds: none`. A hold is no stop and leaves the review standing: step 5 reads it. Every stop means the review doesn't cover what would merge: run a fresh `/pr-review`. A review written before the `Policy:` or `Security:` line existed needs one too. A base branch with a merge queue is a stop this skill can't clear: `gh pr merge` would only enqueue the PR, and the queue merges it later against a base this gate never saw. Merge it by hand once you've checked the policy yourself. A FAIL caused by blocker questions needs the user's answers first (or the no-block override); a fix round can't answer them.
 
@@ -120,9 +81,7 @@ Before doing anything, sniff the repo to know which commands map to which gates.
 6. **Merge.** Merge in the same call as a fresh run of step 3's gate, right now, after the build and the confirmation: either can take long, and in that time the base can add a review rule or the PR body can raise its tier, which `--match-head-commit` doesn't see. Run step 3's gate block again, filled in the same way, with these lines appended and `<holds>` filled as step 5 says, as **one** shell call. The rerun reads the PR body's hold lines again too: a hold line that appeared or changed after step 5 stops the merge, and so does a body it can't read. The recheck is best-effort: it narrows the window to the seconds between the gate's reads and the merge, but it can't bind the policy to the merge itself. A rule the base gains, or a tier the PR body raises, inside that window still merges. GitHub can narrow it further. On the base branch, set *Require status checks to pass before merging* (the same name in branch protection and in a ruleset) with *Require branches to be up to date before merging*, and let no one bypass it: *Do not allow bypassing the above settings* in branch protection, no bypass permissions in a ruleset. The up-to-date rule makes a base commit that adds a rule force a new head, which no review covers yet. Name as required a check that recomputes this policy and compares it with the review's, and that the PR can't modify: an `on: pull_request` workflow runs the PR's own copy of its file, so the PR could rewrite the check. Use a GitHub App's check, a workflow a ruleset requires at a pinned ref, or a `pull_request_target` workflow that never runs the PR's code. Have it rerun on the `edited` activity type too. Even then a body edit doesn't close the window: the old green check stays on the same head commit until the `edited` run posts its pending status. And an edit to the body of a closing or `Part of` issue is no pull-request event at all, so a check that runs on the PR's events never reruns for it: only this skill's own recheck, in the call that merges, reads the issue again, and only for an issue in the PR's base repository: one elsewhere is hashed by its reference and never read (step 3). A check meant to catch it has to run on issue edits too, and recheck every open PR that names the issue. devkit ships no such check.
 
    ```bash
-   H='<holds>'; case $H in none) ;; ''|*[!0-9a-f]*) H=; stop "the holds value is neither none nor a digest" ;; esac
-   [ -z "$H" ] || [ -z "$HOLDS" ] || [ "$HOLDS" = none ] || [ "$HOLDS" = "$H" ] || stop "the PR body holds the merge with lines step 5 did not put to the user"
-   [ -z "$STOPPED" ] && [ -n "$HEAD_OID" ] && gh pr merge "$N" --squash --match-head-commit "$HEAD_OID"
+   bash "<skill>/scripts/gate.sh" <N> "<final.md>" merge "<holds>"
    ```
 
    Any `STOP` line → no merge happened; run a fresh `/pr-review`, except when the hold stop is the only `STOP` line, which needs no review: put the lines the gate printed as `HOLD:` to the user, as step 5 says (a fixer sends them to the session that started it, [`followups.md`](followups.md) *Questions*). A holds value that is neither `none` nor a digest needs no review either: fill `<holds>` as step 5 says and run the call again. `$HEAD_OID` is the head the gate just accepted, so a push after the check makes GitHub refuse the merge instead of merging unreviewed code. Keep `--match-head-commit` with any strategy. Only deviate from `--squash` if the repo's `CLAUDE.md` explicitly mandates a different strategy (e.g. `--merge` for preserving multi-commit history on long branches, or `--rebase` for linear-history repos). NEVER pass `--no-verify` or hook-skip flags. If the user has overridden the strategy in the current conversation, honor that; otherwise squash.
@@ -134,15 +93,7 @@ Before doing anything, sniff the repo to know which commands map to which gates.
    Run this from anywhere in the repo — it is fetch + fast-forward only, mutates nothing else, and exits 0 in every skip case so it can never fail the pipeline:
 
    ```bash
-   ROOT=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
-   DEFAULT=$(git -C "$ROOT" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||'); DEFAULT=${DEFAULT:-main}
-   git -C "$ROOT" fetch origin --quiet
-   BEHIND=$(git -C "$ROOT" rev-list --count "$DEFAULT..origin/$DEFAULT" 2>/dev/null || echo 0)
-   HOLDER=$(git -C "$ROOT" worktree list | awk -v b="[$DEFAULT]" '$NF==b{print $(1)}')
-   if [ "$BEHIND" = "0" ]; then echo "root-refresh: $ROOT $DEFAULT already current"
-   elif [ "$HOLDER" != "$ROOT" ]; then echo "root-refresh: BLOCKED — $DEFAULT is $BEHIND behind but held by ${HOLDER:-no worktree}, not the root"
-   elif ! git -C "$ROOT" merge-base --is-ancestor "$DEFAULT" "origin/$DEFAULT"; then echo "root-refresh: BLOCKED — $DEFAULT diverged (local commits)"
-   else git -C "$ROOT" merge --ff-only "origin/$DEFAULT" --quiet && echo "root-refresh: fast-forwarded $BEHIND commit(s)"; fi
+   bash "<skill>/scripts/root-refresh.sh"
    ```
 
    **Never force past a BLOCKED result** — surface it to the user instead. The two blocked cases are diagnoses, not errors:
@@ -170,67 +121,7 @@ Before doing anything, sniff the repo to know which commands map to which gates.
    What it does not protect: other ignored files (`node_modules`, but also a `.env` kept only there) go with a removed worktree, since counting them as dirty would keep every worktree. A local branch named differently from its PR's head branch is kept, and so are the leftovers of a PR older than the last 1000 merged. A folder under `discussions/` that holds no `.md` file is not protected either: the block keeps a worktree only for files ending in `.md` under a `discussions/` folder, and a folder there that holds none goes with the worktree. A long-lived branch that is only ever a PR's head (a `production` merged back into `main` by PR) is a merged branch like any other here: its clean worktree goes, or its local copy when nothing holds it, and the next checkout brings it back. A branch being rebased or bisected in a worktree is not listed as held by it. It exits 0 in every case.
 
    ```bash
-   N="<N>"; R="<repo>"; T=$(mktemp -d) && trap 'rm -rf "$T"' EXIT || T=""
-   case $R in *[!A-Za-z0-9._/-]*|-*|/*|*/|*//*|*/*/*/*) R="" ;; */*) ;; *) R="" ;; esac
-   phys() { [ -n "${1}" ] && [ -d "${1}" ] && (cd "${1}" 2>/dev/null && pwd -P); }
-   say() { f=${1}; shift; printf "cleanup: $f\n" "$@"; }
-   HERE=$(phys "$(git rev-parse --show-toplevel 2>/dev/null)")
-   DEFAULT=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||'); DEFAULT=${DEFAULT:-main}
-   merged_at() {
-     TIP=$(git rev-parse -q --verify "refs/heads/${1}^{commit}" 2>/dev/null) || return 1
-     M=$(T_="$TIP" B_="${1}" N_="$N" awk -F '\t' '($(1) "") == (ENVIRON["T_"] "") && ($(2) "") == (ENVIRON["B_"] "") { hit = 1; if (($(3) "") != (ENVIRON["N_"] "") && $(4) == "fresh") fresh = 1 } END { if (!hit) exit 1; print fresh ? "fresh" : "settled" }' "$T/merged")
-   }
-   NL=$(printf '\nx'); NL=${NL%x}
-   held() { H=$(git worktree list --porcelain 2>/dev/null) || return 0; case "$NL$H$NL" in *"${NL}branch refs/heads/${1}$NL"*) return 0 ;; esac; return 1; }
-   long_lived() {
-     if [ "${1}" = "$DEFAULT" ]; then WHY='the default branch'
-     elif ! L=$(gh pr list -R "$R" --base "${1}" --state all --limit 1 --json number -q '.[].number' 2>/dev/null < /dev/null); then WHY='the host did not say whether PRs merge into it'
-     elif [ -n "$L" ]; then WHY='PRs merge into this branch'
-     else return 1; fi
-   }
-   drop() { git update-ref -d "refs/heads/${1}" "$TIP" 2>/dev/null || return 1; git config --remove-section "branch.${1}" 2>/dev/null; return 0; }
-   judge() {
-     P=$(phys "$W")
-     if [ -z "$P" ]; then say 'kept %s: its directory is missing' "$W"
-     elif [ "$P" = "$HERE" ]; then say "kept %s (%s): this session's own; a merge from another checkout removes it" "$W" "${B:-detached}"
-     elif [ -n "$LOCKED" ]; then say 'kept %s: locked' "$W"
-     elif [ -z "$B" ]; then say 'kept %s: detached HEAD' "$W"
-     elif ! S=$(git -C "$W" status --porcelain --untracked-files=all 2>/dev/null); then say 'kept %s (%s): cannot read its status' "$W" "$B"
-     elif [ -n "$S" ]; then say 'kept %s (%s): uncommitted or untracked files' "$W" "$B"
-     elif ! merged_at "$B"; then say 'kept %s (%s): no merged PR at its commit' "$W" "$B"
-     elif [ "$M" = fresh ]; then say 'kept %s (%s): its PR merged within the hour, and another session may still be finishing there' "$W" "$B"
-     elif long_lived "$B"; then say 'kept %s (%s): %s' "$W" "$B" "$WHY"
-     elif ! K=$(git -C "$W" --no-literal-pathspecs ls-files --others --ignored --exclude-standard -- ':(glob)**/*.local.md' ':(glob)**/*.map.md' ':(glob)**/discussions/**/*.md' ':(exclude,glob)**/node_modules/**' 2>/dev/null) || [ -n "$K" ]; then say 'kept %s (%s): holds local files git ignores (*.local.md, *.map.md, discussion docs); move them out and it goes' "$W" "$B"
-     elif [ "$(git -C "$W" symbolic-ref -q HEAD 2>/dev/null)" != "refs/heads/$B" ] || [ "$(git -C "$W" rev-parse -q --verify HEAD 2>/dev/null)" != "$TIP" ]; then say 'kept %s (%s): its checkout changed while this ran' "$W" "$B"
-     elif ! git worktree remove "$W" 2>/dev/null; then say 'kept %s (%s): git refused to remove it' "$W" "$B"
-     elif held "$B"; then say 'removed %s; kept its branch %s: another worktree holds it' "$W" "$B"
-     elif drop "$B"; then say 'removed %s (%s)' "$W" "$B"
-     else say 'removed %s; kept its branch %s: its tip moved, or git refused' "$W" "$B"
-     fi
-   }
-   if [ -z "$T" ]; then say 'skipped: no scratch directory'
-   elif [ -z "$R" ]; then say "skipped: the merged PR's repository was not given as [HOST/]OWNER/NAME"
-   elif ! git worktree list --porcelain -z > "$T/raw" 2>/dev/null; then say 'skipped: cannot list the worktrees'
-   elif [ "$(tr -cd '\n' < "$T/raw" | wc -c | tr -d ' ')" != 0 ]; then say 'skipped: a worktree path or lock reason holds a newline'
-   elif ! gh pr list -R "$R" --state merged --limit 1000 --json headRefOid,headRefName,number,mergedAt -q '.[] | [.headRefOid, .headRefName, (.number | tostring), (if (.mergedAt | fromdateiso8601) > (now - 3600) then "fresh" else "old" end)] | @tsv' > "$T/merged" 2>/dev/null < /dev/null; then say 'skipped: the host did not say which PRs merged'
-   else
-     { tr '\0' '\n' < "$T/raw"; echo; } > "$T/list"
-     I=0; W=""; B=""; LOCKED=""
-     while IFS= read -r line <&3; do
-       case $line in
-         "worktree "*) W=${line#worktree } ;;
-         "branch refs/heads/"*) B=${line#branch refs/heads/} ;;
-         locked|"locked "*) LOCKED=1 ;;
-         "") if [ -n "$W" ]; then I=$((I + 1)); [ "$I" = 1 ] || judge; fi; W=""; B=""; LOCKED="" ;;
-       esac
-     done 3< "$T/list"
-     git for-each-ref --format='%(refname)' refs/heads > "$T/branches" 2>/dev/null
-     while IFS= read -r B <&3; do
-       B=${B#refs/heads/}
-       if held "$B" || ! merged_at "$B" || [ "$M" = fresh ] || long_lived "$B" || held "$B"; then continue; fi
-       if drop "$B"; then say 'removed branch %s (no worktree held it)' "$B"; fi
-     done 3< "$T/branches"
-   fi
+   bash "<skill>/scripts/cleanup.sh" <N> "<repo>"
    ```
 
    The first worktree git lists is the main one (or the bare repository), which is never judged. Report every `cleanup:` line. A `kept` line is not an error: it names live work, or a worktree someone must look at. Never clear one by force (`--force`, `rm -rf`, deleting a branch by hand): a dirty or unmerged worktree may be another agent's work in progress. A `directory is missing` line that comes back on every merge is a stale entry, and `git worktree prune` is the user's to run: it would also drop a worktree on a volume that is not mounted.
@@ -283,18 +174,7 @@ Before doing anything, sniff the repo to know which commands map to which gates.
     The paths are the reviewers' text. Write each item's path, without its `:line`, one per line into a new `mktemp` file with your file tool, replace `<N>` and `<pathsfile>`, and run this. It prints `tracked: <path>` for each path that is a file in the merge commit; a path it doesn't print keeps no `file:line` in the issue. A `STOP:` line → no item keeps one. The block fetches the merge commit by its id from whichever remote has it; the id names the content, so the remote need not be the PR's.
 
     ```bash
-    N=<N>; F="<pathsfile>"; TAB=$(printf '\t')
-    SHA=$(gh pr view "$N" --json mergeCommit -q .mergeCommit.oid 2>/dev/null)
-    have() { git cat-file -e "$SHA^{commit}" 2>/dev/null; }
-    [ -z "$SHA" ] || have || git remote | while IFS= read -r rem; do git fetch -q "$rem" "$SHA" 2>/dev/null < /dev/null && break; done
-    if [ -z "$SHA" ]; then echo "STOP: no merge commit for the PR"
-    elif ! have; then echo "STOP: cannot fetch the merge commit from a remote of this checkout"
-    else
-      while IFS= read -r P || [ -n "$P" ]; do
-        E=$(GIT_LITERAL_PATHSPECS=1 git ls-tree -z --full-tree "$SHA" -- "$P" 2>/dev/null | tr '\0' '\n')
-        case "$E" in "100644 blob "*"$TAB$P"|"100755 blob "*"$TAB$P"|"120000 blob "*"$TAB$P") printf 'tracked: %s\n' "$P" ;; esac
-      done < "$F"
-    fi
+    bash "<skill>/scripts/deferred-paths.sh" <N> "<pathsfile>"
     ```
 
     Then hand the items on, in every merge, attended or not: run `~/.config/devkit/bin/devkit-config followups --project-ref "$B"`, with `$B` the PR's base commit (`B=$(gh pr view "$N" --json baseRefOid -q .baseRefOid)`, the commit step 6's gate fetched), so the setting is neither a pre-merge worktree's nor the merged PR's own, and follow [`followups.md`](followups.md). By default a background subagent fixes them right after the merge, in its own worktree and PR, while you move on; it waits only when the user or an orchestrator said to hold follow-ups, and this session fixes them itself only where the harness has no subagent or no background agent; configured instructions replace that; `none` leaves the issue as the whole record. With no issue filed, the default still gives the items a fixer, whose brief says so and whose report is then the record. The report names the issue and says which of these happened. When the items get a fixer, it says so as work being done now, never as a list left for the user. When the fixer is this session, write their brief into `fixer-brief.md` now, before the report, and name its path there ([`followups.md`](followups.md) *This session as the fixer*).
@@ -306,27 +186,7 @@ Before doing anything, sniff the repo to know which commands map to which gates.
     **Plan files from the PR body.** The path is the PR author's text, so read it from the merge commit's tree, never from the checkout or through a shell word. Write the path into a file with your file tool, replace `<N>` and `<pathfile>`, and run:
 
     ```bash
-    N=<N>; P=$(cat "<pathfile>"); TAB=$(printf '\t')
-    SHA=$(gh pr view "$N" --json mergeCommit -q .mergeCommit.oid 2>/dev/null)
-    REPO=$(gh pr view "$N" --json url -q .url 2>/dev/null | sed 's#/pull/[0-9]*$##')
-    norm() { printf '%s\n' "${1}" | tr 'A-Z' 'a-z' | sed -E 's#^[a-z+]+://##; s#^[^@/]*@##; s#^([^/:]+):#\1/#; s#\.git/*$##; s#/+$##'; }
-    SRC=$(git remote | while IFS= read -r rem; do
-      [ "$(norm "$(git config --get "remote.$rem.url")")" = "$(norm "$REPO")" ] && { printf '%s\n' "$rem"; break; }
-    done); SRC=${SRC:-$REPO.git}
-    if [ -z "$SHA" ]; then echo "STOP: no merge commit for the PR"
-    elif [ "$(printf '%s' "$P" | wc -l | tr -d ' ')" != 0 ]; then echo "STOP: not a normalized repository-relative path"
-    elif case "$P" in README.md|*/README.md|questions.md|*/questions.md) false ;; *) true ;; esac; then echo "STOP: not a README.md or questions.md path"
-    elif case "/$P/" in *//*|*/../*|*/./*) true ;; *) false ;; esac; then echo "STOP: not a normalized repository-relative path"
-    elif ! { git cat-file -e "$SHA^{commit}" 2>/dev/null || git fetch -q "$SRC" "$SHA"; }; then echo "STOP: cannot fetch the merge commit"
-    else
-      E=$(GIT_LITERAL_PATHSPECS=1 git ls-tree --full-tree "$SHA" -- "$P")
-      meta=${E%%"$TAB"*}; mode=${meta%% *}; oid=${meta##* }
-      case "$mode" in
-        "") echo "no plan file at the merge commit" ;;
-        100644|100755) OUT=$(mktemp) && git cat-file blob "$oid" > "$OUT" && echo "plan file: $OUT" ;;
-        *) echo "STOP: not a regular file at the merge commit" ;;
-      esac
-    fi
+    bash "<skill>/scripts/plan-file.sh" <N> "<pathfile>"
     ```
 
     `plan file: <tmp>` → read that file with your file tool. `no plan file at the merge commit` → the file has no entries yet. A `STOP:` line → print the path alone and say why. The remote is the one step 3 resolves: the one whose URL names the PR's repository, else that repository's URL.
@@ -334,41 +194,7 @@ Before doing anything, sniff the repo to know which commands map to which gates.
     **Roadmap row.** Write two lines with your file tool into a new `mktemp` file (`<args>`): the README the block above printed (`plan file: <tmp>`), or an empty line when it printed `no plan file at the merge commit`; then the slice ID, the `S<n>` that starts the `Slice:` path's folder name under `slices/`. Both are data, never shell source. It reads only the planner's table, the first one under `## §0.3` whose header has `Slice` and `Status` columns, and stops at that table's last row:
 
     ```bash
-    ARGS="<args>"; README=$(sed -n 1p "$ARGS"); SLICE=$(sed -n 2p "$ARGS")
-    if [ ! -f "$ARGS" ]; then printf 'STOP: no args file at %s\n' "$ARGS"
-    elif ! printf '%s\n' "$SLICE" | grep -qx 'S[0-9][0-9]*'; then echo "STOP: not a slice ID"
-    elif [ -z "$README" ]; then echo "roadmap: none (no plan README)"
-    elif [ ! -f "$README" ]; then printf 'STOP: no file at %s\n' "$README"
-    else
-      S="$SLICE" awk '
-        function trim(x) { gsub(/^[ \t`*]+|[ \t`*]+$/, "", x); return x }
-        /^## / { sec = ($(0) ~ /^## §0\.3([ \t]|$)/); sc = 0; st = 0; next }
-        sec && sc && !/^\|/ { sec = 0; next }
-        sec && /^\|/ {
-          row = $(0); gsub(/\\[|]/, "\001", row); n = split(row, c, "|")
-          if (!sc) { for (i = 2; i < n; i++) { h = trim(c[i]); if (h == "Slice") a = i; if (h == "Status") b = i }
-            if (a && b) { sc = a; st = b; table = 1 }; a = 0; b = 0; next }
-          id = trim(c[sc])
-          if (match(id, /S[0-9]+/)) {
-            sid = substr(id, RSTART, RLENGTH); ss = trim(c[st]); ids[++ni] = sid; sts[ni] = tolower(ss)
-            if (sid == ENVIRON["S"]) { found = 1; status = ss }
-          }
-        }
-        END {
-          if (!table) { print "roadmap: none (no §0.3 table)"; exit }
-          if (!found) print "roadmap: " ENVIRON["S"] " has no row"
-          else print "roadmap: " ENVIRON["S"] " " status
-          last = ""; lastn = -1; open = ""
-          for (i = 1; i <= ni; i++) {
-            if (sts[i] ~ /^dropped([^a-z0-9]|$)/) continue
-            n = substr(ids[i], 2) + 0; if (n > lastn) { lastn = n; last = ids[i] }
-            if (sts[i] !~ /^done([^a-z0-9]|$)/) open = open (open == "" ? "" : " ") ids[i]
-          }
-          print "last: " (last == "" ? "none" : last)
-          print "open: " (open == "" ? "none" : open)
-          print "plan: " (open == "" && ni > 0 ? "complete" : "open")
-        }' < "$README"
-    fi
+    bash "<skill>/scripts/roadmap.sh" "<args>"
     ```
 
     **Close-out.** With a §0.3 table, the block also prints the plan's state: `last: S<m>`, its highest-numbered slice not dropped; `open:`, the slices neither done nor dropped; and `plan: complete` when the table has rows and none is open, else `plan: open`. A status counts as done or dropped by its first word, in any case, ended by anything but a letter or digit, so `dropped (D-4)` and `done.` count and `donemaybe` doesn't. An XL plan (a `destination.md` beside its PRD) with anything left under `destination.md` §2.3 *Not yet specified* is not finished, whatever the block prints: read `plan: complete` as `plan: open` for it, and name the §2.3 fog in place of open slices. Act on it after the rest of this step:

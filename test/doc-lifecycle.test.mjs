@@ -11,7 +11,7 @@ import { newRunScript } from './helpers/afk-merge.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { shells, stepBlock } from './helpers/pr-fixture.mjs';
+import { repoFile, shells } from './helpers/pr-fixture.mjs';
 
 const root = new URL('../', import.meta.url);
 const read = (p) => fs.readFileSync(new URL(p, root), 'utf8');
@@ -279,7 +279,6 @@ test('U1.3: the PR body carries the Close-out line', () => {
   assert.match(read('skills/implement/pr-body.md'), /^Close-out: follows this merge \| Close-out: after <open slice IDs> merge$/m);
 });
 
-const block = stepBlock(mergePr, '**Roadmap row.**', '## Mode B');
 const ROADMAP = (rows) => `# Plan\n\n## §0.3 Roadmap\n*updated 2026-12-09*\n\n| Slice | Bucket | Stories | Blocked by | Status | Tracker | Published |\n|---|---|---|---|---|---|---|\n${rows}\n## §0.4 Frozen scope\n`;
 function planState(sh, readme, slice) {
   const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plan-state-')));
@@ -288,9 +287,7 @@ function planState(sh, readme, slice) {
   fs.writeFileSync(file, readme);
   const args = path.join(d, 'args');
   fs.writeFileSync(args, `${file}\n${slice}\n`);
-  const script = path.join(d, 'state.sh');
-  fs.writeFileSync(script, block.replaceAll('<args>', args));
-  const r = spawnSync(sh, [script], { cwd: d, encoding: 'utf8' });
+  const r = spawnSync(sh, [repoFile('skills/merge-pr/scripts/roadmap.sh'), args], { cwd: d, encoding: 'utf8' });
   return `${r.stdout}${r.stderr}`;
 }
 

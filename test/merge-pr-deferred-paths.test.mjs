@@ -3,12 +3,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isolatedGitEnv } from './helpers/git-env.mjs';
-import { prFixture, setGh, runScript, pwned, shells, stepBlock } from './helpers/pr-fixture.mjs';
+import { prFixture, setGh, runFile, pwned, shells } from './helpers/pr-fixture.mjs';
 
 // merge-pr step 11 files a review's deferred items in an issue anyone may read. An item keeps its
 // file:line only when that path is in the merge commit, and the paths are the reviewers' text.
 const skill = fs.readFileSync(new URL('../skills/merge-pr/SKILL.md', import.meta.url), 'utf8');
-const block = stepBlock(skill, '**Deferred items.**', '**Plan files from the PR body.**');
 
 const isolated = isolatedGitEnv('merge-deferred-home-');
 const fixtures = [];
@@ -42,7 +41,7 @@ function fixture() {
 
 function tracked(f, sh, text) {
   fs.writeFileSync(path.join(f.d, 'paths'), text);
-  return runScript(f, sh, 'deferred-paths.sh', block.replaceAll('<N>', '7').replaceAll('<pathsfile>', path.join(f.d, 'paths')), f.g);
+  return runFile(f, sh, 'skills/merge-pr/scripts/deferred-paths.sh', ['7', path.join(f.d, 'paths')], f.g);
 }
 
 // The path check sits between the filing paragraph and the hand-on, so the skip a fixer's merge

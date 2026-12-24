@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { isolatedGitEnv } from './helpers/git-env.mjs';
-import { prFixture, setGh, setIssues, pushCommit, runScript, pwned, shells, stepBlock, upperSchemeRemote, installDevkitConfig, HOSTILE } from './helpers/pr-fixture.mjs';
+import { prFixture, setGh, setIssues, pushCommit, runScript, pwned, shells, stepBlock, runFile, upperSchemeRemote, installDevkitConfig, HOSTILE } from './helpers/pr-fixture.mjs';
 
 const skill = fs.readFileSync(process.env.MERGE_PR_SKILL || new URL('../skills/merge-pr/SKILL.md', import.meta.url), 'utf8');
 const review = fs.readFileSync(new URL('../skills/pr-review/SKILL.md', import.meta.url), 'utf8');
@@ -51,12 +51,10 @@ function advanceBase(f, file, content) {
   setGh(f, { baseRefOid: pushCommit(f, 'main', 'refs/heads/main', file, content) });
 }
 
-// The documented gate, run as an agent runs it: one shell call with <N> and <final.md> filled in.
+// The gate, run as the skill calls it.
+const GATE = 'skills/merge-pr/scripts/gate.sh';
 function gate(f, sh, opts) {
-  const finalMd = writeFinal(f, opts);
-  const block = stepBlock(skill, '**Review passed on this head.**', '4. **Local production-build gate');
-  assert.equal([...skill.slice(skill.indexOf('**Review passed on this head.**'), skill.indexOf('4. **Local production-build gate')).matchAll(/```bash/g)].length, 1, 'the gate is one block');
-  return runScript(f, sh, 'gate.sh', block.replaceAll('<N>', '7').replaceAll('<final.md>', finalMd), f.g);
+  return runFile(f, sh, GATE, ['7', writeFinal(f, opts)], f.g);
 }
 
 function accepted(out, f) {
@@ -340,9 +338,7 @@ for (const sh of shells) {
   function merge(f, sh, holds = 'none') {
     fs.writeFileSync(path.join(f.d, 'bin/gh'), `#!/bin/sh\ncase " $* " in *" merge "*) printf '%s\\n' "$*" >> "${f.d}/merged"; exit 0 ;; esac\nfor a in "$@"; do [ -f "${f.d}/gh.$a" ] && exec cat "${f.d}/gh.$a"; done\nexit 1\n`, { mode: 0o755 });
     const finalMd = writeFinal(f);
-    const gateBlock = stepBlock(skill, '**Review passed on this head.**', '4. **Local production-build gate');
-    const mergeLine = stepBlock(skill, '6. **Merge.**', '7. **Checkout main');
-    const out = runScript(f, sh, 'merge.sh', (gateBlock + mergeLine).replaceAll('<N>', '7').replaceAll('<final.md>', finalMd).replaceAll('<holds>', holds), f.g);
+    const out = runFile(f, sh, GATE, ['7', finalMd, 'merge', holds], f.g);
     const merged = path.join(f.d, 'merged');
     return { out, merged: fs.existsSync(merged) ? fs.readFileSync(merged, 'utf8') : '' };
   }
@@ -552,14 +548,6 @@ for (const sh of shells) {
   });
 
 }
-
-test('every norm() copy in merge-pr and pr-review is the same function, lowercasing before it strips', () => {
-  const review = fs.readFileSync(new URL('../skills/pr-review/SKILL.md', import.meta.url), 'utf8');
-  const copies = [...`${skill}\n${review}`.matchAll(/^\s*(norm\(\) \{.*\})$/gm)].map((m) => m[1]);
-  assert.equal(copies.length, 3, copies.join('\n'));
-  assert.equal(new Set(copies).size, 1, copies.join('\n'));
-  assert.match(copies[0], /tr 'A-Z' 'a-z' \| sed/);
-});
 
 // A SHA can be on several branches and in several workflows, so the latest run for it proves
 // nothing about this PR; its own check rollup for the reviewed head does.

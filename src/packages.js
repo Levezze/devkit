@@ -113,7 +113,8 @@ export const packages = {
       // The planner's shared docs, read by the planners and by skills that only need the plan
       // layout (merge-pr, pseudocode, write-a-prd, prd-to-issues), so those don't bring the planner.
       { src: 'share/planner', dest: '~/.config/devkit/share/planner', name: 'shared planner docs' },
-      // The procedure the four repository-wide reviews share (/review:architecture and the rest).
+      // What the reviews share: the procedure of the four repository-wide ones
+      // (/review:architecture and the rest), and the policy scripts of /pr-review and /merge-pr.
       { src: 'share/review', dest: '~/.config/devkit/share/review', name: 'shared review procedure' },
       // The shell functions the skills' scripts share: asking a git remote without a prompt or a hang.
       { src: 'share/shell', dest: '~/.config/devkit/share/shell', name: 'shared shell functions' },
@@ -151,7 +152,8 @@ export const packages = {
 // - the review skills need the resolver, and pr-review copies the adversarial-reviewer rubric
 //   and briefs review-pr-security's reader from its siblings;
 // - merge-pr's gate needs a pr-review run, the fixer it starts opens a PR with pr and fixes its
-//   review with fix-pr-review, and its close reads share/planner's views.md. pr-review alone is
+//   review with fix-pr-review, and its close reads share/planner's views.md. Its gate hashes the
+//   review policy with share/review's policy.sh, as pr-review does. pr-review alone is
 //   a read-only review: its hand-off to fix-pr-review and merge-pr applies only inside a request
 //   to merge, so it doesn't bring them;
 //   fix-pr-review commits through git-commit, whose script reads share/shell; afk-merge runs pr,
@@ -203,7 +205,7 @@ const PREREQUISITES = {
   'skills/fix-pr-review': ['bin/devkit-config.mjs', 'bin/devkit-requests.mjs', 'skills/git-commit'],
   'skills/adversarial-reviewer': ['bin/devkit-config.mjs'],
   'skills/consult-peers': ['bin/devkit-config.mjs'],
-  'skills/merge-pr': ['skills/pr-review', 'share/planner', 'bin/devkit-requests.mjs', 'skills/fix-pr-review', 'skills/pr', 'skills/documentation-pass'],
+  'skills/merge-pr': ['skills/pr-review', 'share/planner', 'share/review', 'bin/devkit-requests.mjs', 'skills/fix-pr-review', 'skills/pr', 'skills/documentation-pass'],
   'skills/afk-merge': ['share/shell', 'skills/pr', 'skills/merge-pr', 'skills/fix-pr-review'],
   'skills/plan-implementation': ['bin/devkit-config.mjs', 'share/planner', 'skills/write-a-prd', 'skills/prd-to-issues', 'skills/pseudocode', 'skills/setup-project', 'skills/discussion-doc', 'skills/domain-modeling', 'skills/build-chore', 'skills/build-fix'],
   'skills/write-a-prd': ['bin/devkit-config.mjs', 'share/planner'],

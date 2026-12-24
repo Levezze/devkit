@@ -111,6 +111,13 @@ export function runScript(f, sh, name, script, cwd) {
   return `${r.stdout}${r.stderr}`;
 }
 
+// A skill's or share/'s script, run by path with its values as arguments, as the skill calls it.
+export const repoFile = (rel) => fileURLToPath(new URL(`../../${rel}`, import.meta.url));
+export function runFile(f, sh, rel, args, cwd) {
+  const r = spawnSync(sh, [repoFile(rel), ...args], { cwd, env: { ...f.env, PATH: `${f.d}/bin:${f.env.PATH}` }, encoding: 'utf8' });
+  return `${r.stdout}${r.stderr}`;
+}
+
 // devkit-config where the skills call it, ~/.config/devkit/bin/devkit-config, under a test HOME.
 export function installDevkitConfig(home) {
   const bin = path.join(home, '.config/devkit/bin');
