@@ -182,7 +182,8 @@ export const packages = {
 //   The walk adds each file once, so a cycle ends it;
 // - the repository-wide reviews follow one procedure, share/review, which gets a second reading from
 //   consult-peers and sends what it finds to implement and the planners; review-architecture also
-//   reads domain-modeling's ADR-FORMAT.md;
+//   reads domain-modeling's ADR-FORMAT.md. plan-security does two of review-security's steps and
+//   hands its account work to build-security, which reads the plan's rules back from it;
 // - a retired skill's stub names its replacements, so picking the stub brings them, and
 //   grill-with-docs reads grilling and domain-modeling;
 // - consult-peers runs the resolver for its own section and carries its own launch lines, so it
@@ -218,6 +219,8 @@ const PREREQUISITES = {
   'skills/review-code-quality': REVIEW_NEEDS,
   'skills/review-implementation': REVIEW_NEEDS,
   'skills/review-security': REVIEW_NEEDS,
+  'skills/plan-security': ['bin/devkit-config.mjs', 'skills/review-security', 'skills/build-security', 'skills/consult-peers', 'skills/implement', 'skills/plan-implementation', 'skills/plan-feature'],
+  'skills/build-security': ['skills/plan-security', 'skills/wizard'],
   'skills/prd-to-issues': ['share/planner', 'skills/write-a-prd'],
   'skills/plan-feature': ['skills/plan-implementation', 'skills/grilling', 'skills/write-a-prd', 'skills/prd-to-issues', 'skills/discussion-doc'],
   'skills/pseudocode': ['share/planner', 'skills/discussion-doc'],

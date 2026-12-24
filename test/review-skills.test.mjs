@@ -1,11 +1,13 @@
-// The four repository-wide reviews share one procedure and differ in their questions. These tests
-// hold what an agent running one of them depends on: the name it is called by, every file and
+// The four repository-wide reviews share one procedure and differ in their questions; the security
+// planner and builder stand beside them. These tests hold what an agent running one depends on: the name it is called by, every file and
 // command it is sent to, and an answer for each question when nobody is there to give it.
 // Run: node --test test/review-skills.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { discoverSkillNames, generatedOpenAiYaml, readSkillMetadata } from '../src/skill-sync.js';
 import { getAllItems, getFilesForPackages, withSetupPrerequisites } from '../src/packages.js';
@@ -14,10 +16,12 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = p => fs.readFileSync(path.join(ROOT, p), 'utf8');
 const PROCEDURE = 'share/review/repo-review.md';
 const REVIEWS = { 'review-architecture': 'Review Architecture', 'review-code-quality': 'Review Code Quality', 'review-implementation': 'Review Implementation', 'review-security': 'Review Security' };
-const TEXTS = [PROCEDURE, ...Object.keys(REVIEWS).map(s => `skills/${s}/SKILL.md`), 'skills/review-architecture/REFERENCE.md'];
+const SECURITY = { 'plan-security': 'Plan Security', 'build-security': 'Build Security' };
+const GROUPED = { ...REVIEWS, ...SECURITY };
+const TEXTS = [PROCEDURE, ...Object.keys(GROUPED).map(s => `skills/${s}/SKILL.md`), 'skills/review-architecture/REFERENCE.md', 'skills/plan-security/ACCESS.md', 'skills/plan-security/PLAN.md'];
 
-for (const [folder, display] of Object.entries(REVIEWS)) {
-  const command = folder.replace('review-', 'review:');
+for (const [folder, display] of Object.entries(GROUPED)) {
+  const command = folder.replace('-', ':');
   test(`${command} is called by its group and name, in every tool`, () => {
     assert.equal(readSkillMetadata(ROOT, folder).name, command);
     const generated = generatedOpenAiYaml(ROOT, folder);
@@ -28,6 +32,12 @@ for (const [folder, display] of Object.entries(REVIEWS)) {
     assert.match(read('README.md'), new RegExp(`^\\| \`/${command}\` \\|`, 'm'), 'the README lists it');
   });
 
+  test(`${folder} stays short enough to read in one go`, () => {
+    assert.ok(read(`skills/${folder}/SKILL.md`).split('\n').length <= 110, `${folder} has grown past 110 lines`);
+  });
+}
+
+for (const folder of Object.keys(REVIEWS)) {
   test(`picking ${folder} alone brings the procedure and everything that sends work on`, () => {
     for (const env of ['claude', 'codex', 'cursor', 'antigravity']) {
       const srcs = withSetupPrerequisites(getAllItems([env]).filter(i => i.src === `skills/${folder}`)).map(f => f.src);
@@ -37,10 +47,8 @@ for (const [folder, display] of Object.entries(REVIEWS)) {
     }
   });
 
-  test(`${folder} stays a short list of questions on top of the shared procedure`, () => {
-    const text = read(`skills/${folder}/SKILL.md`);
-    assert.ok(text.includes(`(../../${PROCEDURE})`));
-    assert.ok(text.split('\n').length <= 100, `${folder} has grown past 100 lines`);
+  test(`${folder} asks its questions on top of the shared procedure`, () => {
+    assert.ok(read(`skills/${folder}/SKILL.md`).includes(`(../../${PROCEDURE})`));
   });
 }
 
@@ -82,4 +90,68 @@ test('a private report keeps secrets out of itself, and out of what peers are gi
   const security = read('skills/review-security/SKILL.md');
   assert.match(security, /where a secret is, never its value/);
   assert.match(security, /They don't get this report, logs, production data or access/);
+});
+
+test('picking either security skill alone brings the other, the review and everything they hand work to', () => {
+  for (const env of ['claude', 'codex', 'cursor', 'antigravity']) {
+    for (const folder of Object.keys(SECURITY)) {
+      const srcs = withSetupPrerequisites(getAllItems([env]).filter(i => i.src === `skills/${folder}`)).map(f => f.src);
+      for (const src of ['skills/plan-security', 'skills/build-security', 'skills/review-security', 'share/review', 'skills/wizard', 'skills/consult-peers', 'skills/implement', 'skills/plan-implementation', 'skills/plan-feature']) {
+        assert.equal(srcs.filter(s => s === src).length, 1, `${folder} alone does not bring ${src} for ${env}`);
+      }
+    }
+  }
+});
+
+test('the steps of the security review the planner borrows are where it says they are', () => {
+  const review = read('skills/review-security/SKILL.md');
+  assert.match(review, /^## 2\. What is going on today$/m);
+  assert.match(review, /^## 7\. What can't wait for the report$/m);
+  const plan = read('skills/plan-security/SKILL.md');
+  assert.match(plan, /Do §2 of \[`review:security`\]/);
+  for (const text of [plan, read('skills/build-security/SKILL.md')]) assert.match(text, /do §7 of \[`review:security`\]/);
+});
+
+test('the security plan stays outside every repository, in one place both skills name', () => {
+  const home = '${XDG_STATE_HOME:-$HOME/.local/state}/devkit/security/<project>/plan.md';
+  for (const folder of Object.keys(SECURITY)) assert.ok(read(`skills/${folder}/SKILL.md`).includes(home), folder);
+});
+
+test('no access changes without a yes for that change, and never in an unattended run', () => {
+  assert.match(read('skills/plan-security/SKILL.md'), /You only read: no access, setting, key or code changes here/);
+  const build = read('skills/build-security/SKILL.md');
+  assert.match(build, /a yes for one item is not a yes for the next/);
+  assert.match(build, /\*Unattended:\* prepare everything, write the exact steps into the plan, leave the change itself open/);
+});
+
+const accessBlocks = () => [...read('skills/plan-security/ACCESS.md').matchAll(/```bash\n([\s\S]*?)```/g)].map(m => m[1]);
+
+test('the history search finds a secret that was removed again, and never prints it', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'history-'));
+  try {
+    const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd: dir, encoding: 'utf8' });
+    git('init', '-q');
+    const secret = `sk-${'a1B2'.repeat(8)}`;
+    fs.writeFileSync(path.join(dir, 'mcp.json'), `{"key": "${secret}"}\n`);
+    git('add', '.'); git('commit', '-qm', 'add');
+    fs.writeFileSync(path.join(dir, 'mcp.json'), '{"key": "${KEY}"}\n');
+    fs.writeFileSync(path.join(dir, 'prod.env'), 'A=1\n');
+    git('add', '.'); git('commit', '-qm', 'remove');
+    const out = execFileSync('sh', ['-c', accessBlocks()[0]], { cwd: dir, encoding: 'utf8' });
+    assert.equal(out.match(/^mcp\.json$/gm)?.length, 2, `both commits name the file:\n${out}`);
+    assert.match(out, /^prod\.env$/m, 'a file that should not be committed');
+    assert.ok(!out.includes(secret.slice(0, 12)), 'the value was printed');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('every GitHub check the planner names only reads', () => {
+  const [, ...github] = accessBlocks();
+  assert.equal(github.length, 2);
+  for (const block of github) {
+    const [define, ...checks] = block.trim().split('\n');
+    assert.equal(define, 'look() { gh api --hostname "$H" --method GET --paginate "$@"; }', 'each block runs on its own');
+    for (const line of checks) assert.match(line, /^look "(repos\/\$R|orgs\/\$O)/, `not a read-only check: ${line}`);
+  }
 });

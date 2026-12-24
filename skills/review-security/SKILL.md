@@ -23,9 +23,9 @@ What the product is, who uses it and how many, which data would hurt people most
 
 ## 2. What is going on today
 
-Check the date. Search for recent attacks and warnings about the tools, services and packages this project uses, in general terms: the project's name, domains, accounts and private packages never go into a search. Give each claim a date and a link.
+Check the date. Take the versions first (below), then search for recent attacks and warnings about the tools, services and packages this project uses, in general terms: the project's name, domains, accounts and private packages never go into a search. Give each claim a date and a link.
 
-Take the exact versions from the lockfiles, indirect packages and build tools included, and compare them with the advisories and the known malicious releases. The project's own audit command is a start. A valid signature doesn't clear a release, and a recent date alone doesn't condemn one. Never install a suspect version to look at it. A bad version that has been replaced since may still have run: check what the builds and machines installed in those days.
+Take the exact versions from the lockfiles, indirect packages and build tools included, and compare them with the advisories and the known malicious releases: osv.dev has both, and an id there that starts with `MAL-` is a malicious one. The project's own audit command is a start. A valid signature doesn't clear a release, and a recent date alone doesn't condemn one. Never install a suspect version to look at it. A bad version that has been replaced since may still have run: check what the builds and machines installed in those days.
 
 ## 3. Who may do what
 
@@ -55,7 +55,9 @@ Read only what you are allowed to. What you can't see becomes a short list of ch
 
 **Signs of a break-in, or a leaked secret in use:** stop, and tell the user what you saw, when, and what is still unsure. Tell the agents working on the affected parts to pause. Recommend taking the affected machine or account out of use and keeping the evidence. With malware on a machine, isolate it before revoking its tokens: some of it destroys files when a token stops working. Otherwise a leaked secret is replaced as soon as possible. Change no access yourself.
 
-*Unattended:* use every way you have to reach the user, then go on with what isn't affected.
+**A secret that got out**, with no sign that it is in use: in a public repository, a log or a chat it counts as known to others. Tell the user at once, and it is replaced as soon as possible.
+
+*Unattended:* send the user a notification if your harness has one, without details of the hole, put it first in your answer, and go on with what isn't affected.
 
 ## 8. Fixing
 

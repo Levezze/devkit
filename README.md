@@ -328,6 +328,7 @@ Agents install for Claude Code and Cursor. In Manual mode, every picked skill br
 |-------|--------------|
 | `/adversarial-reviewer` | Hostile review of a diff, PR, plan or idea against its user stories and decisions |
 | `/ask` | Answer questions without writing code |
+| `/build:security` | Carry out one action of the security plan on an account, a key, a person's access or a setting, step by step with you |
 | `/consult-peers` | Ask the other agent CLIs (claude, codex, agy) for a second reading; their sessions resume across days; `--with-advisor` asks the host's advisor too, or alone when no peer runs |
 | `/ddd` | Design-Driven Development visual verification for UI work |
 | `/delegate-build` | Plan and review at high effort while a low-effort coder implements (Claude Code only) |
@@ -344,6 +345,7 @@ Agents install for Claude Code and Cursor. In Manual mode, every picked skill br
 | `/merge-pr` | Merge a PR to main behind its checks and post-merge gates, remove its worktree and hand deferred review items to a fixer; the merge that completes a plan starts its close-out PR (`/documentation-pass --close`) |
 | `/plan-feature` | Plan multi-slice work: living PRD with user stories, Now/Next/Later roadmap, slices |
 | `/plan-implementation` | Plan one slice down to the code: context map, code plan, walkthrough, design doc |
+| `/plan:security` | Plan how to protect a whole project: what is worth protecting, today's attacks, who has access, what to do first |
 | `/pr` | Create a clean pull request description and PR |
 | `/pr-review` | Run a diligent end-of-cycle PR review |
 | `/prd-to-issues` | Break a PRD into vertical-slice issues, published where `publish` says |
