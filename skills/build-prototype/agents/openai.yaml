@@ -1,0 +1,4 @@
+interface:
+  display_name: "Build Prototype"
+  short_description: "Answers a question by building it quickly several ways: separate experiments from the bare minimum to something wild, each logged as it runs, then conclusions and a recommendation."
+  default_prompt: "Use the /build:prototype skill: Answers a question by building it quickly several ways: separate experiments from the bare minimum to something wild, each logged as it runs, then conclusions and a recommendation."

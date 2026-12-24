@@ -1,0 +1,4 @@
+interface:
+  display_name: "Build Fix"
+  short_description: "Fixes something that exists and doesn't work: makes the problem happen on demand, finds its cause, fixes that cause behind a failing test and opens a PR."
+  default_prompt: "Use the /build:fix skill: Fixes something that exists and doesn't work: makes the problem happen on demand, finds its cause, fixes that cause behind a failing test and opens a PR."

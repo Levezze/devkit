@@ -19,7 +19,8 @@ const PROCEDURE = 'share/review/repo-review.md';
 const REVIEWS = { 'review-architecture': 'Review Architecture', 'review-code-quality': 'Review Code Quality', 'review-implementation': 'Review Implementation', 'review-security': 'Review Security' };
 const SECURITY = { 'plan-security': 'Plan Security', 'build-security': 'Build Security' };
 const PR_SECURITY = 'skills/review-pr-security/SKILL.md';
-const GROUPED = { ...REVIEWS, ...SECURITY, 'review-pr-security': 'Review PR Security' };
+const BUILD = { 'build-chore': 'Build Chore', 'build-fix': 'Build Fix', 'build-prototype': 'Build Prototype', 'build-refactor': 'Build Refactor' };
+const GROUPED = { ...REVIEWS, ...SECURITY, ...BUILD, 'review-pr-security': 'Review PR Security' };
 const TEXTS = [PROCEDURE, ...Object.keys(GROUPED).map(s => `skills/${s}/SKILL.md`), 'skills/review-architecture/REFERENCE.md', 'skills/plan-security/ACCESS.md', 'skills/plan-security/PLAN.md'];
 
 for (const [folder, display] of Object.entries(GROUPED)) {
@@ -221,4 +222,17 @@ test('a package name from the change never reaches the shell', () => {
   const block = blocks(PR_SECURITY)[1];
   assert.match(block, /--data-binary "@\$\{?\w+\}?"/);
   assert.doesNotMatch(block, /<(name|package|version)>/);
+});
+
+test('the build skills leave everything around the change to the parts of implement they name', () => {
+  const implement = read('skills/implement/SKILL.md');
+  for (const heading of ['## 0. Start', '## 4. Docs impact', '## 5. Open the PR', '## 6. Go on, or hand off']) assert.ok(implement.includes(`\n${heading}\n`), heading);
+  assert.match(implement, /^\*\*Plan-less path/m);
+  for (const folder of ['build-chore', 'build-fix', 'build-refactor']) {
+    assert.match(read(`skills/${folder}/SKILL.md`), /\]\(\.\.\/implement\/SKILL\.md\)'s: its §0, §4, §5 and §6, as its plan-less path says/, folder);
+    for (const env of ['claude', 'codex', 'cursor', 'antigravity']) {
+      const srcs = withSetupPrerequisites(getAllItems([env]).filter(i => i.src === `skills/${folder}`)).map(f => f.src);
+      for (const src of ['skills/implement', 'skills/tdd', 'skills/plan-implementation', 'skills/pr-review']) assert.equal(srcs.filter(s => s === src).length, 1, `${folder} alone does not bring ${src} for ${env}`);
+    }
+  }
 });

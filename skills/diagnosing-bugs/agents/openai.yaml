@@ -1,4 +1,6 @@
 interface:
   display_name: "Diagnosing Bugs"
-  short_description: "Diagnosis loop for hard bugs and performance regressions."
-  default_prompt: "Use the /diagnosing-bugs skill: Diagnosis loop for hard bugs and performance regressions."
+  short_description: "Retired: replaced by build:fix."
+  default_prompt: "Use the /diagnosing-bugs skill: Retired: replaced by build:fix."
+policy:
+  allow_implicit_invocation: false

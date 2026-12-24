@@ -63,7 +63,6 @@ test('the planners and the other skills defer to discussion-doc', () => {
     'skills/plan-feature/SKILL.md',
     'skills/pseudocode/SKILL.md',
     'skills/grilling/SKILL.md',
-    'skills/diagnosing-bugs/SKILL.md',
   ]) assert.match(read(p), /discussion-doc/, `${p} points at discussion-doc`);
   assert.match(read('share/planner/numbering.md'), /never renumbered/i, 'the planner keeps its § numbers');
 });
@@ -417,7 +416,7 @@ test('one discussion keeps one document, and the step skills open one by the sam
   assert.match(opening, /never open a second standalone one for it, though a document a level down/);
   assert.match(opening, /next free Q-ids/);
   assert.doesNotMatch(opening, /or for the opening's own/, 'the fold runs at approval, not in Orient');
-  for (const p of ['skills/grilling/SKILL.md', 'skills/diagnosing-bugs/SKILL.md', 'skills/pseudocode/SKILL.md']) {
+  for (const p of ['skills/grilling/SKILL.md', 'skills/pseudocode/SKILL.md']) {
     assert.match(read(p), /\*When to open one\* says to open one/, `${p} opens a doc by discussion-doc's rule`);
   }
   assert.doesNotMatch(read('skills/grilling/SKILL.md'), /cite its index /);

@@ -9,7 +9,7 @@ Every `../` path below is relative to this skill's **real** directory: resolve i
 
 When a discussion has more material than a chat can hold, put the material in a document the user opens beside the conversation (an IDE pane, a file viewer, another window) and keep the chat short. The document holds the explanations, diagrams, pseudocode and options. The conversation points into it by index.
 
-It works on its own: in any conversation, with no plan folder and no other skill, a single level is a complete discussion document. Other skills use it too. The planners write their documents this way, and `pseudocode`, `grilling`, `diagnosing-bugs` and `consult-peers` open one or write into the open one as *When to open one* says.
+It works on its own: in any conversation, with no plan folder and no other skill, a single level is a complete discussion document. Other skills use it too. The planners write their documents this way, and `pseudocode`, `grilling` and `consult-peers` open one or write into the open one as *When to open one* says.
 
 A discussion document is a **dated record of the discussion**: the thinking, the options and what was decided. It does not document the system as built. While the work runs it stays live (a planner's documents are edited until the plan is archived); once the work has moved on, nobody goes back to edit it. A later documentation pass can mine it. Read one that way: code, tests, guides and ADRs are current truth. A live plan records intent, and its README §0.1 and §0.3 say what is built. Anything under an `_archive/` folder is history: leave it out of searches for current behavior, and check it against the code before taking it as fact.
 

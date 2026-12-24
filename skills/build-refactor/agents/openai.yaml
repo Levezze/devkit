@@ -1,0 +1,4 @@
+interface:
+  display_name: "Build Refactor"
+  short_description: "Changes the structure of code and nothing it does: merging duplicates, moving a boundary, splitting a module, removing what is no longer used."
+  default_prompt: "Use the /build:refactor skill: Changes the structure of code and nothing it does: merging duplicates, moving a boundary, splitting a module, removing what is no longer used."

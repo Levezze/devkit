@@ -150,6 +150,7 @@ const STUB_NEEDS = {
   evaluate: ['skills/implement', 'skills/pr-review'],
   document: ['skills/implement', 'skills/pr-review', 'skills/documentation-pass'],
   'improve-codebase-architecture': ['skills/review-architecture', 'share/review'],
+  'diagnosing-bugs': ['skills/build-fix', 'skills/implement'],
 };
 for (const [skill, needs] of Object.entries({ ...PLANNER_NEEDS, ...STUB_NEEDS })) {
   test(`picking ${skill} alone brings ${needs.join(', ')}`, () => {

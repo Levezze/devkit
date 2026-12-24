@@ -21,6 +21,7 @@ const RETIRED = {
   evaluate: 'implement',
   document: 'implement',
   'improve-codebase-architecture': 'review:architecture',
+  'diagnosing-bugs': 'build:fix',
 };
 
 for (const [skill, replacement] of Object.entries(RETIRED)) {

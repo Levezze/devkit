@@ -117,7 +117,7 @@ Settings files that need placeholder substitution are copied. Skills and subagen
 
 ### Instruction Files
 
-Your `CLAUDE.md` and `AGENTS.md` files are yours. The installer adds the devkit workflow section ([`claude/devkit-workflow.md`](claude/devkit-workflow.md)) to them, and never replaces them. The section is part of the **Skills** package, because it routes to `/implement`, `/plan-implementation` and `/plan-feature`: Full mode and Categories with Skills write it, Minimal does not. It is written for an environment only when those skills and the resolver are linked from devkit at their destinations once the run's links are done; a Manual pick without them, a kept file of your own in their place, or a failed link skips the section with a line saying so.
+Your `CLAUDE.md` and `AGENTS.md` files are yours. The installer adds the devkit workflow section ([`claude/devkit-workflow.md`](claude/devkit-workflow.md)) to them, and never replaces them. The section is part of the **Skills** package, because it routes to `/implement`, the four `/build:*` skills beside it, `/plan-implementation` and `/plan-feature`: Full mode and Categories with Skills write it, Minimal does not. It is written for an environment only when those skills and the resolver are linked from devkit at their destinations once the run's links are done; a Manual pick without them, a kept file of your own in their place, or a failed link skips the section with a line saying so.
 
 | Environment | File |
 |-------------|------|
@@ -126,7 +126,7 @@ Your `CLAUDE.md` and `AGENTS.md` files are yours. The installer adds the devkit 
 | Cursor | `~/.cursor/AGENTS.md` |
 | Antigravity | `~/.gemini/AGENTS.md` |
 
-The section tells the agent to route every code change through the skills by size: `/implement` for a tiny fix, `/plan-implementation` for one slice, `/plan-feature` for several or a foggy one. It sits between two markers:
+The section tells the agent to route every code change through the skills by where it starts: `/build:chore` for one small thing, `/build:fix` for something broken, `/build:refactor` for a better structure, `/build:prototype` for an open question, `/plan-implementation` for one slice, `/plan-feature` for several or a foggy one. It sits between two markers:
 
 ```markdown
 <!-- devkit:begin workflow https://github.com/<owner>/devkit -->
@@ -332,6 +332,10 @@ Agents install for Claude Code and Cursor. In Manual mode, every picked skill br
 |-------|--------------|
 | `/adversarial-reviewer` | Hostile review of a diff, PR, plan or idea against its user stories and decisions |
 | `/ask` | Answer questions without writing code |
+| `/build:chore` | Do one small thing now, with two questions at most and a follow-up for any shortcut |
+| `/build:fix` | Find out why something is broken, wrong or slow, then fix the cause behind a failing test |
+| `/build:prototype` | Answer a question with quick, separate experiments, a log and conclusions; nothing is merged |
+| `/build:refactor` | Give code a better structure without changing what it does |
 | `/build:security` | Carry out one action of the security plan on an account, a key, a person's access or a setting, step by step with you |
 | `/consult-peers` | Ask the other agent CLIs (claude, codex, agy) for a second reading; their sessions resume across days; `--with-advisor` asks the host's advisor too, or alone when no peer runs |
 | `/ddd` | Design-Driven Development visual verification for UI work |
@@ -345,7 +349,7 @@ Agents install for Claude Code and Cursor. In Manual mode, every picked skill br
 | `/grilling` | Stress-test a plan through a structured interview |
 | `/grill-with-docs` | Grill a plan while recording ADRs and a glossary (runs `grilling` + `domain-modeling`) |
 | `/handoff` | Write a handoff document for another team, repo, or agent |
-| `/implement` | Build a designed slice, or a tiny fix, up to an open PR, then go on to `/pr-review`; with `--afk`, hand it to `/afk-merge` |
+| `/implement` | Build a designed slice, or a small change without a plan, up to an open PR, then go on to `/pr-review`; with `--afk`, hand it to `/afk-merge` (tools that show a skill's own name list it as `build:implement`) |
 | `/merge-pr` | Merge a PR to main behind its checks and post-merge gates, remove its worktree and hand deferred review items to a fixer; the merge that completes a plan starts its close-out PR (`/documentation-pass --close`) |
 | `/plan-feature` | Plan multi-slice work: living PRD with user stories, Now/Next/Later roadmap, slices |
 | `/plan-implementation` | Plan one slice down to the code: context map, code plan, walkthrough, design doc |
@@ -371,7 +375,7 @@ Agents install for Claude Code and Cursor. In Manual mode, every picked skill br
 
 `/ask`, `/teach`, `/to-questionnaire`, `/wait-what` and `/triage` run only when you type them; the agent never picks them on its own.
 
-Retired skills stay as stubs that point to their replacement and never load on their own: `/grill-me` → `/grilling`, `/ubiquitous-language` → `/domain-modeling`, `/review-code` → `/adversarial-reviewer`, `/improve-codebase-architecture` → `/review:architecture`, and `/evaluate` and `/document` → the intent section and the docs step of `/implement`, which `/pr-review` checks.
+Retired skills stay as stubs that point to their replacement and never load on their own: `/grill-me` → `/grilling`, `/ubiquitous-language` → `/domain-modeling`, `/review-code` → `/adversarial-reviewer`, `/improve-codebase-architecture` → `/review:architecture`, `/diagnosing-bugs` → `/build:fix`, and `/evaluate` and `/document` → the intent section and the docs step of `/implement`, which `/pr-review` checks.
 
 ## Updating
 

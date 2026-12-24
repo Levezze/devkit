@@ -1,0 +1,18 @@
+---
+name: "build:chore"
+description: "Does one small thing now, without a plan: a text, a setting, a rename, a small addition. Two questions at the most, then a PR with a light review, and a follow-up when it took a shortcut. Not for stored data, sign-in, payments, or anything other code depends on."
+---
+
+# Build: chore
+
+The user wants one small thing now. Do it, say what you skipped, and be done.
+
+**Is it one?** It fits in one sitting, everybody would agree when it is done, and undoing it is one revert. It isn't one when it touches stored data, sign-in or permissions, payments, a contract other code depends on, or a major version of a dependency, or when nobody has decided yet how it should behave. Then say so in one line and go where it belongs: something broken → `/build:fix`; the same behaviour in a better shape → `/build:refactor`; the rest → `/plan-implementation`. The same goes for a chore that grows while you work on it.
+
+**Around it.** The branch, the request log, the docs, the PR and what follows are [`/implement`](../implement/SKILL.md)'s: its §0, §4, §5 and §6, as its plan-less path says. Every `../` path is relative to this skill's real directory: resolve it with `realpath` first. `--afk` means what it means there.
+
+1. **Look first.** Is it there already, or half there? Use that instead of adding a second one.
+2. **Ask at most two questions**, each with your recommendation, and none when the request says it all. *Unattended:* take the reading that is easiest to undo and note it as `assumed:`.
+3. **Do it.** Behaviour that changes gets its test first (`/tdd`). A mechanical change gets checked by running it.
+4. **Review.** `/pr-review --light`, unless the project's rules ask for more on these files. The security check runs in every case.
+5. **Any shortcut gets a follow-up.** Say in the PR what you skipped and what it can cause, and put it in the request log as `must do`: the merge hands it on, so that it gets done and doesn't stay a note.

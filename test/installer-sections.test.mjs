@@ -199,7 +199,7 @@ test('the workflow section is installed only with the skills it routes to', () =
   const alone = withSetupPrerequisites(getAllItems(['codex']).filter(i => i.mode === 'section' && i.section === 'workflow'));
   assert.equal(alone.length, 1);
   assert.deepEqual(missingRoutingSkills(alone, alone[0]).sort(),
-    ['bin/devkit-config.mjs', 'skills/implement', 'skills/plan-feature', 'skills/plan-implementation']);
+    ['bin/devkit-config.mjs', 'skills/build-chore', 'skills/build-fix', 'skills/build-prototype', 'skills/build-refactor', 'skills/implement', 'skills/plan-feature', 'skills/plan-implementation']);
 });
 
 test('Minimal, the unattended default, leaves instruction files alone and says which package adds the section', () => {
