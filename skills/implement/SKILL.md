@@ -26,6 +26,8 @@ Every `../` path is relative to this skill's **real** directory: resolve it with
 
 Check the live branch state before anything else (`git branch --show-current`, `git status`, `git log --oneline -5`, `git worktree list`). Work on a feature branch off the default branch, in your own worktree when the tree is dirty or another branch is checked out: `feat/S<n>-<name>` for a slice, `fix/<slug>` for a fix. A slice already `in progress` continues on its open branch; after a partial PR merged, on a fresh branch (§1 *Already built*).
 
+**Request log.** Open or continue this work's log as [`../../share/planner/request-log.md`](../../share/planner/request-log.md) says, in every mode and size. From here to the end of the run, a message from the user goes into the log before you reply to it or act on it. The log is what survives a compaction; your memory of the chat isn't.
+
 ## 1. Load the contract
 
 **Find the plan.**
@@ -291,6 +293,8 @@ fi
 
 **Status.** Set the slice's §0.3 status to `in progress` and README §0.1 to `build in progress`, next action `build U<n>.<u>`, and update tracking as [`../../share/planner/views.md`](../../share/planner/views.md)'s *each checkpoint and close* row says (it writes the *Tracker* cell). Commit all of it before the first unit. In AFK, a link no `links` rule matches stays in `links.local.md` without asking, and the close report lists it.
 
+**The minimum.** Settle what this PR must hold, what must get done but can be its own PR, and what can wait, as [`request-log.md`](../../share/planner/request-log.md) *When* says: an interactive run asks once, before the first unit; `--afk` posts its split and starts.
+
 **Plan line.** `--afk` writes `Questions: do not block merge` under a marker line, so the line itself still matches exactly:
 
 ```markdown
@@ -320,7 +324,7 @@ For each buildable unit in order:
 
 1. **Hand off the coding.** Default `/tdd`. Use `/delegate-build` only for a unit that is voluminous but mechanical (its own gate decides), and only in Claude Code; elsewhere use `/tdd`. With a plan, the design doc and walkthrough are tdd's approved plan (its step 1): interfaces from §3.n.3–§3.n.4, behaviours from §3.n.8 and the walkthrough's *Test cases*. Anything they leave open is a question (§2), not a new approval round. Skipping TDD for one of its exceptions (trivial, visual) is stated in one line.
 2. **AFK stand-ins.** Neither sub-skill stops the run. Where `/tdd` asks for approval, the contract stands in. Where `/delegate-build`'s preconditions would ask (effort unknown, agent missing), use `/tdd` instead.
-3. **Commit** through `/git-commit`, citing the unit and stories (`U2.3`, `US-4`); where the `git-master` agent can't be dispatched (Codex, Antigravity, an install without it), use its *Without git-master* fallback, which runs the same branch and staging checks. Before committing, add the unit's ID to the design doc's `Built:` line under §3.n.9 (`Built: U2.1, U2.3`; add the line if missing); with no plan files here, add it to the run-local `Built:` record instead (line 3 of the *Already built* block's `<args>`), never to the hosted plan, and list it in the close report. The design doc's line goes in the unit commit itself, so the record survives a squash merge. Set README §0.1's next action to the next unit, so the plan edits (§0.1, §0.3, §0.6, `questions.md`) land in the same commit when the plan lives in this repo. A plan in another repo is committed by that repo's workflow, and you tell the user.
+3. **Commit** through `/git-commit`, citing the unit and stories (`U2.3`, `US-4`); where the `git-master` agent can't be dispatched (Codex, Antigravity, an install without it), use its *Without git-master* fallback, which runs the same branch and staging checks. Before committing, add the unit's ID to the design doc's `Built:` line under §3.n.9 (`Built: U2.1, U2.3`; add the line if missing); with no plan files here, add it to the run-local `Built:` record instead (line 3 of the *Already built* block's `<args>`), never to the hosted plan, and list it in the close report. The design doc's line goes in the unit commit itself, so the record survives a squash merge. Set README §0.1's next action to the next unit, so the plan edits (§0.1, §0.3, §0.6, `questions.md`) land in the same commit when the plan lives in this repo. A plan in another repo is committed by that repo's workflow, and you tell the user. Then run the request log's check: `~/.config/devkit/bin/devkit-requests`.
 4. **Checkpoint.** Interactive: show the unit's result, any deviation from the design doc, and the unit's new questions (blockers first), then go on to the next unit. Only a blocker question waits (§2). AFK: continue.
 
 A deviation from the design doc (a changed signature, a moved file, a test the walkthrough didn't name) is recorded for the PR body. A deviation that changes a story or a `D-n` is a blocker question.
@@ -333,7 +337,7 @@ Before the PR, in every mode and size: find the docs whose claims this change ma
 
 ## 5. Open the PR
 
-One closing commit, then the PR:
+Run the request log's check first, and build or settle every `this PR` row still open. Then one closing commit, then the PR:
 
 1. **The closing commit** holds the docs updates; in AFK, the marked plan line (§1 *Plan line*) in the active slice's `design.md` (once, when the plan lives in this repo: `pr-review` honours it only there or in the plan's README/PRD, from the PR head's tree); and, when every unit of the slice, in this run or an earlier one, is built (the *Already built* block, run again now, prints `slice: complete`), the slice's §0.3 status set to `done` with README §0.1's next action moved to the next eligible slice, so the status lands with the merge.
 
@@ -364,4 +368,4 @@ One closing commit, then the PR:
 
 **AFK.** Read `gh pr view <PR URL> --json isCrossRepository -q .isCrossRepository`, with the URL §5 step 3 handed off, so it reads this PR and not a same-named branch's PR in `gh`'s default repository. Run `/afk-merge <PR URL> --no-question-block` when the plan line can't reach the review: no plan folder, a plan outside the PR's repository, or a fork PR (`true`, or no answer). Otherwise run `/afk-merge <PR URL>`. Always pass the URL: `/afk-merge` then works on exactly this PR, and never looks it up again by branch name, which a same-named branch in another fork also matches. It records the questions file from the PR body in its run-state and prints it in its final report.
 
-**Close.** Before going on (interactive) or handing off (AFK), report the PR URL, the units built and not built, every question with its id and status, the docs line, the `Close-out:` line, every ADR the run wrote, any link kept local, and README §0.1's next action (or, for a plan without a planner README, the plan edits it still needs).
+**Close.** Before going on (interactive) or handing off (AFK), report the PR URL, the units built and not built, the log's open rows by level (`~/.config/devkit/bin/devkit-requests open`), every question with its id and status, the docs line, the `Close-out:` line, every ADR the run wrote, any link kept local, and README §0.1's next action (or, for a plan without a planner README, the plan edits it still needs).

@@ -127,6 +127,9 @@ export const packages = {
       // /setup-project writes the workflow section into a repo's CLAUDE.md / AGENTS.md through this,
       // with the installer's markers and rules.
       { src: 'bin/devkit-section.mjs', dest: '~/.config/devkit/bin/devkit-section', name: 'devkit-section writer' },
+      // /implement and /merge-pr check the request log (share/planner/request-log.md) against the
+      // chat's own record with this. It only reads.
+      { src: 'bin/devkit-requests.mjs', dest: '~/.config/devkit/bin/devkit-requests', name: 'devkit-requests checker' },
       // The section routes every code change to /implement, /plan-implementation and
       // /plan-feature, so it ships with them (see ROUTING_SKILL_SRCS).
       ...sectionFiles('claude/devkit-workflow.md', 'workflow', 'devkit workflow section'),
@@ -165,7 +168,8 @@ export const packages = {
 //   fix-pr-review commits through git-commit; afk-merge runs pr, merge-pr and fix-pr-review;
 // - implement hands its coding to tdd or delegate-build, opens the PR with pr, hands an AFK run
 //   to afk-merge, and reads the plan layout from share/planner (via plan-implementation), the
-//   questions format from fix-pr-review and the blocker definition from adversarial-reviewer;
+//   questions format from fix-pr-review and the blocker definition from adversarial-reviewer. It
+//   and merge-pr run the request log's checker;
 // - plan-implementation runs the resolver and reads write-a-prd, prd-to-issues, pseudocode and
 //   setup-project; plan-feature runs plan-implementation and grilling. The planners' shared docs
 //   are their own target, share/planner, so write-a-prd, prd-to-issues, pseudocode and merge-pr
@@ -196,7 +200,7 @@ const PREREQUISITES = {
   'skills/fix-pr-review': ['bin/devkit-config.mjs', 'skills/git-commit'],
   'skills/adversarial-reviewer': ['bin/devkit-config.mjs'],
   'skills/consult-peers': ['bin/devkit-config.mjs'],
-  'skills/merge-pr': ['skills/pr-review', 'share/planner', 'skills/fix-pr-review', 'skills/pr', 'skills/documentation-pass'],
+  'skills/merge-pr': ['skills/pr-review', 'share/planner', 'bin/devkit-requests.mjs', 'skills/fix-pr-review', 'skills/pr', 'skills/documentation-pass'],
   'skills/afk-merge': ['skills/pr', 'skills/merge-pr', 'skills/fix-pr-review'],
   'skills/plan-implementation': ['bin/devkit-config.mjs', 'share/planner', 'skills/write-a-prd', 'skills/prd-to-issues', 'skills/pseudocode', 'skills/setup-project', 'skills/discussion-doc', 'skills/domain-modeling'],
   'skills/write-a-prd': ['bin/devkit-config.mjs', 'share/planner'],
@@ -213,7 +217,7 @@ const PREREQUISITES = {
   'skills/documentation-pass': ['claude/agents/documentation-scholar.md', 'skills/domain-modeling', 'share/planner', 'skills/git-commit', 'skills/pr'],
   'skills/discussion-doc': ['share/planner'],
   'skills/document': ['skills/implement', 'skills/pr-review', 'skills/documentation-pass'],
-  'skills/implement': ['bin/devkit-config.mjs', 'skills/tdd', 'skills/delegate-build', 'skills/pr', 'skills/afk-merge', 'skills/fix-pr-review', 'skills/git-commit', 'skills/plan-implementation', 'skills/adversarial-reviewer', 'skills/domain-modeling'],
+  'skills/implement': ['bin/devkit-config.mjs', 'bin/devkit-requests.mjs', 'share/planner', 'skills/tdd', 'skills/delegate-build', 'skills/pr', 'skills/afk-merge', 'skills/fix-pr-review', 'skills/git-commit', 'skills/plan-implementation', 'skills/adversarial-reviewer', 'skills/domain-modeling'],
 };
 
 // The prerequisites a skill names itself, before the transitive walk.

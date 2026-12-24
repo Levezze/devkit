@@ -613,7 +613,7 @@ step: close-out
 next-action: write status: DONE and step: done, then start /documentation-pass --close <plan folder>
 ```
 
-Print the final report and stop, unless the run-state has a `close-out:` line: then mark it `DONE` and start that close-out, as *A merge that completes a plan* says. When merge-pr left the deferred items to this session, mark the run-state `DONE` and work them from the `fixer-brief.md` merge-pr wrote and named in its report, as merge-pr's `followups.md` *This session as the fixer* says, after the close-out when there is one. (CLAUDE.md's "always finish on `main`" is satisfied by 5b: on `main` when you are in the root, on your own feature branch when you are in a worktree — never on `production` either way.)
+Print the final report and stop, unless the run-state has a `close-out:` line: then mark it `DONE` and start that close-out, as *A merge that completes a plan* says. When merge-pr left the deferred items to this session, mark the run-state `DONE` and work them from the `fixer-brief.md` merge-pr wrote and named in its report, as merge-pr's `followups.md` *This session as the fixer* says, after the close-out when there is one. Then go on to the request log's open `must do` rows (*Closing* in `~/.config/devkit/share/planner/request-log.md`): each is its own PR, with its own run and pre-flight gate. (CLAUDE.md's "always finish on `main`" is satisfied by 5b: on `main` when you are in the root, on your own feature branch when you are in a worktree — never on `production` either way.)
 
 ## Final report
 
@@ -640,6 +640,8 @@ Seed:    <command run + exit code | n/a — not in diff | skipped — not a re-a
 Close-out:  <follows: /documentation-pass --close <plan folder>, then its own /afk-merge run | open slices reported: <IDs> | n/a — no plan, or the plan isn't finished>
 
 Follow-ups: <the `[DEFERRED] Follow-ups from #<N>` issue URL, and who works it: a fixer subagent, this session once this report is printed (after the close-out when there is one), with the path of its `fixer-brief.md`, the configured agent, held until <who> lifts it (review file: <path>), or nobody yet | in merge-pr's report | none>
+
+Requests:   <the request log's open rows by level, a `this PR` row first with why it is open, and the log's path | none open | no log>
 
 Cleanup:     <merge-pr's `cleanup:` lines: what was removed, and each worktree kept and why | nothing to remove>
 Root main:   <already current | fast-forwarded N commit(s) | BLOCKED — held by <path> / diverged>
