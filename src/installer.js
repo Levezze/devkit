@@ -3,6 +3,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import chalk from 'chalk';
 import { syncSkillMetadata } from './skill-sync.js';
+import { exists, isCorrectSymlink, replaceDirectoryWithSymlink, replaceFileAtomically, replaceSymlinkAtomically } from './replace.js';
 import { ask } from './prompt.js';
 import { OLD_INSTRUCTION_LINKS, missingRoutingSkills, getFilesForPackages } from './packages.js';
 import {
@@ -77,7 +78,7 @@ async function resolveApiKeys(files) {
   const copied = files.filter(file => file.mode !== 'section');
   const writable = process.stdin.isTTY === true
     ? copied
-    : copied.filter(file => file.mode !== 'link' && !fileExists(expandPath(file.dest)));
+    : copied.filter(file => file.mode !== 'link' && !exists(expandPath(file.dest)));
   const needed = findPlaceholders(writable);
   let changed = false;
 
@@ -130,32 +131,6 @@ function expandPath(filePath) {
 // Overwrite strategy state
 let overwriteStrategy = null; // null, 'all', 'none'
 
-// Check if file exists (lstat — does not follow symlinks)
-function fileExists(filePath) {
-  try {
-    fs.lstatSync(filePath);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-// Returns true if destPath is already a symlink resolving to expectedTarget.
-// linkFile always passes an absolute srcPath to symlinkSync, so readlink returns
-// an absolute path; path.resolve(dir, absolute) returns absolute unchanged.
-// The dir prefix is harmless and keeps the comparison correct if a future change
-// switches to relative symlinks.
-function isCorrectSymlink(destPath, expectedTarget) {
-  try {
-    const stat = fs.lstatSync(destPath);
-    if (!stat.isSymbolicLink()) return false;
-    const actual = fs.readlinkSync(destPath);
-    return path.resolve(path.dirname(destPath), actual) === path.resolve(expectedTarget);
-  } catch {
-    return false;
-  }
-}
-
 // Is this item's destination a symlink back into devkit? After an install, that is the test
 // for "this skill is usable": a kept conflicting destination is not.
 export function isLinkedFromDevkit(file) {
@@ -196,7 +171,7 @@ async function handleExistingFile(destPath, fileName) {
 
 // Ensure directory exists
 function ensureDir(dirPath) {
-  if (!fileExists(dirPath)) {
+  if (!exists(dirPath)) {
     fs.mkdirSync(dirPath, { recursive: true });
   }
 }
@@ -208,14 +183,13 @@ async function copyFile(file, envVars) {
   const destDir = path.dirname(destPath);
 
   // Check if source exists
-  if (!fileExists(srcPath)) {
+  if (!exists(srcPath)) {
     console.log(chalk.red(`  ✗ Source not found: ${file.src}`));
     return { success: false, skipped: false, file };
   }
 
   // Check if destination exists
-  const replace = fileExists(destPath);
-  if (replace) {
+  if (exists(destPath)) {
     const shouldOverwrite = await handleExistingFile(destPath, file.name);
     if (!shouldOverwrite) {
       console.log(chalk.gray(`  ○ Skipped ${file.name}`));
@@ -226,13 +200,10 @@ async function copyFile(file, envVars) {
   // Any failure here, such as a regular file where a parent directory should be, is reported for
   // this destination and the run goes on to the next.
   try {
-    // Remove existing dest (could be file or symlink) before writing
-    if (replace) fs.rmSync(destPath, { force: true });
+    // The source is read before anything at the destination changes.
+    const content = substituteEnvVars(fs.readFileSync(srcPath, 'utf-8'), envVars);
     ensureDir(destDir);
-    // Copy the file, substituting env vars in text files
-    const content = fs.readFileSync(srcPath, 'utf-8');
-    const processed = substituteEnvVars(content, envVars);
-    fs.writeFileSync(destPath, processed, 'utf-8');
+    replaceFileAtomically(destPath, content);
     console.log(chalk.green(`  ✓ Copied ${file.name}`));
     return { success: true, skipped: false, file };
   } catch (error) {
@@ -247,7 +218,7 @@ async function linkFile(file) {
   const destPath = expandPath(file.dest);
   const destDir = path.dirname(destPath);
 
-  if (!fileExists(srcPath)) {
+  if (!exists(srcPath)) {
     console.log(chalk.red(`  ✗ Source not found: ${file.src}`));
     return { success: false, skipped: false, file };
   }
@@ -257,8 +228,7 @@ async function linkFile(file) {
     return { success: true, skipped: true, file };
   }
 
-  const replace = fileExists(destPath);
-  if (replace) {
+  if (exists(destPath)) {
     const shouldOverwrite = await handleExistingFile(destPath, file.name);
     if (!shouldOverwrite) {
       console.log(chalk.gray(`  ○ Skipped ${file.name}`));
@@ -268,9 +238,10 @@ async function linkFile(file) {
 
   // As in copyFile, a failure is reported for this destination and the run goes on.
   try {
-    if (replace) fs.rmSync(destPath, { recursive: true, force: true });
     ensureDir(destDir);
-    fs.symlinkSync(srcPath, destPath);
+    if (!exists(destPath)) fs.symlinkSync(srcPath, destPath);
+    else if (fs.lstatSync(destPath).isDirectory()) replaceDirectoryWithSymlink(srcPath, destPath);
+    else replaceSymlinkAtomically(srcPath, destPath);
     console.log(chalk.green(`  ✓ Linked ${file.name}`));
     return { success: true, skipped: false, file };
   } catch (error) {

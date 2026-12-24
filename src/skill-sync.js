@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { exists, isCorrectSymlink, replaceDirectoryWithSymlink, replaceSymlinkAtomically } from './replace.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -18,15 +19,6 @@ const MODEL_TIERS = new Set(['highest']);
 const MODEL_TIER_INSTRUCTIONS = {
   highest: 'Use the highest available model and reasoning tier for this skill.',
 };
-
-function exists(filePath) {
-  try {
-    fs.lstatSync(filePath);
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 const IGNORE_FILE = 'sync-skills.ignore';
 
@@ -159,17 +151,6 @@ function selectedEnvironmentEntries(environments = Object.keys(ENVIRONMENTS)) {
     .map(environment => String(environment).trim())
     .filter(environment => Object.hasOwn(ENVIRONMENTS, environment))
     .map(environment => [environment, ENVIRONMENTS[environment]]);
-}
-
-function isCorrectSymlink(destPath, expectedTarget) {
-  try {
-    const stat = fs.lstatSync(destPath);
-    if (!stat.isSymbolicLink()) return false;
-    const actual = fs.readlinkSync(destPath);
-    return path.resolve(path.dirname(destPath), actual) === path.resolve(expectedTarget);
-  } catch {
-    return false;
-  }
 }
 
 function readSymlinkTarget(destPath) {
@@ -562,37 +543,9 @@ export function syncInstalledSkillLinks({
         } else {
           if (forceRelinkSet.has(skillName) || forceRelinkTargetSet.has(`${environment}/${skillName}`)) {
             if (apply) {
-              // Move the real dir aside before symlinking instead of rm-then-symlink:
-              // if symlinkSync throws after an rmSync the env would lose the directory
-              // entirely (orphaned — devkit has the copy, the env has nothing). Renaming
-              // aside lets us restore on failure so a partial relink never destroys data.
-              // The backup goes into a freshly allocated private directory (mkdtemp, in the
-              // same parent so the rename stays on one volume), never a fixed name: a fixed
-              // `<name>.relink-bak` could be another skill, and clearing it would delete it.
-              let stagingDir = null;
-              let backupPath = null;
               try {
-                stagingDir = fs.mkdtempSync(path.join(envSkillsDir, '.devkit-relink-'));
-                backupPath = path.join(stagingDir, 'backup');
-                fs.renameSync(destPath, backupPath);
-                fs.symlinkSync(srcPath, destPath);
-                fs.rmSync(stagingDir, { recursive: true, force: true });
+                replaceDirectoryWithSymlink(srcPath, destPath);
               } catch (error) {
-                if (backupPath !== null && !exists(destPath) && exists(backupPath)) {
-                  try {
-                    fs.renameSync(backupPath, destPath);
-                  } catch {
-                    // leave the backup in place for manual recovery
-                  }
-                }
-                if (stagingDir !== null && !exists(backupPath)) {
-                  // Ours and now empty; a backup still inside it is kept for recovery.
-                  try {
-                    fs.rmSync(stagingDir, { recursive: true, force: true });
-                  } catch {
-                    // harmless leftover: a hidden, empty directory
-                  }
-                }
                 result.bigGaps.push({
                   environment,
                   skill: skillName,
@@ -723,23 +676,6 @@ function inspectOwnerCopy(ownerPath) {
     };
   }
   return { state: 'ok', stat };
-}
-
-// Replace the symlink at destPath with one pointing at target, without a window where destPath
-// is missing: build the new link inside a freshly allocated private staging directory (mkdtemp,
-// a hidden sibling so the rename stays on one volume), then rename it over the old one (rename
-// replaces the link itself, atomically). If creating the new link fails, the old link is
-// untouched. Only the staging directory this call created is ever removed; a predictable
-// temporary name could collide with an entry that belongs to someone else.
-function replaceSymlinkAtomically(target, destPath) {
-  const stagingDir = fs.mkdtempSync(path.join(path.dirname(destPath), '.devkit-relink-'));
-  try {
-    const stagedLink = path.join(stagingDir, 'link');
-    fs.symlinkSync(target, stagedLink);
-    fs.renameSync(stagedLink, destPath);
-  } finally {
-    fs.rmSync(stagingDir, { recursive: true, force: true });
-  }
 }
 
 // Skills OWNED by another tool live as a real directory in the Claude Code user scope
