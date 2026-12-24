@@ -302,6 +302,12 @@ test('each queued message needs a delivery of its own, of all its words', () => 
   f.log('thing', header() + TABLE);
   const { out } = f.run();
   assert.deepEqual(lostIn(out).map(l => l.slice(-21)), ['keep going', 'sort the list by name', 'again and keep the date', 'no'].map(l => l.slice(-21)));
+
+  // Everything arrived: two messages as one, then the first one's words again by themselves.
+  const g = setup();
+  g.claude([enqueued(1, 'yes'), enqueued(1, 'and no tests'), said(2, 'yes\nand no tests'), enqueued(3, 'yes'), said(4, 'yes')]);
+  g.log('thing', header() + TABLE);
+  assert.deepEqual(lostIn(g.run().out), []);
 });
 
 const lostIn = out => out.split(/\n(?=m-[0-9a-f]{8} )/).filter(b => b.includes('nothing shows the agent got it')).map(b => b.trim().split('\n')[1]);
@@ -321,6 +327,13 @@ test('only a message that reached the agent after it was queued counts as its de
   ]);
   f.log('thing', header() + TABLE);
   assert.deepEqual(lostIn(f.run().out), ['add the export', 'go']);
+
+  // An old message written into the record again is not the delivery of what was queued since.
+  const g = setup();
+  const old = said(2, 'go');
+  g.claude([old, enqueued(10, 'go'), old]);
+  g.log('thing', header() + TABLE);
+  assert.deepEqual(lostIn(g.run().out), ['go']);
 });
 
 test('a chat with several record files is matched by time between them, and a line both hold counts once', () => {
@@ -344,6 +357,14 @@ test('a chat with several record files is matched by time between them, and a li
   h.claude([...start, said(5, 'add the export')], CHAT, '-b');
   h.log('thing', header() + TABLE);
   assert.deepEqual(lostIn(h.run().out), ['yes']);
+
+  // Two files at one time say nothing about which came first, so the request is shown.
+  const i = setup();
+  const shared = said(2, 'start here');
+  i.claude([said(2, 'go'), shared], CHAT, '-a');
+  i.claude([shared, enqueued(2, 'go')], CHAT, '-b');
+  i.log('thing', header() + TABLE);
+  assert.deepEqual(lostIn(i.run().out), ['go']);
 });
 
 test('only the setting of an app command is dropped, never words that could ask for something', () => {
@@ -354,20 +375,25 @@ test('only the setting of an app command is dropped, never words that could ask 
     said(3, command('compact', '保留所有测试要求')), said(4, command('compact', 'briefly')), said(5, command('model', 'opus then add the export')),
     // A queued app command that asks for nothing is not lost either.
     enqueued(6, command('model', 'SETTING')),
+    said(7, command('fast', '先把导出功能加上')), said(8, command('model', 'opus[1m]')),
   ]);
   f.log('thing', header() + TABLE);
   const { out } = f.run();
   assert.match(out, /· user\n\/compact 保留所有测试要求$/m);
   assert.match(out, /· user\n\/compact briefly$/m);
   assert.match(out, /· user\n\/model opus then add the export$/m);
-  assert.doesNotMatch(out, /SETTING|high/);
-  assert.match(out, /^3 not in the log$/m);
+  assert.match(out, /· user\n\/fast 先把导出功能加上$/m);
+  assert.doesNotMatch(out, /SETTING|high|1m/);
+  assert.match(out, /^4 not in the log$/m);
 });
 
 test('an app command the harness injected is not the delivery of what the user queued', () => {
   const block = '<command-name>/compact</command-name>\n<command-message>compact</command-message>\n<command-args>keep the rules\nfix the export</command-args>';
   const f = setup();
-  f.claude([enqueued(1, 'fix the export'), said(2, block, { isMeta: true }), queued(3, block, { commandMode: 'task-notification' })]);
+  f.claude([
+    enqueued(1, 'fix the export'), said(2, block, { isMeta: true }), queued(3, block, { commandMode: 'task-notification' }),
+    said(4, block, { isMeta: true, origin: { kind: 'carrier-pigeon' } }),
+  ]);
   f.log('thing', header() + TABLE);
   assert.deepEqual(lostIn(f.run().out), ['fix the export']);
 });

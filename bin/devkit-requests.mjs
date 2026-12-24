@@ -128,7 +128,7 @@ function plain(raw) {
 // The app's own commands (/model, /compact) are recorded with their name first, a skill with its
 // message. Alone they ask for nothing, and neither does the one setting a switch takes (/model opus).
 // Any other words after one may ("/compact then add the export").
-const SWITCH = /^\/(model|effort|fast|theme|color|output-style) \S+$/;
+const SWITCH = /^\/(model|effort|fast|theme|color|output-style) [!-~]+$/;
 const asksNothing = (raw, text) => untagged(raw).startsWith('<command-name>') && (!/\s/.test(text) || SWITCH.test(text));
 
 // What a message says and who sent it, or null when the harness wrote it.
@@ -247,11 +247,11 @@ function messagesOf(chat) {
     byRecord.set(key, found);
     return found;
   };
-  // Lines of one file are in the order things happened; the clocks in them can be some ms off.
-  // Between files only the time tells.
+  // Lines of one file are in the order things happened, though their clocks can be some ms off and
+  // an old line can be written again. Between files only a later time tells.
   const reached = (delivery, entry) => {
     const together = entry.places.flatMap(e => delivery.places.filter(d => d.file === e.file).map(d => d.line > e.line));
-    return together.length ? together.includes(true) : delivery.time >= entry.time;
+    return together.length ? together.includes(true) && !(delivery.time < entry.time - 1000) : delivery.time > entry.time;
   };
   const take = ({ text, whole }, state, place) => {
     // Most of a record is tool output; only an answer or a refusal in it is the user's.
@@ -280,7 +280,7 @@ function messagesOf(chat) {
     const message = tool === 'claude' ? fromClaude(d) : fromCodex(d, state.subagent);
     if (!message) return;
     const key = d.uuid ?? d.payload?.id ?? `${d.timestamp} ${message.text}`;
-    if (tool === 'claude' && message.from !== 'another agent') note(deliveries, key, place, { time, left: words(textOf(claudeContent(d))) });
+    if (tool === 'claude' && message.from.startsWith('user')) note(deliveries, key, place, { time, left: words(textOf(claudeContent(d))) });
     if (message.empty) return;
     if (Number.isNaN(time)) { unread++; return; }
     const found = add(key, time, message);
@@ -299,18 +299,21 @@ function messagesOf(chat) {
     else add(reply.key, reply.time, { from: 'the app, in your voice', text: `quick reply: ${reply.text}` });
   }
   // Each entry needs a delivery of its own that holds all its words: several can arrive as one
-  // message, and the same words sent twice are two messages.
+  // message, and the same words sent twice are two messages. The latest entry picks first, since
+  // the fewest deliveries came after it.
   const byTime = map => [...map].sort(([, a], [, b]) => a.time - b.time);
   const arrived = byTime(deliveries).map(([, d]) => d);
-  for (const [key, entry] of byTime(queue)) {
+  const lost = [];
+  for (const [key, entry] of byTime(queue).reverse()) {
     const message = read(entry.content);
     if (message?.from !== 'user' || message.empty) continue;
     const wanted = words(entry.content);
     const after = arrived.filter(d => d.left.includes(wanted) && reached(d, entry));
     const delivery = after.find(d => d.left === wanted) ?? after[0];
     if (delivery) delivery.left = delivery.left.replace(wanted, () => '\n');
-    else add(key, entry.time, { ...message, from: 'user, queued; nothing shows the agent got it' });
+    else lost.unshift([key, entry.time, { ...message, from: 'user, queued; nothing shows the agent got it' }]);
   }
+  for (const found of lost) add(...found);
   if (unread) warn(`${unread} line${unread === 1 ? '' : 's'} of the record of ${chat} could not be read; ${BY_HAND}`);
   if (!messages.size && !unread) warn(`no message was recognised in the record of ${chat}: it can't be opened, or its format has changed; ${BY_HAND}`);
   return [...messages.values()].sort((a, b) => a.time - b.time);
