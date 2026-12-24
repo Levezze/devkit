@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setupHints } from '../src/setup-offer.js';
-import { discoverSkillNames } from '../src/skill-sync.js';
+import { discoverSkills } from '../src/skill-sync.js';
 import { getFilesForPackages, getAllItems, withSetupPrerequisites, directPrerequisites, ROUTING_SKILL_SRCS } from '../src/packages.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -377,7 +377,7 @@ test('every sibling-skill file a skill reads comes with it on a manual pick', ()
     return e.isDirectory() ? markdown(p) : p.endsWith('.md') ? [fs.readFileSync(p, 'utf8')] : [];
   });
   const gaps = [];
-  for (const skill of discoverSkillNames(ROOT)) {
+  for (const skill of discoverSkills(ROOT)) {
     const text = markdown(path.join(skillsDir, skill)).join('\n');
     const reads = new Set([...text.matchAll(/\.\.\/([a-z0-9-]+)\//g)].map(m => m[1])
       .filter(r => r !== skill && fs.existsSync(path.join(skillsDir, r))
@@ -403,7 +403,7 @@ test('every agent a skill names comes with it wherever that agent installs', () 
     return e.isDirectory() ? markdown(p) : p.endsWith('.md') ? [fs.readFileSync(p, 'utf8')] : [];
   });
   const gaps = [];
-  for (const skill of discoverSkillNames(ROOT)) {
+  for (const skill of discoverSkills(ROOT)) {
     const text = markdown(path.join(skillsDir, skill)).join('\n');
     for (const agent of agentNames.filter(a => new RegExp(`(^|[^a-z-])${a}([^a-z-]|$)`).test(text))) {
       for (const env of ['claude', 'cursor', 'codex', 'antigravity']) {
@@ -427,7 +427,7 @@ test('every skill that runs devkit-config installs it', () => {
     return e.isDirectory() ? markdown(p) : p.endsWith('.md') ? [fs.readFileSync(p, 'utf8')] : [];
   });
   const gaps = [];
-  for (const skill of discoverSkillNames(ROOT)) {
+  for (const skill of discoverSkills(ROOT)) {
     const files = withSetupPrerequisites(getAllItems(['claude']).filter(i => i.src === `skills/${skill}`));
     const own = markdown(path.join(ROOT, 'skills', skill)).join('\n');
     const shared = files.some(f => f.src === 'share/planner') ? markdown(path.join(ROOT, 'share', 'planner')).join('\n') : '';
@@ -439,7 +439,7 @@ test('every skill that runs devkit-config installs it', () => {
 // An installed skill is a symlink, so a `../` read resolves only from the skill's real directory.
 test('every skill that reads a ../ path says to resolve it with realpath', () => {
   const gaps = [];
-  for (const skill of discoverSkillNames(ROOT)) {
+  for (const skill of discoverSkills(ROOT)) {
     const p = path.join(ROOT, 'skills', skill, 'SKILL.md');
     if (!fs.existsSync(p)) continue;
     const text = fs.readFileSync(p, 'utf8');

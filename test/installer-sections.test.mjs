@@ -169,7 +169,7 @@ test('an old devkit symlink is left in place and reported, at current and retire
 
 test('the personal package is off by default and opt-in through DEVKIT_PERSONAL=1', () => {
   assert.ok(packages.personal, 'no personal package');
-  for (const mode of Object.values(modes)) assert.ok(!mode.packages.includes('personal'), `${mode.name} includes personal`);
+  for (const [name, mode] of Object.entries(modes)) assert.ok(!mode.packages.includes('personal'), `${name} includes personal`);
   const full = getFilesForPackages(modes.full.packages);
   assert.ok(!full.some(f => f.src === 'claude/CLAUDE.md'), 'full mode installs claude/CLAUDE.md');
   assert.ok(packages.personal.files.every(f => f.mode === 'section' && f.section === 'personal'));

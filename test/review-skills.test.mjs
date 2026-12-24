@@ -10,7 +10,7 @@ import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { isolatedGitEnv } from './helpers/git-env.mjs';
-import { discoverSkillNames, generatedOpenAiYaml, readSkillMetadata } from '../src/skill-sync.js';
+import { discoverSkills, generatedOpenAiYaml, readSkillMetadata } from '../src/skill-sync.js';
 import { getAllItems, getFilesForPackages, withSetupPrerequisites } from '../src/packages.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -66,7 +66,7 @@ test('the shared procedure is installed for every tool', () => {
 
 test('every command and file the reviews name exists', () => {
   // a skill answers to its folder's name too: /pr-review is review:pr
-  const commands = new Set(discoverSkillNames(ROOT).flatMap(s => [s, readSkillMetadata(ROOT, s).name]));
+  const commands = new Set(discoverSkills(ROOT).flatMap(s => [s, readSkillMetadata(ROOT, s).name]));
   for (const file of TEXTS) {
     const text = read(file);
     for (const [, name] of text.matchAll(/`\/([a-z][a-z0-9:-]*)/g)) assert.ok(commands.has(name), `${file} sends the agent to /${name}, which is not a skill`);
@@ -240,7 +240,7 @@ test('the build skills leave everything around the change to the parts of implem
 
 // A skill picked on its own in Manual mode still has every skill it sends the agent to.
 test('each build, plan and review skill comes with the skills it hands work to', () => {
-  const folderOf = new Map(discoverSkillNames(ROOT).flatMap(s => [[s, s], [readSkillMetadata(ROOT, s).name, s]]));
+  const folderOf = new Map(discoverSkills(ROOT).flatMap(s => [[s, s], [readSkillMetadata(ROOT, s).name, s]]));
   for (const folder of ['build-chore', 'build-fix', 'build-prototype', 'build-refactor', 'plan-project', 'plan-status', 'review-concept', 'review-ui']) {
     const srcs = withSetupPrerequisites(getAllItems(['claude']).filter(i => i.src === `skills/${folder}`)).map(f => f.src);
     for (const [, name] of read(`skills/${folder}/SKILL.md`).matchAll(/`\/([a-z][a-z0-9:-]*)/g)) {

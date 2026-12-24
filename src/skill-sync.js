@@ -249,7 +249,7 @@ function parseScalar(raw) {
   return value;
 }
 
-export function parseFrontmatter(content) {
+function parseFrontmatter(content) {
   if (!content.startsWith('---\n')) {
     throw new Error('SKILL.md is missing YAML frontmatter');
   }
@@ -299,10 +299,6 @@ export function discoverSkills(rootDir = ROOT_DIR) {
     .sort((a, b) => a.localeCompare(b));
 }
 
-export function discoverSkillNames(rootDir = ROOT_DIR) {
-  return discoverSkills(rootDir);
-}
-
 export function readSkillMetadata(rootDir, skillName) {
   const skillPath = path.join(rootDir, 'skills', skillName, 'SKILL.md');
   const content = fs.readFileSync(skillPath, 'utf-8');
@@ -322,11 +318,9 @@ export function readSkillMetadata(rootDir, skillName) {
 
   return {
     name: metadata.name,
-    description: metadata.description,
     summary: firstSentence(metadata.description),
     modelTier,
     model: metadata.model,
-    effort: metadata.effort,
     disableModelInvocation: metadata['disable-model-invocation'] === 'true',
   };
 }
@@ -486,7 +480,6 @@ export function syncInstalledSkillLinks({
   homeDir = process.env.HOME,
   apply = false,
   environments = Object.keys(ENVIRONMENTS),
-  forceRelinkSkills = [],
   forceRelinkTargets = [],
   plannedRepoSkills = [],
   ignoredSkills = [],
@@ -514,7 +507,6 @@ export function syncInstalledSkillLinks({
   for (const skillName of [...repoSkills]) {
     if (isExcluded(skillName)) repoSkills.delete(skillName);
   }
-  const forceRelinkSet = new Set(forceRelinkSkills);
   const forceRelinkTargetSet = new Set(forceRelinkTargets);
   const ignoredSet = new Set(ignoredSkills);
 
@@ -554,7 +546,7 @@ export function syncInstalledSkillLinks({
           }
           result.fixed.push({ environment, skill: skillName, reason: 'relinked stale symlink' });
         } else {
-          if (forceRelinkSet.has(skillName) || forceRelinkTargetSet.has(`${environment}/${skillName}`)) {
+          if (forceRelinkTargetSet.has(`${environment}/${skillName}`)) {
             if (apply) {
               try {
                 replaceDirectoryWithSymlink(srcPath, destPath);
@@ -869,13 +861,7 @@ export function syncAllSkills(options = {}) {
     ...options,
     plannedRepoSkills: importedSkillNames,
     excludedSkills: replicate.conflicts,
-    forceRelinkSkills: [
-      ...(options.forceRelinkSkills ?? []),
-    ],
-    forceRelinkTargets: [
-      ...(options.forceRelinkTargets ?? []),
-      ...imports.imported.map(item => `${item.environment}/${item.skill}`),
-    ],
+    forceRelinkTargets: imports.imported.map(item => `${item.environment}/${item.skill}`),
     // Replicated skills are real dirs in ~/.claude and symlinks in the other envs — none live in
     // devkit/skills, so without this every replicated skill would be flagged as an "installed but
     // not in devkit" gap in every env. They are passed separately from the exact-match ignore

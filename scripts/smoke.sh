@@ -80,7 +80,7 @@ node -e "
 const root = '$AUTO_ROOT';
 const repo = '$REPO_ROOT';
 import(repo + '/src/skill-sync.js').then(m => {
-  const names = m.discoverSkillNames(root);
+  const names = m.discoverSkills(root);
   if (!names.includes('smoke-auto-skill')) throw new Error('auto skill was not discovered');
   const dryRun = m.syncSkillMetadata(root, { apply: false });
   if (!dryRun.updated.includes('smoke-auto-skill')) throw new Error('dry run did not detect missing openai.yaml');
