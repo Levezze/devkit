@@ -180,8 +180,8 @@ export const packages = {
 // - consult-peers runs the resolver for its own section and carries its own launch lines, so it
 //   needs nothing from pr-review;
 // - a skill can also need an agent: git-commit dispatches git-master, pr-review's audit runs
-//   code-reviewer, delegate-build hands its coding to low-effort-coder and commits through
-//   git-commit, and documentation-pass runs documentation-scholar.
+//   code-reviewer, implement can hand the typing to low-effort-coder, and documentation-pass runs
+//   documentation-scholar.
 // - the ADR rule lives in domain-modeling's ADR-FORMAT.md, so documentation-pass, implement and
 //   plan-implementation bring it; merge-pr starts a finished plan's close-out through
 //   documentation-pass, which reads share/planner's archiving rules and opens its PR through git-commit and pr; discussion-doc keeps a
@@ -235,7 +235,7 @@ const PREREQUISITES = {
   'skills/ddd': ['skills/review-ui'],
   'skills/e2e-playwright-test': ['skills/review-ui'],
   'skills/evaluate': ['skills/implement', 'skills/pr-review'],
-  'skills/delegate-build': ['claude/agents/low-effort-coder.md', 'skills/git-commit'],
+  'skills/delegate-build': ['skills/implement'],
   'skills/documentation-pass': ['claude/agents/documentation-scholar.md', 'skills/domain-modeling', 'share/planner', 'skills/git-commit', 'skills/pr'],
   'skills/discussion-doc': ['share/planner'],
   'skills/document': ['skills/implement', 'skills/pr-review', 'skills/documentation-pass'],

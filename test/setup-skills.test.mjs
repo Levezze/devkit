@@ -153,6 +153,7 @@ const STUB_NEEDS = {
   'diagnosing-bugs': ['skills/build-fix', 'skills/implement'],
   ddd: ['skills/review-ui', 'skills/build-fix'],
   'e2e-playwright-test': ['skills/review-ui', 'skills/build-fix'],
+  'delegate-build': ['skills/implement', 'skills/git-commit'],
 };
 for (const [skill, needs] of Object.entries({ ...PLANNER_NEEDS, ...STUB_NEEDS })) {
   test(`picking ${skill} alone brings ${needs.join(', ')}`, () => {

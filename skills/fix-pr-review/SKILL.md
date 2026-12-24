@@ -39,7 +39,7 @@ Name a deferred item in the summary and nowhere else: the next review re-checks 
 
 `FAIL (peer shortfall)`, or a FAIL that only the security check holds (`Security: incomplete`, or a pushed secret nobody has replaced) → say so: no commit clears it. Fix the findings only if the user asks.
 
-Read the PR's whole diff (`gh pr diff <pr>`), every file a finding names in full, and the issue and PRD it closes. The rules the review applied are in `rules.md`, in the directory its `Full review:` line names; never look for it by PR number, which another repository can share. Gone → `~/.config/devkit/bin/devkit-config review-rules --project-ref "<base commit>"`, and follow what it prints; only `# source: default`, or `none` → the repository's own instructions; exit 2 → stop and show the error.
+Read the PR's whole diff (`gh pr diff <pr>`), every file a finding names in full, and the issue and PRD it closes. The rules the review applied are in `rules.md`, in the directory its `Full review:` line names; never look for it by PR number, which another repository can share. Gone: `~/.config/devkit/bin/devkit-config review-rules --project-ref "<base commit>"`, and follow what it prints; only `# source: default`, or `none` → the repository's own instructions; exit 2 → stop and show the error.
 
 ### 2. One list of findings
 
@@ -62,7 +62,7 @@ You agreed with a finding and it turns out wrong → a pushback, not a quiet dro
 
 ### 5. Fix
 
-The most important first, each at its root cause. A change in behaviour starts with a failing test (`/tdd`). Never loosen or delete a test to clear a finding; replace a wrong one with one that checks the real behaviour, and say so in the commit. No shims, flags or unrelated cleanup.
+The most important first, each at its root cause. A change in behaviour starts with a failing test (`/tdd`). Never loosen or delete a test to clear a finding; replace a wrong one with one that checks the real behaviour, and say so in the commit. No shims, flags or side cleanups.
 
 ### 6. Verify
 

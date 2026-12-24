@@ -1,4 +1,6 @@
 interface:
   display_name: "Delegate Build"
-  short_description: "Manager-and-coder implementation loop (Claude Code only)."
-  default_prompt: "Use the /delegate-build skill: Manager-and-coder implementation loop (Claude Code only)."
+  short_description: "Retired: replaced by build:implement."
+  default_prompt: "Use the /delegate-build skill: Retired: replaced by build:implement."
+policy:
+  allow_implicit_invocation: false

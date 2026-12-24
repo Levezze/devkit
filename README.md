@@ -110,7 +110,7 @@ Each component checks whether it is already installed and prompts before reinsta
 | Claude settings | `~/.claude/settings.json`, `~/.mcp.json` (`settings.local.json` is yours; devkit never writes it) |
 | Skills | `~/.claude/skills/<name>`, `~/.codex/skills/<name>`, `~/.cursor/skills/<name>`, `~/.gemini/config/skills/<name>` |
 | Subagents | `~/.claude/agents/<name>.md`, `~/.cursor/agents/<name>.md` |
-| Workflow config resolver | `~/.config/devkit/bin/devkit-config`, plus `~/.config/devkit/share/workflow-setup.md` for the setup skills, `~/.config/devkit/share/planner/` (the planner's shared docs, read by the planners, `/plan:project`, `/plan:status`, `/write-a-prd`, `/prd-to-issues`, `/pseudocode`, `/implement`, `/merge-pr`, `/documentation-pass` and `/discussion-doc`; their document format comes from `/discussion-doc`), `~/.config/devkit/share/review/` (the procedure the four repository reviews share), `~/.config/devkit/bin/devkit-requests` for the [request log](#request-log), and `~/.config/devkit/bin/devkit-section` for `/setup-project` (see [Workflow Config](#workflow-config)) |
+| Workflow config resolver | `~/.config/devkit/bin/devkit-config`, plus `~/.config/devkit/share/workflow-setup.md` for the setup skills, `~/.config/devkit/share/planner/` (the planner's shared docs, read by the planners, `/plan:project`, `/plan:status`, `/write-a-prd`, `/prd-to-issues`, `/pseudocode`, `/implement`, `/merge-pr`, `/documentation-pass` and `/discussion-doc`; their document format comes from `/discussion-doc`), `~/.config/devkit/share/review/` (the procedure the four repository reviews share), `~/.config/devkit/share/shell/` (shell functions the skills' scripts share), `~/.config/devkit/bin/devkit-requests` for the [request log](#request-log), and `~/.config/devkit/bin/devkit-section` for `/setup-project` (see [Workflow Config](#workflow-config)) |
 | Optional shell config | `~/.zshrc` |
 
 Settings files that need placeholder substitution are copied. Skills and subagents are symlinked back to this repo. Instruction files get a managed section. T3 Code discovers skills per provider from these same directories (`~/.claude/skills`, `~/.codex/skills`, and `~/.gemini/config/skills`) and automatically links `~/.gemini/config/skills` and `~/.gemini/AGENTS.md` into its isolated Antigravity profile.
@@ -322,9 +322,9 @@ The reviewer then picks the option it judges best, records it under the question
 | `documentation-scholar` | Technical documentation writing |
 | `api-planner` | API research and integration planning |
 | `senior-interviewer` | Mock technical interviews |
-| `low-effort-coder` | Low-effort implementer that `/delegate-build` hands a tight spec to (Claude Code only) |
+| `low-effort-coder` | Low-effort implementer that `/implement` can hand a tight spec to (Claude Code only) |
 
-Agents install for Claude Code and Cursor. In Manual mode, every picked skill brings each agent it dispatches, wherever that agent has a target: `/git-commit` (and so `/fix-pr-review`, `/implement`, `/delegate-build` and `/documentation-pass`) brings `git-master`, `/pr-review` brings `code-reviewer`, `/delegate-build` brings `low-effort-coder` (Claude Code only), `/documentation-pass` brings `documentation-scholar`, and `/merge-pr` brings three of them through the skills it runs: `documentation-scholar` (through `/documentation-pass`), `code-reviewer` (through `/pr-review`) and `git-master` (through `/git-commit`). Codex and Antigravity have no agent target, so there `/git-commit` commits directly with the same branch and staging checks, and `/pr-review` runs its audit itself.
+Agents install for Claude Code and Cursor. In Manual mode, every picked skill brings each agent it dispatches, wherever that agent has a target: `/git-commit` (and so `/fix-pr-review`, `/implement` and `/documentation-pass`) brings `git-master`, `/pr-review` brings `code-reviewer`, `/implement` brings `low-effort-coder` (Claude Code only), `/documentation-pass` brings `documentation-scholar`, and `/merge-pr` brings three of them through the skills it runs: `documentation-scholar` (through `/documentation-pass`), `code-reviewer` (through `/pr-review`) and `git-master` (through `/git-commit`). Codex and Antigravity have no agent target, so there `/git-commit` commits directly with the same branch and staging checks, and `/pr-review` runs its audit itself.
 
 ## Included Skills
 
@@ -338,7 +338,6 @@ Agents install for Claude Code and Cursor. In Manual mode, every picked skill br
 | `/build:refactor` | Give code a better structure without changing what it does |
 | `/build:security` | Carry out one action of the security plan on an account, a key, a person's access or a setting, step by step with you |
 | `/consult-peers` | Ask the other agent CLIs (claude, codex, agy) for a second reading; their sessions resume across days; `--with-advisor` asks the host's advisor too, or alone when no peer runs |
-| `/delegate-build` | Plan and review at high effort while a low-effort coder implements (Claude Code only) |
 | `/discussion-doc` | Write a discussion up as a document you read beside the chat, with stable indexes the agent cites and a first `Start here` section listing what is pending; planning, a consult or an answer longer than a screen or holding questions opens one without being asked (so do `/grilling` and `/pseudocode`). A planner writes its pre-card material there from step 1 and folds it into the plan at approval |
 | `/documentation-pass` | Audit and update docs after meaningful codebase change; with `--close <plan>`, the close-out PR that updates a finished plan's docs and moves the plan to `_archive/` (tools that show a skill's own name list it as `review:documentation`) |
 | `/domain-modeling` | Build and sharpen a project's glossary and ADRs |
@@ -377,7 +376,7 @@ Agents install for Claude Code and Cursor. In Manual mode, every picked skill br
 
 `/ask`, `/teach`, `/to-questionnaire`, `/wait-what` and `/triage` run only when you type them; the agent never picks them on its own.
 
-Retired skills stay as stubs that point to their replacement and never load on their own: `/grill-me` → `/grilling`, `/ubiquitous-language` → `/domain-modeling`, `/review-code` → `/adversarial-reviewer`, `/improve-codebase-architecture` → `/review:architecture`, `/diagnosing-bugs` → `/build:fix`, `/ddd` and `/e2e-playwright-test` → `/review:ui`, and `/evaluate` and `/document` → the intent section and the docs step of `/implement`, which `/pr-review` checks.
+Retired skills stay as stubs that point to their replacement and never load on their own: `/grill-me` → `/grilling`, `/ubiquitous-language` → `/domain-modeling`, `/review-code` → `/adversarial-reviewer`, `/improve-codebase-architecture` → `/review:architecture`, `/diagnosing-bugs` → `/build:fix`, `/delegate-build` → `/build:implement`, `/ddd` and `/e2e-playwright-test` → `/review:ui`, and `/evaluate` and `/document` → the intent section and the docs step of `/implement`, which `/pr-review` checks.
 
 ## Updating
 
