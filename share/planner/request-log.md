@@ -9,13 +9,15 @@ The agent the user talks to keeps it, from `/implement`'s start until every row 
 `<git common dir>/devkit/requests/<work>.md`, where `<work>` is `<plan>-S<n>` for a slice, else the branch's slug. Every worktree shares that folder, removing a worktree keeps it, and git never commits it. It holds the user's own words, so nothing from it goes into a commit, a PR, an issue or a tracker except as a neutral summary. Make the folder first, owner-only, and write the file into the path this prints:
 
 ```bash
-G=$(git rev-parse --path-format=absolute --git-common-dir) && D="$G/devkit/requests"
-mkdir -p "$D" 2>/dev/null && chmod 700 "$D" 2>/dev/null && ( : > "$D/.write" ) 2>/dev/null && rm -f "$D/.write" ||
-  { D="/tmp/devkit-requests-$(id -u)/$(printf '%s' "$G" | tr / -)"; mkdir -p "$D" && chmod 700 "${D%/*}" "$D"; }
-printf '%s\n' "$D"
+G=$(git rev-parse --path-format=absolute --git-common-dir) && D="$G/devkit/requests" && {
+  { mkdir -p "$D" && chmod 700 "$D" && ( : > "$D/.write" ) && rm -f "$D/.write"; } 2>/dev/null || {
+    B="/tmp/devkit-requests-$(id -u)"; D="$B/$(printf '%s' "$G" | git hash-object --stdin)"
+    [ ! -L "$B" ] && mkdir -p "$D" && chmod 700 "$B" "$D"
+  }
+} && printf '%s\n' "$D" || { echo "STOP: no private folder for the request log" >&2; false; }
 ```
 
-Some harnesses don't let you write under `.git` (a sandboxed Codex), or would ask the user each time. The block then gives a folder in `/tmp`, which the script reads too: say in one line that the log is there, since `/tmp` is cleaned out now and then. Link the log in the chat when you create it.
+Some harnesses don't let you write under `.git` (a sandboxed Codex). The block then gives a folder in `/tmp`, which the script reads too: say in one line that the log is there, since `/tmp` is cleaned out now and then. When only your file tool is refused under `.git`, take that folder yourself, with the two lines after `||`. On `STOP`, tell the user and keep the table in your replies. Link the log in the chat when you create it.
 
 ```markdown
 # Requests: <what the work is>
@@ -65,7 +67,7 @@ A request that arrives during the build starts as `must do`. It is `this PR` whe
    ~/.config/devkit/bin/devkit-requests
    ```
 
-   It prints each message the log is missing, then the rows still open. Give every message a row or a place on the `Not requests` line; the open rows are the work you still have, which after a compaction may be more than you remember. It only reads. `devkit-requests show <id>` prints a long message whole, and `devkit-requests <log>` checks one log from any checkout or session. When it exits 2, or isn't installed (an older install: re-running devkit's installer adds it), or the harness is one it can't read (Cursor, Antigravity), say so and go through the conversation by hand.
+   It prints each message the log is missing, then the rows still open. Give every message a row or a place on the `Not requests` line; the open rows are the work you still have, which after a compaction may be more than you remember. It only reads. `devkit-requests show <id>` prints a long message whole, and `devkit-requests <log>` checks one log from any branch, checkout or session of the repository. When it exits 2, or isn't installed (an older install: re-running devkit's installer adds it), or the harness is one it can't read (Cursor, Antigravity), say so and go through the conversation by hand.
 
 ## Closing
 

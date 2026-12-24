@@ -155,7 +155,7 @@ test('what the harness wrote is not a request', () => {
     said(7, '<system-reminder>\nREMINDER-ONLY\n</system-reminder>'),
     said(8, '[Request interrupted by user]'),
     said(9, '<local-command-stdout>LOCAL-OUTPUT</local-command-stdout>'),
-    said(10, '<command-name>/model</command-name>\n<command-message>model</command-message>\n<command-args>MODEL-ARGS</command-args>'),
+    said(10, '<command-name>/model</command-name>\n<command-message>model</command-message>\n<command-args></command-args>'),
     said(11, '<ci-monitor-event>CI-EVENT</ci-monitor-event>'),
     queued(12, 'QUEUED-NOTE', { commandMode: 'task-notification' }),
     queued(13, '<agent-message from="a1">\n[Subagent hand-back] HAND-BACK</agent-message>', { origin: { kind: 'peer' }, isMeta: true }),
@@ -182,18 +182,20 @@ test("a reminder in front of the user's words is cut, not the words", () => {
   assert.doesNotMatch(out, /REMINDER/);
 });
 
-test('a typed skill command is a request, with or without arguments; a command of the app is not', () => {
+test('a typed skill command is a request, with or without arguments; a command of the app only with words after it', () => {
   const f = setup();
   f.claude([
     said(1, '<command-message>plan-feature</command-message>\n<command-name>/plan-feature</command-name>\n<command-args>a dashboard for exports</command-args>'),
     said(2, '<command-message>pr-review</command-message>\n<command-name>/pr-review</command-name>'),
     said(3, '<command-name>/compact</command-name>\n<command-message>compact</command-message>\n<command-args></command-args>'),
+    said(4, '<command-name>/compact</command-name>\n<command-message>compact</command-message>\n<command-args>then add the export</command-args>'),
   ]);
   f.log('thing', header() + TABLE);
   const { out } = f.run();
   assert.match(out, /· user\n\/plan-feature a dashboard for exports$/m);
   assert.match(out, /· user\n\/pr-review$/m);
-  assert.match(out, /^2 not in the log$/m);
+  assert.match(out, /· user\n\/compact then add the export$/m);
+  assert.match(out, /^3 not in the log$/m);
 });
 
 test('an answer picked or typed in a question dialog is caught, with its question', () => {
@@ -206,14 +208,17 @@ test('an answer picked or typed in a question dialog is caught, with its questio
     said(1, [{ type: 'tool_result', tool_use_id: 't', content: 'The user answered' }], {
       toolUseResult: { questions: [], answers: { 'Ship it?': 'Yes' }, annotations: { 'Ship it?': { preview: 'PREVIEW', notes: 'and add an export' } } },
     }),
+    said(1, [{ type: 'tool_result', tool_use_id: 't', content: 'none' }], { toolUseResult: { answers: null, annotations: null } }),
+    said(1, [{ type: 'tool_result', tool_use_id: 't', content: 'one' }], { toolUseResult: { answers: { 'Now?': 'Later' }, annotations: null } }),
     answers(2, { 'Skipped?': '[User did not answer this question — they sent a message instead. Treat that message as their response; do not re-ask.]' }),
   ]);
   f.log('thing', header() + TABLE);
   const { out } = f.run();
   assert.match(out, /· user, answering a question\nWhat must this PR hold\?\n→ All of it tonight, and the export too\nWhich color\?\n→ Blue, Green$/m);
   assert.match(out, /Ship it\?\n→ Yes\n {2}note: and add an export$/m, 'what they typed beside the option they picked');
+  assert.match(out, /Now\?\n→ Later$/m);
   assert.doesNotMatch(out, /PREVIEW/);
-  assert.match(out, /^2 not in the log$/m);
+  assert.match(out, /^3 not in the log$/m);
 });
 
 test('what the user typed while refusing a tool call is caught, and a plain refusal is not', () => {
@@ -282,14 +287,53 @@ test('a message that was queued and never reached the agent is shown, and one th
   assert.doesNotMatch(out, /[A-Z]{2,}-[A-Z]{2,}/);
 });
 
+test('each queued message needs a delivery of its own, of all its words', () => {
+  const f = setup();
+  const long = 'please look at the export again and '.repeat(8);
+  f.claude([
+    said(1, 'keep going'), enqueued(2, 'keep going'),
+    enqueued(3, 'sort the list by name'), said(4, 'sort the list by name'), enqueued(5, 'sort the list by name'),
+    enqueued(6, `${long}keep the date`), said(7, `${long}drop the date`),
+    enqueued(8, 'yes'), enqueued(8, 'and no tests'), said(9, 'yes\nand no tests'),
+    enqueued(10, 'no'), said(11, 'no idea what that was'),
+  ]);
+  f.log('thing', header() + TABLE);
+  const { out } = f.run();
+  const lost = out.split(/\n(?=m-[0-9a-f]{8} )/).filter(b => b.includes('nothing shows the agent got it')).map(b => b.trim().split('\n')[1]);
+  assert.deepEqual(lost.map(l => l.slice(-21)), ['keep going', 'sort the list by name', 'again and keep the date', 'no'].map(l => l.slice(-21)));
+});
+
+const quickReply = (minute, text, extra = {}) => ({
+  type: 'attachment', uuid: uuid(), timestamp: at(minute), parentUuid: uuid(),
+  attachment: { type: 'hook_additional_context', content: [`The user has read this reply of yours: "${text}"`] }, ...extra,
+});
+
 test('a quick reply that matches no message is shown on its own, since it may hold a promise', () => {
   const f = setup();
-  f.claude([said(1, 'make the header blue'), {
-    type: 'attachment', uuid: uuid(), timestamp: at(2), parentUuid: uuid(),
-    attachment: { type: 'hook_additional_context', content: ['The user has read this reply of yours: "I will add the export next."'] },
-  }]);
+  f.claude([said(1, 'make the header blue'), quickReply(2, 'I will add the export next.'), quickReply(3, 'And the filter.', { uuid: undefined })]);
   f.log('thing', header() + TABLE);
-  assert.match(f.run().out, /· the app, in your voice\nquick reply: I will add the export next\.$/m);
+  const r = f.run();
+  assert.equal(r.code, 0, r.err);
+  assert.match(r.out, /· the app, in your voice\nquick reply: I will add the export next\.$/m);
+  assert.match(r.out, /· the app, in your voice\nquick reply: And the filter\.$/m, 'one recorded without an id');
+});
+
+test('a queued message or a quick reply it cannot read is counted, never skipped', () => {
+  const f = setup();
+  const now = said(1, 'make the header blue');
+  f.log('thing', header() + TABLE);
+  for (const bad of [
+    { ...enqueued(2, 'and the footer red'), timestamp: 'soon' },
+    enqueued(2, [{ type: 'text', text: 'and the footer red' }]),
+    quickReply(2, 'I will.', { timestamp: undefined }),
+  ]) {
+    f.claude([now, bad]);
+    const r = f.run();
+    assert.equal(r.code, 2, JSON.stringify(bad));
+    assert.match(r.err, /1 line .* could not be read/);
+  }
+  f.claude([now, enqueued(2, undefined)]);
+  assert.equal(f.run().code, 0, 'an entry with no text says nothing');
 });
 
 test('an image without words is still a message', () => {
@@ -358,6 +402,19 @@ test('with no log, it says where one goes and shows recent messages with the lin
   assert.match(r.out, /else\.md \(branch feat\/else\)/, 'names the active logs that exist, so the wrong checkout shows');
   assert.match(r.out, /make the header blue/);
   assert.ok(r.out.includes(`chat: claude-${CHAT} since <time>`), r.out);
+});
+
+test("with this work's log found, the other active ones are named without their contents", () => {
+  const f = setup();
+  f.claude([said(1, 'make the header blue')]);
+  f.log('thing', header() + TABLE);
+  f.log('else', header({ branch: 'feat/else', pr: 'https://example.com/pull/9', chats: [`claude-${OTHER} since ${START}`] }) + TABLE + '| REQ-1 | x | NOT-THIS-ONE | open | normal (you) | this PR (you) | — | — |\n');
+  f.log('old', header({ status: 'DONE', branch: 'feat/old' }) + TABLE);
+  const r = f.run();
+  assert.equal(r.code, 0, r.err);
+  assert.match(r.out, /else\.md \(branch feat\/else, https:\/\/example\.com\/pull\/9\)/, 'a merge from this chat may be of that PR');
+  assert.doesNotMatch(r.out, /NOT-THIS-ONE|old\.md/);
+  assert.match(r.out, /^1 not in the log$/m);
 });
 
 test("a chat the log doesn't name is told to add itself, and nothing is called complete until it has", () => {
@@ -564,7 +621,14 @@ test('a log can be named: its own chats are checked from any branch and by any s
     assert.doesNotMatch(r.out, /NOT-THIS-ONE|merge it/);
     assert.ok(r.out.includes(`chat: claude-${CHAT} since <time>`), 'the session is told how to add itself');
   }
-  assert.equal(f.run([file], { chat: null }).code, 0, 'the log says which chats to read');
+  const bare = f.run([file], { chat: null });
+  assert.equal(bare.code, 0, 'the log says which chats to read');
+  assert.match(bare.out, /no session id/i, 'and this one, which may hold requests too, was not');
+  fs.appendFileSync(file, `\nNot requests: ${idOf(bare.out, 'asked during the review')}\n`);
+  for (const chat of [CHAT, null]) {
+    const last = f.run([file], { chat }).out.trim().split('\n').at(-1);
+    assert.match(last, /^all 1 message of the chats it names is in the log/, 'complete only for those');
+  }
 });
 
 test('with no session id it still shows what is open, and says the chat was not read', () => {
@@ -589,9 +653,13 @@ test('a log whose table it cannot read is an error', () => {
 test('where the harness blocks writes to .git, the log in the fallback folder is found', () => {
   const f = setup();
   f.claude([said(1, 'make the header blue')]);
-  const said1 = f.run().out;
-  const fallback = said1.match(/or in (\/\S+) when/)?.[1];
-  assert.ok(fallback, said1);
+  const fallbackOf = one => {
+    const said1 = one.run().out;
+    const folder = said1.match(/or in (\/\S+) when/)?.[1];
+    assert.ok(folder, said1);
+    return folder;
+  };
+  const fallback = fallbackOf(f);
   after(() => fs.rmSync(fallback, { recursive: true, force: true }));
   fs.mkdirSync(fallback, { recursive: true, mode: 0o700 });
   fs.writeFileSync(path.join(fallback, 'thing.md'), header() + TABLE + ROWS);

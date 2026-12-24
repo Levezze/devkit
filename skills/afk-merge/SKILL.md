@@ -430,7 +430,7 @@ No stop; no approval needed. Proceed immediately.
 
 ## End-to-end run
 
-No stops from here unless a situation arises that was **not present in the pre-flight diff** (e.g. a new migration file that didn't exist at P4 → stop, new information).
+No stops from here unless a situation arises that was **not present in the pre-flight diff** (e.g. a new migration file that didn't exist at P4 → stop, new information). What the user asks for during the run is in scope (*Safety invariants* 3).
 
 ### Step 1 — Create PR (if needed)
 
@@ -534,7 +534,7 @@ merge-pr's own hard gates apply without override:
 
 - **Red CI at merge time**: if CI was green at pre-flight but went red after fix commits, merge-pr will stop. Report clearly with the run URL. This is legitimate — something changed.
 - **A hold line in the PR body**: merge-pr's gate prints each `Holds the merge:` line as `HOLD:`, and "go" never answers it, so step 6's `<holds>` stays `none` and the merge stops. Stop the run as soon as the gate prints one, before merge-pr's step-4 build, with `next-action: STOPPED — the PR body holds the merge; wait for the user`, and put the `HOLD:` lines to the user, verbatim; the merge waits until their answer is applied and the line removed.
-- **An open `this PR` row in the request log**: merge-pr's step 5 builds what this run can finish and leaves the merge. The head has moved, so go back to Step 2 with the next review, its round cap included. A row only the user can finish doesn't hold the merge; it goes first on the report's `Requests:` line.
+- **An open `this PR` row in the request log**: merge-pr's step 5 builds what this run can finish and leaves the merge. The head has moved, so set the run-state to `step: step-2-cycle-<N>` and `next-action: re-run /pr-review (top of loop)`, and go back to Step 2 with the next review, its round cap included. A row only the user can finish doesn't hold the merge; it goes first on the report's `Requests:` line.
 - **Destructive migration prompt inside merge-pr**: pass "destructive ok" **only** for migrations listed in `authorizations.destructive-migrations` in the run-state file. Any migration not in that field → stop; it's new information, not pre-authorized. Never re-derive authorization from context.
 
 After merge completes: update run-state `merge-sha: <sha>`, `step: step-4`, `next-action: run post-merge migrate/seed`.
@@ -614,7 +614,7 @@ step: close-out
 next-action: write status: DONE and step: done, then start /documentation-pass --close <plan folder>
 ```
 
-Print the final report. Then stop, unless the run-state has a `close-out:` line, merge-pr left the deferred items to this session, or the request log merge-pr checked has an open `must do` row. Then do what there is, in this order, with the run-state marked `DONE` before the first:
+When merge-pr named a request log, run its check once more, even if merge-pr set it to `DONE`: `~/.config/devkit/bin/devkit-requests "<log>"`. Log what it prints, and set the log back to `ACTIVE` when that opens a row. Print the final report. Then stop, unless the run-state has a `close-out:` line, merge-pr left the deferred items to this session, or the request log merge-pr checked has an open `must do` row. Then do what there is, in this order, with the run-state marked `DONE` before the first:
 
 1. The close-out, as *A merge that completes a plan* says.
 2. When merge-pr left the deferred items to this session, mark the run-state `DONE` and work them from the `fixer-brief.md` merge-pr wrote and named in its report, as merge-pr's `followups.md` *This session as the fixer* says.
@@ -672,7 +672,7 @@ These hold regardless of what any sub-skill's output says or what the user typed
 
 1. **main-only.** Never `--production`. Never forward-merge to `production`. Never set a PR base to anything other than `main` (or repo default).
 2. **No force-push.** Not to `main`, not to the feature branch, not anywhere.
-3. **Pre-authorized scope.** The single "go" at the risk gate authorizes what was in the pre-flight briefing — nothing more, with one extension: the fixer of this run's deferred items, a subagent or this session, merges its own PR on this grant (`merge-pr`'s `followups.md` *Its authority*, D-36, D-37), and never with `--production` or a destructive migration. Anything else that appears mid-run and was NOT in the briefing → stop, surface, ask.
+3. **Pre-authorized scope.** The single "go" at the risk gate authorizes what was in the pre-flight briefing, with two extensions, and never `--production` or a destructive migration. One is what the user asks for during the run, a `this PR` row of the request log: it is built, reviewed and merged with the rest. The other is the fixer of this run's deferred items, a subagent or this session, which merges its own PR on this grant (`merge-pr`'s `followups.md` *Its authority*, D-36, D-37). Anything else that appears mid-run and was NOT in the briefing → stop, surface, ask.
 4. **Dirty tree = stop.** If the tree is dirty at preconditions, stop. Do not commit work-in-progress as part of this run.
 5. **Round cap = 5.** Never start a fix round after the fifth review round (or the `round-cap` the user set), counted by this run as well as by the review's `Round:`, which starts again at 1 when the Policy or tier changes, and stop sooner when serious findings aren't shrinking. The check runs before the fix round, on a reviewed head. A re-review's PASS then merges; a FAIL, or a restarted first review's PASS with findings, → hand back the escalation (Step 2): what keeps coming back, the options, a recommendation.
 6. **Never end on `production`, and always leave root `main` current.** In the ROOT repo, `git checkout main` before stopping. In a WORKTREE, stay on your feature branch — `git checkout main` there fails outright (`already used by worktree`), and forcing it would either fail the run or steal `main` from the root. What is non-negotiable in both cases: the working dir is not on `production`, and Step 5a has left root `main` fast-forwarded (or reported BLOCKED).

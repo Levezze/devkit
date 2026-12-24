@@ -2,7 +2,7 @@
 // devkit-requests — check a request log against the chat it was taken from.
 //
 //   devkit-requests             the messages this work's log is missing, then what is still open
-//   devkit-requests <log>       the same for one log, by its path or file name, from anywhere
+//   devkit-requests <log>       the same for one log, by its path or file name, on any branch
 //   devkit-requests show <id>   one message in full
 //
 // A request log is <git common dir>/devkit/requests/<work>.md, written by the agent as
@@ -42,20 +42,21 @@ class Stop extends Error {}
 function die(message) {
   throw new Stop(message);
 }
-function git(...args) {
+function git(args, input = '') {
   try {
-    return execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    return execFileSync('git', args, { input, encoding: 'utf8', stdio: ['pipe', 'pipe', 'ignore'] }).trim();
   } catch {
     return '';
   }
 }
-// What a read gives, or undefined with a warning; a file or folder that isn't there is no error.
-function reading(what, read) {
+// What a read gives, or undefined with a warning; a file or folder that isn't there is no error,
+// unless it was there a moment ago (listed).
+function reading(what, read, { listed = false } = {}) {
   try {
     return read();
   } catch (e) {
     if (!e.code) throw e;
-    if (e.code !== 'ENOENT') warn(`cannot read ${what} (${e.code}); ${BY_HAND}`);
+    if (listed || e.code !== 'ENOENT') warn(`cannot read ${what} (${e.code}); ${BY_HAND}`);
     return undefined;
   }
 }
@@ -129,8 +130,9 @@ function read(raw, { typed = false } = {}) {
   const relayed = RELAYED.test(raw.trim());
   const text = plain(raw.trim().replace(RELAYED, ''));
   if (!text || HAND_BACK.test(text) || (!typed && NOTICES.some(shape => shape.test(text)))) return null;
-  // The app's own commands (/model, /compact) are recorded with their name first, a skill with its message.
-  if (untagged(raw).startsWith('<command-name>')) return null;
+  // The app's own commands (/model, /compact) are recorded with their name first, a skill with its
+  // message. Alone they ask for nothing; words after one may ("/compact then add the export").
+  if (untagged(raw).startsWith('<command-name>') && !/\s/.test(text)) return null;
   return { from: relayed || FROM_AGENT.test(text) ? 'another agent' : 'user', text };
 }
 
@@ -150,9 +152,9 @@ function fromClaude(d) {
   const content = claudeContent(d);
   const results = Array.isArray(content) ? content.filter(c => c?.type === 'tool_result') : [];
   if (results.length) {
-    const { answers = {}, annotations = {} } = d.toolUseResult ?? {};
-    const given = Object.entries(answers).filter(([, a]) => !String(a).startsWith(NO_ANSWER));
-    if (given.length) return answered(given.map(([question, a]) => [question, a, annotations[question]?.notes]));
+    const { answers, annotations } = d.toolUseResult ?? {};
+    const given = Object.entries(answers ?? {}).filter(([, a]) => !String(a).startsWith(NO_ANSWER));
+    if (given.length) return answered(given.map(([question, a]) => [question, a, annotations?.[question]?.notes]));
     const comment = results.filter(r => r.is_error).map(r => textOf(r.content).match(REFUSED)?.[1]).find(Boolean);
     return comment ? { from: 'user, refusing a tool call', text: comment.trim() } : null;
   }
@@ -212,7 +214,9 @@ function recordFiles(tool, session) {
 }
 
 const REPLY = /^The user has read this reply[^:]*:\s*([\s\S]*)$/;
-const flat = raw => plain(raw).replace(/<\/?pasted_content[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+// A text as lines with nothing but its words, each between two breaks, so one can be found whole in another.
+const words = raw => `\n${plain(raw).replace(/<\/?pasted_content[^>]*>/g, '\n').split('\n').map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n')}\n`;
+const CLOCK_SLACK = 2000;
 
 // Every message of one chat, oldest first, or null when it has no record to read.
 function messagesOf(chat) {
@@ -226,7 +230,7 @@ function messagesOf(chat) {
   const replies = [];
   const byRecord = new Map();
   const queue = [];
-  const delivered = new Set();
+  const delivered = [];
   let unread = 0;
   const add = (key, time, message) => {
     const found = { id: idFor(key), chat, time, ...message };
@@ -242,15 +246,17 @@ function messagesOf(chat) {
     if (d.type === 'session_meta') { state.subagent = Boolean(d.payload?.source?.subagent); return; }
     const time = Date.parse(d.timestamp);
     if (d.type === 'queue-operation') {
-      if (d.operation === 'enqueue' && typeof d.content === 'string') queue.push({ time, content: d.content, key: `${d.timestamp} ${d.content}` });
+      if (d.operation !== 'enqueue' || d.content === undefined) return;
+      if (typeof d.content !== 'string' || Number.isNaN(time)) unread++;
+      else queue.push({ time, content: d.content, key: `${d.timestamp} ${d.content}` });
       return;
     }
     if (d.attachment?.type === 'hook_additional_context') {
       const reply = [d.attachment.content].flat().map(c => String(c).match(REPLY)?.[1]).find(Boolean);
-      if (reply) replies.push({ text: reply.trim().replace(/^"([\s\S]*)"$/, '$1'), row: d.attachment.answersRow, parent: d.parentUuid, key: d.uuid, time });
+      if (reply) replies.push({ text: reply.trim().replace(/^"([\s\S]*)"$/, '$1'), row: d.attachment.answersRow, parent: d.parentUuid, key: d.uuid ?? `${d.timestamp} ${reply}`, time });
       return;
     }
-    if (tool === 'claude' && (d.type === 'user' || d.attachment)) delivered.add(flat(textOf(claudeContent(d))));
+    if (tool === 'claude' && (d.type === 'user' || d.attachment)) delivered.push({ time, left: words(textOf(claudeContent(d))) });
     const message = tool === 'claude' ? fromClaude(d) : fromCodex(d, state.subagent);
     if (!message) return;
     if (Number.isNaN(time)) { unread++; return; }
@@ -260,19 +266,21 @@ function messagesOf(chat) {
   const needles = tool === 'claude' ? ['"user"', '"queued_command"', '"hook_additional_context"', '"queue-operation"'] : ['"user"', '"session_meta"'];
   for (const file of files) {
     const state = { subagent: false };
-    reading(file, () => { for (const line of linesHolding(file, needles)) take(line, state); });
+    reading(file, () => { for (const line of linesHolding(file, needles)) take(line, state); }, { listed: true });
   }
   for (const reply of replies) {
     const message = byRecord.get(reply.row) ?? byRecord.get(reply.parent);
     if (message) message.reply = reply.text;
+    else if (Number.isNaN(reply.time)) unread++;
     else add(reply.key, reply.time, { from: 'the app, in your voice', text: `quick reply: ${reply.text}` });
   }
-  // The queue is a second record of what the user sent while the agent worked. Several entries can
-  // be delivered as one message, so a long one counts as delivered when a message holds it.
+  // The queue is a second record of what the user sent while the agent worked. Each entry needs a
+  // delivery of its own, no earlier than itself, that holds all its words: several can arrive as one
+  // message, and the same words sent twice are two messages.
   for (const { time, content, key } of queue) {
-    const text = flat(content);
-    const start = text.slice(0, 200);
-    if (delivered.has(text) || (text.length >= 40 && [...delivered].some(d => d.includes(start)))) continue;
+    const wanted = words(content);
+    const arrived = delivered.find(d => !(d.time < time - CLOCK_SLACK) && d.left.includes(wanted));
+    if (arrived) { arrived.left = arrived.left.replace(wanted, () => '\n'); continue; }
     const message = read(content);
     if (message?.from === 'user') add(key, time, { ...message, from: 'user, queued; nothing shows the agent got it' });
   }
@@ -304,16 +312,22 @@ function show(message, { full = false } = {}) {
 
 const CHAT = /^((?:claude|codex)-[A-Za-z0-9-]+) since (\S+)$/;
 
+// The fallback folder is in /tmp, where another user could have made it, or its parent, first.
+function isPrivate(dir) {
+  for (const d of [path.dirname(dir), dir]) {
+    const stat = reading(d, () => fs.lstatSync(d));
+    if (!stat) return false;
+    if (!stat.isDirectory() || (process.getuid && stat.uid !== process.getuid())) { warn(`${d} is not a folder of yours, so it was not read`); return false; }
+  }
+  return true;
+}
+
 function readLogs(dirs) {
   return dirs.flatMap(dir => {
-    // The fallback folder is in /tmp, where another user could have made it first.
-    const owner = reading(dir, () => fs.statSync(dir))?.uid;
-    if (owner === undefined) return [];
-    if (process.getuid && owner !== process.getuid()) { warn(`${dir} belongs to another user, so it was not read`); return []; }
     const names = reading(dir, () => fs.readdirSync(dir)) ?? [];
     return names.filter(n => n.endsWith('.md')).sort().flatMap(name => {
       const file = path.join(dir, name);
-      const text = reading(file, () => fs.readFileSync(file, 'utf8'))?.replace(/\r\n/g, '\n');
+      const text = reading(file, () => fs.readFileSync(file, 'utf8'), { listed: true })?.replace(/\r\n/g, '\n');
       if (text === undefined) return [];
       const field = key => text.match(new RegExp(`^${key}:(.*)$`, 'm'))?.[1].trim() ?? '';
       const chats = [];
@@ -374,11 +388,11 @@ const startLine = chat => `chat: ${chat} since <time>`;
 function main([command, arg, ...extra]) {
   const showing = command === 'show';
   if (extra.length || (showing ? !/^m-[0-9a-f]{8}$/.test(arg ?? '') : arg !== undefined)) die(USAGE);
-  const common = git('rev-parse', '--path-format=absolute', '--git-common-dir');
+  const common = git(['rev-parse', '--path-format=absolute', '--git-common-dir']);
   if (!common) die('not inside a git repository; run it from the checkout you work in');
   const dir = path.join(common, 'devkit', 'requests');
-  const fallback = path.join('/tmp', `devkit-requests-${process.getuid?.() ?? 'user'}`, common.replace(/[\\/]/g, '-'));
-  const logs = readLogs([dir, fallback]);
+  const fallback = path.join('/tmp', `devkit-requests-${process.getuid?.() ?? 'user'}`, git(['hash-object', '--stdin'], common));
+  const logs = readLogs(isPrivate(fallback) ? [dir, fallback] : [dir]);
   // Claude Code started from a Codex shell inherits Codex's id, and the other way round, so both
   // can be set. Each has to be in the log, or it is reported.
   const here = [];
@@ -397,7 +411,7 @@ function main([command, arg, ...extra]) {
     die(`no message ${arg} in ${[...chats].join(', ') || 'any chat a log names'}`);
   }
 
-  const branch = git('branch', '--show-current');
+  const branch = git(['branch', '--show-current']);
   const names = (log, chat) => log.chats.some(c => c.chat === chat);
   const active = logs.filter(l => !l.done);
   const mine = command === undefined
@@ -433,6 +447,7 @@ function main([command, arg, ...extra]) {
   const unlisted = here.filter(chat => !mine.some(l => names(l, chat)));
   if (command !== undefined) {
     if (!since.size) warn(`${mine.map(l => l.file).join(', ')} names no chat to read; ${BY_HAND}`);
+    if (!here.length) console.log(`No session id is set here, so this chat was not compared with that log; ${BY_HAND} if any of the work was asked for in it.\n`);
     for (const chat of unlisted) console.log(`This chat is not in that log. If any of the work was asked for here, add the line, with the time it was first asked for:\n${startLine(chat)}\n`);
   } else {
     if (!here.length) warn(`neither CLAUDE_CODE_SESSION_ID nor CODEX_THREAD_ID is set, so this chat's own messages were not read; ${BY_HAND}`);
@@ -452,10 +467,13 @@ function main([command, arg, ...extra]) {
 
   mine.forEach(printOpen);
   if (!mine.length) return;
+  const others = command === undefined ? active.filter(l => !mine.includes(l)) : [];
+  if (others.length) console.log(`Also active here, not checked: ${others.map(nameOf).join(', ')}\n`);
   if (missing) console.log(`${missing} not in the log`);
   else if (!failed && (command !== undefined || !unlisted.length)) {
     const from = since.size === 1 ? ` (from ${stamp([...since.values()][0])})` : '';
-    console.log(`all ${total} message${total === 1 ? ' is' : 's are'} in the log${from}`);
+    const whose = command !== undefined && !(here.length && !unlisted.length) ? ' of the chats it names' : '';
+    console.log(`all ${total} message${total === 1 ? '' : 's'}${whose} ${total === 1 ? 'is' : 'are'} in the log${from}`);
   }
 }
 

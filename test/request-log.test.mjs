@@ -67,6 +67,38 @@ test('where .git cannot be written, the folder is in /tmp, owner-only, and the s
   assert.match(f.run([]).stdout + f.run([]).stderr, /x\.md/, 'the plain check finds it too');
 });
 
+test('two repositories never share a fallback folder, and none is named that is not private', { skip: process.getuid?.() === 0 && 'root can write anywhere' }, () => {
+  const { env, home, cleanup } = isolatedGitEnv();
+  after(cleanup);
+  const base = path.join(home, 'fallback');
+  const block = FOLDER.replaceAll('/tmp/devkit-requests-$(id -u)', base);
+  assert.notEqual(block, FOLDER);
+  const made = name => {
+    const dir = path.join(home, name);
+    fs.mkdirSync(dir, { recursive: true });
+    execFileSync('git', ['init', '-q', dir], { env });
+    fs.chmodSync(path.join(dir, '.git'), 0o500);
+    try {
+      return spawnSync('sh', ['-c', block], { cwd: dir, env, encoding: 'utf8' });
+    } finally {
+      fs.chmodSync(path.join(dir, '.git'), 0o700);
+    }
+  };
+  const folders = ['work/app', 'work-app'].map(name => made(name).stdout.trim());
+  assert.ok(folders.every(f => f.startsWith(`${base}/`)), folders.join(' '));
+  assert.notEqual(folders[0], folders[1]);
+  fs.rmSync(base, { recursive: true });
+  for (const plant of [() => fs.writeFileSync(base, ''), () => { fs.rmSync(base); fs.symlinkSync(home, base); }]) {
+    plant();
+    const refused = made('third');
+    assert.notEqual(refused.status, 0);
+    assert.match(refused.stdout + refused.stderr, /STOP/);
+    assert.ok(!refused.stdout.includes(base), refused.stdout);
+  }
+  const outside = spawnSync('sh', ['-c', block], { cwd: home, env, encoding: 'utf8' });
+  assert.match(outside.stdout + outside.stderr, /STOP/, 'outside a repository');
+});
+
 test("the script reads the rules' own template: its open rows, its chat line and its ids", () => {
   const f = repo();
   const record = path.join(f.home, '.claude', 'projects', 'p', '1111.jsonl');
@@ -121,7 +153,11 @@ test('/merge-pr reads the log of its own PR before it merges, and again after', 
 });
 
 test('/afk-merge reports the open rows and /fix-pr-review checks the log', () => {
-  assert.match(section(read('skills/afk-merge/SKILL.md'), '## Final report'), /^Requests: /m);
+  const afk = read('skills/afk-merge/SKILL.md');
+  assert.match(section(afk, '## Final report'), /^Requests: /m);
+  const print = afk.split('\n').find(l => l.includes('Print the final report.'));
+  assert.ok(print.includes(`${CHECK} "<log>"`), 'a message that came after the merge is in the report');
+  assert.match(afk.split('\n').find(l => l.startsWith('3. **Pre-authorized scope.**')), /request log/, 'what the user asks for during the run is in its scope');
   assert.ok(section(read('skills/fix-pr-review/SKILL.md'), '## Process').includes(CHECK));
 });
 
