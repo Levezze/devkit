@@ -610,7 +610,9 @@ export async function installFiles(files, { environments } = {}) {
 
   console.log('');
 
-  if (results.copied > 0 || results.skipped > 0) {
+  if (results.failed > 0) {
+    console.log(chalk.yellow(`Not finished: ${results.failed} file(s) failed. Fix what is reported above, then re-run.`));
+  } else if (results.copied > 0 || results.skipped > 0) {
     console.log(chalk.green('Done! Restart your AI coding tools to pick up the settings.'));
   }
 
