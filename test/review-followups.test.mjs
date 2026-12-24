@@ -233,7 +233,7 @@ test('followups.md: any merge the session made lets its fixer merge', () => {
   assert.match(f, /files no new issue[^.]*close the original issue/i, 'the starting session finishes what the fixer could not');
 });
 
-test("afk-merge's grant names the fixer as its one extension", () => {
+test("afk-merge's grant names its two extensions, what the user asks for during the run and the fixer", () => {
   const afk = read('skills/afk-merge/SKILL.md');
   const inv = afk.slice(afk.indexOf('3. **Pre-authorized scope.**'), afk.indexOf('\n', afk.indexOf('3. **Pre-authorized scope.**')));
   assert.match(inv, /fixer/, "the invariant itself says the grant reaches the run's fixer");
@@ -242,13 +242,14 @@ test("afk-merge's grant names the fixer as its one extension", () => {
   // Every place that states the grant states it the same way, the fixer extension included.
   const step5 = afk.slice(afk.indexOf('- **`/merge-pr` step 5**'), afk.indexOf('\n', afk.indexOf('- **`/merge-pr` step 5**')));
   assert.match(step5, /This run is that authority/);
-  assert.match(step5, /fixer[^.]*invariant 3/, "the sub-skill override names the grant's one extension");
+  assert.match(step5, /fixer[^.]*invariant 3/, "the sub-skill override names the fixer");
   const gate = afk.slice(afk.indexOf('Wait for explicit authorization.'), afk.indexOf('Once given:', afk.indexOf('Wait for explicit authorization.')));
   assert.match(gate, /Authorization covers everything disclosed in this briefing/);
-  assert.match(gate, /fixer[^.]*invariant 3/, "the risk gate's grant names its one extension");
+  assert.match(gate, /fixer[^.]*invariant 3/, "the risk gate's grant names the fixer");
   const briefing = afk.slice(afk.indexOf('AFK Merge — Pre-flight briefing'), afk.indexOf('Wait for explicit authorization.'));
   assert.match(briefing, /the merge of the fixer of the review's\s+deferred items, a subagent or this session/, 'the user is told what their "go" reaches');
   for (const [where, text] of [['risk gate', gate], ['briefing', briefing]]) assert.match(text, /never with `--production` or a destructive migration/, `the ${where} carries invariant 3's carve-out`);
+  for (const [where, text] of [['invariant', inv], ['override', step5], ['risk gate', gate], ['briefing', briefing]]) assert.match(text, /what (the user asks|you ask) for during the run/, `the ${where} names what is asked for during the run`);
   // A hold line is the user's question, and "go" never answers it.
   const merge = afk.slice(afk.indexOf('### Step 3 — Merge'), afk.indexOf('After merge completes'));
   assert.match(merge, /clears its step-5 confirmation, except/);

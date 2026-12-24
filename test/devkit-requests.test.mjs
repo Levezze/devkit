@@ -188,6 +188,7 @@ test('a typed skill command is a request, with or without arguments; a command o
     said(1, '<command-message>plan-feature</command-message>\n<command-name>/plan-feature</command-name>\n<command-args>a dashboard for exports</command-args>'),
     said(2, '<command-message>pr-review</command-message>\n<command-name>/pr-review</command-name>'),
     said(3, '<command-name>/compact</command-name>\n<command-message>compact</command-message>\n<command-args></command-args>'),
+    said(3, '<command-name>/model</command-name>\n<command-message>model</command-message>\n<command-args>SETTING</command-args>'),
     said(4, '<command-name>/compact</command-name>\n<command-message>compact</command-message>\n<command-args>then add the export</command-args>'),
   ]);
   f.log('thing', header() + TABLE);
@@ -195,6 +196,7 @@ test('a typed skill command is a request, with or without arguments; a command o
   assert.match(out, /· user\n\/plan-feature a dashboard for exports$/m);
   assert.match(out, /· user\n\/pr-review$/m);
   assert.match(out, /· user\n\/compact then add the export$/m);
+  assert.doesNotMatch(out, /SETTING/, 'one word after an app command is its setting');
   assert.match(out, /^3 not in the log$/m);
 });
 
@@ -299,8 +301,48 @@ test('each queued message needs a delivery of its own, of all its words', () => 
   ]);
   f.log('thing', header() + TABLE);
   const { out } = f.run();
-  const lost = out.split(/\n(?=m-[0-9a-f]{8} )/).filter(b => b.includes('nothing shows the agent got it')).map(b => b.trim().split('\n')[1]);
-  assert.deepEqual(lost.map(l => l.slice(-21)), ['keep going', 'sort the list by name', 'again and keep the date', 'no'].map(l => l.slice(-21)));
+  assert.deepEqual(lostIn(out).map(l => l.slice(-21)), ['keep going', 'sort the list by name', 'again and keep the date', 'no'].map(l => l.slice(-21)));
+});
+
+const lostIn = out => out.split(/\n(?=m-[0-9a-f]{8} )/).filter(b => b.includes('nothing shows the agent got it')).map(b => b.trim().split('\n')[1]);
+
+test('only a message that reached the agent after it was queued counts as its delivery', () => {
+  const f = setup();
+  f.claude([
+    enqueued(1, 'add the export'),
+    said(2, 'This session is being continued from a previous conversation.\nadd the export\nmore', { isCompactSummary: true }),
+    said(3, 'add the export', { isSidechain: true }), said(4, 'add the export', { isMeta: true }),
+    queued(5, '<agent-message from="a1">\nadd the export\n</agent-message>', { origin: { kind: 'peer' } }),
+    said(6, 'go'), { ...enqueued(6, 'go'), timestamp: new Date(Date.parse(at(6)) + 1000).toISOString() },
+    // The delivery is recorded after the queue entry, but its own clock can read a little earlier.
+    { ...enqueued(7, 'and a filter'), timestamp: new Date(Date.parse(at(7)) + 11).toISOString() }, said(7, 'and a filter'),
+    enqueued(8, 'look at the list please'), said(9, 'look at <pasted_content id="1">the list</pasted_content> please'),
+    enqueued(10, 'then this\nROW ONE'), said(11, 'then this\n<pasted_content id="2">\nROW ONE\n</pasted_content>'),
+  ]);
+  f.log('thing', header() + TABLE);
+  assert.deepEqual(lostIn(f.run().out), ['add the export', 'go']);
+});
+
+test('the same words queued twice in one moment are two messages, each with an id that stays', () => {
+  const f = setup();
+  f.claude([enqueued(1, 'yes'), enqueued(1, 'yes')]);
+  const file = f.log('thing', header() + TABLE);
+  const first = f.run().out;
+  assert.deepEqual(lostIn(first), ['yes', 'yes']);
+  const ids = [...first.matchAll(/^m-[0-9a-f]{8}/gm)].map(m => m[0]);
+  assert.equal(new Set(ids).size, 2);
+  fs.appendFileSync(file, `\nNot requests: ${ids[0]}\n`);
+  assert.deepEqual([...f.run().out.matchAll(/^m-[0-9a-f]{8}/gm)].map(m => m[0]), [ids[1]]);
+});
+
+test("a folder of logs that is another user's is not read, and it says so", () => {
+  const f = setup();
+  f.claude([said(1, 'make the header blue')]);
+  f.log('thing', header() + TABLE + '| REQ-1 | x | NOT-YOURS | open | normal (you) | this PR (you) | — | — |\n');
+  const r = f.run([], { extra: { NODE_OPTIONS: "--import=data:text/javascript,process.getuid=()=>4294967" } });
+  assert.doesNotMatch(r.out, /NOT-YOURS/);
+  assert.match(r.err, /requests is not a folder of yours/);
+  assert.equal(r.code, 2);
 });
 
 const quickReply = (minute, text, extra = {}) => ({

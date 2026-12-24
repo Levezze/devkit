@@ -125,14 +125,17 @@ function plain(raw) {
   return `${part('name')} ${part('args')}`.trim();
 }
 
+// The app's own commands (/model, /compact) are recorded with their name first, a skill with its message.
+const isAppCommand = raw => untagged(raw).startsWith('<command-name>');
+
 // What a message says and who sent it, or null when the harness wrote it.
 function read(raw, { typed = false } = {}) {
   const relayed = RELAYED.test(raw.trim());
   const text = plain(raw.trim().replace(RELAYED, ''));
   if (!text || HAND_BACK.test(text) || (!typed && NOTICES.some(shape => shape.test(text)))) return null;
-  // The app's own commands (/model, /compact) are recorded with their name first, a skill with its
-  // message. Alone they ask for nothing; words after one may ("/compact then add the export").
-  if (untagged(raw).startsWith('<command-name>') && !/\s/.test(text)) return null;
+  // Alone, or with one word of setting (/model opus), an app command asks for nothing; more words
+  // after one may ("/compact then add the export").
+  if (isAppCommand(raw) && text.split(/\s+/).length < 3) return null;
   return { from: relayed || FROM_AGENT.test(text) ? 'another agent' : 'user', text };
 }
 
@@ -215,8 +218,7 @@ function recordFiles(tool, session) {
 
 const REPLY = /^The user has read this reply[^:]*:\s*([\s\S]*)$/;
 // A text as lines with nothing but its words, each between two breaks, so one can be found whole in another.
-const words = raw => `\n${plain(raw).replace(/<\/?pasted_content[^>]*>/g, '\n').split('\n').map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n')}\n`;
-const CLOCK_SLACK = 2000;
+const words = raw => `\n${plain(raw).replace(/<\/?pasted_content[^>]*>/g, '').split('\n').map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n')}\n`;
 
 // Every message of one chat, oldest first, or null when it has no record to read.
 function messagesOf(chat) {
@@ -229,14 +231,26 @@ function messagesOf(chat) {
   const messages = new Map();
   const replies = [];
   const byRecord = new Map();
-  const queue = [];
-  const delivered = [];
+  // What the user sent while the agent worked is recorded twice: when it was queued, and when it
+  // reached the agent. An entry still here at the end has no delivery.
+  const waiting = [];
+  const timesQueued = new Map();
   let unread = 0;
   const add = (key, time, message) => {
     const found = { id: idFor(key), chat, time, ...message };
     messages.set(found.id, found);
     byRecord.set(key, found);
     return found;
+  };
+  // Each entry needs a delivery of its own that holds all its words: several can arrive as one
+  // message, and the same words sent twice are two messages.
+  const arrive = delivered => {
+    for (let i = 0; i < waiting.length;) {
+      const wanted = words(waiting[i].content);
+      if (!delivered.includes(wanted)) { i++; continue; }
+      delivered = delivered.replace(wanted, () => '\n');
+      waiting.splice(i, 1);
+    }
   };
   const take = ({ text, whole }, state) => {
     // Most of a record is tool output; only an answer or a refusal in it is the user's.
@@ -248,7 +262,12 @@ function messagesOf(chat) {
     if (d.type === 'queue-operation') {
       if (d.operation !== 'enqueue' || d.content === undefined) return;
       if (typeof d.content !== 'string' || Number.isNaN(time)) unread++;
-      else queue.push({ time, content: d.content, key: `${d.timestamp} ${d.content}` });
+      else {
+        const key = `${d.timestamp} ${d.content}`;
+        const before = timesQueued.get(key) ?? 0;
+        timesQueued.set(key, before + 1);
+        waiting.push({ time, content: d.content, key: before ? `${key} ${before}` : key });
+      }
       return;
     }
     if (d.attachment?.type === 'hook_additional_context') {
@@ -256,8 +275,11 @@ function messagesOf(chat) {
       if (reply) replies.push({ text: reply.trim().replace(/^"([\s\S]*)"$/, '$1'), row: d.attachment.answersRow, parent: d.parentUuid, key: d.uuid ?? `${d.timestamp} ${reply}`, time });
       return;
     }
-    if (tool === 'claude' && (d.type === 'user' || d.attachment)) delivered.push({ time, left: words(textOf(claudeContent(d))) });
     const message = tool === 'claude' ? fromClaude(d) : fromCodex(d, state.subagent);
+    if (waiting.length) {
+      const raw = textOf(claudeContent(d));
+      if (message ? message.from !== 'another agent' : isAppCommand(raw) && !d.isSidechain) arrive(words(raw));
+    }
     if (!message) return;
     if (Number.isNaN(time)) { unread++; return; }
     const found = add(d.uuid ?? d.payload?.id ?? `${d.timestamp} ${message.text}`, time, message);
@@ -274,13 +296,7 @@ function messagesOf(chat) {
     else if (Number.isNaN(reply.time)) unread++;
     else add(reply.key, reply.time, { from: 'the app, in your voice', text: `quick reply: ${reply.text}` });
   }
-  // The queue is a second record of what the user sent while the agent worked. Each entry needs a
-  // delivery of its own, no earlier than itself, that holds all its words: several can arrive as one
-  // message, and the same words sent twice are two messages.
-  for (const { time, content, key } of queue) {
-    const wanted = words(content);
-    const arrived = delivered.find(d => !(d.time < time - CLOCK_SLACK) && d.left.includes(wanted));
-    if (arrived) { arrived.left = arrived.left.replace(wanted, () => '\n'); continue; }
+  for (const { time, content, key } of waiting) {
     const message = read(content);
     if (message?.from === 'user') add(key, time, { ...message, from: 'user, queued; nothing shows the agent got it' });
   }
@@ -312,14 +328,13 @@ function show(message, { full = false } = {}) {
 
 const CHAT = /^((?:claude|codex)-[A-Za-z0-9-]+) since (\S+)$/;
 
-// The fallback folder is in /tmp, where another user could have made it, or its parent, first.
-function isPrivate(dir) {
-  for (const d of [path.dirname(dir), dir]) {
-    const stat = reading(d, () => fs.lstatSync(d));
-    if (!stat) return false;
-    if (!stat.isDirectory() || (process.getuid && stat.uid !== process.getuid())) { warn(`${d} is not a folder of yours, so it was not read`); return false; }
-  }
-  return true;
+// A log decides what still has to be done, so only the user's own folder is read.
+function isYours(dir, stat = fs.statSync) {
+  const found = reading(dir, () => stat(dir));
+  if (!found) return false;
+  if (found.isDirectory() && (!process.getuid || found.uid === process.getuid())) return true;
+  warn(`${dir} is not a folder of yours, so it was not read`);
+  return false;
 }
 
 function readLogs(dirs) {
@@ -392,7 +407,11 @@ function main([command, arg, ...extra]) {
   if (!common) die('not inside a git repository; run it from the checkout you work in');
   const dir = path.join(common, 'devkit', 'requests');
   const fallback = path.join('/tmp', `devkit-requests-${process.getuid?.() ?? 'user'}`, git(['hash-object', '--stdin'], common));
-  const logs = readLogs(isPrivate(fallback) ? [dir, fallback] : [dir]);
+  // Another user could have made the fallback folder, or its parent, first, or put a link there.
+  const logs = readLogs([
+    ...(isYours(dir) ? [dir] : []),
+    ...([path.dirname(fallback), fallback].every(d => isYours(d, fs.lstatSync)) ? [fallback] : []),
+  ]);
   // Claude Code started from a Codex shell inherits Codex's id, and the other way round, so both
   // can be set. Each has to be in the log, or it is reported.
   const here = [];

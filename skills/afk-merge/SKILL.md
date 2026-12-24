@@ -25,7 +25,7 @@ This skill is an orchestrator, and what it adds to the sub-skills is permission.
 
 - **`/pr-review`** ends at its findings only when it was asked for a review alone, and picks the next skill itself only in a run no skill orchestrates. Under `/afk-merge` it returns the verdict to this skill, and this skill's loop decides what runs next (Step 2): the orchestrator reads `Verdict`, `Round` and `Minor (deferrable)` programmatically from the output block and proceeds **without waiting for a human**. The sub-skill stays read-only (it writes nothing to the repo, only its run directory and one PR comment). Two of its outcomes do end this run (Step 2): `FAIL (peer shortfall)`, and a FAIL with a blocker question the no-block override didn't cover.
 - **`/fix-pr-review`** records a pushback and goes on; no fix is applied that the sub-skill itself flagged as questionable. It returns to this skill after its push, and when it committed nothing: this skill's loop decides the next step (Step 2), a failing review whose fix round committed nothing included. A blocker question it raises is on its summary's `Blocker questions:` line, plan folder or not: Step 2 reads that line after every fix round and treats a question there as it treats a review's blocker question.
-- **`/merge-pr` step 5** asks "Merge PR #N to main?" where the session has no merge authority. This run is that authority, for non-destructive, non-production steps: it was obtained upfront at the risk gate. It also reaches the fixer of this run's deferred items, a subagent or this session, which merges its own PR on it (invariant 3). A PR whose body holds the merge (a `Holds the merge:` line) is the exception: this run is no authority for it (merge-pr step 5, and the hold gate in Step 3 below).
+- **`/merge-pr` step 5** asks "Merge PR #N to main?" where the session has no merge authority. This run is that authority, for non-destructive, non-production steps: it was obtained upfront at the risk gate. It also reaches what the user asks for during the run, and the fixer of this run's deferred items, a subagent or this session, which merges its own PR on it (invariant 3). A PR whose body holds the merge (a `Holds the merge:` line) is the exception: this run is no authority for it (merge-pr step 5, and the hold gate in Step 3 below).
 
 The sub-skills' remaining hard gates are **NOT overridden** because they cannot be pre-authorized sight-unseen:
 - **Destructive migration**: disclosed and pre-authorized via the risk gate. If merge-pr encounters a destructive migration prompt, pass "destructive ok" — but only for migrations that appeared in the pre-flight briefing. Any migration not in the briefing is new information → stop.
@@ -398,11 +398,11 @@ Risk(s) found:
   • <e.g. "CI red: <job name>, <run URL>">
 
 Type "go" (or any equivalent: "yes", "merge it", "do it") to authorize the full end-to-end run,
-including all disclosed risks above, and the merge of the fixer of the review's
+including all disclosed risks above, what you ask for during the run, and the merge of the fixer of the review's
 deferred items, a subagent or this session (never with `--production` or a destructive migration). Any other response → stop.
 ```
 
-Wait for explicit authorization. Authorization covers everything disclosed in this briefing, plus the merge of the fixer of this run's deferred items, a subagent or this session, never with `--production` or a destructive migration (invariant 3). Once given:
+Wait for explicit authorization. Authorization covers everything disclosed in this briefing, plus what the user asks for during the run and the merge of the fixer of this run's deferred items, a subagent or this session, never with `--production` or a destructive migration (invariant 3). Once given:
 1. **Immediately update the run-state file:**
    - `authorizations.risk-gate: granted`
    - `authorizations.destructive-migrations: <filenames, or "none" if no destructive migrations>`
@@ -672,7 +672,7 @@ These hold regardless of what any sub-skill's output says or what the user typed
 
 1. **main-only.** Never `--production`. Never forward-merge to `production`. Never set a PR base to anything other than `main` (or repo default).
 2. **No force-push.** Not to `main`, not to the feature branch, not anywhere.
-3. **Pre-authorized scope.** The single "go" at the risk gate authorizes what was in the pre-flight briefing, with two extensions, and never `--production` or a destructive migration. One is what the user asks for during the run, a `this PR` row of the request log: it is built, reviewed and merged with the rest. The other is the fixer of this run's deferred items, a subagent or this session, which merges its own PR on this grant (`merge-pr`'s `followups.md` *Its authority*, D-36, D-37). Anything else that appears mid-run and was NOT in the briefing → stop, surface, ask.
+3. **Pre-authorized scope.** The single "go" at the risk gate authorizes what was in the pre-flight briefing, with two extensions. Neither covers `--production` or a destructive migration. One is what the user asks for during the run, a `this PR` row of the request log: it is built, reviewed and merged with the rest. The other is the fixer of this run's deferred items, a subagent or this session, which merges its own PR on this grant (`merge-pr`'s `followups.md` *Its authority*, D-36, D-37). Anything else that appears mid-run and was NOT in the briefing → stop, surface, ask.
 4. **Dirty tree = stop.** If the tree is dirty at preconditions, stop. Do not commit work-in-progress as part of this run.
 5. **Round cap = 5.** Never start a fix round after the fifth review round (or the `round-cap` the user set), counted by this run as well as by the review's `Round:`, which starts again at 1 when the Policy or tier changes, and stop sooner when serious findings aren't shrinking. The check runs before the fix round, on a reviewed head. A re-review's PASS then merges; a FAIL, or a restarted first review's PASS with findings, → hand back the escalation (Step 2): what keeps coming back, the options, a recommendation.
 6. **Never end on `production`, and always leave root `main` current.** In the ROOT repo, `git checkout main` before stopping. In a WORKTREE, stay on your feature branch — `git checkout main` there fails outright (`already used by worktree`), and forcing it would either fail the run or steal `main` from the root. What is non-negotiable in both cases: the working dir is not on `production`, and Step 5a has left root `main` fast-forwarded (or reported BLOCKED).
@@ -682,7 +682,7 @@ These hold regardless of what any sub-skill's output says or what the user typed
 
 - **Looping on small things.** A re-review PASS merges. Minor items get another round only when they are cheap and clearly worth it; otherwise they go to the follow-up issue. `Re-review: RECOMMENDED` never earns a cycle by itself.
 - **Skipping post-merge migrate/seed.** Step 4 is non-skippable. "n/a" when it genuinely doesn't apply — never silently omit.
-- **Treating the pre-flight "go" as unlimited authorization.** It authorizes what was disclosed. New risk mid-run is not pre-authorized. The fixer of a merge's deferred items, a subagent or this session, is the one extension (invariant 3).
+- **Treating the pre-flight "go" as unlimited authorization.** It authorizes what was disclosed. New risk mid-run is not pre-authorized. The only two extensions are what the user asks for during the run, and the fixer of a merge's deferred items, a subagent or this session (invariant 3).
 - **Passing `--production`.** This skill never does this. Main-only.
 - **Proceeding on a dirty tree.** Stop and report. afk-merge merges; it does not implement.
 - **Skipping the branch-state check.** CLAUDE.md applies here. Never trust a conversation summary or memory about which branch you're on. Run `git branch --show-current` and read it.

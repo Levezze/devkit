@@ -17,7 +17,7 @@ G=$(git rev-parse --path-format=absolute --git-common-dir) && D="$G/devkit/reque
 } && printf '%s\n' "$D" || { echo "STOP: no private folder for the request log" >&2; false; }
 ```
 
-Some harnesses don't let you write under `.git` (a sandboxed Codex). The block then gives a folder in `/tmp`, which the script reads too: say in one line that the log is there, since `/tmp` is cleaned out now and then. When only your file tool is refused under `.git`, take that folder yourself, with the two lines after `||`. On `STOP`, tell the user and keep the table in your replies. Link the log in the chat when you create it.
+Some harnesses don't let you write under `.git` (a sandboxed Codex). The block then gives a folder in `/tmp`, which the script reads too: say in one line that the log is there, since `/tmp` is cleaned out now and then. When only your file tool is refused under `.git`, run the block again with `false &&` in front of its first `mkdir`, which gives that folder. On `STOP`, tell the user and keep the table in your replies. Link the log in the chat when you create it.
 
 ```markdown
 # Requests: <what the work is>
