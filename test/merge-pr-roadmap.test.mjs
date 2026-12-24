@@ -77,7 +77,7 @@ for (const sh of shells) {
 }
 
 test('step 11 flags only a row that is missing or not done, never a plan with no roadmap', () => {
-  const step = skill.slice(skill.indexOf('11. **Final state.**'), skill.indexOf('## Mode B'));
+  const step = fs.readFileSync(new URL('../skills/merge-pr/plan-close.md', import.meta.url), 'utf8');
   assert.match(step, /`roadmap: none/);
   assert.match(step, /has no row/);
 });

@@ -42,6 +42,16 @@ for (const [folder, display] of Object.entries(GROUPED)) {
   });
 }
 
+// The merge skills run on every change, so their text is paid for on every change: a rare case goes
+// into a file beside the skill, and shell code into its scripts/ folder.
+const MAX_WORDS = { 'merge-pr': 3000 };
+for (const [folder, max] of Object.entries(MAX_WORDS)) {
+  test(`${folder} stays within ${max} words`, () => {
+    const words = read(`skills/${folder}/SKILL.md`).split(/\s+/).filter(Boolean).length;
+    assert.ok(words <= max, `${folder} has ${words} words`);
+  });
+}
+
 for (const folder of Object.keys(REVIEWS)) {
   test(`picking ${folder} alone brings the procedure and everything that sends work on`, () => {
     for (const env of ['claude', 'codex', 'cursor', 'antigravity']) {

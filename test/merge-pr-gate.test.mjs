@@ -562,9 +562,9 @@ test('the CI step gates on the PR\'s own checks for the reviewed head', () => {
 
 // The required check the merge step recommends runs on the PR's own events. An issue body is part
 // of the policy and editing it is not a PR event, so the step has to say that check won't see it.
-test('the merge step says an issue edit never reruns the recommended required check', () => {
-  const step = skill.slice(skill.indexOf('6. **Merge.**'), skill.indexOf('7. **Checkout main'));
-  const para = step.split('\n').find((l) => /devkit ships no such check/.test(l));
+test('the branch-protection advice says an issue edit never reruns the recommended required check', () => {
+  assert.match(skill.slice(skill.indexOf('6. **Merge.**'), skill.indexOf('7. **Checkout main')), /branch-protection\.md/);
+  const para = fs.readFileSync(new URL('../skills/merge-pr/branch-protection.md', import.meta.url), 'utf8');
   assert.match(para, /closing or `Part of` issue/);
   assert.match(para, /no pull-request event/);
   assert.match(para, /this skill's own recheck/);

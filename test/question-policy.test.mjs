@@ -10,6 +10,8 @@ const rubric = read('skills/adversarial-reviewer/SKILL.md');
 const review = read('skills/pr-review/SKILL.md');
 const afk = read('skills/afk-merge/SKILL.md');
 const merge = read('skills/merge-pr/SKILL.md');
+const planClose = read('skills/merge-pr/plan-close.md');
+const production = read('skills/merge-pr/production.md');
 const readme = read('README.md');
 const OVERRIDE_LINE = 'Questions: do not block merge';
 
@@ -39,7 +41,7 @@ test('afk-merge keeps the override across a compact, in its authorizations', () 
 test('merge-pr no longer parses questions, and lists them after the merge', () => {
   const gate = merge.slice(merge.indexOf('**Review passed on this head.**'), merge.indexOf('4. **Local production-build gate'));
   assert.doesNotMatch(gate, /answered|Questions for the human section/);
-  assert.match(merge, /non-blocking questions/);
+  assert.match(merge, /\*\*Non-blocking questions\*\*/);
 });
 
 test('the carry-forward machinery is gone', () => {
@@ -95,7 +97,7 @@ test('afk-merge and merge-pr report the PR\'s Assumptions & Deviations and the p
   assert.match(report, /Assumptions & Deviations/);
   assert.match(report, /open questions/i);
   const modeA = merge.slice(merge.indexOf('11. **Final state.**'), merge.indexOf('## Mode B'));
-  const modeB = merge.slice(merge.indexOf('20. **Final report.**'), merge.indexOf('## Anti-patterns'));
+  const modeB = production.slice(production.indexOf('20. **Final report.**'));
   for (const step of [modeA, modeB]) {
     assert.match(step, /Assumptions & Deviations/);
     assert.match(step, /open questions/i);
@@ -132,9 +134,10 @@ test('implement writes the intent, not-built, docs and questions-file parts of t
 
 test('merge-pr reports a fully built slice whose plan status never reached done', () => {
   const step = merge.slice(merge.indexOf('11. **Final state.**'), merge.indexOf('## Mode B'));
-  assert.match(step, /`done`/);
-  assert.match(step, /Not built/);
-  assert.match(step, /never commits/i);
+  assert.match(step, /`Slice:` line[^\n]*\[`plan-close\.md`\]\(plan-close\.md\)/, 'step 11 sends a slice there');
+  assert.match(planClose, /`done`/);
+  assert.match(planClose, /Not built/);
+  assert.match(planClose, /Nothing here commits to the default branch/i);
 });
 
 // Round 2: resume, scoped deferral, a per-run plan line, the canonical questions path, the tracker
@@ -166,7 +169,7 @@ test('Questions file names the canonical path for a local plan, none only withou
   const b = body();
   assert.match(b, /whether or not this build asked anything/);
   assert.match(b, /`none` only for a plan-less fix/);
-  for (const doc of [afk, merge]) assert.match(doc, /no open entries/);
+  for (const doc of [afk, planClose]) assert.match(doc, /no open entries/);
 });
 
 // The tracker flips to done only after the merge (merge-pr step 11), never from the closing commit.
@@ -174,9 +177,8 @@ test('the external tracker reaches done after the merge, not at the closing comm
   const close = impl().slice(impl().indexOf('## The closing commit'), impl().indexOf('## The report'));
   assert.match(close, /in review/);
   assert.match(close, /merge-pr/);
-  const step = merge.slice(merge.indexOf('11. **Final state.**'), merge.indexOf('## Mode B'));
-  assert.match(step, /views\.md/);
-  assert.match(step, /unreachable/);
+  assert.match(planClose, /views\.md/);
+  assert.match(planClose, /unreachable/);
 });
 
 test('/pr keeps a caller body\'s Part of and never adds Closes for that issue', () => {

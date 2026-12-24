@@ -44,14 +44,14 @@ function tracked(f, sh, text) {
   return runFile(f, sh, 'skills/merge-pr/scripts/deferred-paths.sh', ['7', path.join(f.d, 'paths')], f.g);
 }
 
-// The path check sits between the filing paragraph and the hand-on, so the skip a fixer's merge
-// takes has to name all three: "the next" alone would stop at the path check and let a fixer start a fixer.
+// The hand-on is a paragraph of its own, so the skip a fixer's merge takes has to name it too:
+// skipping only the filing would let a fixer start a fixer.
 test('a fixer\'s merge skips the path check and the hand-on along with the filing', () => {
   const from = skill.indexOf('**Deferred items.**');
-  const paths = skill.indexOf('The paths are the reviewers\' text.', from);
+  const paths = skill.indexOf('scripts/deferred-paths.sh', from);
   const handOn = skill.indexOf('Then hand the items on', from);
-  assert.ok(from < paths && paths < handOn && handOn < skill.indexOf('**Plan files from the PR body.**'), 'filing, then the path check, then the hand-on');
-  assert.match(skill.slice(from, paths), /skip this paragraph and the next two, the path check and the hand-on:/);
+  assert.ok(from < paths && paths < handOn && handOn < skill.indexOf('## Mode B'), 'filing, then the path check, then the hand-on');
+  assert.match(skill.slice(from, paths), /Skip this paragraph and the hand-on when you are a fixer, or when the PR is a fixer's/);
 });
 
 for (const sh of shells) {

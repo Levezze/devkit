@@ -12,6 +12,9 @@ import { isolatedGitEnv } from './helpers/git-env.mjs';
 // to it, and that its per-section date line leaves the planner's mechanical readers working.
 const read = (p) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const skill = read('skills/discussion-doc/SKILL.md');
+const keptFile = read('skills/merge-pr/kept-worktrees.md');
+const keptDocs = () => keptFile.slice(keptFile.indexOf('## Discussion docs in a kept worktree'), keptFile.indexOf("## This session's own worktree"));
+const ownWorktree = () => keptFile.slice(keptFile.indexOf("## This session's own worktree"), keptFile.indexOf('## What a removed worktree takes'));
 const template = read('skills/discussion-doc/template.md');
 
 test('the skill can be invoked on its own, with one level and no plan', () => {
@@ -191,19 +194,13 @@ test('in a worktree session the doc lives in the worktree, says so, and moves to
   assert.match(where, /never over a file already there/);
   assert.match(where, /new session/, 'an unrelated topic in a worktree is offered a new session');
   assert.doesNotMatch(where, /directory above `git rev-parse/);
-  const merge = read('skills/merge-pr/SKILL.md');
-  const kept = merge.slice(merge.indexOf('**Discussion docs in a kept worktree.**'));
-  assert.ok(kept.length > 40, 'merge-pr names the move');
-  assert.match(kept.slice(0, kept.indexOf('\n')), /main checkout/);
-  const keptLine = kept.slice(0, kept.indexOf('\n'));
-  assert.match(keptLine, /A discussion folder whose path is taken there moves whole under a free name beside it/);
-  assert.match(keptLine, /then every `\.md` file, and stop at the first file that fails to move/);
-  assert.match(keptLine, /every ignored file under the worktree's `discussions\/` folders moved/);
-  const own = merge.slice(merge.indexOf("**This session's own worktree**"));
-  const ownLine = own.slice(0, own.indexOf('\n'));
-  assert.match(ownLine, /but last: after every other step of this skill/);
-  assert.match(ownLine, /when it is the merged PR's worktree/);
-  assert.match(ownLine, /never run the block again for it/);
+  assert.match(read('skills/merge-pr/SKILL.md'), /\[`kept-worktrees\.md`\]\(kept-worktrees\.md\)/, 'merge-pr names the move');
+  const kept = keptDocs();
+  assert.match(kept, /main checkout/);
+  assert.match(kept, /It moves whole/);
+  assert.match(kept, /then every `\.md` file[\s\S]*Stop at the first one that fails/);
+  assert.match(kept, /only when every ignored file under those folders has moved/);
+  assert.match(ownWorktree(), /last: after every other step, the close-out and the final report included/);
 });
 
 // D-3: the document is a step the agent takes, not a principle it may skip.
@@ -354,15 +351,12 @@ test('the local-by-default exclude names the repository\'s own exclude file, a s
 
 // PR #108 review: merge-pr's move is guarded, whole-folder, and covers the merging session's own worktree.
 test('merge-pr moves a kept worktree\'s discussion docs safely', () => {
-  const merge = read('skills/merge-pr/SKILL.md');
-  assert.doesNotMatch(merge, /discussion doc written in the wrong place/, 'a worktree is now a right place');
-  const kept = merge.slice(merge.indexOf('**Discussion docs in a kept worktree.**'));
-  const para = kept.slice(0, kept.indexOf('\n'));
-  assert.match(para, /this PR's or one an earlier merge left/);
-  assert.match(para, /ends in `\/\.git` and the repository isn't bare/, 'the main checkout is found by the guarded rule');
-  assert.match(para, /no main checkout[^.]*move nothing/);
-  assert.match(para, /whole, every file and subfolder/);
-  assert.match(para, /never over a file already there \(`mkdir -p` each folder, then `mv -n` each file\)/);
+  const kept = keptDocs();
+  assert.match(kept, /this PR's worktree and for one an earlier merge left/);
+  assert.match(kept, /ends in `\/\.git` and the repository isn't bare/, 'the main checkout is found by the guarded rule');
+  assert.match(kept, /no main checkout[^.]*move nothing/);
+  assert.match(kept, /whole, every file and subfolder/);
+  assert.match(kept, /`mkdir -p` each folder, then `mv -n` each file, never over a file already there/);
   const where = skill.slice(skill.indexOf('## Where it lives'), skill.indexOf('## Levels'));
   assert.match(where, /Keep a `discussions\/` folder in the path/);
 });
@@ -370,36 +364,26 @@ test('merge-pr moves a kept worktree\'s discussion docs safely', () => {
 // Issue #111 (deferred from the review of #108): a taken folder moves whole under a name with no `/`,
 // Markdown last across the whole `discussions/` tree, and a folder with no Markdown keeps no worktree.
 test('a taken discussion folder moves whole, renamed, Markdown last across the tree', () => {
-  const merge = read('skills/merge-pr/SKILL.md');
-  const kept = merge.slice(merge.indexOf('**Discussion docs in a kept worktree.**'));
-  const para = kept.slice(0, kept.indexOf('\n'));
-  assert.match(para, /`<slug>\.from-<branch>\/`, with each `\/` in the branch name replaced by `-`/);
-  assert.match(para, /Move each discussion folder \(a folder directly under a `discussions\/` folder, never `discussions\/` itself\) whole/);
-  assert.match(para, /\(and `-2`, `-3` added while that is taken too\), so it is never mixed with another discussion/);
-  assert.match(para, /moves as `<stem>\.from-<branch>\.<ext>` \([^)]*\), with the same `-` for `\/` \(and `-2`, `-3` before the extension while that is taken too\)/);
-  assert.match(para, /Choose every destination once, before anything moves/, 'a two-pass move never splits one discussion');
-  assert.match(para, /names as its destination is continued, not renamed around/);
-  assert.match(para, /count each one chosen as taken for the next/);
-  assert.match(para, /with the new path, ending in `\/` for a folder\)/, 'a loose file\'s exclude line is not directory-only');
-  assert.match(para, /with no dot, `<name>\.from-<branch>`/);
-  assert.match(para, /what is left still holds its `\.md` files, if the tree had any/);
-  assert.match(merge, /standalone discussion docs: files ending in `\.md` under a `discussions\/` folder/);
-  assert.match(para, /a run that has no such report counts the folder as taken, which splits one discussion rather than mixing two/);
-  assert.match(para, /keep its new path out of git as `discussion-doc`'s \*Local by default\* does/, 'a renamed folder escapes its old exclude line');
-  assert.match(para, /move nothing into it until `git check-ignore -q` run in the main checkout on that path succeeds/);
-  assert.match(para, /outside any `node_modules` folder: every file not ending in `\.md` under all the worktree's `discussions\/` folders first, then every `\.md` file/);
-  assert.doesNotMatch(para, /A file whose name is taken there moves under a free name/, 'the file-by-file rename is gone');
-  const own = merge.slice(merge.indexOf('What it does not protect:'));
-  const notProtected = own.slice(0, own.indexOf('\n'));
-  assert.match(notProtected, /keeps a worktree only for files ending in `\.md` under a `discussions\/` folder, and a folder there that holds none goes with the worktree/);
+  const kept = keptDocs();
+  assert.match(kept, /`<slug>\.from-<branch>\/`, with each `\/` in the branch name replaced by `-`, and `-2`, `-3` added while that is taken too/);
+  assert.match(kept, /A discussion folder is one directly under a `discussions\/` folder, never `discussions\/` itself/);
+  assert.match(kept, /Two discussions are never mixed/);
+  assert.match(kept, /`<stem>\.from-<branch>\.<ext>`, made free the same way, with the `-2` before the extension; without an extension, `<name>\.from-<branch>`/);
+  assert.match(kept, /Choose every destination once, before anything moves\*\*, and count each one chosen as taken for the next/, 'a two-pass move never splits one discussion');
+  assert.match(kept, /names a destination, continue into that one\. Without such a report the path counts as taken/);
+  assert.match(kept, /what is left still holds its `\.md` files/);
+  assert.match(kept, /out of git before anything moves into it\*\*, as `discussion-doc`'s \*Local by default\* does \(a folder's path ends in `\/`\)/, 'a renamed folder escapes its old exclude line');
+  assert.match(kept, /only once `git check-ignore -q <path>` succeeds in the main checkout/);
+  assert.match(kept, /outside `node_modules`: every file that doesn't end in `\.md` first, then every `\.md` file/);
+  assert.match(keptFile, /files ending in `\.md` under a `discussions\/` folder/);
+  assert.match(keptFile, /a folder under `discussions\/` with no `\.md` file in it/, 'what a removed worktree takes with it');
   const where = skill.slice(skill.indexOf('## Where it lives'), skill.indexOf('## Levels'));
   assert.match(where, /keeps a worktree only for files ending in `\.md` under a `discussions\/` folder, and a folder there that holds none goes with the worktree/);
   const moved = where.slice(where.indexOf('**Moved out of a worktree.**'));
   const movedPara = moved.slice(0, moved.indexOf('\n'));
   assert.match(movedPara, /`<slug>\.from-<branch>\/`, with each `\/` in the branch name replaced by `-`, and `-2`, `-3` added while that is taken too/);
   assert.match(movedPara, /a folder moved to the same path stays out of git there; a renamed one gets its own exclude line first/);
-  const ownLine = merge.slice(merge.indexOf("**This session's own worktree**")).split('\n')[0];
-  assert.match(ownLine, /any folder or file moved under a new name/);
+  assert.match(ownWorktree(), /its new path, and what was renamed or left behind/);
   assert.doesNotMatch(movedPara, /`<name>\.from-<branch>`\)/, 'the file-level rename is gone');
 });
 

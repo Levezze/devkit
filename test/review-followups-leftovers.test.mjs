@@ -111,16 +111,13 @@ test('merge-pr and followups.md: a fixer started with no issue still has a PR it
 
 test('merge-pr: a project grant is read again after a build, and the fixer sentence says who does what', () => {
   const step5 = merge.slice(merge.indexOf('5. **Confirm with the user'), merge.indexOf('6. **Merge.**'));
-  assert.match(step5, /read it once more right before step 6/, 'a grant the base dropped during the build no longer merges');
-  assert.match(step5, /narrows/, 'and the text does not claim the window is closed');
-  assert.match(step5, /`git fetch -q <remote> <that commit>`/, 'a base that moved during the build is not in the local store until it is fetched');
-  assert.match(step5, /neither is a base that can't be fetched or read/, 'a failed read is not "no change"');
-  assert.match(step5, /A file the base does not have grants nothing/, 'a project with one of the two files is not a failed read');
-  const step = merge.slice(merge.indexOf('**Then remove what merged'), merge.indexOf('8. **Detect post-merge work.**'));
-  assert.match(step, /skips the checkout and pull above in its own worktree/);
-  assert.match(step, /nobody runs that checkout for the fixer/, 'the old sentence read as if the starting session did');
+  assert.match(step5, /read them again right before step 6/, 'a grant the base dropped during the build no longer merges');
+  assert.match(step5, /at the base the PR has by then, fetched first/, 'a base that moved during the build is not in the local store until it is fetched');
+  assert.match(step5, /a base you can't fetch or read, is no authority/, 'a failed read is not "no change"');
+  assert.match(step5, /a file the base doesn't have grants nothing/, 'a project with one of the two files is not a failed read');
+  const step = merge.slice(merge.indexOf('7. **Checkout main'), merge.indexOf('8. **Detect post-merge work**'));
+  assert.match(step, /A fixer in its own worktree[^.]*do only the root refresh of this step now/);
   assert.match(step, /`<repo>`[^.]*repository/, 'the block is told which repository merged the PR');
-  assert.match(step, /`GH_REPO`/);
   assert.match(merge.slice(0, merge.indexOf('\n---', 4)), /description: [^\n]*worktree[^\n]*deferred/, 'the description names the cleanup and the hand-on');
 });
 

@@ -31,6 +31,7 @@ const planFeature = read('skills/plan-feature/SKILL.md');
 const slice = read('skills/implement/planned-slice.md'); // implement's own file for a slice of a plan
 const implement = read('skills/implement/SKILL.md') + slice;
 const mergePr = read('skills/merge-pr/SKILL.md');
+const planClose = read('skills/merge-pr/plan-close.md');
 const afkMerge = read('skills/afk-merge/SKILL.md');
 const prReview = read('skills/pr-review/SKILL.md');
 const discussion = read('skills/discussion-doc/SKILL.md');
@@ -183,7 +184,7 @@ test('U1.5: plan-folder says how a plan stays current and how it is archived', (
 });
 
 test('U1.6: merge-pr starts the close-out when a merge completes the plan; afk-merge gives it its own run', () => {
-  const step = mergePr.slice(mergePr.indexOf('11. **Final state.**'), mergePr.indexOf('## Mode B'));
+  const step = section(planClose, '## Close-out');
   assert.match(step, /plan: complete/);
   assert.match(step, /documentation-pass --close/);
   assert.match(step, /whoever (it|you) reports? to/);
@@ -243,9 +244,8 @@ test('afk-merge keeps a pending close-out recoverable until it starts', () => {
 });
 
 test('merge-pr says where the close-out falls under --production', () => {
-  const step = mergePr.slice(mergePr.indexOf('**Close-out.**'), mergePr.indexOf('## Mode B'));
-  assert.match(step, /Under `--production`[^\n]*after Mode B's forward-merge/);
-  const modeB = mergePr.slice(mergePr.indexOf('## Mode B'));
+  assert.match(section(planClose, '## Close-out'), /Under `--production`[^\n]*after Mode B's forward-merge/);
+  const modeB = read('skills/merge-pr/production.md');
   assert.match(modeB, /^20\. \*\*Final report\.\*\*[^\n]*`plan: complete`[^\n]*close-out/m, 'Mode B ends by starting the close-out');
   assert.match(modeB, /declined or aborted promotion[^\n]*close-out/, 'an aborted promotion still starts the close-out');
 });
@@ -253,7 +253,7 @@ test('merge-pr says where the close-out falls under --production', () => {
 test('documentation-pass reads a status\'s first word the way merge-pr does', () => {
   const close = section(docPass, '## Close a plan');
   assert.match(close, /ended by anything but a letter or digit/);
-  assert.match(mergePr, /ended by anything but a letter or digit/);
+  assert.match(planClose, /ended by anything but a letter or digit/);
 });
 
 test('the Archived line\'s placeholder names the docs its rule names', () => {

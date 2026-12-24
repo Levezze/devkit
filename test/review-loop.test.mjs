@@ -110,8 +110,8 @@ test('merge-pr files the leftovers as one public-safe follow-up issue', () => {
   const step = merge.slice(merge.indexOf('Follow-ups from #') - 2000, merge.indexOf('Follow-ups from #') + 2000);
   assert.match(step, /Minor \(deferrable\):/);
   assert.match(step, /neutral/i);
-  assert.match(step, /no URL/i);
-  assert.match(step, /final report/i, 'no GitHub repo falls back to the report');
+  assert.match(step, /no person, workspace, source or URL/i);
+  assert.match(step, /No GitHub repository, or no issue possible → list them in this report/, 'no GitHub repo falls back to the report');
 });
 
 // Round 1 review of this change found the rules above held in prose but not in the steps an
@@ -194,12 +194,12 @@ test('fix-pr-review has a defer verdict for a re-review and counts deferrals in 
 
 test('merge-pr appends only to its own exact-title issue, keeps it public-safe and out of the plan', () => {
   const at = merge.indexOf('**Deferred items.**');
-  const step = merge.slice(at, merge.indexOf('\n\n', at));
+  const step = merge.slice(at, merge.indexOf('**Then hand the items on', at));
   assert.match(step, /--author @me/);
   assert.match(step, /exactly/i);
   assert.match(step, /tracked/i, 'only paths tracked at the merge commit are named');
   assert.match(step, /PR comment/);
-  assert.match(step, /Never write them into the plan folder/);
+  assert.match(step, /Never write the items into the plan folder/);
   assert.match(step, /--body-file/);
 });
 
@@ -243,9 +243,8 @@ test('a fix round that commits nothing updates the run-state and leaves the loop
 
 test('merge-pr checks a deferred item\'s path against the merge commit, and the hand-off comes after the post-merge steps', () => {
   const at = merge.indexOf('**Deferred items.**');
-  const step = merge.slice(at, merge.indexOf('\n\n', at));
-  assert.match(step, /git ls-tree --full-tree "\$SHA"/);
-  assert.doesNotMatch(step, /ls-files/);
+  const step = merge.slice(at, merge.indexOf('**Then hand the items on', at));
+  assert.match(step, /only when that path is in the merge commit[^\n]*scripts\/deferred-paths\.sh/);
   // Was afk-merge's "after Step 5": the hand-off now sits in merge-pr's last step, after the deploy and smoke steps.
   const smoke = merge.indexOf('10. **Run deployed smoke'); const handoff = merge.indexOf('devkit-config followups');
   assert.ok(smoke >= 0 && handoff >= 0, 'both anchors are in merge-pr');
