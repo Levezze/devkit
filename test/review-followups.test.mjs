@@ -829,7 +829,7 @@ test('fix-pr-review: a pushback is recorded and the round goes on', () => {
 test('fix-pr-review: a blocker question raised in the fix round is recorded and ends the turn after the push', () => {
   const step4 = fix.slice(fix.indexOf('### 4. '), fix.indexOf('### 5. '));
   assert.match(step4, /record it[^.]*open questions/i);
-  const step8 = fix.slice(fix.indexOf('### 8. '), fix.indexOf('## Anti-patterns'));
+  const step8 = fix.slice(fix.indexOf('### 8. '));
   assert.match(step8, /blocker question[^.]*end the turn/i, 'the re-review does not start before the user answers');
   assert.match(step8, /`\/afk-merge`[^.]*(return|loop)/i);
   assert.match(fix, /`clarify`[^.]*summary/i, 'a clarify row has somewhere to go');
@@ -856,7 +856,7 @@ test('fix-pr-review: nothing to commit never carries an unanswered blocker quest
 });
 
 test('fix-pr-review: after the push it goes back to the review', () => {
-  const step8 = fix.slice(fix.indexOf('### 8. '), fix.indexOf('## Anti-patterns'));
+  const step8 = fix.slice(fix.indexOf('### 8. '));
   assert.match(step8, /`\/pr-review`/);
   assert.match(step8, /enclosing request/);
   assert.match(step8, /don't end the turn/i);
