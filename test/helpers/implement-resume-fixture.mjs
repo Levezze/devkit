@@ -1,5 +1,5 @@
-// Shared fixture for implement's resume-state block (§1 *Already built*) and §5's push block:
-// a scratch repository with a hosted-looking origin, a stub ssh and gh, and runners for both blocks.
+// Shared fixture for implement's state.sh (where the branch and the slice stand) and push.sh (§5):
+// a scratch repository with a hosted-looking origin, a stub ssh and gh, and runners for both scripts.
 // Used by implement-resume.test.mjs (the units and Built: reader) and
 // implement-resume-remote.test.mjs (the remote, base, head and open-PR reader, and the push).
 import { after } from 'node:test';
@@ -7,13 +7,15 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { gitIn, stepBlock } from './pr-fixture.mjs';
+import { gitIn } from './pr-fixture.mjs';
 import { sshBin } from './remote-fixture.mjs';
+import { runSkillScript, script } from './scripts.mjs';
 
 export { sshBin };
 
 export const skill = fs.readFileSync(new URL('../../skills/implement/SKILL.md', import.meta.url), 'utf8');
-export const block = stepBlock(skill, '**Already built.**', '**Buildable units.**');
+export const STATE = script('skills/implement/scripts/state.sh');
+export const PUSH = script('skills/implement/scripts/push.sh');
 const dirs = [];
 after(() => { for (const d of dirs) fs.rmSync(d, { recursive: true, force: true }); });
 
@@ -52,15 +54,12 @@ export function fixture() {
   return { d, r, env: { ...baseEnv, PATH: `${bin}:${baseEnv.PATH}` } };
 }
 
-// The block's inputs go in a file, one per line: the design doc's path, the skipped units, and
+// The script's inputs go in a file, one per line: the design doc's path, the skipped units, and
 // the units this run built that the design doc doesn't record.
 export function state(sh, { d, r, env }, skipped = '', { design = DESIGN, runBuilt = '' } = {}) {
   const args = path.join(d, 'args');
   fs.writeFileSync(args, `${design}\n${skipped}\n${runBuilt}\n`);
-  const script = path.join(d, 'state.sh');
-  fs.writeFileSync(script, block.replaceAll('<args>', args));
-  const res = spawnSync(sh, [script], { cwd: r, env, encoding: 'utf8' });
-  const out = `${res.stdout}${res.stderr}`;
+  const out = runSkillScript(sh, STATE, [args], { cwd: r, env });
   const line = (k) => (out.match(new RegExp(`^${k}: (.*)$`, 'm')) || [])[1];
   return { out, line };
 }
@@ -72,14 +71,11 @@ export function build(r, unit, built) {
   git(r, 'add', '-A'); git(r, 'commit', '-qm', `feat: ${unit}`);
 }
 
-// Runs §5's push block with the remote, push remote and base branch the resume block printed.
+// Runs push.sh with the remote, push remote and base branch state.sh printed.
 export function push(sh, { d, r, env }, s) {
   const args = path.join(d, 'push.args');
   fs.writeFileSync(args, `${s.line('remote')}\n${s.line('push remote')}\n${s.line('base branch')}\n`);
-  const script = path.join(d, 'push.sh');
-  fs.writeFileSync(script, stepBlock(skill, '2. **Push:**', '3. **Open it yourself.**').replaceAll('<args>', args));
-  const res = spawnSync(sh, [script], { cwd: r, env, encoding: 'utf8' });
-  return `${res.stdout}${res.stderr}`;
+  return runSkillScript(sh, PUSH, [args], { cwd: r, env });
 }
 export const tip = (bare, ref) => spawnSync('git', ['rev-parse', '--verify', '-q', ref], { cwd: bare, env: baseEnv, encoding: 'utf8' }).stdout.trim();
 

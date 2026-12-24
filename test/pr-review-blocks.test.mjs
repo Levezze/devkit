@@ -620,7 +620,7 @@ test('the touched files are copied before the peer count can skip the launches',
 });
 
 test('the plan line implement writes, under its marker, still matches step 1\'s exact-line grep', () => {
-  const impl = fs.readFileSync(new URL('../skills/implement/SKILL.md', import.meta.url), 'utf8');
+  const impl = fs.readFileSync(new URL('../skills/implement/planned-slice.md', import.meta.url), 'utf8');
   const snippet = impl.match(/```markdown\n(<!-- written by implement --afk -->\nQuestions: do not block merge\n)```/);
   assert.ok(snippet, 'implement shows the marked plan line');
   const grep = review.match(/grep -q -x -F -e 'Questions: do not block merge' -- "\$c"/);

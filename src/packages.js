@@ -154,11 +154,12 @@ export const packages = {
 //   review with fix-pr-review, and its close reads share/planner's views.md. pr-review alone is
 //   a read-only review: its hand-off to fix-pr-review and merge-pr applies only inside a request
 //   to merge, so it doesn't bring them;
-//   fix-pr-review commits through git-commit, whose script reads share/shell; afk-merge runs pr, merge-pr and fix-pr-review;
-// - implement hands its coding to tdd or delegate-build, opens the PR with pr, hands an AFK run
-//   to afk-merge, and reads the plan layout from share/planner (via plan-implementation), the
-//   questions format from fix-pr-review and the blocker definition from adversarial-reviewer. It,
-//   pr-review, fix-pr-review and merge-pr run the request log's checker;
+//   fix-pr-review commits through git-commit, whose script reads share/shell; afk-merge runs pr,
+//   merge-pr and fix-pr-review;
+// - implement codes through tdd, or hands the typing to low-effort-coder, opens the PR with pr,
+//   hands an AFK run to afk-merge, runs scripts that read share/shell, and reads the plan layout
+//   from share/planner (via plan-implementation), the questions format from fix-pr-review and the
+//   blocker definition from adversarial-reviewer. It, pr-review, fix-pr-review and merge-pr run the request log's checker;
 // - plan-implementation runs the resolver and reads write-a-prd, prd-to-issues, pseudocode and
 //   setup-project; plan-feature runs plan-implementation and grilling. The planners' shared docs
 //   are their own target, share/planner, so write-a-prd, prd-to-issues, pseudocode and merge-pr
@@ -238,7 +239,7 @@ const PREREQUISITES = {
   'skills/documentation-pass': ['claude/agents/documentation-scholar.md', 'skills/domain-modeling', 'share/planner', 'skills/git-commit', 'skills/pr'],
   'skills/discussion-doc': ['share/planner'],
   'skills/document': ['skills/implement', 'skills/pr-review', 'skills/documentation-pass'],
-  'skills/implement': ['bin/devkit-config.mjs', 'bin/devkit-requests.mjs', 'share/planner', 'skills/tdd', 'skills/delegate-build', 'skills/pr', 'skills/afk-merge', 'skills/fix-pr-review', 'skills/git-commit', 'skills/plan-implementation', 'skills/adversarial-reviewer', 'skills/domain-modeling'],
+  'skills/implement': ['bin/devkit-config.mjs', 'bin/devkit-requests.mjs', 'share/planner', 'share/shell', 'claude/agents/low-effort-coder.md', 'skills/tdd', 'skills/pr', 'skills/afk-merge', 'skills/fix-pr-review', 'skills/git-commit', 'skills/plan-implementation', 'skills/adversarial-reviewer', 'skills/domain-modeling'],
 };
 
 // The prerequisites a skill names itself, before the transitive walk.

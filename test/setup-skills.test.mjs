@@ -231,15 +231,22 @@ test('setup-project brings the section writer and points at its installed path',
     .some(f => f.src === 'bin/devkit-section.mjs'), 'setup-devkit does not need the writer');
 });
 
-// implement hands its coding to tdd or delegate-build, opens the PR with pr, hands an AFK run to
+// implement codes through tdd, or hands the typing to the low-effort-coder agent, opens the PR with pr, hands an AFK run to
 // afk-merge, reads the plan layout from plan-implementation and the questions format from
 // fix-pr-review, and finds the plan through the resolver; a manual pick brings all of them.
 test('picking implement alone brings the skills it hands off to and the resolver', () => {
   for (const env of ['claude', 'codex']) {
     const files = withPrerequisites(getAllItems([env]).filter(item => item.src === 'skills/implement'));
-    for (const src of ['skills/tdd', 'skills/delegate-build', 'skills/pr', 'skills/afk-merge', 'skills/merge-pr', 'skills/fix-pr-review', 'skills/git-commit', 'skills/plan-implementation', 'skills/pr-review', 'skills/adversarial-reviewer', 'bin/devkit-config.mjs']) {
+    for (const src of ['share/shell', 'skills/tdd', 'skills/pr', 'skills/afk-merge', 'skills/merge-pr', 'skills/fix-pr-review', 'skills/git-commit', 'skills/plan-implementation', 'skills/pr-review', 'skills/adversarial-reviewer', 'bin/devkit-config.mjs']) {
       assert.equal(files.filter(f => f.src === src).length, 1, `implement alone does not bring ${src} for ${env}`);
     }
+  }
+});
+
+test('picking implement alone brings the coder its delegate.md hands the typing to, in Claude Code only', () => {
+  for (const [env, count] of [['claude', 1], ['cursor', 0], ['codex', 0], ['antigravity', 0]]) {
+    const files = withPrerequisites(getAllItems([env]).filter(item => item.src === 'skills/implement'));
+    assert.equal(files.filter(f => f.src === 'claude/agents/low-effort-coder.md').length, count, env);
   }
 });
 

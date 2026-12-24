@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { shells, stepBlock } from './helpers/pr-fixture.mjs';
+import { runSkillScript, script } from './helpers/scripts.mjs';
 import { isolatedGitEnv } from './helpers/git-env.mjs';
 
 // discussion-doc owns how discussion documents are written and cited. Agents follow it as prose,
@@ -79,7 +80,7 @@ const dirs = [];
 after(() => { for (const d of dirs) fs.rmSync(d, { recursive: true, force: true }); });
 const tmp = (prefix) => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix))); dirs.push(d); return d; };
 
-const frozen = stepBlock(read('skills/implement/SKILL.md'), '**Frozen scope (D-10).**', '**Status.**');
+const FROZEN = script('skills/implement/scripts/frozen.sh');
 const roadmapBlock = stepBlock(read('skills/merge-pr/SKILL.md'), '**Roadmap row.**', '## Mode B');
 const README = dated('# Plan\n\n## §0.3 Roadmap\n\n| Slice | Bucket | Stories | Blocked by | Status | Tracker | Published |\n|---|---|---|---|---|---|---|\n| S1 | Now | US-1 | — | done | | |\n\n## §0.4 Frozen scope\n\n| ID | Not before | Why |\n|---|---|---|\n| S2 | 2999-01-01 | later |\n\n## §0.5 Decisions\n');
 
@@ -87,9 +88,7 @@ for (const sh of shells) {
   test(`${sh}: implement still reads §0.4 with a date line under its heading`, () => {
     const d = tmp('dd-frozen-');
     fs.writeFileSync(path.join(d, 'README.md'), README);
-    fs.writeFileSync(path.join(d, 'frozen.sh'), frozen);
-    const r = spawnSync(sh, ['frozen.sh'], { cwd: d, encoding: 'utf8', env: { ...process.env, IMPLEMENT_TODAY: '2026-12-07' } });
-    assert.match(`${r.stdout}${r.stderr}`, /^frozen: S2 until 2999-01-01$/m);
+    assert.match(runSkillScript(sh, FROZEN, [d], { cwd: d, env: { ...process.env, IMPLEMENT_TODAY: '2026-12-07' } }), /^frozen: S2 until 2999-01-01$/m);
   });
 
   test(`${sh}: merge-pr still reads the §0.3 row with a date line under its heading`, () => {
@@ -118,13 +117,11 @@ for (const sh of shells) {
       const d = tmp('dd-real-');
       const file = path.join(d, 'README.md');
       fs.writeFileSync(file, doc);
-      fs.writeFileSync(path.join(d, 'frozen.sh'), frozen);
-      let r = spawnSync(sh, ['frozen.sh'], { cwd: d, encoding: 'utf8', env: { ...process.env, IMPLEMENT_TODAY: '2026-12-07' } });
-      assert.match(`${r.stdout}${r.stderr}`, /^frozen: S2 until 2999-01-01$/m);
+      assert.match(runSkillScript(sh, FROZEN, [d], { cwd: d, env: { ...process.env, IMPLEMENT_TODAY: '2026-12-07' } }), /^frozen: S2 until 2999-01-01$/m);
       const args = path.join(d, 'args');
       fs.writeFileSync(args, `${file}\nS1\n`);
       fs.writeFileSync(path.join(d, 'roadmap.sh'), roadmapBlock.replaceAll('<args>', args));
-      r = spawnSync(sh, [path.join(d, 'roadmap.sh')], { cwd: d, encoding: 'utf8' });
+      const r = spawnSync(sh, [path.join(d, 'roadmap.sh')], { cwd: d, encoding: 'utf8' });
       assert.match(`${r.stdout}${r.stderr}`, /^roadmap: S1 done$/m);
     });
   }
@@ -165,7 +162,7 @@ test('mermaid diagrams in the planner templates carry their plain line', () => {
 });
 
 test('whoever edits a plan section updates its date: implement and fix-pr-review say so', () => {
-  assert.match(read('skills/implement/SKILL.md'), /Every plan-file edit below also sets that section's `\*updated YYYY-MM-DD\*` line/);
+  assert.match(read('skills/implement/planned-slice.md'), /Every plan-file edit below also sets that section's `\*updated YYYY-MM-DD\*` line/);
   assert.match(read('skills/fix-pr-review/SKILL.md'), /`\*updated YYYY-MM-DD\*` line under the §0\.6 heading/);
 });
 

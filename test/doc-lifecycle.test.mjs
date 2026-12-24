@@ -27,7 +27,8 @@ const opening = read('share/planner/opening.md');
 const template = read('skills/plan-implementation/templates/README.md');
 const planImpl = read('skills/plan-implementation/SKILL.md');
 const planFeature = read('skills/plan-feature/SKILL.md');
-const implement = read('skills/implement/SKILL.md');
+const slice = read('skills/implement/planned-slice.md'); // implement's own file for a slice of a plan
+const implement = read('skills/implement/SKILL.md') + slice;
 const mergePr = read('skills/merge-pr/SKILL.md');
 const afkMerge = read('skills/afk-merge/SKILL.md');
 const prReview = read('skills/pr-review/SKILL.md');
@@ -138,10 +139,11 @@ test('U1.2: the grill marks ADR-worthy decisions, and the slice that builds one 
 
 test('U1.3: implement writes As built notes, asks the ADR question, and says when its merge completes the plan', () => {
   assert.match(implement, /\*As built\*/);
-  const build = section(implement, '## 3. Build each unit');
+  const build = section(slice, '## While you build');
   assert.match(build, /ADR/);
   assert.match(build, /AFK/);
-  const pr = section(implement, '## 5. Open the PR');
+  assert.match(section(read('skills/implement/SKILL.md'), '## 5. Open the PR'), /planned-slice\.md\) \*The closing commit\*/);
+  const pr = section(slice, '## The closing commit');
   assert.match(pr, /\*As built\*/);
   assert.match(pr, /completes the plan/);
   assert.match(pr, /close-out/);
