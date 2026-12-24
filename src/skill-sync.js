@@ -145,12 +145,23 @@ export function readReplicateList(rootDir = ROOT_DIR) {
   return readOptionalListFile(rootDir, REPLICATE_FILE, { strict: true });
 }
 
+export class UnknownEnvironmentError extends Error {}
+
+// The names in a comma-separated list of environments; `source` is where it came from, for the
+// message. A name devkit does not know throws instead of being dropped: a typo must not widen a
+// run to every environment, or turn it into one that does nothing and reports that all is well.
+// An empty list is returned as such, and the caller decides what it means.
+export function parseEnvironmentList(value, source = 'environments') {
+  const names = String(value).split(',').map(name => name.trim()).filter(Boolean);
+  const unknown = names.filter(name => !Object.hasOwn(ENVIRONMENTS, name));
+  if (unknown.length > 0) {
+    throw new UnknownEnvironmentError(`${source}=${JSON.stringify(value)} names ${unknown.join(', ')}, which devkit does not know. Set it to a comma-separated list of ${Object.keys(ENVIRONMENTS).join(', ')}, or leave it out for all. Nothing was changed.`);
+  }
+  return names;
+}
+
 function selectedEnvironmentEntries(environments = Object.keys(ENVIRONMENTS)) {
-  const selected = Array.isArray(environments) ? environments : String(environments).split(',');
-  return selected
-    .map(environment => String(environment).trim())
-    .filter(environment => Object.hasOwn(ENVIRONMENTS, environment))
-    .map(environment => [environment, ENVIRONMENTS[environment]]);
+  return parseEnvironmentList(environments).map(environment => [environment, ENVIRONMENTS[environment]]);
 }
 
 function readSymlinkTarget(destPath) {

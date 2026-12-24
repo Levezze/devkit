@@ -1,6 +1,7 @@
 import inquirer from 'inquirer';
 import chalk from 'chalk';
 import { aiEnvironments, packages, modes, getFilesForPackages, getAllItems, withSetupPrerequisites, instructionSections } from './packages.js';
+import { UnknownEnvironmentError, parseEnvironmentList } from './skill-sync.js';
 import { installFiles, isLinkedFromDevkit, sectionsPresent, uninstallSections } from './installer.js';
 import { setupHints } from './setup-offer.js';
 import { ask } from './prompt.js';
@@ -14,16 +15,6 @@ function printHeader() {
   console.log('');
 }
 
-function parseEnvironmentList(value) {
-  if (!value) return null;
-  const valid = new Set(Object.keys(aiEnvironments));
-  const selected = value
-    .split(',')
-    .map(item => item.trim())
-    .filter(item => valid.has(item));
-  return selected.length > 0 ? selected : null;
-}
-
 async function selectScope() {
   if (process.env.DEVKIT_AI_ONLY === '1') return true;
   if (process.env.DEVKIT_AI_ONLY === '0') return false;
@@ -35,9 +26,9 @@ async function selectScope() {
   }, true, 'yes');
 }
 
-async function selectEnvironments() {
-  const envFromShell = parseEnvironmentList(process.env.DEVKIT_AI_ENVS);
-  if (envFromShell) return envFromShell;
+// `fromShell` is what DEVKIT_AI_ENVS names; with nothing named there, the user is asked.
+async function selectEnvironments(fromShell) {
+  if (fromShell.length > 0) return fromShell;
 
   const all = Object.keys(aiEnvironments);
   return ask({
@@ -168,21 +159,15 @@ function withPersonalOptIn(files, selectedEnvironments) {
 // --uninstall-sections: remove devkit's managed sections from the instruction files, and nothing
 // else. Without a terminal it only lists them unless the run opts in, like an install. A file
 // that cannot be read or has malformed markers is reported and makes the run exit non-zero.
-async function runUninstallSections(assumeYes) {
-  // A typo in a filter must not widen the removal to every environment.
+async function runUninstallSections(assumeYes, envsFromShell) {
+  // A filter that came out empty must not widen the removal to every environment.
   const filter = process.env.DEVKIT_AI_ENVS;
-  if (filter !== undefined) {
-    const valid = Object.keys(aiEnvironments);
-    const names = filter.split(',').map(item => item.trim()).filter(Boolean);
-    const unknown = names.filter(name => !valid.includes(name));
-    if (unknown.length || !names.length) {
-      const what = unknown.length ? `names ${unknown.join(', ')}, which devkit does not know` : 'is empty';
-      console.log(chalk.red(`  ✗ DEVKIT_AI_ENVS=${JSON.stringify(filter)} ${what}. Set it to a comma-separated list of ${valid.join(', ')}, or unset it for all. Nothing was changed.`));
-      process.exitCode = 2;
-      return;
-    }
+  if (filter !== undefined && envsFromShell.length === 0) {
+    console.log(chalk.red(`  ✗ DEVKIT_AI_ENVS=${JSON.stringify(filter)} is empty. Set it to a comma-separated list of ${Object.keys(aiEnvironments).join(', ')}, or unset it for all. Nothing was changed.`));
+    process.exitCode = 2;
+    return;
   }
-  const selectedEnvironments = await selectEnvironments();
+  const selectedEnvironments = await selectEnvironments(envsFromShell);
   const inspected = instructionSections(selectedEnvironments);
   const { present, failed } = sectionsPresent(inspected);
   for (const { file, message } of failed) console.log(chalk.red(`  ✗ ${file.dest}: ${message}`));
@@ -222,13 +207,15 @@ export async function runCLI(argv = process.argv.slice(2)) {
   const assumeYes = argv.includes('--yes') || argv.includes('-y') || process.env.DEVKIT_YES === '1';
 
   try {
+    // Checked before the first question, so nobody answers one for a run that then stops.
+    const envsFromShell = parseEnvironmentList(process.env.DEVKIT_AI_ENVS ?? '', 'DEVKIT_AI_ENVS');
     if (argv.includes('--uninstall-sections')) {
-      await runUninstallSections(assumeYes);
+      await runUninstallSections(assumeYes, envsFromShell);
       return;
     }
 
     const aiOnly = await selectScope();
-    const selectedEnvironments = await selectEnvironments();
+    const selectedEnvironments = await selectEnvironments(envsFromShell);
     const mode = await selectMode();
     let filesToInstall = [];
 
@@ -302,6 +289,9 @@ export async function runCLI(argv = process.argv.slice(2)) {
   } catch (error) {
     if (error.name === 'ExitPromptError') {
       console.log(chalk.yellow('\nInstallation cancelled.'));
+    } else if (error instanceof UnknownEnvironmentError) {
+      console.log(chalk.red(`  ✗ ${error.message}`));
+      process.exitCode = 2;
     } else {
       console.error(chalk.red(`\nError: ${error.message}`));
       process.exit(1);

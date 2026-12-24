@@ -1,13 +1,19 @@
 #!/usr/bin/env node
-import { syncAllSkills, ROOT_DIR, readIgnoreList, readReplicateList } from '../src/skill-sync.js';
+import { syncAllSkills, ROOT_DIR, parseEnvironmentList, readIgnoreList, readReplicateList } from '../src/skill-sync.js';
 
 const apply = process.argv.includes('--apply');
 const envsArg = process.argv.find(arg => arg.startsWith('--envs='));
 const forceImportArg = process.argv.find(arg => arg.startsWith('--force-import='));
-const environments = (envsArg?.slice('--envs='.length) || process.env.DEVKIT_AI_ENVS || '')
-  .split(',')
-  .map(environment => environment.trim())
-  .filter(Boolean);
+const envsFromArg = envsArg?.slice('--envs='.length);
+let environments;
+try {
+  environments = envsFromArg
+    ? parseEnvironmentList(envsFromArg, '--envs')
+    : parseEnvironmentList(process.env.DEVKIT_AI_ENVS ?? '', 'DEVKIT_AI_ENVS');
+} catch (error) {
+  console.error(error.message);
+  process.exit(2);
+}
 const forceImports = (forceImportArg?.slice('--force-import='.length) || '')
   .split(',')
   .map(skill => skill.trim())

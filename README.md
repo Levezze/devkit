@@ -81,7 +81,7 @@ npm install
 node install.js
 ```
 
-Without a terminal on stdin (CI, a piped run, an agent shell), `node install.js` writes nothing: it prints what it would install and exits 0. To install unattended, pass `--yes` (or `-y`), or set `DEVKIT_YES=1`. Every prompt then takes its default and prints one line saying so: minimal mode, all environments, existing files kept (copied or linked), API keys skipped, and a symlinked instruction file skipped. Minimal mode leaves instruction files alone, since the workflow section comes with the Skills package. `DEVKIT_MODE=full` picks Full mode instead, which adds the section to each instruction file and keeps every other byte (see [Instruction Files](#instruction-files)). `DEVKIT_AI_ENVS` picks the environments, and `DEVKIT_PERSONAL=1` adds the opt-in personal section. An unattended install exits 1 when any file fails to install.
+Without a terminal on stdin (CI, a piped run, an agent shell), `node install.js` writes nothing: it prints what it would install and exits 0. To install unattended, pass `--yes` (or `-y`), or set `DEVKIT_YES=1`. Every prompt then takes its default and prints one line saying so: minimal mode, all environments, existing files kept (copied or linked), API keys skipped, and a symlinked instruction file skipped. Minimal mode leaves instruction files alone, since the workflow section comes with the Skills package. `DEVKIT_MODE=full` picks Full mode instead, which adds the section to each instruction file and keeps every other byte (see [Instruction Files](#instruction-files)). `DEVKIT_AI_ENVS` picks the environments (a name devkit does not know stops the run with exit 2 before anything changes), and `DEVKIT_PERSONAL=1` adds the opt-in personal section. An unattended install exits 1 when any file fails to install.
 
 A skipped API key leaves its `__NAME__` placeholder in the installed file (for example `~/.mcp.json`). Edit that file, or put the key in devkit's `.env` and re-run in a terminal, choosing to overwrite it.
 
@@ -429,7 +429,7 @@ node --test --test-concurrency=2 test/*.test.mjs scripts/test-skill-sync-replica
 
 `node install.js` discovers `skills/*/SKILL.md` automatically and regenerates `agents/openai.yaml` from the frontmatter description when needed.
 
-`node scripts/sync-skills.js` without `--apply` is a dry run. Use `--envs=claude,codex,cursor,antigravity` or `DEVKIT_AI_ENVS` to limit link repair to a selected environment subset.
+`node scripts/sync-skills.js` without `--apply` is a dry run. Use `--envs=claude,codex,cursor,antigravity` or `DEVKIT_AI_ENVS` to limit link repair to a selected environment subset; a name devkit does not know stops it with exit 2 before anything changes.
 
 If a tool installer puts a new skill directly into Claude, Codex, Cursor, or Antigravity, import it intentionally:
 
