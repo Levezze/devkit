@@ -323,16 +323,65 @@ test('only a message that reached the agent after it was queued counts as its de
   assert.deepEqual(lostIn(f.run().out), ['add the export', 'go']);
 });
 
+test('a chat with several record files is matched by time between them, and a line both hold counts once', () => {
+  const f = setup();
+  // Read first, but written later: the earlier "go" is not the delivery of the later one.
+  f.claude([enqueued(10, 'go')], CHAT, '-a');
+  f.claude([said(2, 'go')], CHAT, '-b');
+  f.log('thing', header() + TABLE);
+  assert.deepEqual(lostIn(f.run().out), ['go']);
+
+  const g = setup();
+  g.claude([said(5, 'ship the export')], CHAT, '-a');
+  g.claude([enqueued(4, 'ship the export')], CHAT, '-b');
+  g.log('thing', header() + TABLE);
+  assert.deepEqual(lostIn(g.run().out), [], 'delivered in the file that is read first');
+
+  // The second file repeats the first and goes on: one "yes" was delivered, the other was not.
+  const h = setup();
+  const start = [enqueued(1, 'yes'), said(2, 'yes'), enqueued(3, 'yes'), enqueued(4, 'add the export')];
+  h.claude(start, CHAT, '-a');
+  h.claude([...start, said(5, 'add the export')], CHAT, '-b');
+  h.log('thing', header() + TABLE);
+  assert.deepEqual(lostIn(h.run().out), ['yes']);
+});
+
+test('only the setting of an app command is dropped, never words that could ask for something', () => {
+  const command = (name, args) => `<command-name>/${name}</command-name>\n<command-message>${name}</command-message>\n<command-args>${args}</command-args>`;
+  const f = setup();
+  f.claude([
+    said(1, command('model', 'SETTING')), said(2, command('effort', 'high')),
+    said(3, command('compact', '保留所有测试要求')), said(4, command('compact', 'briefly')), said(5, command('model', 'opus then add the export')),
+    // A queued app command that asks for nothing is not lost either.
+    enqueued(6, command('model', 'SETTING')),
+  ]);
+  f.log('thing', header() + TABLE);
+  const { out } = f.run();
+  assert.match(out, /· user\n\/compact 保留所有测试要求$/m);
+  assert.match(out, /· user\n\/compact briefly$/m);
+  assert.match(out, /· user\n\/model opus then add the export$/m);
+  assert.doesNotMatch(out, /SETTING|high/);
+  assert.match(out, /^3 not in the log$/m);
+});
+
+test('an app command the harness injected is not the delivery of what the user queued', () => {
+  const block = '<command-name>/compact</command-name>\n<command-message>compact</command-message>\n<command-args>keep the rules\nfix the export</command-args>';
+  const f = setup();
+  f.claude([enqueued(1, 'fix the export'), said(2, block, { isMeta: true }), queued(3, block, { commandMode: 'task-notification' })]);
+  f.log('thing', header() + TABLE);
+  assert.deepEqual(lostIn(f.run().out), ['fix the export']);
+});
+
 test('the same words queued twice in one moment are two messages, each with an id that stays', () => {
   const f = setup();
-  f.claude([enqueued(1, 'yes'), enqueued(1, 'yes')]);
+  f.claude([enqueued(1, 'yes'), enqueued(1, 'yes'), enqueued(1, 'yes 1')]);
   const file = f.log('thing', header() + TABLE);
   const first = f.run().out;
-  assert.deepEqual(lostIn(first), ['yes', 'yes']);
+  assert.deepEqual(lostIn(first), ['yes', 'yes', 'yes 1']);
   const ids = [...first.matchAll(/^m-[0-9a-f]{8}/gm)].map(m => m[0]);
-  assert.equal(new Set(ids).size, 2);
+  assert.equal(new Set(ids).size, 3);
   fs.appendFileSync(file, `\nNot requests: ${ids[0]}\n`);
-  assert.deepEqual([...f.run().out.matchAll(/^m-[0-9a-f]{8}/gm)].map(m => m[0]), [ids[1]]);
+  assert.deepEqual([...f.run().out.matchAll(/^m-[0-9a-f]{8}/gm)].map(m => m[0]), ids.slice(1));
 });
 
 test("a folder of logs that is another user's is not read, and it says so", () => {

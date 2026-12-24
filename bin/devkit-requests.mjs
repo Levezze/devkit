@@ -125,18 +125,18 @@ function plain(raw) {
   return `${part('name')} ${part('args')}`.trim();
 }
 
-// The app's own commands (/model, /compact) are recorded with their name first, a skill with its message.
-const isAppCommand = raw => untagged(raw).startsWith('<command-name>');
+// The app's own commands (/model, /compact) are recorded with their name first, a skill with its
+// message. Alone they ask for nothing, and neither does the one setting a switch takes (/model opus).
+// Any other words after one may ("/compact then add the export").
+const SWITCH = /^\/(model|effort|fast|theme|color|output-style) \S+$/;
+const asksNothing = (raw, text) => untagged(raw).startsWith('<command-name>') && (!/\s/.test(text) || SWITCH.test(text));
 
 // What a message says and who sent it, or null when the harness wrote it.
 function read(raw, { typed = false } = {}) {
   const relayed = RELAYED.test(raw.trim());
   const text = plain(raw.trim().replace(RELAYED, ''));
   if (!text || HAND_BACK.test(text) || (!typed && NOTICES.some(shape => shape.test(text)))) return null;
-  // Alone, or with one word of setting (/model opus), an app command asks for nothing; more words
-  // after one may ("/compact then add the export").
-  if (isAppCommand(raw) && text.split(/\s+/).length < 3) return null;
-  return { from: relayed || FROM_AGENT.test(text) ? 'another agent' : 'user', text };
+  return { from: relayed || FROM_AGENT.test(text) ? 'another agent' : 'user', text, ...(asksNothing(raw, text) && { empty: true }) };
 }
 
 const answered = pairs => ({
@@ -232,9 +232,14 @@ function messagesOf(chat) {
   const replies = [];
   const byRecord = new Map();
   // What the user sent while the agent worked is recorded twice: when it was queued, and when it
-  // reached the agent. An entry still here at the end has no delivery.
-  const waiting = [];
-  const timesQueued = new Map();
+  // reached the agent. Both keep every place they stand in, since a chat can have several files and
+  // one can repeat another's lines.
+  const queue = new Map();
+  const deliveries = new Map();
+  const note = (map, key, place, found) => {
+    if (!map.has(key)) map.set(key, { ...found, places: [] });
+    map.get(key).places.push(place);
+  };
   let unread = 0;
   const add = (key, time, message) => {
     const found = { id: idFor(key), chat, time, ...message };
@@ -242,17 +247,13 @@ function messagesOf(chat) {
     byRecord.set(key, found);
     return found;
   };
-  // Each entry needs a delivery of its own that holds all its words: several can arrive as one
-  // message, and the same words sent twice are two messages.
-  const arrive = delivered => {
-    for (let i = 0; i < waiting.length;) {
-      const wanted = words(waiting[i].content);
-      if (!delivered.includes(wanted)) { i++; continue; }
-      delivered = delivered.replace(wanted, () => '\n');
-      waiting.splice(i, 1);
-    }
+  // Lines of one file are in the order things happened; the clocks in them can be some ms off.
+  // Between files only the time tells.
+  const reached = (delivery, entry) => {
+    const together = entry.places.flatMap(e => delivery.places.filter(d => d.file === e.file).map(d => d.line > e.line));
+    return together.length ? together.includes(true) : delivery.time >= entry.time;
   };
-  const take = ({ text, whole }, state) => {
+  const take = ({ text, whole }, state, place) => {
     // Most of a record is tool output; only an answer or a refusal in it is the user's.
     if (text.includes('"type":"tool_result"') && !text.includes('"answers"') && !text.includes('the user said:')) return;
     let d;
@@ -263,10 +264,11 @@ function messagesOf(chat) {
       if (d.operation !== 'enqueue' || d.content === undefined) return;
       if (typeof d.content !== 'string' || Number.isNaN(time)) unread++;
       else {
-        const key = `${d.timestamp} ${d.content}`;
-        const before = timesQueued.get(key) ?? 0;
-        timesQueued.set(key, before + 1);
-        waiting.push({ time, content: d.content, key: before ? `${key} ${before}` : key });
+        // The same words queued twice in one moment are two messages.
+        const same = `${d.timestamp} ${d.content}`;
+        const nth = (state.queued.get(same) ?? 0) + 1;
+        state.queued.set(same, nth);
+        note(queue, nth > 1 ? `${d.timestamp}#${nth} ${d.content}` : same, place, { time, content: d.content });
       }
       return;
     }
@@ -276,19 +278,19 @@ function messagesOf(chat) {
       return;
     }
     const message = tool === 'claude' ? fromClaude(d) : fromCodex(d, state.subagent);
-    if (waiting.length) {
-      const raw = textOf(claudeContent(d));
-      if (message ? message.from !== 'another agent' : isAppCommand(raw) && !d.isSidechain) arrive(words(raw));
-    }
     if (!message) return;
+    const key = d.uuid ?? d.payload?.id ?? `${d.timestamp} ${message.text}`;
+    if (tool === 'claude' && message.from !== 'another agent') note(deliveries, key, place, { time, left: words(textOf(claudeContent(d))) });
+    if (message.empty) return;
     if (Number.isNaN(time)) { unread++; return; }
-    const found = add(d.uuid ?? d.payload?.id ?? `${d.timestamp} ${message.text}`, time, message);
+    const found = add(key, time, message);
     if (d.attachment?.source_uuid) byRecord.set(d.attachment.source_uuid, found);
   };
   const needles = tool === 'claude' ? ['"user"', '"queued_command"', '"hook_additional_context"', '"queue-operation"'] : ['"user"', '"session_meta"'];
   for (const file of files) {
-    const state = { subagent: false };
-    reading(file, () => { for (const line of linesHolding(file, needles)) take(line, state); }, { listed: true });
+    const state = { subagent: false, queued: new Map() };
+    let line = 0;
+    reading(file, () => { for (const found of linesHolding(file, needles)) take(found, state, { file, line: line++ }); }, { listed: true });
   }
   for (const reply of replies) {
     const message = byRecord.get(reply.row) ?? byRecord.get(reply.parent);
@@ -296,9 +298,18 @@ function messagesOf(chat) {
     else if (Number.isNaN(reply.time)) unread++;
     else add(reply.key, reply.time, { from: 'the app, in your voice', text: `quick reply: ${reply.text}` });
   }
-  for (const { time, content, key } of waiting) {
-    const message = read(content);
-    if (message?.from === 'user') add(key, time, { ...message, from: 'user, queued; nothing shows the agent got it' });
+  // Each entry needs a delivery of its own that holds all its words: several can arrive as one
+  // message, and the same words sent twice are two messages.
+  const byTime = map => [...map].sort(([, a], [, b]) => a.time - b.time);
+  const arrived = byTime(deliveries).map(([, d]) => d);
+  for (const [key, entry] of byTime(queue)) {
+    const message = read(entry.content);
+    if (message?.from !== 'user' || message.empty) continue;
+    const wanted = words(entry.content);
+    const after = arrived.filter(d => d.left.includes(wanted) && reached(d, entry));
+    const delivery = after.find(d => d.left === wanted) ?? after[0];
+    if (delivery) delivery.left = delivery.left.replace(wanted, () => '\n');
+    else add(key, entry.time, { ...message, from: 'user, queued; nothing shows the agent got it' });
   }
   if (unread) warn(`${unread} line${unread === 1 ? '' : 's'} of the record of ${chat} could not be read; ${BY_HAND}`);
   if (!messages.size && !unread) warn(`no message was recognised in the record of ${chat}: it can't be opened, or its format has changed; ${BY_HAND}`);
