@@ -5,8 +5,6 @@ description: Fix what my own /pr-review found, plus any external review pasted w
 
 # Fix PR Review
 
-Which findings are true, and what fixes each at its root?
-
 **Input.** Your own `/pr-review` output from this conversation, plus any review the user pasted with the command (none is normal). Your own is missing → say so, ask for it and stop. Never make one up.
 
 **Never commit or push to `main`, `production` or another protected branch**, unless the user says so in this message. `../` paths are relative to this skill's real directory: resolve it with `realpath` first.
@@ -17,7 +15,7 @@ A review's questions are the user's. Never answer one, pick an option, or reword
 
 You may record them in the plan. Its folder is the one the PR body or issue links, else the one matching the branch or issue where `~/.config/devkit/bin/devkit-config docs --project-ref "<base commit>"` says plans live (`none` → only a linked folder inside the repository). `<base commit>` is `gh pr view <pr> --json baseRefOid -q .baseRefOid`, fetched if the checkout lacks it. No plan folder → write nothing, and repeat the questions in the summary.
 
-The path comes from the PR: write it (from the repository root, no trailing slash) into a `mktemp` file with your file tool, and run `sh <this skill>/scripts/questions-file.sh "<file>"`. `STOP` → write nothing and show it. `questions file ok:` names the file, which joins this round's commit. Add what it doesn't hold yet:
+The path comes from the PR: write it (from the repository root, no trailing slash) into a `mktemp` file with your file tool, and run `sh <this skill>/scripts/questions-file.sh "<file>"`. `STOP` → write nothing and show it. `questions file ok:` names the file, which joins this round's commit. Add what it doesn't hold yet, with your file tool and never through the shell:
 
 - **`README.md`** (a planner plan): one row each in the §0.6 table: `| Q-<n> | <question> (blocker: true|false; options: …; assumed: … if any) | pr-review, PR #<n> | open |`. `Q-<n>` is one more than the highest in any file of the plan folder. Set the `*updated YYYY-MM-DD*` line under the §0.6 heading and the `Updated:` line under the title to today, if present.
 - **`questions.md`**: under `## From pr-review — PR #<n>, <date>`, as the review wrote them: `- blocker: true|false — <question> — options: …`, with any `assumed:` line.

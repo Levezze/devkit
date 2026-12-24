@@ -29,7 +29,7 @@ Look at the live state first: `git branch --show-current`, `git status`, `git lo
 
 **A slice of a plan:** do what [`planned-slice.md`](planned-slice.md) says. It finds the plan, checks that the slice may be built, and says what the plan's own files need at each step below.
 
-**Plan-less path (a small change).** No plan folder. What the user said is the contract, and the change is one unit. Interactive: ask one or two questions, each with your recommendation, then build. `--afk`: ask nothing, and take the reading that is easiest to undo. It turns out to need a plan (it outgrows one sitting, changes a contract others use, or nobody has decided how it should behave) → recommend `/plan-implementation`; with `--afk`, finish the part that stands on its own, and put the rest into the PR or the report with what you propose.
+**Plan-less path (a small change).** No plan folder. What the user said is the contract, and the change is one unit. Interactive: ask one or two questions, each with your recommendation, then build. `--afk`: ask nothing, and take the reading that is easiest to undo. It turns out to need a plan (it outgrows one sitting, changes a contract others use, or nobody has decided how it should behave) → recommend `/plan-implementation`; with `--afk`, finish the part that stands on its own, and put the rest into the PR or the report with what you propose. Before §5, look at *Where the branch stands* below, with three empty lines.
 
 **The minimum.** Settle what this PR must hold, what can be its own PR and what can wait, as [`request-log.md`](../../share/planner/request-log.md) *When* says: asked once, together with your other questions. A tiny fix asks nothing; `--afk` posts its split and starts.
 
@@ -70,7 +70,7 @@ In every mode and size: search the README, `CLAUDE.md` / `AGENTS.md`, the ADRs a
 Run the request log's check, and build every `this PR` row still open; for one you can't finish, see [`request-log.md`](../../share/planner/request-log.md) *Closing*. Then:
 
 1. **The closing commit** holds the docs, and with a plan what [`planned-slice.md`](planned-slice.md) *The closing commit* lists.
-2. **Push:** run `state.sh` again. Write the values of its `remote:`, `push remote:` and `base branch:` lines, without the labels, into a new `mktemp` file, one per line, with line 1 empty when `remote:` is empty. Then:
+2. **Push:** run `state.sh` now (§1 *Where the branch stands*). Write the values of its `remote:`, `push remote:` and `base branch:` lines, without the labels, into a new `mktemp` file, one per line, with line 1 empty when `remote:` is empty. Then:
 
    ```bash
    sh <this skill>/scripts/push.sh "<args>"
