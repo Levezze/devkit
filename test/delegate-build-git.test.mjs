@@ -1,5 +1,5 @@
 // delegate-build's manager moves a coder's work between worktrees with the bash blocks in its
-// SKILL.md. These tests run those blocks, and git-commit's direct-commit block for the commit in
+// SKILL.md. These tests run those blocks, and git-commit's commit script for the commit in
 // between, against scratch repositories: a simulated coder works in a locked worktree on its own
 // branch, and each test asserts the tree that lands on the manager's branch.
 // Run: node --test test/delegate-build-git.test.mjs
@@ -12,6 +12,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { isolatedGitEnv } from './helpers/git-env.mjs';
 import { gitIn, shells, stepBlock } from './helpers/pr-fixture.mjs';
+import { COMMIT, runSkillScript } from './helpers/scripts.mjs';
 
 const read = (p) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const skill = read('skills/delegate-build/SKILL.md');
@@ -24,7 +25,6 @@ const B = {
   cleanup: stepBlock(skill, '### Integrate', '## Step 5', 2),
   frozen: stepBlock(skill, '## Step 5', '## Anti-patterns'),
   get rebaseline() { return stepBlock(skill, '### Each coder gets its own worktree', '## Step 4', 1); },
-  commit: stepBlock(read('skills/git-commit/SKILL.md'), '## Without git-master', 'Additional details:'),
 };
 
 const { env, cleanup: cleanHome } = isolatedGitEnv('delegate-build-');
@@ -112,7 +112,7 @@ function land(f, br) {
   if (/APPLIED/.test(integ)) {
     const msg = path.join(f.d, 'msg');
     fs.writeFileSync(msg, `feat: integrate ${br}\n`);
-    committed = run(f, B.commit, { '<list>': path.join(f.run, 'paths'), '<msg>': msg });
+    committed = runSkillScript(f.sh, COMMIT, [path.join(f.run, 'paths'), msg], { cwd: f.r, env });
   }
   const post = /APPLIED/.test(integ) ? run(f, B.post, { '<branch>': br, '<tip>': rv.tip }) : '';
   return { tip: rv.tip, review: rv.out, integ, committed, post };

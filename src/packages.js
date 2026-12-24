@@ -115,6 +115,8 @@ export const packages = {
       { src: 'share/planner', dest: '~/.config/devkit/share/planner', name: 'shared planner docs' },
       // The procedure the four repository-wide reviews share (/review:architecture and the rest).
       { src: 'share/review', dest: '~/.config/devkit/share/review', name: 'shared review procedure' },
+      // The shell functions the skills' scripts share: asking a git remote without a prompt or a hang.
+      { src: 'share/shell', dest: '~/.config/devkit/share/shell', name: 'shared shell functions' },
       // /setup-project writes the workflow section into a repo's CLAUDE.md / AGENTS.md through this,
       // with the installer's markers and rules.
       { src: 'bin/devkit-section.mjs', dest: '~/.config/devkit/bin/devkit-section', name: 'devkit-section writer' },
@@ -152,7 +154,7 @@ export const packages = {
 //   review with fix-pr-review, and its close reads share/planner's views.md. pr-review alone is
 //   a read-only review: its hand-off to fix-pr-review and merge-pr applies only inside a request
 //   to merge, so it doesn't bring them;
-//   fix-pr-review commits through git-commit; afk-merge runs pr, merge-pr and fix-pr-review;
+//   fix-pr-review commits through git-commit, whose script reads share/shell; afk-merge runs pr, merge-pr and fix-pr-review;
 // - implement hands its coding to tdd or delegate-build, opens the PR with pr, hands an AFK run
 //   to afk-merge, and reads the plan layout from share/planner (via plan-implementation), the
 //   questions format from fix-pr-review and the blocker definition from adversarial-reviewer. It,
@@ -196,7 +198,7 @@ const PREREQUISITES = {
   'skills/setup-project': [...SETUP_PREREQUISITE_SRCS, 'bin/devkit-section.mjs'],
   'skills/pr-review': ['bin/devkit-config.mjs', 'bin/devkit-requests.mjs', 'skills/adversarial-reviewer', 'skills/review-pr-security', 'claude/agents/code-reviewer.md'],
   'skills/review-pr-security': ['bin/devkit-config.mjs'],
-  'skills/git-commit': ['claude/agents/git-master.md'],
+  'skills/git-commit': ['claude/agents/git-master.md', 'share/shell'],
   'skills/fix-pr-review': ['bin/devkit-config.mjs', 'bin/devkit-requests.mjs', 'skills/git-commit'],
   'skills/adversarial-reviewer': ['bin/devkit-config.mjs'],
   'skills/consult-peers': ['bin/devkit-config.mjs'],

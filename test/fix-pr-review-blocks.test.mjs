@@ -4,9 +4,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isolatedGitEnv } from './helpers/git-env.mjs';
 import { IN_PROGRESS, markInProgress, prFixture, runScript, pwned, shells, stepBlock } from './helpers/pr-fixture.mjs';
+import { COMMIT, runSkillScript } from './helpers/scripts.mjs';
 
 const skill = fs.readFileSync(process.env.FIX_PR_REVIEW_SKILL || new URL('../skills/fix-pr-review/SKILL.md', import.meta.url), 'utf8');
-const gitCommit = fs.readFileSync(new URL('../skills/git-commit/SKILL.md', import.meta.url), 'utf8');
 
 const isolated = isolatedGitEnv('fix-review-home-');
 const fixtures = [];
@@ -183,9 +183,8 @@ for (const sh of shells) {
     const msg = path.join(f.d, 'msg');
     fs.writeFileSync(list, names.map((n) => `${n}\n`).join(''));
     fs.writeFileSync(msg, 'fix: review round\n');
-    const block = stepBlock(gitCommit, '## Without git-master', 'Additional details:');
     const before = f.git(f.wt, 'rev-parse', 'HEAD');
-    const out = runScript(f, sh, 'commit.sh', block.replaceAll('<list>', list).replaceAll('<msg>', msg), f.wt);
+    const out = runSkillScript(sh, COMMIT, [list, msg], { cwd: f.wt, env: { ...f.env, PATH: `${f.d}/bin:${f.env.PATH}` } });
     return { f, out, before };
   }
 
