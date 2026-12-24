@@ -1,4 +1,6 @@
 interface:
   display_name: "E2E Playwright Test"
-  short_description: "LLM-piloted end-to-end smoke against a deployed app."
-  default_prompt: "Use the /e2e-playwright-test skill: LLM-piloted end-to-end smoke against a deployed app."
+  short_description: "Retired: replaced by review:ui."
+  default_prompt: "Use the /e2e-playwright-test skill: Retired: replaced by review:ui."
+policy:
+  allow_implicit_invocation: false

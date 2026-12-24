@@ -1,0 +1,4 @@
+interface:
+  display_name: "Plan Status"
+  short_description: "Answers where things stand: what waits for the user, what is stuck, what is being worked on, what shipped and what comes next, read from the plans, request logs, branches, PRs and trackers and checked against each other."
+  default_prompt: "Use the /plan:status skill: Answers where things stand: what waits for the user, what is stuck, what is being worked on, what shipped and what comes next, read from the plans, request logs, branches, PRs and trackers and checked against each other."

@@ -1,4 +1,4 @@
 interface:
-  display_name: "Documentation Pass"
+  display_name: "Review Documentation"
   short_description: "Holistic documentation audit."
-  default_prompt: "Use the /documentation-pass skill: Holistic documentation audit."
+  default_prompt: "Use the /review:documentation skill: Holistic documentation audit."

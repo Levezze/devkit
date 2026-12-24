@@ -1,4 +1,6 @@
 interface:
   display_name: "DDD"
-  short_description: "Design-Driven Development — visual checklist verification loop for UI work."
-  default_prompt: "Use the /ddd skill: Design-Driven Development — visual checklist verification loop for UI work."
+  short_description: "Retired: replaced by review:ui."
+  default_prompt: "Use the /ddd skill: Retired: replaced by review:ui."
+policy:
+  allow_implicit_invocation: false

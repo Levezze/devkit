@@ -20,8 +20,9 @@ const REVIEWS = { 'review-architecture': 'Review Architecture', 'review-code-qua
 const SECURITY = { 'plan-security': 'Plan Security', 'build-security': 'Build Security' };
 const PR_SECURITY = 'skills/review-pr-security/SKILL.md';
 const BUILD = { 'build-chore': 'Build Chore', 'build-fix': 'Build Fix', 'build-prototype': 'Build Prototype', 'build-refactor': 'Build Refactor' };
-const GROUPED = { ...REVIEWS, ...SECURITY, ...BUILD, 'review-pr-security': 'Review PR Security' };
-const TEXTS = [PROCEDURE, ...Object.keys(GROUPED).map(s => `skills/${s}/SKILL.md`), 'skills/review-architecture/REFERENCE.md', 'skills/plan-security/ACCESS.md', 'skills/plan-security/PLAN.md'];
+const PLAN = { 'plan-project': 'Plan Project', 'plan-status': 'Plan Status' };
+const GROUPED = { ...REVIEWS, ...SECURITY, ...BUILD, ...PLAN, 'review-pr-security': 'Review PR Security', 'review-concept': 'Review Concept', 'review-ui': 'Review UI' };
+const TEXTS = [PROCEDURE, ...Object.keys(GROUPED).map(s => `skills/${s}/SKILL.md`), 'skills/review-architecture/REFERENCE.md', 'skills/plan-security/ACCESS.md', 'skills/plan-security/PLAN.md', 'skills/plan-project/PROJECT.md'];
 
 for (const [folder, display] of Object.entries(GROUPED)) {
   const command = folder.replace('-', ':');
@@ -235,4 +236,17 @@ test('the build skills leave everything around the change to the parts of implem
       for (const src of ['skills/implement', 'skills/tdd', 'skills/plan-implementation', 'skills/pr-review']) assert.equal(srcs.filter(s => s === src).length, 1, `${folder} alone does not bring ${src} for ${env}`);
     }
   }
+});
+
+test('the status skill collects with commands that only read', () => {
+  const block = read('skills/plan-status/SKILL.md').match(/```bash\n([\s\S]*?)```/)[1];
+  const commands = block.trim().split('\n').flatMap(line => line.split('; ')).map(c => c.trim());
+  const reads = /^(git fetch -q --all$|git worktree list$|git for-each-ref |gh (pr|issue) list |[DG]=\$\(git (symbolic-ref --quiet --short|rev-parse) |grep -l |command ls )/;
+  for (const command of commands) assert.match(command, reads, `not a known read-only command: ${command}`);
+});
+
+test('a UI review needs a yes for production, and an unattended one never goes there', () => {
+  const step = read('skills/review-ui/SKILL.md').split('\n').find(l => l.startsWith('- **Which app:**'));
+  assert.match(step, /\*\*Production\*\* only with a yes for this run, and then only looking/);
+  assert.match(step, /\*Unattended:\* never production/);
 });

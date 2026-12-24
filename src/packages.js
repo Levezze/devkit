@@ -185,6 +185,8 @@ export const packages = {
 //   reads domain-modeling's ADR-FORMAT.md. plan-security does two of review-security's steps and
 //   hands its account work to build-security, which reads the plan's rules back from it, and the
 //   principles to setup-project;
+// - plan-project doubts its idea through review-concept, looks at where things stand through
+//   plan-status, and hands each feature to the planners;
 // - a retired skill's stub names its replacements, so picking the stub brings them, and
 //   grill-with-docs reads grilling and domain-modeling;
 // - consult-peers runs the resolver for its own section and carries its own launch lines, so it
@@ -229,6 +231,10 @@ const PREREQUISITES = {
   'skills/build-chore': [...BUILD_NEEDS, 'skills/build-fix', 'skills/build-refactor'],
   'skills/build-refactor': [...BUILD_NEEDS, 'skills/build-fix'],
   'skills/build-prototype': ['skills/discussion-doc', 'skills/plan-feature', 'skills/plan-implementation'],
+  'skills/plan-project': ['bin/devkit-config.mjs', 'share/planner', 'skills/plan-status', 'skills/review-concept', 'skills/plan-feature', 'skills/plan-implementation', 'skills/plan-security', 'skills/build-prototype', 'skills/discussion-doc', 'skills/domain-modeling'],
+  'skills/plan-status': ['bin/devkit-config.mjs', 'share/planner'],
+  'skills/review-concept': ['skills/consult-peers', 'skills/discussion-doc', 'skills/build-prototype'],
+  'skills/review-ui': ['skills/build-fix', 'skills/plan-implementation'],
   'skills/prd-to-issues': ['share/planner', 'skills/write-a-prd'],
   'skills/plan-feature': ['skills/plan-implementation', 'skills/grilling', 'skills/write-a-prd', 'skills/prd-to-issues', 'skills/discussion-doc'],
   'skills/pseudocode': ['share/planner', 'skills/discussion-doc'],
@@ -238,6 +244,8 @@ const PREREQUISITES = {
   'skills/review-code': ['skills/adversarial-reviewer'],
   'skills/improve-codebase-architecture': ['skills/review-architecture'],
   'skills/diagnosing-bugs': ['skills/build-fix'],
+  'skills/ddd': ['skills/review-ui'],
+  'skills/e2e-playwright-test': ['skills/review-ui'],
   'skills/evaluate': ['skills/implement', 'skills/pr-review'],
   'skills/delegate-build': ['claude/agents/low-effort-coder.md', 'skills/git-commit'],
   'skills/documentation-pass': ['claude/agents/documentation-scholar.md', 'skills/domain-modeling', 'share/planner', 'skills/git-commit', 'skills/pr'],
@@ -277,7 +285,7 @@ export function withSetupPrerequisites(items) {
 
 // What the workflow section routes to. An install writes the section for an environment only
 // when these come with it; otherwise the section would name commands the agent cannot run.
-export const ROUTING_SKILL_SRCS = ['skills/implement', 'skills/build-chore', 'skills/build-fix', 'skills/build-refactor', 'skills/build-prototype', 'skills/plan-implementation', 'skills/plan-feature', 'bin/devkit-config.mjs'];
+export const ROUTING_SKILL_SRCS = ['skills/implement', 'skills/build-chore', 'skills/build-fix', 'skills/build-refactor', 'skills/build-prototype', 'skills/plan-implementation', 'skills/plan-feature', 'skills/plan-project', 'bin/devkit-config.mjs'];
 
 // The routing prerequisites of a workflow section file that `files` lacks for its environment.
 // `isAvailable` narrows `files` to the entries actually in place; by default, every entry counts.
