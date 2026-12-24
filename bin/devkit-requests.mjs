@@ -284,8 +284,11 @@ function messagesOf(chat) {
     if (!message) return;
     const key = d.uuid ?? d.payload?.id ?? `${d.timestamp} ${message.text}`;
     // What the harness injected is a delivery only as a whole: a line inside it may be a quote.
-    const injected = d.isMeta && message.from !== 'user';
-    if (tool === 'claude' && message.from !== 'another agent') note(deliveries, key, place, { time, injected, left: words(textOf(claudeContent(d)).replace(NOT_TYPED, '')) });
+    if (tool === 'claude' && message.from !== 'another agent') {
+      const sent = textOf(claudeContent(d));
+      const injected = (d.isMeta || d.attachment?.isMeta) && message.from !== 'user';
+      note(deliveries, key, place, injected ? { time, left: '', whole: sent.replace(NOT_TYPED, '').trim() } : { time, left: words(sent) });
+    }
     if (message.empty) return;
     if (Number.isNaN(time)) { unread++; return; }
     const found = add(key, time, message);
@@ -313,11 +316,12 @@ function messagesOf(chat) {
     const message = read(entry.content);
     if (message?.from !== 'user' || message.empty) continue;
     const wanted = words(entry.content);
-    const after = arrived.filter(d => (d.injected ? d.left === wanted : d.left.includes(wanted)) && reached(d, entry));
-    const delivery = after.find(d => d.left === wanted) ?? after[0];
-    // The mark keeps what stood on both sides from reading as one message.
+    const after = arrived.filter(d => (d.whole === entry.content.trim() || d.left.includes(wanted)) && reached(d, entry));
+    // The mark keeps what stood on both sides of a message from reading as one.
+    const delivery = after.find(d => d.whole || d.left.split('\0').includes(wanted)) ?? after[0];
     const start = delivery?.left.lastIndexOf(wanted);
-    if (delivery) delivery.left = `${delivery.left.slice(0, start)}\n\0\n${delivery.left.slice(start + wanted.length)}`;
+    if (delivery?.whole) delivery.whole = undefined;
+    else if (delivery) delivery.left = `${delivery.left.slice(0, start)}\n\0\n${delivery.left.slice(start + wanted.length)}`;
     else lost.unshift([key, entry.time, { ...message, from: 'user, queued; nothing shows the agent got it' }]);
   }
   for (const found of lost) add(...found);

@@ -314,6 +314,7 @@ test('each queued message needs a delivery of its own, of all its words', () => 
     // Nothing arrived as "please\ndeploy": the lines around another message are not one message.
     enqueued(1, 'please\ndeploy'), enqueued(2, 'do not'), said(3, 'please\ndo not\ndeploy'),
     enqueued(4, 'yes\nand no tests'), enqueued(5, 'yes'), said(6, 'yes\nand no tests\nyes'),
+    enqueued(7, 'ok\nand no docs'), enqueued(7, 'ok'), enqueued(7, 'add a filter'), said(8, 'ok\nand no docs'), said(8, 'ok\nadd a filter'),
   ]);
   h.log('thing', header() + TABLE);
   assert.deepEqual(lostIn(h.run().out), ['please']);
@@ -401,7 +402,7 @@ test('an app command the harness injected is not the delivery of what the user q
   const f = setup();
   f.claude([
     enqueued(1, 'fix the export'), said(2, block, { isMeta: true }), queued(3, block, { commandMode: 'task-notification' }),
-    said(4, block, { isMeta: true, origin: { kind: 'carrier-pigeon' } }),
+    said(4, block, { isMeta: true, origin: { kind: 'carrier-pigeon' } }), queued(5, block, { isMeta: true, origin: { kind: 'carrier-pigeon' } }),
   ]);
   f.log('thing', header() + TABLE);
   assert.deepEqual(lostIn(f.run().out), ['fix the export']);
@@ -409,9 +410,9 @@ test('an app command the harness injected is not the delivery of what the user q
   // The app's own prompt arrives that way too, as a whole.
   const g = setup();
   const prompt = '<system-reminder>\nREMINDER-TEXT\n</system-reminder>\n\ncarry on please';
-  g.claude([enqueued(1, prompt), said(2, `[MESSAGE FROM NON-USER SOURCE - NOT USER INPUT]\n${prompt}`, { isMeta: true, origin: { kind: 'carrier-pigeon' } })]);
+  g.claude([enqueued(1, prompt), enqueued(1, 'carry on please'), said(2, `[MESSAGE FROM NON-USER SOURCE - NOT USER INPUT]\n${prompt}`, { isMeta: true, origin: { kind: 'carrier-pigeon' } })]);
   g.log('thing', header() + TABLE);
-  assert.deepEqual(lostIn(g.run().out), []);
+  assert.deepEqual(lostIn(g.run().out), ['carry on please'], "the user's own words are not the app's prompt");
 });
 
 test('the same words queued twice in one moment are two messages, each with an id that stays', () => {
