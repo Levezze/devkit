@@ -109,6 +109,7 @@ const NOTICES = [
   /^Update on pull request #\d+ \(https?:\/\/\S+\), which T3 Code is watching for you/,
 ];
 const RELAYED = /^Another Claude session sent a message:\s*/;
+const NOT_TYPED = /^\[MESSAGE FROM NON-USER SOURCE[^\]\n]*\]\s*/;
 const HAND_BACK = /^<agent-message[^>]*>\s*\[Subagent hand-back\]/;
 const FROM_AGENT = /^(\[T3 Code: the agent in T3 thread|<cross-session-message\b|<agent-message\b)/;
 
@@ -249,9 +250,11 @@ function messagesOf(chat) {
   };
   // Lines of one file are in the order things happened, though their clocks can be some ms off and
   // an old line can be written again. Between files only a later time tells.
+  const firstIn = (found, file) => found.places.find(p => p.file === file)?.line;
   const reached = (delivery, entry) => {
-    const together = entry.places.flatMap(e => delivery.places.filter(d => d.file === e.file).map(d => d.line > e.line));
-    return together.length ? together.includes(true) && !(delivery.time < entry.time - 1000) : delivery.time > entry.time;
+    const shared = entry.places.map(p => p.file).filter(file => firstIn(delivery, file) !== undefined);
+    if (!shared.length) return delivery.time > entry.time;
+    return shared.some(file => firstIn(delivery, file) > firstIn(entry, file)) && !(delivery.time < entry.time - 1000);
   };
   const take = ({ text, whole }, state, place) => {
     // Most of a record is tool output; only an answer or a refusal in it is the user's.
@@ -280,7 +283,9 @@ function messagesOf(chat) {
     const message = tool === 'claude' ? fromClaude(d) : fromCodex(d, state.subagent);
     if (!message) return;
     const key = d.uuid ?? d.payload?.id ?? `${d.timestamp} ${message.text}`;
-    if (tool === 'claude' && message.from.startsWith('user')) note(deliveries, key, place, { time, left: words(textOf(claudeContent(d))) });
+    // What the harness injected is a delivery only as a whole: a line inside it may be a quote.
+    const injected = d.isMeta && message.from !== 'user';
+    if (tool === 'claude' && message.from !== 'another agent') note(deliveries, key, place, { time, injected, left: words(textOf(claudeContent(d)).replace(NOT_TYPED, '')) });
     if (message.empty) return;
     if (Number.isNaN(time)) { unread++; return; }
     const found = add(key, time, message);
@@ -308,9 +313,11 @@ function messagesOf(chat) {
     const message = read(entry.content);
     if (message?.from !== 'user' || message.empty) continue;
     const wanted = words(entry.content);
-    const after = arrived.filter(d => d.left.includes(wanted) && reached(d, entry));
+    const after = arrived.filter(d => (d.injected ? d.left === wanted : d.left.includes(wanted)) && reached(d, entry));
     const delivery = after.find(d => d.left === wanted) ?? after[0];
-    if (delivery) delivery.left = delivery.left.replace(wanted, () => '\n');
+    // The mark keeps what stood on both sides from reading as one message.
+    const start = delivery?.left.lastIndexOf(wanted);
+    if (delivery) delivery.left = `${delivery.left.slice(0, start)}\n\0\n${delivery.left.slice(start + wanted.length)}`;
     else lost.unshift([key, entry.time, { ...message, from: 'user, queued; nothing shows the agent got it' }]);
   }
   for (const found of lost) add(...found);

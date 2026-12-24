@@ -308,6 +308,15 @@ test('each queued message needs a delivery of its own, of all its words', () => 
   g.claude([enqueued(1, 'yes'), enqueued(1, 'and no tests'), said(2, 'yes\nand no tests'), enqueued(3, 'yes'), said(4, 'yes')]);
   g.log('thing', header() + TABLE);
   assert.deepEqual(lostIn(g.run().out), []);
+
+  const h = setup();
+  h.claude([
+    // Nothing arrived as "please\ndeploy": the lines around another message are not one message.
+    enqueued(1, 'please\ndeploy'), enqueued(2, 'do not'), said(3, 'please\ndo not\ndeploy'),
+    enqueued(4, 'yes\nand no tests'), enqueued(5, 'yes'), said(6, 'yes\nand no tests\nyes'),
+  ]);
+  h.log('thing', header() + TABLE);
+  assert.deepEqual(lostIn(h.run().out), ['please']);
 });
 
 const lostIn = out => out.split(/\n(?=m-[0-9a-f]{8} )/).filter(b => b.includes('nothing shows the agent got it')).map(b => b.trim().split('\n')[1]);
@@ -331,9 +340,9 @@ test('only a message that reached the agent after it was queued counts as its de
   // An old message written into the record again is not the delivery of what was queued since.
   const g = setup();
   const old = said(2, 'go');
-  g.claude([old, enqueued(10, 'go'), old]);
+  g.claude([old, enqueued(10, 'go'), { ...enqueued(2, 'go'), timestamp: new Date(Date.parse(at(2)) + 600).toISOString() }, old]);
   g.log('thing', header() + TABLE);
-  assert.deepEqual(lostIn(g.run().out), ['go']);
+  assert.deepEqual(lostIn(g.run().out), ['go', 'go']);
 });
 
 test('a chat with several record files is matched by time between them, and a line both hold counts once', () => {
@@ -396,6 +405,13 @@ test('an app command the harness injected is not the delivery of what the user q
   ]);
   f.log('thing', header() + TABLE);
   assert.deepEqual(lostIn(f.run().out), ['fix the export']);
+
+  // The app's own prompt arrives that way too, as a whole.
+  const g = setup();
+  const prompt = '<system-reminder>\nREMINDER-TEXT\n</system-reminder>\n\ncarry on please';
+  g.claude([enqueued(1, prompt), said(2, `[MESSAGE FROM NON-USER SOURCE - NOT USER INPUT]\n${prompt}`, { isMeta: true, origin: { kind: 'carrier-pigeon' } })]);
+  g.log('thing', header() + TABLE);
+  assert.deepEqual(lostIn(g.run().out), []);
 });
 
 test('the same words queued twice in one moment are two messages, each with an id that stays', () => {
