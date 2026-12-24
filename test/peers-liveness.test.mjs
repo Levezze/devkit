@@ -5,10 +5,12 @@ import { spawnSync } from 'node:child_process';
 
 const peers = fs.readFileSync(new URL('../skills/pr-review/PEERS.md', import.meta.url), 'utf8');
 
-// The documented check, run as the shell runs it, so the doc and the test can't drift apart.
+const script = (name) => fs.readFileSync(new URL(`../skills/pr-review/scripts/${name}.sh`, import.meta.url), 'utf8');
+
+// The script's own check, run as the shell runs it, so the script and the test can't drift apart.
 function verdictCheck() {
-  const m = peers.match(/^grep -q -E '([^']+)' "\$f" \|\| echo "dead: no verdict line"$/m);
-  assert.ok(m, 'PEERS.md has a verdict grep');
+  const m = script('answer-live').match(/^grep -q -E '([^']+)' "\$f" \|\| echo "dead: no verdict line"$/m);
+  assert.ok(m, 'answer-live.sh has a verdict grep');
   return m[1];
 }
 
@@ -48,8 +50,9 @@ test('the verdict check rejects the unfilled template and near misses', () => {
 });
 
 test('every launch line puts the exit sentinel on a line of its own', () => {
-  const launches = peers.split('\n').filter((l) => l.includes('devkit-exit:') && l.includes('>> "<output-file>"'));
-  assert.ok(launches.length >= 3, 'codex, agy and claude launch lines');
+  const codex = script('codex-launch').replaceAll('"$O"', '"<output-file>"');
+  const launches = `${codex}\n${peers}`.split('\n').filter((l) => l.includes('devkit-exit:') && l.includes('>> "<output-file>"'));
+  assert.ok(launches.length >= 5, 'codex, and agy and claude with their resume lines');
   for (const l of launches) assert.match(l, /; printf '\\ndevkit-exit: %s\\n' "\$\?" >> "<output-file>"$/);
 });
 
@@ -113,6 +116,7 @@ after(() => { fs.rmSync(tmp, { recursive: true, force: true }); isolated.cleanup
 const git = gitIn(isolated.env);
 const shells = ['bash', 'zsh'].filter((sh) => spawnSync(sh, ['-c', 'true']).status === 0);
 const BASE = 'b'.repeat(40);
+const SKILL_DIR = path.resolve(import.meta.dirname, '../skills/pr-review');
 const SESSION = '11111111-2222-4333-8444-555555555555';
 const NAME = '[review]-pr-review-7-20261207-aBc123';
 const skill = fs.readFileSync(new URL('../skills/pr-review/SKILL.md', import.meta.url), 'utf8');
@@ -128,7 +132,7 @@ function filler() {
   const vars = Object.fromEntries([...section.matchAll(/^\| `(<[\w-]+>)` \| `(\$\w+)`/gm)].map((m) => [m[1], m[2]]));
   assert.deepEqual(Object.keys(vars).sort(), ['<base>', '<head>', '<worktree>']);
   return (block, run, values) => {
-    let s = preamble[1].replaceAll('<run>', run) + block;
+    let s = (preamble[1] + block).replaceAll('<run>', run).replaceAll('<skill>', SKILL_DIR);
     for (const [k, v] of Object.entries(vars)) s = s.replaceAll(k, v);
     for (const [k, v] of Object.entries(values)) s = s.replaceAll(k, v);
     return s;
@@ -185,6 +189,19 @@ for (const sh of shells) {
     assert.equal(args[args.indexOf('--base') + 1], BASE);
     assert.equal(fs.readFileSync(path.join(w.d, 'cwd'), 'utf8').trim(), w.snapshot);
     assert.ok(!w.pwned(), 'the checkout path ran as shell');
+  });
+
+  test(`${sh}: a model given to the codex launch goes before review, and none is named without one`, () => {
+    const w = world(sh, 'codex');
+    const [launch] = peerBlocks('codex');
+    w.exec(launch);
+    assert.ok(!argsOf(w).includes('-m'));
+    fs.rmSync(w.snapshot, { recursive: true, force: true });
+    git(w.wt, 'worktree', 'prune');
+    w.exec(launch.trimEnd() + ' "gpt x"');
+    const args = argsOf(w);
+    assert.equal(args[args.indexOf('-m') + 1], 'gpt x');
+    assert.ok(args.indexOf('-m') < args.indexOf('review'));
   });
 
   // On a re-review codex's native range is the delta: it diffs against the range's start, which
@@ -358,11 +375,9 @@ for (const sh of shells) {
   // git's own attribute lookup decides, under the attribute sources the checkout uses: a path whose
   // filter attribute is set or names a driver refuses codex. A comment, a path that merely says
   // "filter", an unset or unspecified filter, or a quoted pattern leaves codex free to run.
-  const nofilterDefs = () => [...peers.matchAll(/nofilter\(\) \(.*?' \)/g)].map((m) => m[0]);
+  const nofilter = path.join(SKILL_DIR, 'scripts/nofilter.sh');
   test(`${sh}: info/attributes refuses codex only when git finds a filter on a snapshot path`, () => {
-    const defs = nofilterDefs();
-    assert.equal(defs.length, 2, 'the launch line and the check define nofilter');
-    assert.equal(new Set(defs).size, 1, 'both copies are the same');
+    for (const name of ['codex-launch', 'codex-live']) assert.match(script(name), /bash "\$HERE\/nofilter\.sh"/, `${name} asks it`);
     const d = fs.mkdtempSync(path.join(tmp, 'attrs-'));
     const repo = path.join(d, 'r');
     git(d, 'init', '-q', repo);
@@ -373,7 +388,7 @@ for (const sh of shells) {
     git(repo, 'add', '-A'); git(repo, 'commit', '-qm', 'files');
     const file = git(repo, 'rev-parse', '--path-format=absolute', '--git-path', 'info/attributes');
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    const run = (tree = 'HEAD', dir = repo) => spawnSync(sh, ['-c', `${defs[0]}; nofilter "$1" "$2"`, sh, dir, tree], { env: isolated.env }).status === 0;
+    const run = (tree = 'HEAD', dir = repo) => spawnSync(sh, [nofilter, dir, tree], { env: isolated.env }).status === 0;
     const ok = (text) => { fs.writeFileSync(file, text); return run(); };
     for (const text of ['# a filter would run here\n', 'src/filters/** linguist-generated\n', '* -filter\n', '* !filter\n', '*.txt text eol=lf\n', '\n', '"a filter b" text\n', '[attr]innocent filter=evil\n', '* Filter=evil\n']) assert.ok(ok(text), JSON.stringify(text));
     for (const text of ['* filter\n', '*.bin filter=lfs diff=lfs\n', '[attr]innocent filter=evil\n* innocent\n', '*.bin -text filter=evil\r\n', '# fine\n*.bin   filter=lfs\n', '*.bin\rfilter=evil\n', '"a filter b" filter=evil\n']) assert.ok(!ok(text), JSON.stringify(text));
@@ -385,7 +400,7 @@ for (const sh of shells) {
     const entry = Buffer.concat([Buffer.from(`100644 blob ${blob}\t`), Buffer.from([0xff]), Buffer.from('.txt\0')]);
     const tree = spawnSync('git', ['-C', repo, 'mktree', '-z'], { input: entry, env: isolated.env, encoding: 'utf8' }).stdout.trim();
     assert.match(tree, /^[0-9a-f]{40}$/);
-    assert.ok(spawnSync(sh, ['-c', `${defs[0]}; nofilter "$1" "$2"`, sh, repo, tree], { env: { ...isolated.env, LC_ALL: 'en_US.UTF-8' } }).status === 0, 'a non-UTF-8 path name under a UTF-8 locale');
+    assert.ok(spawnSync(sh, [nofilter, repo, tree], { env: { ...isolated.env, LC_ALL: 'en_US.UTF-8' } }).status === 0, 'a non-UTF-8 path name under a UTF-8 locale');
     assert.ok(!run('no-such-tree'), 'a lookup that fails refuses');
     assert.ok(!run('HEAD', path.join(d, 'not-a-repo')), 'a lookup outside a repository refuses');
   });
@@ -393,7 +408,6 @@ for (const sh of shells) {
   // `filter=unset` names a driver called "unset", and git prints the same word for it as for `-filter`;
   // likewise "unspecified". The words can't be told apart, so such a driver refuses codex outright.
   test(`${sh}: a filter driver named unset or unspecified refuses codex`, () => {
-    const defs = nofilterDefs();
     for (const name of ['unset', 'unspecified']) {
       const d = fs.mkdtempSync(path.join(tmp, 'driver-'));
       const repo = path.join(d, 'r');
@@ -402,7 +416,7 @@ for (const sh of shells) {
       git(repo, 'add', '-A'); git(repo, 'commit', '-qm', 'files');
       const file = git(repo, 'rev-parse', '--path-format=absolute', '--git-path', 'info/attributes');
       fs.mkdirSync(path.dirname(file), { recursive: true });
-      const run = () => spawnSync(sh, ['-c', `${defs[0]}; nofilter "$1" HEAD`, sh, repo], { env: isolated.env }).status === 0;
+      const run = () => spawnSync(sh, [nofilter, repo, 'HEAD'], { env: isolated.env }).status === 0;
       fs.writeFileSync(file, `* filter=${name}\n`);
       assert.ok(run(), `filter=${name} with no such driver runs nothing`);
       // The driver is real: a checkout under these attributes runs it.

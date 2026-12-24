@@ -83,7 +83,7 @@ Look for the previous review at step 4: the latest `Full review: <run>/final.md`
 
 ## Process
 
-Run each script as one call. Any `STOP` line → stop and show it. Names in a PR (branches, paths) can hold shell syntax, so never paste one into a command: the scripts read them from `<run>/pr/`, and a value you must hand over goes into a file there with your file tool.
+Any `STOP` line a script prints → stop and show it. Names in a PR (branches, paths) can hold shell syntax, so never paste one into a command: the scripts read them from `<run>/pr/`, and a value you must hand over goes into a file there with your file tool.
 
 0. **Set up.** From a checkout of the repository that holds the PR's head, or has a worktree that does (`gh pr checkout <pr>` makes one), create the run directory, then:
 
