@@ -46,7 +46,7 @@ for (const folder of Object.keys(REVIEWS)) {
   test(`picking ${folder} alone brings the procedure and everything that sends work on`, () => {
     for (const env of ['claude', 'codex', 'cursor', 'antigravity']) {
       const srcs = withPrerequisites(getAllItems([env]).filter(i => i.src === `skills/${folder}`)).map(f => f.src);
-      for (const src of ['share/review', 'bin/devkit-config.mjs', 'skills/consult-peers', 'skills/implement', 'skills/plan-implementation', 'skills/plan-feature']) {
+      for (const src of ['share/review', 'bin/devkit-config.mjs', 'skills/consult-peers', 'skills/implement', 'skills/build-fix', 'skills/build-refactor', 'skills/plan-implementation', 'skills/plan-feature']) {
         assert.equal(srcs.filter(s => s === src).length, 1, `${folder} alone does not bring ${src} for ${env}`);
       }
     }
@@ -245,6 +245,19 @@ test('each build, plan and review skill comes with the skills it hands work to',
     const srcs = withPrerequisites(getAllItems(['claude']).filter(i => i.src === `skills/${folder}`)).map(f => f.src);
     for (const [, name] of read(`skills/${folder}/SKILL.md`).matchAll(/`\/([a-z][a-z0-9:-]*)/g)) {
       assert.ok(srcs.includes(`skills/${folderOf.get(name)}`), `${folder} alone does not bring /${name}`);
+    }
+  }
+});
+
+// The planners' descriptions send small and broken work elsewhere, so that has to be there too.
+test('a planner picked on its own brings the skills its description points to', () => {
+  const folderOf = new Map(discoverSkills(ROOT).flatMap(s => [[s, s], [readSkillMetadata(ROOT, s).name, s]]));
+  for (const folder of ['plan-feature', 'plan-implementation']) {
+    const names = [...read(`skills/${folder}/SKILL.md`).match(/^description: (.*)$/m)[1].matchAll(/\/([a-z][a-z0-9:-]*)/g)].map(m => m[1]);
+    assert.ok(names.includes('build:fix'), folder);
+    for (const env of ['claude', 'codex', 'cursor', 'antigravity']) {
+      const srcs = withPrerequisites(getAllItems([env]).filter(i => i.src === `skills/${folder}`)).map(f => f.src);
+      for (const name of names) if (name !== 'plan-feature') assert.ok(srcs.includes(`skills/${folderOf.get(name)}`), `${folder} alone does not bring /${name} for ${env}`);
     }
   }
 });

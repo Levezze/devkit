@@ -166,7 +166,7 @@ export const packages = {
 //   with them; grilling only names it, for when one is already open, so it doesn't bring it.
 //   The walk adds each file once, so a cycle ends it;
 // - the repository-wide reviews follow one procedure, share/review, which gets a second reading from
-//   consult-peers and sends what it finds to implement and the planners; review-architecture also
+//   consult-peers and sends what it finds to the build skills, implement and the planners; review-architecture also
 //   reads domain-modeling's ADR-FORMAT.md. plan-security does two of review-security's steps and
 //   hands its account work to build-security, which reads the plan's rules back from it, and the
 //   principles to setup-project;
@@ -202,7 +202,7 @@ const PREREQUISITES = {
   'skills/consult-peers': ['bin/devkit-config.mjs'],
   'skills/merge-pr': ['skills/pr-review', 'share/planner', 'bin/devkit-requests.mjs', 'skills/fix-pr-review', 'skills/pr', 'skills/documentation-pass'],
   'skills/afk-merge': ['skills/pr', 'skills/merge-pr', 'skills/fix-pr-review'],
-  'skills/plan-implementation': ['bin/devkit-config.mjs', 'share/planner', 'skills/write-a-prd', 'skills/prd-to-issues', 'skills/pseudocode', 'skills/setup-project', 'skills/discussion-doc', 'skills/domain-modeling'],
+  'skills/plan-implementation': ['bin/devkit-config.mjs', 'share/planner', 'skills/write-a-prd', 'skills/prd-to-issues', 'skills/pseudocode', 'skills/setup-project', 'skills/discussion-doc', 'skills/domain-modeling', 'skills/build-chore', 'skills/build-fix'],
   'skills/write-a-prd': ['bin/devkit-config.mjs', 'share/planner'],
   'share/planner': ['bin/devkit-config.mjs'],
   'share/review': ['bin/devkit-config.mjs'],
