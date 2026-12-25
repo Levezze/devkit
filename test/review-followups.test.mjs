@@ -201,6 +201,7 @@ test('merge-pr: a fixer, and the merge of a fixer\'s PR, file no issue and start
   assert.ok(skip < file, 'the exemption comes before the instruction to file');
   assert.match(deferred.slice(0, file), /when you are a fixer/);
   assert.match(deferred.slice(0, file), /when the PR is a fixer's/);
+  assert.match(deferred, /Then hand the items on, attended or not, unless you skipped the paragraph above\./, 'the hand-on has the same exemption');
   assert.match(deferred, /gh issue edit[^.]*--add-label deferred/, 'an issue appended to under the old title gets the label');
 });
 

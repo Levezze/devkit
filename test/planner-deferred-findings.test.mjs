@@ -352,7 +352,7 @@ test('a declined tracker settles every tracking row, and only a tracker kept as 
   const tracking = section(views, '## Tracking', '## Publishing');
   assert.match(tracking, /recorded `tracking declined` in README §0\.1 \*Views\* settles every row of the table/);
   assert.ok(tracking.indexOf('settles every row of the table') < tracking.indexOf('| When | What |'), 'said before the table it governs');
-  assert.match(tracking, /until the user asks for one; then that tracker's line replaces the record/, 'a later yes does not leave the old no behind');
+  assert.match(tracking, /until the user asks for one: then remove the record and follow the table/, 'a later yes does not leave the old no behind, for a tracker per plan or per slice');
   assert.match(tracking, /instructions name a service[^.]*follow them/, 'a no to a local file is not a no to a tracker configured later');
   assert.match(tracking, /unattended run[^.]*writes none[^.]*says so in its report/);
   assert.match(tracking, /`docs: none` or a hosted plan/);

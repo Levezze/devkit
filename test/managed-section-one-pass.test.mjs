@@ -206,8 +206,8 @@ test('one pass: a harmless edit during the prompt, with one section in place, wr
   assert.equal(fs.readFileSync(file, 'utf8'), upsertSection(`${text}typed meanwhile\n`, 'personal', 'mine, edited\n', URL));
 });
 
-// The advice after a failed write is to paste a section by hand, so it must not name one the edit
-// already put in place.
+// The advice after a failed write is to paste the section by hand (a file with a second hard link
+// here), so it must not name one the edit already put in place.
 test('one pass: a write that fails after an edit put one section in place reports only the other', async () => {
   const d = tmp();
   const real = path.join(d, 'real.md');
@@ -217,10 +217,10 @@ test('one pass: a write that fails after an edit put one section in place report
   const edited = upsertSection('# Mine\n', 'workflow', BODY, URL);
   const r = await applySectionsToFile(link, {
     sections: BOTH,
-    confirmSymlink: async () => { fs.writeFileSync(real, edited); fs.chmodSync(real, 0o444); return true; },
+    confirmSymlink: async () => { fs.writeFileSync(real, edited); fs.linkSync(real, path.join(d, 'second-name.md')); return true; },
   });
   assert.deepEqual(statuses(r), { workflow: 'unchanged', personal: 'failed' });
-  assert.match(r.get('personal').message, /read-only/);
+  assert.equal(r.get('personal').manual, true);
   assert.equal(fs.readFileSync(real, 'utf8'), edited);
 });
 

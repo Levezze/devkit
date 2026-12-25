@@ -249,14 +249,21 @@ for (const sh of shells) {
   });
 
   // The listing names both the old file and the new folder's files; the old name is now a directory.
-  test(`${sh}: a folder that replaced a file is committed through its files, and the stop says so`, () => {
+  test(`${sh}: a folder that replaced a file is committed through its files, after a failed attempt too, and the stop says so`, () => {
     const { d, r } = repo();
     fs.rmSync(path.join(r, 'a'));
     fs.mkdirSync(path.join(r, 'a'));
     fs.writeFileSync(path.join(r, 'a', 'index'), 'x\n');
     const stop = commit(sh, r, d, ['a', 'a/index']);
-    assert.match(stop, /^STOP: .*are directories.*leave the folder's own path out, also when it replaced a file/m, stop);
+    assert.match(stop, /^STOP: .*are directories.*list their files instead, which for a folder that replaced a file also commits that file's deletion/m, stop);
     assert.equal(commits(r), 1);
+    // Adding the new file takes the old one out of the index, and the list doesn't name that one.
+    const hook = path.join(r, '.git', 'hooks', 'pre-commit');
+    fs.writeFileSync(hook, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    const failed = commit(sh, r, d, ['a/index']);
+    assert.match(failed, /^STOP: git add or git commit failed/m, failed);
+    assert.equal(git(r, 'diff', '--cached', '--name-only', '--no-renames'), '', 'the failed attempt left the old file\'s deletion staged');
+    fs.rmSync(hook);
     const out = commit(sh, r, d, ['a/index']);
     assert.doesNotMatch(out, /STOP|fatal/, out);
     assert.equal(git(r, 'ls-tree', '-r', '--name-only', 'HEAD', '--', 'a'), 'a/index', 'the old file is still in the commit');

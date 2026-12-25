@@ -428,10 +428,13 @@ function listingOnlyPath(w) {
   return bin;
 }
 
+// The listing walks the tree with pgrep. The case with none has a test of its own below.
+const noPgrep = spawnSync('sh', ['-c', 'command -v pgrep']).status === 0 ? false : 'pgrep is not installed';
+
 for (const sh of shells) {
   for (const mode of ['process group', 'listing']) {
     for (const [kind, stub] of Object.entries(STUBS)) {
-      test(`${sh}, ${mode}: the deadline ends a run that outlives it (${kind}) and records the timeout`, () => {
+      test(`${sh}, ${mode}: the deadline ends a run that outlives it (${kind}) and records the timeout`, { skip: mode === 'listing' && noPgrep }, () => {
         const w = world(sh);
         fs.writeFileSync(path.join(w.d, 'bin', 'claude'), stub(w.d), { mode: 0o755 });
         assert.match(script('deadline.sh'), /-ge 900 \]/, 'the deadline is 15 minutes');
@@ -462,7 +465,7 @@ for (const sh of shells) {
   // mode the signal goes to the wrapper's group, as a harness sends it; in listing mode, where the
   // line shares that group, it goes to the wrapper alone, so the listing is what ends the line.
   for (const mode of ['process group', 'listing']) {
-    test(`${sh}, ${mode}: a wrapper that is stopped ends its line too, and records it`, { timeout: 60000 }, async () => {
+    test(`${sh}, ${mode}: a wrapper that is stopped ends its line too, and records it`, { timeout: 60000, skip: mode === 'listing' && noPgrep }, async () => {
       const w = world(sh);
       fs.writeFileSync(path.join(w.d, 'bin', 'claude'), STUBS['a CLI and child that ignore TERM'](w.d), { mode: 0o755 });
       const c = consult(w, sh, '1-claude');
@@ -567,7 +570,7 @@ for (const sh of shells) {
   // With neither perl nor setsid the line shares the wrapper's group, so a signal a harness sends
   // to that group ends the line's own shell too, and the CLI it started is re-parented before the
   // wrapper can list it from the line's shell. The wrapper keeps the loop's last listing for that.
-  test(`${sh}, listing: a wrapper stopped through its group still ends a CLI that ignores TERM`, { timeout: 60000 }, async () => {
+  test(`${sh}, listing: a wrapper stopped through its group still ends a CLI that ignores TERM`, { timeout: 60000, skip: noPgrep }, async () => {
     const w = world(sh);
     fs.writeFileSync(path.join(w.d, 'bin', 'claude'), TERM_DEAF(w.d), { mode: 0o755 });
     const c = consult(w, sh, '1-claude');
@@ -587,7 +590,7 @@ for (const sh of shells) {
 
   // The signal can land while the wrapper is listing the tree: the listing in progress is cut
   // short with the rest of the group, and must not replace the one before it.
-  test(`${sh}, listing: a group signal that lands during a listing does not lose the one before it`, { timeout: 60000 }, async () => {
+  test(`${sh}, listing: a group signal that lands during a listing does not lose the one before it`, { timeout: 60000, skip: noPgrep }, async () => {
     const w = world(sh);
     fs.writeFileSync(path.join(w.d, 'bin', 'claude'), TERM_DEAF(w.d), { mode: 0o755 });
     const c = consult(w, sh, '1-claude');

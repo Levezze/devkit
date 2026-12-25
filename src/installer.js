@@ -497,6 +497,7 @@ async function installSection(file, url, legacyReported, plan) {
     return { success: false, skipped: false, file };
   }
   if (!plan.passes.get(dest)?.has(file.section)) {
+    // Not in the plan when its skills were linked after it was made, while a prompt waited.
     const planned = plan.writes.get(dest)?.some(s => s.id === file.section);
     const pass = await applySectionsToFile(dest, {
       sections: planned ? plan.writes.get(dest) : [{ id: file.section, body, url }],
