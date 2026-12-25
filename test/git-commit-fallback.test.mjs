@@ -687,9 +687,10 @@ for (const sh of shells) {
   });
 }
 
-// Called through an installed skill's symlink, the script still finds the shared functions; without
-// them it stops, instead of reading a missing `bounded` as a remote that didn't answer.
-test('through a symlinked skill it commits, and without the shared functions it stops', () => {
+// Called through an installed skill's symlink, the script finds the shared functions beside it, and a
+// copied skill finds the installed ones. With neither it stops, instead of reading a missing
+// `bounded` as a remote that didn't answer.
+test('a symlinked skill commits, a copied one only with the shared functions installed', () => {
   const linked = repo();
   fs.symlinkSync(path.dirname(path.dirname(COMMIT)), path.join(linked.d, 'git-commit'));
   const copied = repo();
@@ -697,12 +698,16 @@ test('through a symlinked skill it commits, and without the shared functions it 
   fs.copyFileSync(COMMIT, path.join(copied.d, 'a/b/scripts/commit.sh'));
   const run = ({ d, r }, script) => {
     fs.writeFileSync(path.join(d, 'list'), 'a\n'); fs.writeFileSync(path.join(d, 'msg'), 'fix: change a\n');
-    return runSkillScript('sh', script, [path.join(d, 'list'), path.join(d, 'msg')], { cwd: r, env });
+    return runSkillScript('sh', script, [path.join(d, 'list'), path.join(d, 'msg')], { cwd: r, env: { ...env, HOME: path.join(d, 'home') } });
   };
   assert.doesNotMatch(run(linked, path.join(linked.d, 'git-commit/scripts/commit.sh')), /STOP/);
   assert.equal(commits(linked.r), 2);
   assert.match(run(copied, path.join(copied.d, 'a/b/scripts/commit.sh')), /^STOP: .*git\.sh is missing/);
   assert.equal(commits(copied.r), 1);
+  fs.mkdirSync(path.join(copied.d, 'home/.config/devkit/share'), { recursive: true });
+  fs.symlinkSync(path.join(path.dirname(COMMIT), '../../../share/shell'), path.join(copied.d, 'home/.config/devkit/share/shell'));
+  assert.doesNotMatch(run(copied, path.join(copied.d, 'a/b/scripts/commit.sh')), /STOP/);
+  assert.equal(commits(copied.r), 2);
 });
 
 test('the newline scan counts bytes in the C locale', () => {

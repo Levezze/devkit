@@ -14,7 +14,8 @@
 # counts only when its head owner, repository and branch are this branch's: a branch of the same name
 # in another fork never matches.
 LIB=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)/../../../share/shell/git.sh
-[ -f "$LIB" ] || { echo "STOP: $LIB is missing: this skill has to be a link into the devkit checkout"; exit 1; }
+[ -f "$LIB" ] || LIB=$HOME/.config/devkit/share/shell/git.sh
+[ -f "$LIB" ] || { echo "STOP: share/shell/git.sh is missing: re-run devkit's installer"; exit 1; }
 . "$LIB"
 ARGS=${1}
 DESIGN=$(sed -n 1p "$ARGS"); SKIPPED=$(sed -n 2p "$ARGS"); RUN_BUILT=$(sed -n 3p "$ARGS")

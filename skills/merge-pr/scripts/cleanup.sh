@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Removes worktrees and local branches whose PR has merged. Prints one `cleanup:` line for each thing removed or kept; always exits 0.
+# Removes worktrees and local branches whose PR has merged. Prints one `cleanup:` line for each thing removed or kept, else `cleanup: nothing to remove`; always exits 0.
 # Arguments: <number of the PR just merged> <its repository, [HOST/]OWNER/NAME>
 #
 # A worktree goes only when all of these hold:
@@ -21,7 +21,7 @@
 N="$1"; R="$2"; T=$(mktemp -d) && trap 'rm -rf "$T"' EXIT || T=""
 case $R in *[!A-Za-z0-9._/-]*|-*|/*|*/|*//*|*/*/*/*) R="" ;; */*) ;; *) R="" ;; esac
 phys() { [ -n "$1" ] && [ -d "$1" ] && (cd "$1" 2>/dev/null && pwd -P); }
-say() { f=$1; shift; printf "cleanup: $f\n" "$@"; }
+SAID=; say() { SAID=1; f=$1; shift; printf "cleanup: $f\n" "$@"; }
 HERE=$(phys "$(git rev-parse --show-toplevel 2>/dev/null)")
 DEFAULT=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||'); DEFAULT=${DEFAULT:-main}
 merged_at() {
@@ -79,3 +79,4 @@ else
     if drop "$B"; then say 'removed branch %s (no worktree held it)' "$B"; fi
   done 3< "$T/branches"
 fi
+[ -n "$SAID" ] || say 'nothing to remove'

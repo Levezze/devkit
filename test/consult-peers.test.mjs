@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { scriptShells as shells } from './helpers/afk-merge.mjs';
+import { shells } from './helpers/scripts.mjs';
 
 const read = (rel) => fs.readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8');
 const skill = read('skills/consult-peers/SKILL.md');
@@ -164,6 +164,12 @@ for (const sh of shells) {
     assert.equal(got(repo), '|', 'a profile is not the top level');
     put('notes = """\nmodel = "in-text"\n"""\nmodel = "real-m"\n', undefined, undefined);
     assert.equal(got(repo), 'real-m|', 'text inside a multi-line string is no setting');
+    put('# use \"\"\" or \'\'\' for long text\nmodel = "real-m" # and \"\"\" here\nmodel_reasoning_effort = "high"\n', undefined, undefined);
+    assert.equal(got(repo), 'real-m|high', 'quotes inside a comment open no string');
+    put('title = "a # b"\nquoted = "x \\" # \\"\\"\\""\nmodel = "real-m"\n', undefined, undefined);
+    assert.equal(got(repo), 'real-m|', 'nor do a # or an escaped quote inside a string');
+    put('notes = \"\"\"one line\"\"\"\npairs = [\n  ["a", "b"],\n  ["c"]\n]\nmodel = "real-m"\n', undefined, undefined);
+    assert.equal(got(repo), 'real-m|', 'an array over several lines is no table header');
   });
 }
 
@@ -348,6 +354,12 @@ for (const sh of shells) {
       const again = spawnSync(sh, [...args, '--resume', ID], { cwd: w.repo, env, encoding: 'utf8', input: '' });
       assert.match(again.stderr, /STOP: a one-off has no session to resume/);
     }
+    // A configured peer brings its own line, which runs under deadline.sh and not through ask.sh.
+    const mine = spawnSync(sh, [path.join(SCRIPTS, 'deadline.sh'), dir, '1-mine'], { cwd: w.repo, env, encoding: 'utf8', input: `{ pwd > "${w.d}/mine"; printf '%s\\n' "\${OLDPWD-none}" >> "${w.d}/mine"; echo 0 > "$D/1-mine.exit"; }\n` });
+    assert.equal(mine.status, 0, mine.stderr);
+    const [cwd, before] = fs.readFileSync(path.join(w.d, 'mine'), 'utf8').split('\n');
+    assert.equal(cwd, `${dir}/empty`, 'a configured peer starts in the empty folder too');
+    assert.ok(['none', `${dir}/empty`].includes(before), `OLDPWD names the project: ${before}`);
     const c = consult(w, sh, '1-codex');
     const other = c.ask('codex');
     other[other.indexOf('--host') + 1] = temp;

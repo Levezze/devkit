@@ -9,7 +9,7 @@
 # The local config layers (workflow.local.md) are resolved in the checkout the review ran in, which
 # its run directory records; when that is no longer a checkout of this repository, in this one.
 N="$1"; F="$2"; MODE="${3:-}"; H="${4:-}"; STRATEGY="${5:-squash}"
-SHARE="$(cd "$(dirname "$0")" > /dev/null && pwd -P)/../../../share/review"; [ -d "$SHARE" ] || SHARE=~/.config/devkit/share/review
+HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P); SHARE=$HERE/../../../share/review; [ -d "$SHARE" ] || SHARE=~/.config/devkit/share/review
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; G=$(git rev-parse --show-toplevel); STOPPED=
 stop() { echo "STOP: $*"; STOPPED=1; }
 field() { grep -m1 "^$1: " "$F" | sed "s/^$1: //"; }
@@ -18,6 +18,8 @@ case $MODE in ''|merge) ;; *) echo "STOP: the third argument is merge or nothing
 case $STRATEGY in squash|merge|rebase) ;; *) echo "STOP: the strategy is squash, merge or rebase"; exit 1 ;; esac
 [ -f "$SHARE/policy.sh" ] || { echo "STOP: devkit's share/review is not installed: re-run its installer"; exit 1; }
 [ -n "$G" ] || { echo "STOP: not in a checkout of the repository"; exit 1; }
+HEAD_OID=$(gh pr view "$N" --json headRefOid -q .headRefOid)
+[ -z "$HEAD_OID" ] || [ "$(git -C "$HERE" rev-parse HEAD 2>/dev/null)" != "$HEAD_OID" ] || { echo "STOP: this PR would be judged by its own scripts: $HERE holds its head. Give the PR a worktree of its own and put that checkout back on the base branch"; exit 1; }
 
 [ "$(grep -m1 '^Verdict: ' "$F")" = "Verdict: PASS" ] || stop "the review's verdict is not PASS"
 [ "$(field 'Security')" = pass ] || stop "the review has no passing security check"
@@ -28,7 +30,6 @@ URL=$(gh pr view "$N" --json url -q .url)
 
 # The head and the base are those of the PR's own repository. The base gaining commits is fine; a
 # new merge base or another base branch isn't.
-HEAD_OID=$(gh pr view "$N" --json headRefOid -q .headRefOid)
 BASE=$(gh pr view "$N" --json baseRefName -q .baseRefName)
 BASE_OID=$(gh pr view "$N" --json baseRefOid -q .baseRefOid)
 REPO=$(printf '%s\n' "$URL" | sed 's#/pull/[0-9]*$##')

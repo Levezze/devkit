@@ -12,7 +12,8 @@ import { spawnSync } from 'node:child_process';
 import { HOSTILE, gitIn } from './helpers/pr-fixture.mjs';
 import { isolatedGitEnv } from './helpers/git-env.mjs';
 import { sshBin } from './helpers/remote-fixture.mjs';
-import { scriptShells as shells, copyScripts } from './helpers/afk-merge.mjs';
+import { copyScripts } from './helpers/afk-merge.mjs';
+import { shells } from './helpers/scripts.mjs';
 
 const skill = fs.readFileSync(new URL('../skills/afk-merge/SKILL.md', import.meta.url), 'utf8');
 const implement = fs.readFileSync(new URL('../skills/implement/SKILL.md', import.meta.url), 'utf8');

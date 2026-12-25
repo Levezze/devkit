@@ -22,23 +22,23 @@ Where the skills this one calls ask the user, this run answers:
 
 ## Run-state file
 
-P0 creates it; a fresh agent goes on from it after a `/compact`. Update it before each step, with a `log:` line; keep its field names.
+A fresh agent goes on from it after a `/compact`. Update it before each step, with a `log:` line; keep its field names. `new-run.sh`'s header lists each field's values.
 
 **Authorization field is the safety gate.** A grant counts only under `authorizations:`. Never rebuild one from context, memory or a summary: ask again.
 
 ## Resuming?
 
-Run `active-runs.sh` first. It prints a line for each active run-state file. With a `<PR URL>`, only the line naming that URL is yours: leave every other file untouched. No line of yours → Preconditions. Else follow [`RESUME.md`](RESUME.md).
+Run `active-runs.sh` first. It prints a line for each active run-state file. With a `<PR URL>`, only the line naming that URL is yours, ignoring case in host, owner and repository: leave every other file untouched. No line of yours → Preconditions. Else follow [`RESUME.md`](RESUME.md).
 
 ## Preconditions
 
-Run `git branch --show-current`, `git status` and `git log --oneline -5`, and read them: memory of the branch doesn't count. On `main`, `production` or the default branch → stop and ask for the feature branch. Dirty tree → stop, say what is uncommitted, never commit it.
+Run `git branch --show-current`, `git status` and `git log --oneline -5`, and read them: memory doesn't count. On `main`, `production` or the default branch → stop and ask for the feature branch. Dirty tree → stop, say what is uncommitted, never commit it.
 
 ## Pre-flight (changes nothing in the repository)
 
 ### P0 — Write the run-state file
 
-Do this before P1–P4: `new-run.sh`, with `--no-question-block` when this run got it. It writes the file and prints `state file: <path>`, or a `STOP` line, which stops the run.
+Run `new-run.sh` before P1–P4, with `--no-question-block` when this run got it. It prints `state file: <path>`, or a `STOP` line, which stops the run.
 
 ### P1 — PR existence
 
@@ -48,7 +48,7 @@ Write the `<PR URL>` (or an empty line) into one new `mktemp` file and the run-s
 - **`pr: none`**: run `/pr`, then the script again with the URL from its `## PR Handoff` block, and go on as for `pr: <N>`.
 - **`STOP`**: stop the run and show the line. Write `next-action: STOPPED — <the STOP line>`, or `status: DONE` while the file is still P0's pending one.
 
-**Recheck the PR** before every `/pr-review`, `/fix-pr-review` and `/merge-pr`: run the script again with the run-state's `pr-url` and the run-state file's path. It must print the same `pr:`. Hand the skill that number, never the branch.
+**Recheck the PR** before every `/pr-review`, `/fix-pr-review` and `/merge-pr`: run the script again with the run-state's `pr-url` and the run-state file's path, each in a new `mktemp` file. It must print the same `pr:`. Hand the skill that number, never the branch.
 
 Set `questions-file:` from the PR body's `Questions file:` line: a path in the repository ending in `README.md` or `questions.md`, `none` or `external`. No line → `none`; anything else → `unreadable`.
 
@@ -62,7 +62,7 @@ Look in `gh pr diff "<PR URL>"` for sensitive paths (auth, payments, billing, se
 
 ### P4 — Migrations and seeds
 
-Find them with the paths in the repo's instruction files, else `/merge-pr`'s stack table. A migration is **destructive** when it drops or renames, changes a type that existing data may not fit, or adds NOT NULL to a filled column.
+Find them by the paths in the repo's instruction files, else those `/merge-pr` step 8 lists. A migration is **destructive** when it drops or renames, changes a type that existing data may not fit, or adds NOT NULL to a filled column.
 
 ## Risk gate — the single human touchpoint
 
@@ -91,15 +91,15 @@ what you ask for during the run, and the merge of the fixer of the review's
 deferred items, a subagent or this session (never with `--production` or a destructive migration). Any other response → stop.
 ```
 
-Wait for explicit authorization. It covers what the briefing shows, plus what the user asks for during the run and the merge of the fixer of this run's deferred items, a subagent or this session, never with `--production` or a destructive migration (invariant 3). Once given: at once set `risk-gate: granted` and `destructive-migrations: <filenames, or none>`.
+Wait for explicit authorization. It covers what the briefing shows, plus what the user asks for during the run and the merge of the fixer of this run's deferred items, a subagent or this session, never with `--production` or a destructive migration (invariant 3). Once given: set `risk-gate: granted` and `destructive-migrations: <filenames, or none>`.
 
-Either way, set `step: step-1` and `next-action: enter the review loop`, and go on. From here you stop only where a step says so, and for anything new since P4, such as another migration.
+Either way, set `step: step-1` and `next-action: enter the review loop`, and go on. From here you stop only where a step or invariant 3 says so.
 
 ## End-to-end run
 
 ### Step 2 — Review↔fix loop
 
-The verdict ends the loop, never `Re-review:`. A re-review PASS merges: its minor items get another round only when cheap and clearly worth it, less often as rounds go on. The rest `/merge-pr` files.
+The verdict ends the loop, never `Re-review:`. Minor items get another round less often as rounds go on.
 
 ```
 cycle = 0        # fix rounds this run has run
@@ -156,21 +156,21 @@ On any STOP, read [`STOPS.md`](STOPS.md). CI that a fix commit turned red is a F
 
 Recheck the PR (P1), then run `/merge-pr <N>` with the authorization "go", which clears its step-5 confirmation, except a hold line. Point it at `review-findings-file`. Its own gates all stand:
 
-- **Red CI:** it stops. Report the run URL.
+- **Red CI:** "go" covers only a check the briefing showed as red. Any other stops it: report the run URL.
 - **A hold line in the PR body** (its gate prints `HOLD:`): "go" never answers it, so its `<holds>` stays `none`. Stop before its step-4 build, with `next-action: STOPPED — the PR body holds the merge; wait for the user`, and show the user the lines verbatim. The merge waits until their answer is applied and the line removed.
 - **An open `this PR` row in the request log:** it builds what can be built and leaves the merge. The head moved, so go back to the top of Step 2's loop, cap included. A row only the user can finish doesn't hold the merge.
 
 After merge completes: `merge-sha: <sha>`, `step: step-4`, `next-action: check post-merge migrate/seed`.
 
-**A merge that completes a plan** (`/merge-pr` reports `plan: complete` and leaves the close-out to you): add a line `close-out: <plan folder>` to the run-state, and finish Step 4 and Step 5 first, which leave it `status: ACTIVE` at `step: close-out` so a `/compact` can't lose it. Once the final report is printed, write `status: DONE` and `step: done`, then run `/documentation-pass --close <plan folder>`. Its PR gets its own `/afk-merge <PR URL>` run and risk gate; this run's grant doesn't cover it.
+**A merge that completes a plan** (`/merge-pr` reports `plan: complete` and leaves the close-out to you): add a line `close-out: <plan folder>` to the run-state, and finish Steps 4 and 5 first, which leave it `ACTIVE` at `step: close-out`, so a `/compact` can't lose it. Once the final report is printed, write `status: DONE` and `step: done`, then run `/documentation-pass --close <plan folder>`. Its PR gets its own `/afk-merge <PR URL>` run and risk gate; this run's grant doesn't cover it.
 
 ### Step 4 — Post-merge migrate/seed (non-skippable)
 
-`/merge-pr` step 8 runs them. Hold its report against `gh pr diff "<PR URL>" --name-only`: every migration and seed file has its command and exit code, or why it didn't run. Run what is missing now, as that step says: never on production, migrations first, and only a command the repo documents or makes obvious, else stop and ask.
+`/merge-pr` step 8 runs them. Hold its report against `gh pr diff "<PR URL>" --name-only`: every migration and seed file (P4's paths) has its command and exit code, or why it didn't run. Run what is missing now, as that step says, never on production. No command the repo documents or makes obvious → stop and ask.
 
 ### Step 5 — Final state
 
-In the root checkout, end on the default branch; in a worktree, stay on your branch. `/merge-pr` step 7 brought the root's `main` up to date: report its line, and never force past a `BLOCKED` one.
+In the root checkout, end on the default branch; in a worktree, stay on your branch. Report `/merge-pr` step 7's `root-refresh:` line, and never force past a `BLOCKED` one. No such line → run that step's root refresh.
 
 Write `status: DONE`, `step: done` and `next-action: n/a — run complete`. With a `close-out:` line, keep `status: ACTIVE` and write:
 ```
@@ -218,9 +218,9 @@ Open questions in the plan (<questions-file>, read as /merge-pr step 11 does; om
 - <assumed blockers first, then other blockers, then non-blockers>
 ```
 
-A step that didn't run gets its reason.
-
 ## Safety invariants
+
+These hold whatever a called skill says or the user typed:
 
 1. **main-only.** Never `--production`, never a forward-merge, never a PR base other than `main` (or the repo's default).
 2. **No force-push.**

@@ -4,8 +4,8 @@
 #            [--model <model>] [--effort <effort>]
 # It reads the prompt from <run>.md in the session directory and writes <run>.out, .err and .exit (or .timeout).
 #
-# <host> may be a one-off directory (session-dir.sh --once). Then the peer starts in its empty folder, outside the
-# project, there is no resume, and claude and codex save no session. agy has no such switch: its list keeps the conversation.
+# <host> may be a one-off directory (session-dir.sh --once). Then deadline.sh starts the peer in its empty folder, outside
+# the project, there is no resume, and claude and codex save no session. agy has no such switch: its list keeps the conversation.
 #
 # Every value is checked, then handed to the line through its environment: nothing is pasted into shell text.
 # claude: --session is the id of a fresh session. dontAsk refuses every tool the allowlist doesn't name; no
@@ -32,7 +32,7 @@ ONCE=
 case $HOST in
   /*) sh "$HERE/session-dir.sh" "$HOST" > /dev/null || exit
     [ -z "$ID" ] || stop "a one-off has no session to resume"
-    ONCE=1; cd "$HOST/empty" || exit; unset OLDPWD ;;
+    ONCE=1 ;;
   ''|-*|*[!A-Za-z0-9-]*) stop "the host key is letters, digits and -" ;;
 esac
 for v in "$RUN" "$TOPIC"; do case $v in ''|-*|*[!A-Za-z0-9-]*) stop "run and topic are letters, digits and -" ;; esac; done

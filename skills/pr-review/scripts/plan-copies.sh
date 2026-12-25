@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copies the plan files named in <run>/pr/PLAN from the PR's head into <run>/intent/, never from the checkout, where a tracked symlink could point anywhere. Prints what it skipped, the no-block plan line, and STOP lines.
+# Copies the plan files named in <run>/pr/PLAN from the PR's head into <run>/intent/, never from the checkout, where a tracked symlink could point anywhere. Prints what it skipped, the no-block plan line, and STOP lines; without a PLAN file, that there is no plan.
 # Arguments: <run directory>
 #
 # <run>/intent/index holds one line per copy: the copy (<run>/intent/plan-<n>), a tab, its path. A
@@ -8,6 +8,7 @@
 RUN="$1"
 L() { cat "$RUN/pr/$1"; }; WT=$(L WT); HEAD_OID=$(L HEAD_OID); OUT="$RUN/intent"; i=0; TAB=$(printf '\t'); NL=$(printf '\nx'); NL=${NL%x}
 mkdir -p "$OUT" && : > "$OUT/index" || echo "STOP: cannot write the plan index"
+[ -e "$RUN/pr/PLAN" ] || { echo "no plan: intent.md is the whole intent"; exit 0; }
 while IFS= read -r p || [ -n "$p" ]; do
   [ -n "$p" ] || continue
   GIT_LITERAL_PATHSPECS=1 git -C "$WT" ls-tree -r -z --full-tree "$HEAD_OID" -- "$p" > "$RUN/pr/tree" || { echo "STOP: cannot list a plan path"; continue; }

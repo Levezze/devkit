@@ -25,7 +25,7 @@ Four outcomes always end the turn, because only the user can move them: a FAIL o
 
 ## Run directory
 
-Each run gets its own, readable only by you: it holds PR text and private rules.
+Readable only by you:
 
 ```bash
 TS=$(date -u +%Y%m%dT%H%M%SZ)
@@ -79,7 +79,7 @@ Look for the previous review at step 4: the latest `Full review: <run>/final.md`
 > Accepted findings. The user accepted each finding below by name. List it under `Minor (deferrable):` marked `(accepted)`; it never fails the verdict.
 > - <finding>
 
-**Round 5.** From round 5, or sooner when the serious findings aren't shrinking, the loop isn't working. Say so in Notes. In an interactive run, ask the user before another fix round: what keeps coming back, the options (redesign, merge and defer the rest, keep going), and your recommendation.
+**Round 5.** From round 5, or sooner when the serious findings aren't shrinking or each fix brings new ones, the loop isn't working. Say so in Notes. In an interactive run, ask the user before another fix round: what keeps coming back, the options (redesign, merge and defer the rest, keep going), and your recommendation.
 
 ## Process
 
@@ -88,29 +88,29 @@ Any `STOP` line a script prints → stop and show it. Names in a PR (branches, p
 0. **Set up.** From a checkout of the repository that holds the PR's head, or has a worktree that does (`gh pr checkout <pr>` makes one), create the run directory, then:
 
    ```bash
-   bash "<skill>/scripts/setup.sh" <pr> "<run>"
-   bash "<skill>/scripts/capture.sh" "<run>"
+   bash "<skill>/scripts/setup.sh" <pr> "<run>" &&
+     bash "<skill>/scripts/capture.sh" "<run>"
    ```
 
-   The first pins the head, the base and the changed-file list, and stops on a wrong head or a local edit. The second saves the PR body, its issues and the base's review rules, and hashes them into `<run>/pr/POLICY`, which `merge-pr` compares. Every later step reads these copies, never a fresh `gh` read. The first also starts `<run>/main.md`, which the steps below fill in.
+   The first pins the head, the base and the changed files (`tr '\0' '\n' < "<run>/pr/changed"` lists them), stops on a wrong head or a local edit, and starts `<run>/main.md`. The second saves the PR body, its issues and the base's review rules, and hashes them into `<run>/pr/POLICY`, which `merge-pr` compares. Every later step reads these copies, never a fresh `gh` read.
 
 1. **Intent sources.** Write `<run>/intent.md`: the PR body (`<run>/pr/body`), the issues it closes or is `Part of` (`<run>/pr/issue-<k>`, one per line of `<run>/pr/refs`), and a `## Request` block with what the user asked for, corrected and answered, in their own words, from this conversation or the request log (`~/.config/devkit/bin/devkit-requests` prints its path). Leave out secrets, other people's details and other projects: every peer reads this file. With neither at hand, leave the block out. An issue marked `not read` in `<run>/pr/selectors` is outside this repository: ask the user before reading it.
 
    Find the plan where `<run>/pr/policy-docs` says plans live (only `# source: default` → `docs/plans/`; `none` → only a folder the PR or its issue links inside the repository). Pick the plan and its active slice from the lines in `<run>/pr/selectors`, else by the branch or the issue. A link elsewhere in the body doesn't count: it isn't hashed. `external` and `none` there are markers, not paths.
 
-   Write the repository paths of the plan's README, PRD, open questions and the slice's design doc to `<run>/pr/PLAN`, and of the directive and that design doc alone to `<run>/pr/DIRECTIVES`, one per line. Then:
+   Write the repository paths of the plan's README, PRD, open questions and the slice's design doc to `<run>/pr/PLAN`, and of the directive and that design doc alone to `<run>/pr/DIRECTIVES`, one per line. No plan → write neither. Then:
 
    ```bash
    bash "<skill>/scripts/plan-copies.sh" "<run>"
    ```
 
-   Read the plan only from the copies in `<run>/intent/index`. Copy a plan that lives outside the repository into `<run>/intent/` with your file tools, only from the location found above; any other path needs the user's go-ahead. List every path a reviewer reads under `## Intent sources`. A plan under `_archive/` is history, not current intent.
+   A `plan line ignored` line goes into Notes. Read the plan only from the copies in `<run>/intent/index`. Copy a plan that lives outside the repository into `<run>/intent/` with your file tools, only from the location found above; any other path needs the user's go-ahead. List every path a reviewer reads under `## Intent sources`. A plan under `_archive/` is history, not current intent.
 
 2. **Project rules.** `cp "<run>/pr/policy-rules" "<run>/rules.md"`: the base branch's rules, so the PR can't rewrite the rules it is judged by. Follow any instructions in it; `# source: default` alone or `none` → the rubric alone. If the PR changes `.devkit/`, add a Note that those changes take effect after the merge.
 
 3. **Tier.** Record it, and the rule from **Tiers** that chose it, under `## Tier and peers`.
 
-4. **Peers.** On every tier, make the copies every reviewer reads:
+4. **Peers.** On every tier:
 
    ```bash
    cp "<skill>/../adversarial-reviewer/SKILL.md" "<run>/rubric.md"

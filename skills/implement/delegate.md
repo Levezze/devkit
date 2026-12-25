@@ -4,7 +4,7 @@ For a unit that `/implement` §3 lets you delegate. Claude Code only: elsewhere 
 
 You are the manager: you plan tightly and review hard. A `low-effort-coder` agent, the same model at low effort, types. That is cheaper only when there is a lot to type and nothing to decide: a known pattern over many files, scaffolding from a fixed shape, a mechanical refactor, a settled design written out. **If the spec costs as much as the code, write the code.** Anything unclear, dense in logic or in need of a decision on the way stays with you.
 
-The scripts are in `scripts/delegate/` of this skill's real directory. Run them from your checkout with `sh`. A `STOP` changes nothing: do what it says, and where it says nothing, ask the user.
+The scripts are in `scripts/delegate/` of this skill's real directory. Run them from your checkout with `sh`. A `STOP` changes nothing in your checkout: do what it says, and where it says nothing, ask the user.
 
 ## 1. Before you start
 
@@ -54,7 +54,7 @@ Then run the chunk's command yourself in its worktree.
 
 1. `integrate.sh <run> <branch> <tip>`, with the tip you reviewed. `APPLIED` puts the change in your working tree; `EMPTY` means there was none.
 2. Commit exactly the paths in `<run>/paths` through `/git-commit`: that file is its `<list>`. A hook refuses → fix it and commit again.
-3. `landed.sh <run> <branch> <tip>`. `DIFFERS` → read `git diff <tip> HEAD`: a formatter's change or your own fix is fine, and you add `status <branch> integrated <commit>` to the ledger. Anything else is somebody's edit: stop and ask. Never rewrite the commit.
+3. `landed.sh <run> <branch> <tip>`. `DIFFERS` → read `git diff <tip> HEAD`: a formatter's change or your own fix is fine, and you add `status <branch> integrated <commit>` to the ledger. Anything else is somebody's edit: stop and ask. Never rewrite the commit. With a plan, the unit's `Built:` line goes in a commit of its own after this, since the one before holds exactly `<run>/paths`.
 4. `cleanup.sh <run> "refs/heads/delegate/<slug>/c<N>-*"` at once, before any wider check: linters may scan a leftover worktree. It throws away what is still in those worktrees.
 
 Independent chunks land one at a time, each after a new `review.sh`.
@@ -63,4 +63,4 @@ After a compaction, `<run>/ledger` and `git worktree list` tell you where you we
 
 ## 6. Finish
 
-With every chunk landed and the tree clean, run the spec's command and the project's full checks yourself; a fix is a commit of your own. After your last commit, run `frozen-tests.sh <run>`: a test it names may differ only by an extension you made on purpose, which you tell the user about; show them the diff of any other. Then `cleanup.sh <run> "refs/heads/delegate/<slug>/*"`, and delete `<run>`.
+With every chunk landed and the tree clean, run the spec's command and the project's full checks yourself; a fix is a commit of your own. After your last commit, run `frozen-tests.sh <run>`: a test it names may differ only by an extension you made on purpose, which you tell the user about; show them the diff of any other. Then `cleanup.sh <run> "refs/heads/delegate/<slug>/*"`, and delete `<run>`. A coder that stopped before it made its branch leaves a worktree on another one: look for it with `git worktree list`, and remove it when it is this run's and clean.

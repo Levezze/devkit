@@ -170,6 +170,13 @@ for (const sh of shells) {
     assert.ok(!pwned(f));
   });
 
+  test(`${sh}: step 1 says there is no plan when none was named, and leaves an empty index`, () => {
+    const f = fixture();
+    assert.doesNotMatch(setup(f, sh, f.wt), /STOP/);
+    assert.equal(script(f, sh, 'plan-copies', f.wt), 'no plan: intent.md is the whole intent\n');
+    assert.equal(fs.readFileSync(path.join(f.run, 'intent/index'), 'utf8'), '');
+  });
+
   test(`${sh}: step 1 reports a plan line that switches off question blocking`, () => {
     const f = fixture();
     assert.doesNotMatch(setup(f, sh, f.wt), /STOP/);
@@ -608,7 +615,7 @@ test('the file-size gate flags crossing and growth, not an oversized file that s
 });
 
 test('step 0 is handed no checkout path: the worktree comes from git inside the script', () => {
-  assert.match(review, /scripts\/setup\.sh" <pr> "<run>"$/m);
+  assert.match(review, /scripts\/setup\.sh" <pr> "<run>" &&$/m);
   assert.match(fs.readFileSync(repoFile('skills/pr-review/scripts/setup.sh'), 'utf8'), /git rev-parse --show-toplevel/);
 });
 

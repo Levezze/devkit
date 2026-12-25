@@ -47,9 +47,9 @@ Each chat gets its own peers, one session per CLI for all its consults, never sh
 
 Before writing anything there, run `session-dir.sh <host>` from the checkout. It makes `devkit/consult-peers/<host>/` under `$(git rev-parse --git-common-dir)` owner-only and prints its absolute path: write every file into that path. Outside a git repository it fails: tell the user that consulting needs a repository to keep its sessions in, and stop, unless the advisor answers alone (§1).
 
-**Security.** A question about security always goes to fresh sessions, kept apart: use `<host>-security-<n>` as `<host>`, with an `<n>` not used before.
+**Security.** A question about security always goes to fresh sessions, kept apart, unless it is a one-off: use `<host>-security-<n>` as `<host>`, with an `<n>` not used before.
 
-**One-off.** A skill can ask for a session that isn't kept, by a peer that knows nothing about the project (`/plan:security` does). Run `session-dir.sh --once` and use the path it prints as `<host>`, with a neutral `<topic>`. Peers start in an empty folder, first turn only. The prompt is that skill's question alone: no quotes, paths or transcript. Write no `sessions.json`, put the answer where the skill says, and delete the directory.
+**One-off.** A skill can ask for a session that isn't kept, by a peer that knows nothing about the project (`/plan:security` does). Run `session-dir.sh --once` and use the path it prints as `<host>`, with a neutral `<topic>`. Peers start in an empty folder, first turn only. The prompt is that skill's question alone: no quotes, paths or transcript. agy's own list still keeps the conversation. Write no `sessions.json`, put the answer where the skill says, and delete the directory.
 
 `<topic>` is a label: at the chat's first consult, the plan's slug when a plan is open, else a short slug for the subject, lowercase letters, digits and `-` only. It never changes, whatever a later consult is about: a CLI names a session `[peer]-<topic>` once. `sessions.json` there:
 

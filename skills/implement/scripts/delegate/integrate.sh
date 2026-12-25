@@ -14,8 +14,8 @@ else
   ST=$(git diff --cached --name-only && git -c core.quotePath=false status --porcelain=v1 -uall --no-renames) || ST="git status failed"
   DIRTY=$(printf '%s\n' "$ST" | while IFS= read -r l; do [ -n "$l" ] || continue
     p=${l#???}; case $l in ("?? "*/) git worktree list --porcelain | grep -Fxq "worktree $TOP/${p%/}" && continue ;; esac; printf '%s\n' "$l"; done)
-  if [ "$LAST" != "onto=$(git rev-parse HEAD) tip=$TIP" ]; then echo "STOP: your HEAD or the tip is not what the last review of $BR saw: run the review block again"
-  elif [ "$(git rev-parse --verify --quiet "refs/heads/$BR")" != "$TIP" ]; then echo "STOP: $BR is not at the reviewed tip: run the review block again"
+  if [ "$LAST" != "onto=$(git rev-parse HEAD) tip=$TIP" ]; then echo "STOP: your HEAD or the tip is not what the last review of $BR saw: run review.sh again"
+  elif [ "$(git rev-parse --verify --quiet "refs/heads/$BR")" != "$TIP" ]; then echo "STOP: $BR is not at the reviewed tip: run review.sh again"
   elif [ -n "$DIRTY" ]; then printf 'STOP: the checkout is not clean: ask the user:\n%s\n' "$DIRTY"
   elif git diff --no-color --no-renames --ignore-submodules=none --raw HEAD "$TIP" | grep -Eq '^:[0-7]+ 160000 |^:160000 '; then echo "STOP: the chunk changes a submodule: ask the user"
   elif git diff --quiet --ignore-submodules=none HEAD "$TIP"; then printf 'status %s empty\n' "$BR" >> "$RUN/ledger"; echo "EMPTY: nothing to integrate"

@@ -12,22 +12,34 @@
 # turn didn't use it either.
 USERF=${CODEX_HOME:-$HOME/.codex}/config.toml
 # toml <file> <table header's path, or empty for the top level> <key>: prints "=<value>" where the key is named.
-# Lines inside a multi-line string are skipped.
+# Each line is read by character, so brackets, quotes and # inside a string or a comment mean nothing, and a line
+# inside a multi-line string or array is neither a header nor a key.
 toml() {
   [ -f "$1" ] || return 0
   WANT=$2 KEY=$3 awk '
     function val(x,  q, i) { sub(/^[ \t]+/, "", x); q = substr(x, 1, 1)
       if (q != "\"" && q != "\047") return x
       x = substr(x, 2); i = index(x, q); return i ? substr(x, 1, i - 1) : x }
+    # The line without its comment. ml: the delimiter of a string still open after it; depth: its open brackets.
+    function scan(s,  i, c) {
+      for (i = 1; i <= length(s); i++) { c = substr(s, i, 1)
+        if (ml != "") {
+          if (c == "\\" && ml == "\"\"\"") i++
+          else if (substr(s, i, 3) == ml) { c = substr(ml, 1, 1); ml = ""; i += 2; while (substr(s, i + 1, 1) == c) i++ }
+        } else if (c == "#") return substr(s, 1, i - 1)
+        else if (c == "\"" || c == "\047") {
+          if (substr(s, i, 3) == c c c) { ml = c c c; i += 2; continue }
+          while (++i <= length(s) && substr(s, i, 1) != c) if (c == "\"" && substr(s, i, 1) == "\\") i++
+        } else if (c ~ /[[{]/) depth++
+        else if (c ~ /[]}]/) depth-- }
+      return s }
     BEGIN { want = ENVIRON["WANT"]; key = ENVIRON["KEY"]; here = (want == "") }
-    { sub(/\r$/, "") }
-    ml != "" { if (index($0, ml)) ml = ""; next }
-    /^[ \t]*\[[^]]*\]+[ \t]*(#.*)?$/ || /^[ \t]*\[projects\./ {
+    { sub(/\r$/, ""); inside = (ml != "" || depth > 0); line = scan($0) }
+    inside { next }
+    /^[ \t]*\[/ {
       if (want == "") exit
-      h = $0; sub(/^[ \t]*\[/, "", h); sub(/\][ \t]*(#.*)?$/, "", h)
+      h = line; sub(/^[ \t]*\[[ \t]*/, "", h); sub(/[ \t]*\][ \t]*$/, "", h)
       here = (h == "projects.\"" want "\"" || h == "projects.\047" want "\047"); next }
-    { line = $0; for (t = 1; t <= 2; t++) { d = t == 1 ? "\"\"\"" : "\047\047\047"; i = index(line, d)
-        if (i && !index(substr(line, i + 3), d)) ml = d } }
     here { k = line; if (!sub(/[ \t]*=.*$/, "", k)) next
       gsub(/^[ \t]*["\047]?|["\047]$/, "", k)
       if (k == key) { sub(/^[^=]*=/, "", line); print "=" val(line); exit } }

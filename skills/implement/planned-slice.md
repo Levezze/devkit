@@ -23,17 +23,17 @@ An edit you may not make goes in the report. A plan in another repository is com
 - `done` on the default branch, or `dropped` → final; new work is a new slice. `done` only on an unmerged feature branch → it was finished but not delivered: go straight to the push (§5).
 - A plan with no §0.3 has nothing to check: a `design.md` is enough.
 
-**Frozen scope (D-10).** A local plan with no `README.md` file has no §0.4: nothing is frozen. For a hosted one, write its §0.4 into a `README.md` in a `mktemp -d` folder. Then:
+**Frozen scope (D-10).** A local plan with no `README.md` file has no §0.4: nothing is frozen, so skip this check. For a hosted one, write its §0.4 into a `README.md` in a `mktemp -d` folder. Then:
 
 ```bash
-sh <this skill>/scripts/frozen.sh "<plan folder>"
+sh "<this skill>/scripts/frozen.sh" "<plan folder>"
 ```
 
 `frozen: S<n>` for this slice → stop, and say until when. `frozen: US-<n>` → skip every unit that carries it. `no frozen-scope table` → nothing is frozen. `STOP` → stop and show it.
 
 **Already built.** Run `state.sh` with nothing skipped: `built` is what the `Built:` line records, and isn't built again. When a partial PR has merged, go on from a fresh branch off the updated default branch. `unknown built unit` → the design changed after that unit was built: a question.
 
-**Buildable units.** Decide every skip before any code: a unit with a frozen story, one that needs a human with `--afk` (interactive: ask now whether the user does that step or skips it), and every unit that depends on a skipped one. Run `state.sh` again with the skips, and do what `next` says:
+**Buildable units.** Decide every skip before any code: a unit with a frozen story, with `--afk` one marked HITL (interactive: ask now whether the user does that step or skips it), and every unit that depends on a skipped one. Run `state.sh` again with the skips, and do what `next` says:
 
 - `next: build U<n>.<u>` → start there.
 - `next: deliver` → every remaining unit is already built or skipped, and there are commits to ship: go to §4 and §5.
@@ -54,7 +54,7 @@ It is good for one run: an interactive run removes a pair marked like this in it
 
 ## While you build
 
-With each unit's commit, set §0.1's next action to the next unit; the plan's edits (§0.1, §0.6, `questions.md`) go in the same commit.
+With each unit's commit, set §0.1's next action to the next unit; the plan's edits (§0.1, §0.5, §0.6, `questions.md`) go in the same commit. A changed decision gets a `D-n` of its own in §0.5 and strikes the old one through: never rewrite one.
 
 **A big decision made during the build.** When an answer changes a decision that already has an ADR (its `ADR` cell holds a path), update that ADR in this PR instead of writing a second one; when it becomes a new D that strikes the old one, that moves the path into the new D's `ADR` cell. Any other new or changed decision: hold it against [`rounds.md`](../../share/planner/rounds.md) *ADRs*, and when it meets the bar, ask "this would be an ADR; write one?". On a yes, mark the D `ADR: yes`, write it in this PR as [`ADR-FORMAT.md`](../domain-modeling/ADR-FORMAT.md) says, and put its path in the cell. AFK: decide yourself, and name every ADR you wrote in the report and the PR body.
 

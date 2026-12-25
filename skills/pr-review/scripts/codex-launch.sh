@@ -14,7 +14,7 @@
 #   -C, -m and -c are global flags, so they come before `review`.
 # - codex-live.sh removes the worktree. After a review that stopped before it, `git worktree prune`
 #   clears the entry once /tmp is cleaned.
-RUN="$1"; O="$2"; S="$3"; HERE="$(cd "$(dirname "$0")" > /dev/null && pwd -P)"
+RUN="$1"; O="$2"; S="$3"; HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
 L() { cat "$RUN/pr/$1"; }; WT=$(L WT); BASE_OID=$(L BASE_OID); HEAD_OID=$(L HEAD_OID); rm -f "$O.live"
 B="$BASE_OID"; P=$(L PREV_HEAD 2> /dev/null); case $P in ''|*[!0-9a-f]*) ;; *) [ -n "$(git -C "$WT" rev-list --first-parent --merges "$P..$HEAD_OID" 2>&1)" ] || B=$P ;; esac
 { E=$(git -C "$WT" hash-object -t tree /dev/null) && \

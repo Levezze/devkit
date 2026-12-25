@@ -6,7 +6,7 @@ What a configured `consult-peers` section leaves unsaid comes from here, the hos
 
 Every one of `claude`, `codex` and `agy` whose CLI is on PATH, minus the host's own: the CLI of the harness running this consult.
 
-The host's own CLI is skipped from a configured list too, unless the section says to run it anyway: that is how a Claude-only machine gets a peer.
+The host's own CLI is skipped from a configured list too, unless the section says to run it anyway.
 
 With none left, name the fix (a `consult-peers` section that names the host's own CLI and says to run it anyway, installing another CLI, or an `Advisor: on` line for the host's advisor, on a host that has one), and stop, unless SKILL.md §1 *Advisor alone* applies (the advisor is on and the host has one).
 
@@ -63,4 +63,4 @@ Fill its placeholders first, a value only when it is letters, digits and `. _ - 
 
 A run counts when all hold: `.exit` is `0`; the session id is where its section says; the answer is non-empty (and, for agy, `status` is `SUCCESS`). Anything else is dead; `.err` usually says why.
 
-A run with a `<run>.timeout` file is dead, whatever its `.exit` or `.out` say, then or later. A task that ended with neither file is counted dead. So is one still running after 17 minutes with no `.timeout`: write its `<run>.timeout` with your file tool, and stop its background task if you can.
+A run with a `<run>.timeout` file is dead, whatever its `.exit` or `.out` say, then or later. So is one still running after 17 minutes with no `.timeout`: write its `<run>.timeout` with your file tool, and stop its background task if you can.

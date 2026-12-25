@@ -1,7 +1,8 @@
 #!/bin/sh
 # Runs one peer's line, ends it after 15 minutes, and leaves a record either way.
 # Arguments: <host> <run>. The line comes on stdin; it finds the session directory in $D, and must write
-# its CLI's exit status to "$D/<run>.exit" when the CLI ends.
+# its CLI's exit status to "$D/<run>.exit" when the CLI ends. For a one-off directory as <host>, the line starts in
+# its empty folder, a configured peer's line included, so the peer finds no project around it.
 #
 # <run>.timeout is written when the line outlives the deadline or this script is stopped first (TERM, INT,
 # HUP: a tool call that reaches the harness's limit, a stopped background task). That run is dead from
@@ -20,6 +21,7 @@ R=${2:-}
 case $R in ''|-*|*[!A-Za-z0-9-]*) echo "STOP: the run is not letters, digits and -" >&2; exit 2 ;; esac
 D=$(sh "$(dirname "$0")/session-dir.sh" "${1:-}") || exit
 L=$(cat)
+case $D in "${1:-}") cd "$D/empty" || exit; unset OLDPWD ;; esac
 S0=$(date +%s); G=; T=; T0=
 if command -v perl > /dev/null 2>&1; then G=perl; elif command -v setsid > /dev/null 2>&1; then G=setsid; fi
 dl_kin() { printf '%s\n' "$1"; for c in $(pgrep -P "$1" 2> /dev/null); do dl_kin "$c"; done; }

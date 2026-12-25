@@ -18,18 +18,20 @@ for (const [files, limit] of [[['afk-merge/SKILL.md'], 2500], [['consult-peers/S
   });
 }
 
-for (const skill of ['afk-merge', 'consult-peers']) {
+for (const skill of ['afk-merge', 'consult-peers', 'merge-pr', 'pr-review']) {
   test(`${skill}: every script and file its text names is there, and every one there is named`, () => {
     const dir = path.join(SKILLS, skill);
     const docs = fs.readdirSync(dir).filter((f) => f.endsWith('.md'));
     const scripts = fs.readdirSync(path.join(dir, 'scripts'));
     const text = docs.map((f) => read(`${skill}/${f}`)).join('\n');
-    for (const [, name] of text.matchAll(/`(?:sh )?(?:<skill>\/)?(?:scripts\/)?([a-z-]+\.sh)\b/g)) assert.ok(scripts.includes(name), `scripts/${name} is missing`);
+    for (const [, name] of text.matchAll(/(?:`|`sh |<skill>\/scripts\/)(?:<skill>\/)?(?:scripts\/)?([a-z-]+\.sh)\b/g)) assert.ok(scripts.includes(name), `scripts/${name} is missing`);
     const code = scripts.map((f) => read(`${skill}/scripts/${f}`));
     for (const f of scripts) assert.ok(text.includes(f) || code.some((c) => c.includes(`/${f}"`)), `nothing runs scripts/${f}`);
     for (const f of docs) if (f !== 'SKILL.md') assert.ok(read(`${skill}/SKILL.md`).includes(`(${f})`), `SKILL.md never links ${f}`);
   });
+}
 
+for (const skill of ['afk-merge', 'consult-peers']) {
   test(`${skill}: no shell program is left in its text`, () => {
     for (const f of fs.readdirSync(path.join(SKILLS, skill)).filter((x) => x.endsWith('.md'))) {
       for (const [, block] of read(`${skill}/${f}`).matchAll(/```(?:bash|sh)\n([\s\S]*?)```/g)) assert.ok(block.trim().split('\n').length <= 3, `${f}:\n${block}`);

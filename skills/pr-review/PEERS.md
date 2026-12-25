@@ -33,7 +33,7 @@ L() { cat "<run>/pr/$1"; }; WT=$(L WT); BASE_OID=$(L BASE_OID); HEAD_OID=$(L HEA
 
 `<run>` and `<skill>` are the ones `pr-review` names. Every placeholder sits inside double quotes, so each expands once, as data. A configured line that puts one anywhere else: stop and show it to the user. Every path a peer needs lives in `<run>`, since every peer's sandbox can read `/tmp`.
 
-Every launch ends its output file with a line `devkit-exit: <status>`. A nonzero status always means a dead run. A zero proves nothing alone, so each peer has a liveness check: it prints nothing for a live run and a `dead: <why>` line for each reason it isn't.
+Every launch ends its output file with a line `devkit-exit: <status>`. A nonzero status always means a dead run. A zero proves nothing alone, so each peer has a liveness check: for a live run it prints nothing and exits 0, else it prints a `dead: <why>` line for each reason. A check that couldn't run (it exits nonzero) proves nothing either: count the run dead.
 
 ## codex
 

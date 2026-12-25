@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Copies a README.md or questions.md the PR body names from the PR's merge commit, never from the checkout. Prints `plan file: <copy>`, `no plan file at the merge commit`, or a STOP line.
 # Arguments: <PR number> <file whose only line is the repository-relative path>
-SHARE="$(cd "$(dirname "$0")" > /dev/null && pwd -P)/../../../share/review"; [ -d "$SHARE" ] || SHARE=~/.config/devkit/share/review
+HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P); SHARE=$HERE/../../../share/review; [ -d "$SHARE" ] || SHARE=~/.config/devkit/share/review
 N="$1"; P=$(cat "$2"); TAB=$(printf '\t')
 SHA=$(gh pr view "$N" --json mergeCommit -q .mergeCommit.oid 2>/dev/null)
 REPO=$(gh pr view "$N" --json url -q .url 2>/dev/null | sed 's#/pull/[0-9]*$##')

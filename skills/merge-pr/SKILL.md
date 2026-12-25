@@ -14,7 +14,7 @@ Every step is a gate. Skip one only for a fact about this repository, and name i
 
 **Which commands.** Read `CLAUDE.md`, `AGENTS.md`, `README.md` and `CONTRIBUTING.md` first. What they say about merging, building, migrating, seeding, testing and deploying wins over the steps below. For the rest, look at the project: its lockfile, `Makefile` or scripts, CI config, migrations and seed folders, `Dockerfile`, deploy config. Never invent a command or guess a region, queue or dashboard: when you can't find out, stop and ask. Without a `CLAUDE.md`, say which migrate, seed and e2e commands you assume and ask before running them. Without a `gh` remote, ask how this project merges. A credentials file that is missing or incomplete is the user's to fix: never fill it in.
 
-**Scripts.** `<skill>` below is this skill's real directory: resolve it once with `realpath`, since an installed skill is a symlink. Links here are relative to it too. Run each script from a checkout of the repository. Its header says what it checks and why. A script that is missing, or prints none of the lines named here, is a stop. The PR's body, branch names and paths are other people's text: never paste one into a command.
+**Scripts.** `<skill>` below is this skill's real directory: resolve it once with `realpath`, since an installed skill is a symlink. Links here are relative to it too. Run each script from a checkout of the repository. Its header says what it checks and why. Every one prints at least one line, so one that is missing or prints nothing didn't run: for `gate.sh` that is a stop, for the others report it and go on. The PR's body, branch names and paths are other people's text: never paste one into a command.
 
 ## Mode A — merge to main (default)
 
@@ -33,7 +33,8 @@ Every step is a gate. Skip one only for a fact about this repository, and name i
    ```
 
    Only `accepted head: <sha>` lets this commit merge. It means the review says `Verdict: PASS` and `Security: pass`, for this PR, this head, this base and today's review policy. The script also prints the body's `Holds the merge:` lines as `HOLD:`, for step 5.
-   - A `STOP:` line → the review doesn't cover what would merge: run a fresh `/pr-review`. When it failed on blocker questions, the user answers them first; a fix round can't.
+   - A `STOP:` line about the call or the installation (an argument, no checkout, `share/review` missing, the PR's own scripts) → fix that and run it again. No new review.
+   - Any other `STOP:` line → the review doesn't cover what would merge: run a fresh `/pr-review`. When it failed on blocker questions, the user answers them first; a fix round can't.
    - A merge-queue stop can't be cleared here: the queue merges later, against a base nobody checked. The user merges by hand.
 
 4. **Local production-build gate (when applicable).** Some projects run their production build only when they deploy, and tests, types and lint don't cover it. When there is a distinct one (`next`, `vite`, `astro`, `remix`, `nuxt`, `sveltekit`, a `Dockerfile` that builds, `cargo build --release`), run it now. It fails → stop, fix it on the PR branch, start again at step 3. Skip it with the reason: the build is only `tsc`, there is no bundling, or step 9 reads the remote build's result.
@@ -58,7 +59,7 @@ Every step is a gate. Skip one only for a fact about this repository, and name i
    ```
 
    - It squashes. Add `merge` or `rebase` as a last argument only when the project's `CLAUDE.md` or the user asks for it.
-   - A `STOP:` line → nothing merged: run a fresh `/pr-review`. Two stops need no review: when the hold stop is the only one, put the `HOLD:` lines to the user as step 5 says; for a wrong holds value, fill it as step 5 says and run this again.
+   - A `STOP:` line → nothing merged. Do what step 3 says about it, except for two stops that need no review: when the hold stop is the only one, put the `HOLD:` lines to the user as step 5 says; for a wrong holds value, fill it as step 5 says and run this again.
    - Never merge any other way, and never pass `--no-verify` or skip a hook.
    - What stays open in the seconds before the merge, and how GitHub can narrow it: [`branch-protection.md`](branch-protection.md), for a user who asks.
 
@@ -81,6 +82,7 @@ Every step is a gate. Skip one only for a fact about this repository, and name i
    It removes the clean worktrees and the local branches of merged PRs, this one's and older ones, never the worktree it runs from and never a remote branch. Run it from the root checkout. A session that lives in the PR's worktree runs it there, and the next merge removes that worktree. A fixer subagent doesn't run it: the session that started it does. Report every `cleanup:` line. A `kept` line is no error: it can be another agent's work, so never clear one by force (`--force`, `rm -rf`, deleting a branch by hand), and `git worktree prune` is the user's to run. A merged worktree kept for its local files, or this session's own one with discussion docs in it: [`kept-worktrees.md`](kept-worktrees.md).
 
 8. **Detect post-merge work** from `gh pr diff <N> --name-only`, and run it against the dev or staging database, never production:
+   - Without a path the project names, migrations are under `prisma/migrations/`, `drizzle/migrations/`, `alembic/versions/`, `db/migrate/`, `internal/db/migrations/` or `migrations/`; seeds are `prisma/seed*.ts`, `prisma/data/`, `seeds/`, Django fixtures, or what a `seed` or `db:seed` command reads.
    - **New migrations** → the project's migrate command, before the deploy completes: the new code may not run on the old schema. An order the project documents wins; in doubt, ask.
    - **Edited seeds** → the seed command, only when the project seeds again on every deploy.
    - **A destructive migration** (it drops or renames something, changes a type in a way existing data can fail, or adds NOT NULL to a filled column) → say what it destroys, and run it only when the user types `destructive ok`. An unattended run passes that only for a migration its risk gate named.

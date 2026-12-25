@@ -418,6 +418,7 @@ for (const sh of shells) {
     assert.equal(f.branches().includes('refs/heads/feat/done'), false, r.out);
     assert.match(r.out, /^cleanup: removed .*\/done \(feat\/done\)$/m);
     assert.deepEqual(f.branches(), ['refs/heads/main'], 'main is never touched');
+    assert.equal(f.run(sh).out, 'cleanup: nothing to remove\n', 'silence would read as a script that never ran');
   });
 
   test(`cleanup (${sh}): live work is kept and named`, () => {

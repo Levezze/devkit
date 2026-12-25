@@ -23,7 +23,8 @@ ARGS=${1}
 CURF=${2}
 CR=$(printf '\r')
 LIB=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)/../../../share/shell/git.sh
-[ -f "$LIB" ] || { echo "STOP: $LIB is missing: this skill has to be a link into the devkit checkout"; exit 1; }
+[ -f "$LIB" ] || LIB=$HOME/.config/devkit/share/shell/git.sh
+[ -f "$LIB" ] || { echo "STOP: share/shell/git.sh is missing: re-run devkit's installer"; exit 1; }
 . "$LIB"
 host_of() {
   HO=""

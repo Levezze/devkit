@@ -57,7 +57,7 @@ A hole anyone could use now, or signs of a break-in, at any step: stop and do §
 
 ## 5. A second reading
 
-Ask the peers with `/consult-peers`, but with a brief of your own: the kind of product, its size, the kinds of data and what protects them, in general words. No quotes or transcript, no names, no logs, no plan and no weak spots. Ask what is missing, which claim needs better proof, and which cheap protection should come first. The answer goes into the plan, not into a discussion document. Outside a repository, or with no peer available, a fresh subagent gets the same question.
+Ask the peers with `/consult-peers`, in a session that isn't kept (its §2 *One-off*), with a brief of your own: the kind of product, its size, the kinds of data and what protects them, in general words. No quotes or transcript, no names, no logs, no plan and no weak spots. Ask what is missing, which claim needs better proof, and which cheap protection should come first. The answer goes into the plan, not into a discussion document. Outside a repository, or with no peer available, a fresh subagent gets the same question.
 
 When the code itself needs a proper look, run `/review:security` on each repository; its findings feed the ranking.
 

@@ -20,8 +20,8 @@ for (const name of ['sshx', 'bounded', 'canon', 'hostport', 'on_host', 'repo_of'
   });
 }
 
-test('each script loads the shared file, and stops when it is missing', () => {
-  for (const p of users) assert.match(read(p), /share\/shell\/git\.sh\n\[ -f "\$LIB" \] \|\| \{ echo "STOP: [\s\S]*^\. "\$LIB"$/m, p);
+test('each script loads the shared file beside it, else the installed one, and stops with neither', () => {
+  for (const p of users) assert.match(read(p), /\/\.\.\/\.\.\/\.\.\/share\/shell\/git\.sh\n\[ -f "\$LIB" \] \|\| LIB=\$HOME\/\.config\/devkit\/share\/shell\/git\.sh\n\[ -f "\$LIB" \] \|\| \{ echo "STOP: [^\n]*\n\. "\$LIB"$/m, p);
 });
 
 test('a stalled remote is ended under dash too', () => {

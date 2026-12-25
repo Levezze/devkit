@@ -13,7 +13,7 @@
 #   A resumed review that checks again reads it, and only while the transcript is the same. The
 #   digest is taken outside any repository, so it doesn't depend on where the check runs.
 # - The snapshot is removed through its own git directory, so also when the checkout is gone.
-f="$2"; S="$3"; HERE="$(cd "$(dirname "$0")" > /dev/null && pwd -P)"; H=$(cat "$1/pr/HEAD_OID")
+f="$2"; S="$3"; HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P); H=$(cat "$1/pr/HEAD_OID")
 D=$(GIT_DIR=/dev/null git hash-object --no-filters --stdin < "$f" 2>/dev/null)
 if [ ! -f "$f.live" ]; then {
   printf 'transcript %s\n' "$D"

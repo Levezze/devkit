@@ -69,9 +69,9 @@ for (const sh of shells) {
     // Each of these names something real to a looser lookup: a tree, two files through a glob or
     // pathspec magic, the repository root, and a file reached by leaving the repository.
     const out = tracked(f, sh, ['docs/plans', 'docs/plans/', 'g*.js', '?.js', ':(glob)*.js', ':/a.js', '.', './a.js', 'docs/../a.js', '../src/a.js', path.join(f.src, 'a.js')].join('\n') + '\n');
-    assert.equal(out, '', out);
+    assert.equal(out, 'no path is tracked\n', 'and a run that found none says so: silence means it never ran');
     fs.writeFileSync(path.join(f.g, 'local-only.js'), 'never committed\n');
-    assert.equal(tracked(f, sh, 'local-only.js\n'), '', 'the checkout is not the merge commit');
+    assert.equal(tracked(f, sh, 'local-only.js\n'), 'no path is tracked\n', 'the checkout is not the merge commit');
   });
 
   test(`${sh}: a remote that lacks the merge commit doesn't end the search`, () => {
