@@ -49,12 +49,12 @@ test('a changed decision gets a new D-n', () => {
 
 test('fix-pr-review records an assumption before it can return to the loop', () => {
   const text = read('fix-pr-review/SKILL.md');
-  assert.match(part(text, '### 4. Pushbacks', '### 5. Fix'), /is a blocker question, and so is a `clarify` row[^\n]*no-block override[^\n]*`assumed: <option> — <why>`/);
+  assert.match(part(text, '### 4. Pushbacks', '### 5. Fix'), /is a blocker question, and so is a `clarify` row[^\n]*no-block override[^\n]*`assumed: <option> — <why>`, and build it/);
 });
 
 test('afk-merge writes down which red checks the user accepted, and merges past no other', () => {
   const text = read('afk-merge/SKILL.md');
   assert.match(part(text, '## Risk gate', '## End-to-end run'), /`red-checks: <each red check, "no CI", or none>`/);
-  assert.match(part(text, '### Step 3', '### Step 4'), /\*\*Red CI:\*\* "go" covers only the failures in `authorizations\.red-checks`/);
+  assert.match(part(text, '### Step 3', '### Step 4'), /\*\*Red or no CI:\*\* "go" covers only what `authorizations\.red-checks` names\. Any other stops/);
   assert.match(read('afk-merge/scripts/new-run.sh'), /name, what failed, run URL/);
 });

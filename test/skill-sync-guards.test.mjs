@@ -67,6 +67,7 @@ test('a link to a skill devkit no longer has is removed, and only that', (t) => 
   link('elsewhere', path.join(other, 'elsewhere'));
   link('unmounted', path.join(path.dirname(rootDir), 'not-there', 'skills', 'unmounted'));
   link('deeper', path.join(rootDir, 'skills', 'alpha', 'deeper'));
+  link('detour', `${rootDir}/skills/alpha/../detour`);
   const there = () => fs.readdirSync(skills).sort();
   const before = there();
 
@@ -76,8 +77,40 @@ test('a link to a skill devkit no longer has is removed, and only that', (t) => 
 
   const { fixed, bigGaps } = syncInstalledSkillLinks({ rootDir, homeDir, apply: true, environments: ['claude'] });
   assert.deepEqual(fixed.filter(f => /removed/.test(f.reason)).map(f => f.skill), ['gone']);
-  assert.deepEqual(there(), ['alpha', 'deeper', 'elsewhere', 'mine', 'unmounted']);
-  assert.deepEqual(bigGaps.map(g => g.skill).sort(), ['deeper', 'elsewhere', 'mine', 'unmounted']);
+  assert.deepEqual(there(), ['alpha', 'deeper', 'detour', 'elsewhere', 'mine', 'unmounted']);
+  assert.deepEqual(bigGaps.map(g => g.skill).sort(), ['deeper', 'detour', 'elsewhere', 'mine', 'unmounted']);
+});
+
+test('a dead link of a replicated skill is replaced where an owner copy is, and removed where none is', (t) => {
+  const { rootDir, homeDir } = sandbox(t);
+  const options = { rootDir, homeDir, environments: ['claude', 'codex'], replicateSkills: ['owned', 'dropped'] };
+  const owner = path.join(homeDir, '.claude', 'skills', 'owned');
+  write(path.join(owner, 'SKILL.md'), skillText('owned'));
+  fs.mkdirSync(path.join(homeDir, '.codex', 'skills'), { recursive: true });
+  const dead = [['.codex', 'owned'], ['.codex', 'dropped'], ['.claude', 'dropped']].map(([env, name]) => {
+    const link = path.join(homeDir, env, 'skills', name);
+    fs.symlinkSync(path.join(rootDir, 'skills', name), link);
+    return link;
+  });
+  const plan = ({ replicate, links }) => [replicate.fixed, links.fixed].map(l => l.map(f => `${f.environment}/${f.skill}`).sort());
+  const planned = plan(syncAllSkills(options));
+  assert.deepEqual(planned, [['codex/owned'], ['claude/dropped', 'codex/dropped']]);
+  assert.deepEqual(plan(syncAllSkills({ ...options, apply: true })), planned, 'the dry run promised something else');
+  assert.equal(fs.readlinkSync(dead[0]), owner);
+  for (const link of dead.slice(1)) assert.ok(!fs.lstatSync(link, { throwIfNoEntry: false }), link);
+  const again = syncAllSkills(options);
+  assert.deepEqual([...plan(again), again.replicate.bigGaps, again.links.bigGaps], [[], [], [], []]);
+});
+
+test("a dead link that can't be removed is reported, and the sync goes on", (t) => {
+  const { rootDir, homeDir } = sandbox(t);
+  write(path.join(rootDir, 'skills', 'alpha', 'SKILL.md'), skillText('alpha'));
+  fs.mkdirSync(path.join(homeDir, '.claude', 'skills'), { recursive: true });
+  fs.symlinkSync(path.join(rootDir, 'skills', 'gone'), path.join(homeDir, '.claude', 'skills', 'gone'));
+  t.mock.method(fs, 'unlinkSync', () => { throw new Error('injected EACCES'); });
+  const { fixed, bigGaps } = syncInstalledSkillLinks({ rootDir, homeDir, apply: true, environments: ['claude', 'codex'] });
+  assert.match(bigGaps.find(g => g.skill === 'gone')?.reason ?? '', /failed to remove .*injected EACCES/);
+  assert.deepEqual(fixed.map(f => `${f.environment}/${f.skill}`), ['claude/alpha', 'codex/alpha']);
 });
 
 test('a force-import with two different sources takes neither, and both stay', (t) => {
@@ -169,12 +202,14 @@ test("with a skills folder that links into the checkout, a sync leaves all of it
   const elsewhere = path.join(homeDir, 'elsewhere', 'mine');
   write(path.join(elsewhere, 'SKILL.md'), skillText('mine'));
   fs.symlinkSync(elsewhere, path.join(skills, 'mine'));
+  fs.symlinkSync(path.join(skills, 'nothing'), path.join(skills, 'draft'));
   fs.mkdirSync(path.join(homeDir, '.claude'));
   fs.symlinkSync(skills, path.join(homeDir, '.claude', 'skills'));
   const { links, imports } = syncAllSkills({ rootDir, homeDir, apply: true, environments: ['claude'], forceImports: ['mine'] });
   assert.deepEqual(links.bigGaps.filter(g => g.skill === 'alpha'), []);
   assert.deepEqual(imports.imported, []);
   assert.equal(fs.readlinkSync(path.join(skills, 'mine')), elsewhere);
+  assert.equal(fs.readlinkSync(path.join(skills, 'draft')), path.join(skills, 'nothing'));
   assert.ok(fs.lstatSync(path.join(skills, 'alpha')).isDirectory());
 });
 
@@ -205,7 +240,9 @@ test('an import copies the skill, not the clone it links to, and links inside it
   write(path.join(clone, '.git', 'config'), '[core]\n');
   fs.symlinkSync('SKILL.md', path.join(clone, 'AGENTS.md'));
   fs.mkdirSync(path.join(homeDir, '.claude', 'skills'), { recursive: true });
-  fs.symlinkSync(clone, path.join(homeDir, '.claude', 'skills', 'mine'));
+  // On a volume that ignores case, the link can spell the folder another way than the disk does.
+  const respelled = path.join(homeDir, 'SRC', 'mine');
+  fs.symlinkSync(fs.existsSync(respelled) ? respelled : clone, path.join(homeDir, '.claude', 'skills', 'mine'));
   importExternalSkills({ rootDir, homeDir, apply: true, environments: ['claude'], forceImports: ['mine'] });
   const copy = path.join(rootDir, 'skills', 'mine');
   assert.deepEqual(fs.readdirSync(copy).sort(), ['AGENTS.md', 'SKILL.md']);
@@ -264,16 +301,16 @@ test('a skill with a link that leads out of it is not imported, and stays as it 
   }
 });
 
-test("a link into a clone's .git stops the import, since the copy has none", (t) => {
+for (const [where, target] of [["into a clone's .git", '.git/hooks'], ['to nothing', 'not-there']]) test(`a link ${where} stops the import, since the copy would have none`, (t) => {
   const { rootDir, homeDir } = sandbox(t);
   const clone = path.join(homeDir, 'src', 'mine');
   write(path.join(clone, 'SKILL.md'), skillText('mine'));
   write(path.join(clone, '.git', 'hooks', 'pre-commit'), 'x\n');
-  fs.symlinkSync('.git/hooks', path.join(clone, 'hooks'));
+  fs.symlinkSync(target, path.join(clone, 'hooks'));
   fs.mkdirSync(path.join(homeDir, '.claude', 'skills'), { recursive: true });
   fs.symlinkSync(clone, path.join(homeDir, '.claude', 'skills', 'mine'));
   const { errors } = importExternalSkills({ rootDir, homeDir, apply: true, environments: ['claude'], forceImports: ['mine'] });
-  assert.match(errors[0]?.message ?? '', /hooks is a link that leads out of the skill/);
+  assert.match(errors[0]?.message ?? '', /hooks is a link that leads out of the skill, or nowhere/);
 });
 
 test("an imported skill's own metadata is kept beside the generated one", (t) => {
@@ -285,4 +322,30 @@ test("an imported skill's own metadata is kept beside the generated one", (t) =>
   const agents = path.join(rootDir, 'skills', 'mine', 'agents');
   assert.match(fs.readFileSync(path.join(agents, 'openai.yaml'), 'utf8'), /display_name/);
   assert.match(fs.readFileSync(path.join(agents, 'openai.yaml.original'), 'utf8'), /mine\.png/);
+});
+
+test('an import that has no place to keep the metadata stops, and the skill stays as it was', (t) => {
+  for (const [why, make] of Object.entries({
+    'openai\.yaml\.original is where': (skill) => {
+      write(path.join(skill, 'agents', 'openai.yaml'), 'mine\n');
+      write(path.join(skill, 'agents', 'openai.yaml.original'), 'older\n');
+    },
+    'agents is not a folder of its own': (skill) => {
+      write(path.join(skill, 'metadata', 'openai.yaml'), 'mine\n');
+      fs.symlinkSync('metadata', path.join(skill, 'agents'));
+    },
+  })) {
+    const { rootDir, homeDir } = sandbox(t);
+    const skill = path.join(homeDir, '.claude', 'skills', 'mine');
+    write(path.join(skill, 'SKILL.md'), skillText('mine'));
+    make(skill);
+    const before = fs.readdirSync(skill, { recursive: true }).sort();
+    for (const apply of [false, true]) {
+      const { imports } = syncAllSkills({ rootDir, homeDir, apply, environments: ['claude'], forceImports: ['mine'] });
+      assert.match(imports.errors[0]?.message ?? '', new RegExp(why));
+    }
+    assert.ok(fs.lstatSync(skill).isDirectory(), why);
+    assert.deepEqual(fs.readdirSync(skill, { recursive: true }).sort(), before);
+    assert.deepEqual(fs.readdirSync(path.join(rootDir, 'skills')), []);
+  }
 });

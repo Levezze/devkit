@@ -1,6 +1,7 @@
 #!/bin/sh
 # Commits exactly the files in <list> with the message in <msg>, or prints one STOP line and commits nothing.
-# usage: commit.sh <list> <msg>   (two files; <list> holds one path per line, from the repository root)
+# usage: commit.sh <list> <msg> [<branch>]   (two files; <list> holds one path per line, from the repository root)
+# <branch> is the protected branch the user explicitly told you to make this commit on, and nothing else.
 #
 # The checks fail closed: an answer git can't give stops it. The remote is asked for its default
 # branch last, so that a local stop never waits on the network, and because the cached
@@ -9,13 +10,14 @@ LIB=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)/../../../share/shell/git.sh
 [ -f "$LIB" ] || LIB=$HOME/.config/devkit/share/shell/git.sh
 [ -f "$LIB" ] || { echo "STOP: share/shell/git.sh is missing: re-run devkit's installer"; exit 1; }
 . "$LIB"
-LIST=${1}; MSG=${2}
+LIST=${1}; MSG=${2}; NAMED=${3}
 W=$(mktemp -d) && trap 'rm -rf "$W"' EXIT || W=""
 [ -z "$W" ] || ( umask 077; for f in staged changed nl known unknown dirs head nul; do : > "$W/$f" || exit 1; done ) || { rm -rf "$W"; W=""; }
 AI='claude|anthropic|codex|openai|chatgpt|gemini|antigravity|copilot|cursor|\[bot\]'
 ROOT=$(git rev-parse --show-toplevel 2>/dev/null) && cd "$ROOT" || ROOT=""
 BRANCH=$(git symbolic-ref --quiet HEAD 2>/dev/null) || BRANCH=""
 BRANCH=${BRANCH#refs/heads/}
+ALLOWED=""; [ -z "$NAMED" ] || [ "$NAMED" != "$BRANCH" ] || ALLOWED=1
 REMOTE=$(git config --get "branch.$BRANCH.remote" 2>/dev/null) || REMOTE=""
 [ "$REMOTE" != . ] || REMOTE=""
 if [ -z "$REMOTE" ]; then
@@ -32,9 +34,9 @@ OP=""; [ -z "$ROOT" ] || OP=$(in_progress)
 if [ -z "$W" ]; then echo "STOP: cannot make a private scratch directory"
 elif [ -z "$ROOT" ]; then echo "STOP: not inside a git work tree"
 elif [ -z "$BRANCH" ]; then echo "STOP: detached HEAD, not on a branch"
-elif [ "$BRANCH" = main ] || [ "$BRANCH" = master ] || [ "$BRANCH" = demo ] || [ "$BRANCH" = production ] || [ "$BRANCH" = "$CACHED" ]; then
+elif [ -z "$ALLOWED" ] && { [ "$BRANCH" = main ] || [ "$BRANCH" = master ] || [ "$BRANCH" = demo ] || [ "$BRANCH" = production ] || [ "$BRANCH" = "$CACHED" ]; }; then
   printf 'STOP: %s is protected; switch to a feature branch\n' "$BRANCH"
-elif [ -z "$REMOTE" ] && [ -n "$(git remote)" ]; then printf "STOP: the remote's default branch is unknown (remote: %s)\n" "none chosen among several"
+elif [ -z "$ALLOWED" ] && [ -z "$REMOTE" ] && [ -n "$(git remote)" ]; then printf "STOP: the remote's default branch is unknown (remote: %s)\n" "none chosen among several"
 elif [ -n "$OP" ]; then printf 'STOP: a git operation is in progress (%s); finish or abort it first\n' "${OP# }"
 elif ! git diff --cached --name-only > "$W/staged"; then echo "STOP: cannot read what is staged"
 elif [ -s "$W/staged" ]; then echo "STOP: something else is already staged:"; cat "$W/staged"
@@ -55,9 +57,9 @@ elif ! while IFS= read -r p || [ -n "$p" ]; do
      done < "$LIST" > "$W/dirs"; then echo "STOP: cannot check the listed paths for directories"
 elif [ -s "$W/dirs" ]; then
   echo "STOP: these listed paths are directories (an untracked nested checkout would be committed as an empty gitlink); list their files instead, or ask the user:"; cat "$W/dirs"
-elif [ -n "$REMOTE" ] && { ! bounded "$W/head" git ls-remote --symref "$REMOTE" HEAD || ADV=$(awk '$(1) == "ref:" && $(3) == "HEAD" { sub("^refs/heads/", "", $(2)); print $(2) }' "$W/head"); [ "$BRANCH" = "$ADV" ]; }; then
+elif [ -z "$ALLOWED" ] && [ -n "$REMOTE" ] && { ! bounded "$W/head" git ls-remote --symref "$REMOTE" HEAD || ADV=$(awk '$(1) == "ref:" && $(3) == "HEAD" { sub("^refs/heads/", "", $(2)); print $(2) }' "$W/head"); [ "$BRANCH" = "$ADV" ]; }; then
   printf 'STOP: %s is protected; switch to a feature branch\n' "$BRANCH"
-elif [ -n "$REMOTE" ] && [ -z "$ADV" ] && [ -z "$CACHED" ]; then printf "STOP: the remote's default branch is unknown (remote: %s)\n" "$REMOTE"
+elif [ -z "$ALLOWED" ] && [ -n "$REMOTE" ] && [ -z "$ADV" ] && [ -z "$CACHED" ]; then printf "STOP: the remote's default branch is unknown (remote: %s)\n" "$REMOTE"
 elif ! tr '\n' '\0' < "$LIST" > "$W/nul"; then echo "STOP: cannot write the NUL-separated list"
 elif GIT_LITERAL_PATHSPECS=1 git add --pathspec-from-file="$W/nul" --pathspec-file-nul &&
      GIT_LITERAL_PATHSPECS=1 git commit -q --pathspec-from-file="$W/nul" --pathspec-file-nul -F "$MSG"; then

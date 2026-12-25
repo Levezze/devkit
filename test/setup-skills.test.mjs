@@ -282,6 +282,14 @@ for (const [skill, agent] of Object.entries(AGENT_NEEDS)) {
   });
 }
 
+// The other way round: git-master commits with the git-commit skill's script.
+test('picking the git-master agent alone brings the git-commit skill and its script library', () => {
+  for (const env of ['claude', 'cursor']) {
+    const files = withPrerequisites(getAllItems([env]).filter(item => item.src === 'claude/agents/git-master.md'));
+    for (const src of ['skills/git-commit', 'share/shell']) assert.equal(files.filter(f => f.src === src).length, 1, `${src} for ${env}`);
+  }
+});
+
 // The planner's shared docs live in share/planner/, installed at ~/.config/devkit/share/planner/,
 // so a skill that only reads them gets that one target, not the planner skills and setup-project.
 const PLANNER_SKILLS = ['skills/plan-implementation', 'skills/plan-feature', 'skills/write-a-prd', 'skills/prd-to-issues', 'skills/pseudocode', 'skills/setup-project'];

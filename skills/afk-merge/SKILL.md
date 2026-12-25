@@ -156,7 +156,7 @@ On any STOP, read [`STOPS.md`](STOPS.md). CI that a fix commit turned red is a F
 
 Recheck the PR (P1), then run `/merge-pr <N>` with the authorization "go", which clears its step-5 confirmation, except a hold line. Point it at `review-findings-file`. Its gates stand:
 
-- **Red CI:** "go" covers only the failures in `authorizations.red-checks`. Any other stops it: report its URL.
+- **Red or no CI:** "go" covers only what `authorizations.red-checks` names. Any other stops: report its URL.
 - **A hold line in the PR body** (its gate prints `HOLD:`): "go" never answers it, so its `<holds>` stays `none`. Stop before its step-4 build, with `next-action: STOPPED — the PR body holds the merge; wait for the user`, and show the user the lines verbatim. The merge waits until their answer is applied and the line removed.
 - **An open `this PR` row in the request log:** it builds what can be built and leaves the merge. The head moved, so go back to the top of Step 2's loop, cap included. A row only the user can finish doesn't hold the merge.
 

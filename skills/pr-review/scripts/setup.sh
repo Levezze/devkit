@@ -25,7 +25,7 @@ if [ "$(git -C "$WT" rev-parse HEAD)" != "$HEAD_OID" ]; then
 fi
 SRC=$(bash "$SHARE/pr-remote.sh" "$WT" "$REPO") || stop "cannot list remotes"
 git -C "$WT" fetch -q "$SRC" "$BASE_OID" || stop "cannot fetch the base"
-bash "$SHARE/own-scripts.sh" "$HERE" "$HEAD_OID" "$BASE_OID" || exit 1
+bash "$SHARE/own-scripts.sh" "$HERE" "$HEAD_OID" "$BASE_OID" "$WT" || exit 1
 [ "$(git -C "$WT" rev-parse HEAD)" = "$HEAD_OID" ] || stop "HEAD is not the PR head"
 MERGE_BASE=$(git -C "$WT" merge-base "$BASE_OID" "$HEAD_OID") || stop "no merge base"
 git -C "$WT" status --porcelain --untracked-files=no > "$RUN/pr/status" || stop "git status failed"

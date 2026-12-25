@@ -8,7 +8,7 @@ disable-model-invocation: false
 
 One focused commit, in the project's style, whose message says why.
 
-**Never on `main`, `master`, `demo`, `production` or the remote's default branch.** On one of them, stop and ask the user for a feature branch. Only the user's explicit instruction for this commit changes that.
+**Never on `main`, `master`, `demo`, `production` or the remote's default branch.** On one of them, stop and ask the user for a feature branch. Only the user's explicit instruction for this commit changes that: the script then takes the branch's name as its third argument.
 
 **No AI marks:** no watermark, no `Co-Authored-By` for an AI, no bot attribution.
 

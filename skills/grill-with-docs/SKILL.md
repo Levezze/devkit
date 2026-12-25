@@ -4,4 +4,4 @@ description: "Retired: replaced by grilling."
 disable-model-invocation: true
 ---
 
-Retired: `/grilling` now records decisions and terms as they land. Run the `grilling` skill with the user's request, and `domain-modeling` beside it.
+Retired: `/grilling` records terms and decisions as they land when the user asks for it, and whoever types this does. Run the `grilling` skill with the user's request and record as it says, with `domain-modeling`.

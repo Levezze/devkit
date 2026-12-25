@@ -181,7 +181,7 @@ export const packages = {
 // - a retired skill's stub names its replacements, so picking the stub brings them;
 // - consult-peers runs the resolver for its own section and carries its own launch lines, so it
 //   needs nothing from pr-review;
-// - a skill can also need an agent: git-commit dispatches git-master, pr-review's audit runs
+// - a skill can also need an agent: git-commit dispatches git-master (which commits by that skill in turn), pr-review's audit runs
 //   code-reviewer, implement can hand the typing to low-effort-coder, and documentation-pass runs
 //   documentation-scholar.
 // - the ADR rule lives in domain-modeling's ADR-FORMAT.md, so documentation-pass, implement and
@@ -202,6 +202,7 @@ const PREREQUISITES = {
   'skills/pr-review': ['bin/devkit-config.mjs', 'bin/devkit-requests.mjs', 'share/review', 'skills/adversarial-reviewer', 'skills/review-pr-security', 'claude/agents/code-reviewer.md'],
   'skills/review-pr-security': ['bin/devkit-config.mjs'],
   'skills/git-commit': ['claude/agents/git-master.md', 'share/shell'],
+  'claude/agents/git-master.md': ['skills/git-commit'],
   'skills/fix-pr-review': ['bin/devkit-config.mjs', 'bin/devkit-requests.mjs', 'skills/git-commit'],
   'skills/adversarial-reviewer': ['bin/devkit-config.mjs'],
   'skills/consult-peers': ['bin/devkit-config.mjs'],

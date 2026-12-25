@@ -23,8 +23,8 @@
 # as an ownership conflict and linked nowhere until you remove it from one side.
 # Names are compared by filesystem identity (foo and FOO, or straße and STRASSE,
 # are the same directory on a default macOS volume), else case-insensitively.
-# Upgrading from the cbc skill devkit used to bundle: see "Upgrading from the
-# formerly bundled cbc skill" in skills/sync-skills/SKILL.md.
+# A link left by the cbc skill devkit used to bundle needs nothing from you:
+# /sync-skills replaces it, or removes it when no owner copy is installed.
 #
 # `sync-skills.replicate` is gitignored — your entries stay local and never reach
 # this public repo. Only this .example file is committed.

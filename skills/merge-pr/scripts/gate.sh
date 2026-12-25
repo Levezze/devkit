@@ -35,7 +35,7 @@ REPO=$(printf '%s\n' "$URL" | sed 's#/pull/[0-9]*$##')
 SRC=$(bash "$SHARE/pr-remote.sh" "$G" "$REPO") || stop "cannot list remotes"
 { git -C "$G" fetch -q "$SRC" "pull/$N/head" && [ "$(git -C "$G" rev-parse FETCH_HEAD)" = "$HEAD_OID" ]; } || stop "could not fetch the PR head, or it moved"
 git -C "$G" fetch -q "$SRC" "$BASE_OID" || stop "could not fetch the base"
-bash "$SHARE/own-scripts.sh" "$HERE" "$HEAD_OID" "$BASE_OID" || exit 1
+bash "$SHARE/own-scripts.sh" "$HERE" "$HEAD_OID" "$BASE_OID" "$G" || exit 1
 [ "$R" = "$HEAD_OID" ] || stop "the code changed after the review"
 MB=$(git -C "$G" merge-base "$BASE_OID" "$HEAD_OID") && [ "$BASE @ $MB" = "$BASE_LINE" ] || stop "the base changed after the review"
 

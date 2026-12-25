@@ -84,7 +84,7 @@ test('the README credits triage and lists it under the GitHub tracking mode', ()
 // A reference to a retired skill sends the agent to a stub. History in the plan docs, and a line
 // that says the skill is retired, are the only places the old names may stay.
 test('no skill, instruction file or README row still sends anyone to a retired skill', () => {
-  const files = execFileSync('git', ['ls-files', 'skills', 'claude', 'README.md', 'CLAUDE_INSTRUCTIONS.md'], { cwd: ROOT, encoding: 'utf8' })
+  const files = execFileSync('git', ['ls-files', 'skills', 'claude', 'share', '*.example', 'README.md', 'CLAUDE_INSTRUCTIONS.md'], { cwd: ROOT, encoding: 'utf8' })
     .split('\n').filter((f) => f && fs.existsSync(path.join(ROOT, f)));
   // The old name as a command or in backticks. A guide's file name (`…/e2e-playwright-test.md`) is not a call.
   const names = [...Object.keys(RETIRED), ...GONE].join('|');

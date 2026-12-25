@@ -10,7 +10,7 @@ Write commits and PR descriptions the way the project's own people do.
 
 **No AI marks:** no watermark, no `Co-Authored-By` for an AI, no bot attribution, no emoji.
 
-**Never commit on `main`, `master`, `demo`, `production` or the remote's default branch.** On one of them, stop and say so. Only the user's explicit instruction for this commit changes that.
+**Never commit on `main`, `master`, `demo`, `production` or the remote's default branch.** On one of them, stop and say so. Only the user's explicit instruction for this commit changes that: the script then takes the branch's name as its third argument.
 
 ## A commit
 
@@ -20,7 +20,7 @@ Follow *Without git-master* in the git-commit skill: `~/.claude/skills/git-commi
 - **One concern, one commit.** Changes that belong to two concerns become two commits.
 - **The message:** `<type>(<scope>): <subject>` unless the project's log shows another style, and a body that says why.
 
-The skill isn't installed? Then check by hand first: the branch, nothing staged already, no merge, rebase, cherry-pick or revert under way. Add the files by name, never a folder and never everything, and commit those paths only.
+The skill isn't installed? Then check by hand first: nothing staged already, no merge, rebase, cherry-pick or revert under way, and the branch, also against the default that `git ls-remote --symref <remote> HEAD` names and the one git remembers in `refs/remotes/<remote>/HEAD`. A remote, and neither answers → stop. Write the files' paths into a file, one per line, never a folder and never everything, and give that file to `git add` and `git commit` with `--pathspec-from-file`.
 
 ## A PR description
 
