@@ -1,9 +1,7 @@
 ---
 name: grill-with-docs
-description: "Grill a plan while recording ADRs and a glossary. A relentless interview that writes the docs as decisions land."
+description: "Retired: replaced by grilling."
 disable-model-invocation: true
 ---
 
-Call the Skill tool twice, for "grilling" and "domain-modeling".
-
-Without a Skill tool (Codex, Cursor, Antigravity), or when either skill isn't installed, resolve this skill's directory with `realpath` (an installed skill is a symlink into the devkit checkout), then read the sibling files `../grilling/SKILL.md` and `../domain-modeling/SKILL.md` from that real directory and follow both in this session. Resolving first matters: a path tool that collapses `..` before following the symlink looks in the install directory, where the siblings may not exist.
+Retired: `/grilling` records terms and decisions as they land when the user asks for it, and whoever types this does. Run the `grilling` skill with the user's request and record as it says, with `domain-modeling`.

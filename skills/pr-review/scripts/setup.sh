@@ -6,13 +6,12 @@
 # it holds the head. The base comes from the PR's own repository, which in a contributor's clone is
 # often not origin. A tracked or staged local edit stops it: reviewers would read other code or other
 # rules. Untracked files don't count. `changed` is NUL-separated. When these scripts lie in a checkout
-# of the PR's own head, it stops: the PR's author would write the review's rules.
+# of one of the PR's own commits, it stops: the PR's author would write the review's rules.
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P); SHARE=$HERE/../../../share/review; [ -d "$SHARE" ] || SHARE=~/.config/devkit/share/review
 N="$1"; RUN="$2"; STOPPED=; stop() { echo "STOP: $1"; STOPPED=1; }
 case $N in ''|*[!0-9]*) echo "STOP: not a PR number"; exit 1 ;; esac
 [ -f "$SHARE/pr-remote.sh" ] || { echo "STOP: devkit's share/review is not installed: re-run its installer"; exit 1; }
 HEAD_OID=$(gh pr view "$N" --json headRefOid -q .headRefOid)
-[ -z "$HEAD_OID" ] || [ "$(git -C "$HERE" rev-parse HEAD 2>/dev/null)" != "$HEAD_OID" ] || { echo "STOP: this PR would be judged by its own scripts: $HERE holds its head. Give the PR a worktree of its own and put that checkout back on the base branch"; exit 1; }
 mkdir -p "$RUN/pr" || { echo "STOP: cannot write the run directory"; exit 1; }
 BASE=$(gh pr view "$N" --json baseRefName -q .baseRefName)
 BASE_OID=$(gh pr view "$N" --json baseRefOid -q .baseRefOid)
@@ -26,6 +25,7 @@ if [ "$(git -C "$WT" rev-parse HEAD)" != "$HEAD_OID" ]; then
 fi
 SRC=$(bash "$SHARE/pr-remote.sh" "$WT" "$REPO") || stop "cannot list remotes"
 git -C "$WT" fetch -q "$SRC" "$BASE_OID" || stop "cannot fetch the base"
+bash "$SHARE/own-scripts.sh" "$HERE" "$HEAD_OID" "$BASE_OID" "$WT" || exit 1
 [ "$(git -C "$WT" rev-parse HEAD)" = "$HEAD_OID" ] || stop "HEAD is not the PR head"
 MERGE_BASE=$(git -C "$WT" merge-base "$BASE_OID" "$HEAD_OID") || stop "no merge base"
 git -C "$WT" status --porcelain --untracked-files=no > "$RUN/pr/status" || stop "git status failed"

@@ -324,7 +324,7 @@ The reviewer then picks the option it judges best, records it under the question
 | `senior-interviewer` | Mock technical interviews |
 | `low-effort-coder` | Low-effort implementer that `/implement` can hand a tight spec to (Claude Code only) |
 
-Agents install for Claude Code and Cursor. In Manual mode, every picked skill brings each agent it dispatches, wherever that agent has a target: `/git-commit` (and so `/fix-pr-review`, `/implement` and `/documentation-pass`) brings `git-master`, `/pr-review` brings `code-reviewer`, `/implement` brings `low-effort-coder` (Claude Code only), `/documentation-pass` brings `documentation-scholar`, and `/merge-pr` brings three of them through the skills it runs: `documentation-scholar` (through `/documentation-pass`), `code-reviewer` (through `/pr-review`) and `git-master` (through `/git-commit`). Codex and Antigravity have no agent target, so there `/git-commit` commits directly with the same branch and staging checks, and `/pr-review` runs its audit itself.
+Agents install for Claude Code and Cursor. In Manual mode, every picked skill brings each agent it dispatches, wherever that agent has a target: `/git-commit` (and so `/fix-pr-review`, `/implement` and `/documentation-pass`) brings `git-master`, which brings `/git-commit` when picked alone, `/pr-review` brings `code-reviewer`, `/implement` brings `low-effort-coder` (Claude Code only), `/documentation-pass` brings `documentation-scholar`, and `/merge-pr` brings three of them through the skills it runs: `documentation-scholar` (through `/documentation-pass`), `code-reviewer` (through `/pr-review`) and `git-master` (through `/git-commit`). Codex and Antigravity have no agent target, so there `/git-commit` commits directly with the same branch and staging checks, and `/pr-review` runs its audit itself.
 
 ## Included Skills
 
@@ -343,8 +343,7 @@ Agents install for Claude Code and Cursor. In Manual mode, every picked skill br
 | `/domain-modeling` | Build and sharpen a project's glossary and ADRs |
 | `/fix-pr-review` | Reconcile external PR reviews with your own review and apply warranted fixes |
 | `/git-commit` | Stage and commit changes with conventional commit messages |
-| `/grilling` | Stress-test a plan through a structured interview |
-| `/grill-with-docs` | Grill a plan while recording ADRs and a glossary (runs `grilling` + `domain-modeling`) |
+| `/grilling` | Stress-test a plan through a structured interview, recording the terms and decisions that land when the project keeps them |
 | `/handoff` | Write a handoff document for another team, repo, or agent |
 | `/implement` | Build a designed slice, or a small change without a plan, up to an open PR, then go on to `/pr-review`; with `--afk`, hand it to `/afk-merge` (tools that show a skill's own name list it as `build:implement`) |
 | `/merge-pr` | Merge a PR to main behind its checks and post-merge gates, remove its worktree and hand deferred review items to a fixer; the merge that completes a plan starts its close-out PR (`/documentation-pass --close`) |
@@ -376,7 +375,7 @@ Agents install for Claude Code and Cursor. In Manual mode, every picked skill br
 
 `/ask`, `/teach`, `/to-questionnaire`, `/wait-what` and `/triage` run only when you type them; the agent never picks them on its own.
 
-Retired skills stay as stubs that point to their replacement and never load on their own: `/grill-me` → `/grilling`, `/ubiquitous-language` → `/domain-modeling`, `/review-code` → `/adversarial-reviewer`, `/improve-codebase-architecture` → `/review:architecture`, `/diagnosing-bugs` → `/build:fix`, `/delegate-build` → `/build:implement`, `/ddd` and `/e2e-playwright-test` → `/review:ui`, and `/evaluate` and `/document` → the intent section and the docs step of `/implement`, which `/pr-review` checks.
+Retired skills stay as stubs that point to their replacement and never load on their own: `/grill-me` and `/grill-with-docs` → `/grilling`, `/improve-codebase-architecture` → `/review:architecture`, `/diagnosing-bugs` → `/build:fix`, `/delegate-build` → `/build:implement`, and `/ddd` and `/e2e-playwright-test` → `/review:ui`.
 
 ## Updating
 
@@ -392,7 +391,7 @@ Choose "Overwrite all remaining" if you want the installer to refresh every mana
 
 `git pull` alone updates skills, since they are symlinks, but a file the installer newly places (such as `~/.config/devkit/share/workflow-setup.md`, which `/setup-devkit` and `/setup-project` read, `~/.config/devkit/bin/devkit-section`, which `/setup-project` runs, or `~/.config/devkit/bin/devkit-requests`, which `/implement`, `/fix-pr-review` and `/merge-pr` run) appears only after `node install.js` with its skills: choose Full, or Categories with Skills selected. In Manual mode, picking either setup skill brings the resolver and that file along, and picking a skill that reads the planner's shared docs brings `share/planner/` without the planner skills. The workflow section in your instruction files is a copy, so a change to it reaches them only when `node install.js` runs again.
 
-A skill devkit removes leaves a dangling link in each environment it was installed to (`wayfinder`, for example, which devkit no longer vendors). `/sync-skills` reports it as "installed skill is not present in devkit/skills"; delete the link, or install the upstream skill in its place.
+A skill devkit removes leaves a link that leads nowhere in each environment it was installed to. `/sync-skills` removes such a link when it points into the checkout it runs from. It leaves any other alone and reports it as "installed skill is not present in devkit/skills"; delete that link yourself, or install the upstream skill in its place.
 
 If you once answered yes to the installer's old "Auto-compact Opus at ~200k" question, delete `"autoCompactWindow": 233000` from `~/.claude/settings.json`: it overrides Claude Code's own per-model default ([ADR 0002](docs/adr/0002-opus-auto-compact-at-200k.md)).
 
@@ -473,8 +472,7 @@ Some skills were adapted from [Matt Pocock's skills collection](https://github.c
 - `/triage` (adapted: reads `grilling` and `domain-modeling` from devkit's `skills/` directory and writes `GLOSSARY.md`)
 - `/review:architecture` (from the retired `/improve-codebase-architecture`)
 - `/tdd`
-- `/grilling`
-- `/grill-with-docs`
+- `/grilling` (and the retired `/grill-with-docs`)
 - `/domain-modeling`
 
 ## License

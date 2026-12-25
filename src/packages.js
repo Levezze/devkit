@@ -178,11 +178,10 @@ export const packages = {
 //   principles to setup-project;
 // - plan-project doubts its idea through review-concept, looks at where things stand through
 //   plan-status, and hands each feature to the planners;
-// - a retired skill's stub names its replacements, so picking the stub brings them, and
-//   grill-with-docs reads grilling and domain-modeling;
+// - a retired skill's stub names its replacements, so picking the stub brings them;
 // - consult-peers runs the resolver for its own section and carries its own launch lines, so it
 //   needs nothing from pr-review;
-// - a skill can also need an agent: git-commit dispatches git-master, pr-review's audit runs
+// - a skill can also need an agent: git-commit dispatches git-master (which commits by that skill in turn), pr-review's audit runs
 //   code-reviewer, implement can hand the typing to low-effort-coder, and documentation-pass runs
 //   documentation-scholar.
 // - the ADR rule lives in domain-modeling's ADR-FORMAT.md, so documentation-pass, implement and
@@ -203,6 +202,7 @@ const PREREQUISITES = {
   'skills/pr-review': ['bin/devkit-config.mjs', 'bin/devkit-requests.mjs', 'share/review', 'skills/adversarial-reviewer', 'skills/review-pr-security', 'claude/agents/code-reviewer.md'],
   'skills/review-pr-security': ['bin/devkit-config.mjs'],
   'skills/git-commit': ['claude/agents/git-master.md', 'share/shell'],
+  'claude/agents/git-master.md': ['skills/git-commit'],
   'skills/fix-pr-review': ['bin/devkit-config.mjs', 'bin/devkit-requests.mjs', 'skills/git-commit'],
   'skills/adversarial-reviewer': ['bin/devkit-config.mjs'],
   'skills/consult-peers': ['bin/devkit-config.mjs'],
@@ -231,17 +231,14 @@ const PREREQUISITES = {
   'skills/pseudocode': ['share/planner', 'skills/discussion-doc'],
   'skills/grill-me': ['skills/grilling'],
   'skills/grill-with-docs': ['skills/grilling', 'skills/domain-modeling'],
-  'skills/ubiquitous-language': ['skills/domain-modeling'],
-  'skills/review-code': ['skills/adversarial-reviewer'],
+  'skills/triage': ['skills/grilling', 'skills/domain-modeling'],
   'skills/improve-codebase-architecture': ['skills/review-architecture'],
   'skills/diagnosing-bugs': ['skills/build-fix'],
   'skills/ddd': ['skills/review-ui'],
   'skills/e2e-playwright-test': ['skills/review-ui'],
-  'skills/evaluate': ['skills/implement', 'skills/pr-review'],
   'skills/delegate-build': ['skills/implement'],
   'skills/documentation-pass': ['claude/agents/documentation-scholar.md', 'skills/domain-modeling', 'share/planner', 'skills/git-commit', 'skills/pr'],
   'skills/discussion-doc': ['share/planner'],
-  'skills/document': ['skills/implement', 'skills/pr-review', 'skills/documentation-pass'],
   'skills/implement': ['bin/devkit-config.mjs', 'bin/devkit-requests.mjs', 'share/planner', 'share/shell', 'claude/agents/low-effort-coder.md', 'skills/tdd', 'skills/pr', 'skills/afk-merge', 'skills/fix-pr-review', 'skills/git-commit', 'skills/plan-implementation', 'skills/adversarial-reviewer', 'skills/domain-modeling'],
 };
 

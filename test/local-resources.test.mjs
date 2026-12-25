@@ -60,8 +60,8 @@ test('heavy work: the full suite runs at every gate; only same-commit, clean-tre
 
 test('heavy work: background sessions lower their priority without starving the job', () => {
   const p = paragraph();
-  assert.match(p, /`taskpolicy -c utility` on macOS, `nice` elsewhere/);
-  assert.doesNotMatch(p, /taskpolicy -b/, 'the background clamp throttles disk I/O and can stall a gate');
+  assert.match(p, /`nice -n 10`/);
+  assert.doesNotMatch(p, /taskpolicy/, 'macOS clamps such a job to the slow cores: a suite took five times as long');
   assert.match(p, /yields the CPU to interactive sessions/);
 });
 

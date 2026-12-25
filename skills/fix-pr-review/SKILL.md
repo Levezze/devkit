@@ -53,7 +53,7 @@ A review is input, not an order, your own included; the default is to fix. Push 
 
 Show each before you edit: the claim, its evidence, why you disagree, what you suggest. It doesn't wait for the user: fix the rest. Its `Pushed back:` line in the commit and the summary is what the next `/pr-review` weighs. The user can overrule one.
 
-- A pushback that turns on what the user meant (asked for, or out of scope?) is a blocker question, and so is a `clarify` row whose answer decides whether the change does what the user wants. Record it with the plan's open questions, as raised by `fix-pr-review`, and on the summary's `Blocker questions:` line, which a calling skill reads. Go on with the others, and don't settle it yourself: only under the no-block override (`pr-review` **Questions**) do you add your pick now, in both places, as `assumed: <option> — <why>`.
+- A pushback that turns on what the user meant (asked for, or out of scope?) is a blocker question, and so is a `clarify` row whose answer decides whether the change does what the user wants. Record it with the plan's open questions, as raised by `fix-pr-review`, and on the summary's `Blocker questions:` line, which a calling skill reads. Go on with the others, and don't settle it yourself: only under the no-block override (`pr-review` **Questions**) do you add your pick now, in both places, as `assumed: <option> — <why>`, and build it.
 - Any other `clarify` row stays unapplied and goes in the summary with what you need to know.
 
 You agreed with a finding and it turns out wrong → a pushback, not a quiet drop.

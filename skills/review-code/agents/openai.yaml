@@ -1,6 +1,0 @@
-interface:
-  display_name: "Review Code"
-  short_description: "Retired: replaced by adversarial-reviewer."
-  default_prompt: "Use the /review-code skill: Retired: replaced by adversarial-reviewer."
-policy:
-  allow_implicit_invocation: false

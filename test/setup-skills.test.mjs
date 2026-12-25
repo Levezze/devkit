@@ -146,10 +146,7 @@ const PLANNER_NEEDS = {
 // A retired skill's stub sends the user to the skills that replaced it, so those come with it.
 const STUB_NEEDS = {
   'grill-me': ['skills/grilling'],
-  'ubiquitous-language': ['skills/domain-modeling'],
-  'review-code': ['skills/adversarial-reviewer', 'bin/devkit-config.mjs'],
-  evaluate: ['skills/implement', 'skills/pr-review'],
-  document: ['skills/implement', 'skills/pr-review', 'skills/documentation-pass'],
+  'grill-with-docs': ['skills/grilling', 'skills/domain-modeling'],
   'improve-codebase-architecture': ['skills/review-architecture', 'share/review'],
   'diagnosing-bugs': ['skills/build-fix', 'skills/implement'],
   ddd: ['skills/review-ui', 'skills/build-fix'],
@@ -284,6 +281,14 @@ for (const [skill, agent] of Object.entries(AGENT_NEEDS)) {
     }
   });
 }
+
+// The other way round: git-master commits with the git-commit skill's script.
+test('picking the git-master agent alone brings the git-commit skill and its script library', () => {
+  for (const env of ['claude', 'cursor']) {
+    const files = withPrerequisites(getAllItems([env]).filter(item => item.src === 'claude/agents/git-master.md'));
+    for (const src of ['skills/git-commit', 'share/shell']) assert.equal(files.filter(f => f.src === src).length, 1, `${src} for ${env}`);
+  }
+});
 
 // The planner's shared docs live in share/planner/, installed at ~/.config/devkit/share/planner/,
 // so a skill that only reads them gets that one target, not the planner skills and setup-project.

@@ -35,12 +35,12 @@ function repo(branch = 'feat/x') {
   return { d, r };
 }
 
-function commit(sh, r, d, files, message = 'fix: change a\n', cwd = r, extraEnv = {}) {
+function commit(sh, r, d, files, message = 'fix: change a\n', cwd = r, extraEnv = {}, named = []) {
   const list = path.join(d, 'list');
   const msg = path.join(d, 'msg');
   fs.writeFileSync(list, files.map(f => `${f}\n`).join(''));
   fs.writeFileSync(msg, message);
-  return runSkillScript(sh, COMMIT, [list, msg], { cwd, env: { ...env, ...extraEnv } });
+  return runSkillScript(sh, COMMIT, [list, msg, ...named], { cwd, env: { ...env, ...extraEnv } });
 }
 
 const commits = (r) => Number(git(r, 'rev-list', '--count', 'HEAD'));
@@ -66,6 +66,24 @@ for (const sh of shells) {
       assert.equal(git(r, 'diff', '--cached', '--name-only'), '', 'it staged on a protected branch');
     });
   }
+
+  test(`${sh}: a protected branch takes the commit only when the user named that branch`, () => {
+    for (const branch of ['main', 'trunk']) {
+      const { d, r } = repo(branch);
+      git(r, 'remote', 'add', 'origin', path.join(d, 'missing.git'));
+      git(r, 'update-ref', 'refs/remotes/origin/trunk', 'HEAD');
+      git(r, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/trunk');
+      assert.match(commit(sh, r, d, ['a'], undefined, r, {}, ['']), /^STOP: .*protected/m, branch);
+      assert.match(commit(sh, r, d, ['a'], undefined, r, {}, ['production']), /^STOP: this is .*, not the branch the user named/m, branch);
+      assert.equal(commits(r), 1);
+      const out = commit(sh, r, d, ['a'], undefined, r, {}, [branch]);
+      assert.doesNotMatch(out, /STOP|fatal/, out);
+      assert.deepEqual([commits(r), committed(r)], [2, ['a']]);
+    }
+    const { d, r } = repo('feat/x');
+    assert.match(commit(sh, r, d, ['a'], undefined, r, {}, ['main']), /^STOP: this is feat\/x, not the branch the user named \(main\)/m);
+    assert.equal(commits(r), 1, 'it went onto a branch the user did not name');
+  });
 
   test(`${sh}: on the remote's default branch under another name it stops`, () => {
     const { d, r } = repo('trunk');
