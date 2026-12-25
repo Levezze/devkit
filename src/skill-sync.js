@@ -160,7 +160,7 @@ function readSymlinkTarget(destPath) {
 function leadsToRemovedSkill(linkPath, rootDir) {
   const target = readSymlinkTarget(linkPath);
   if (target === null || !path.isAbsolute(target) || path.normalize(target) !== target) return false;
-  if (path.basename(target) !== path.basename(linkPath)) return false;
+  if (!sameDirEntry(path.dirname(linkPath), path.basename(target), path.basename(linkPath))) return false;
   const skillsDir = statOrNull(path.join(rootDir, 'skills'));
   if (!sameIdentity(statOrNull(path.dirname(target)), skillsDir) || sameIdentity(statOrNull(path.dirname(linkPath)), skillsDir)) return false;
   try {
@@ -521,7 +521,13 @@ export function importExternalSkills({
         const source = fs.realpathSync.native(candidate.path); // the folder whyNotImportable looked at
         replaceAtomically(destPath, staged => {
           fs.cpSync(source, staged, {
-            recursive: true, verbatimSymlinks: true, filter: from => from !== path.join(source, '.git'),
+            recursive: true, verbatimSymlinks: true,
+            filter: (from, to) => {
+              if (from === path.join(source, '.git')) return false;
+              // `NOTES.md` and `notes.md` are one file in a checkout that ignores case.
+              if (exists(to)) throw new Error(`${from} has the name of another entry of the skill in this checkout: rename it, then import again`);
+              return true;
+            },
           });
           // Its own metadata makes way for the generated one, and can hold more than that does.
           const yamlPath = path.join(staged, 'agents', 'openai.yaml');

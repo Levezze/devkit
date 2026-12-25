@@ -107,6 +107,18 @@ test('a dead link of a replicated skill is replaced where an owner copy is, and 
   assert.deepEqual([...plan(again), again.replicate.bigGaps, again.links.bigGaps], [[], [], [], []]);
 });
 
+test('a dead link under another spelling of the listed name is removed without asking the user', (t) => {
+  // On a volume that minds case, the listed name is a skill that isn't there, and the link just as dead.
+  const { rootDir, homeDir } = sandbox(t);
+  const link = path.join(homeDir, '.claude', 'skills', 'dropped');
+  fs.mkdirSync(path.dirname(link), { recursive: true });
+  fs.symlinkSync(path.join(rootDir, 'skills', 'dropped'), link);
+  const { replicate, links } = syncAllSkills({ rootDir, homeDir, apply: true, environments: ['claude', 'codex'], replicateSkills: ['Dropped'] });
+  assert.deepEqual([...replicate.bigGaps, ...links.bigGaps], []);
+  assert.deepEqual(links.fixed.map(f => `${f.environment}/${f.skill}`), ['claude/dropped']);
+  assert.ok(!fs.lstatSync(link, { throwIfNoEntry: false }));
+});
+
 test("a dead link that can't be removed is reported, and the sync goes on", (t) => {
   const { rootDir, homeDir } = sandbox(t);
   write(path.join(rootDir, 'skills', 'alpha', 'SKILL.md'), skillText('alpha'));
@@ -384,4 +396,47 @@ test('an import that has no place to keep the metadata stops, and the skill stay
     assert.deepEqual(fs.readdirSync(skill, { recursive: true }).sort(), before);
     assert.deepEqual(fs.readdirSync(path.join(rootDir, 'skills')), []);
   }
+});
+
+test("a link that spells devkit's path and leads elsewhere through a `..` is not current", (t) => {
+  const { rootDir, homeDir } = sandbox(t);
+  const skills = path.join(rootDir, 'skills');
+  const outside = path.join(homeDir, 'outside');
+  write(path.join(outside, 'mine', 'SKILL.md'), skillText('mine'));
+  fs.mkdirSync(path.join(outside, 'sub'));
+  fs.symlinkSync(path.join(outside, 'sub'), path.join(skills, 'hop'));
+  const link = path.join(homeDir, '.claude', 'skills', 'mine');
+  fs.mkdirSync(path.dirname(link), { recursive: true });
+  fs.symlinkSync(`${skills}/hop/../mine`, link);
+  // Another tool's link is right already, only dead until the import: nothing to fix there.
+  const right = path.join(homeDir, '.codex', 'skills', 'mine');
+  fs.mkdirSync(path.dirname(right), { recursive: true });
+  fs.symlinkSync(path.join(skills, 'mine'), right);
+  for (const apply of [false, true]) {
+    const { imports, links } = syncAllSkills({ rootDir, homeDir, apply, environments: ['claude', 'codex'], forceImports: ['claude/mine'] });
+    assert.deepEqual([imports.errors, links.bigGaps], [[], []]);
+    assert.deepEqual(links.fixed.map(f => `${f.environment}/${f.skill}`), ['claude/mine'], `apply: ${apply}`);
+  }
+  assert.equal(fs.realpathSync.native(link), path.join(skills, 'mine'));
+});
+
+test('two files of a skill that are one in the copy stop the import, and both stay', (t) => {
+  const { rootDir, homeDir } = sandbox(t);
+  const skill = path.join(homeDir, '.claude', 'skills', 'mine');
+  write(path.join(skill, 'SKILL.md'), skillText('mine'));
+  write(path.join(skill, 'notes.md'), 'mine\n');
+  const { cpSync } = fs;
+  // Stands in for a checkout that ignores case: `NOTES.md` was copied just before `notes.md`.
+  t.mock.method(fs, 'cpSync', (from, to, options) => cpSync(from, to, {
+    ...options,
+    filter: (src, dest) => {
+      if (path.basename(src) === 'notes.md') fs.writeFileSync(dest, 'the other one\n');
+      return options.filter(src, dest);
+    },
+  }));
+  const { imports } = syncAllSkills({ rootDir, homeDir, apply: true, environments: ['claude'], forceImports: ['mine'] });
+  assert.match(imports.errors[0]?.message ?? '', /notes\.md has the name of another entry/);
+  assert.equal(fs.readFileSync(path.join(skill, 'notes.md'), 'utf8'), 'mine\n');
+  assert.ok(fs.lstatSync(skill).isDirectory());
+  assert.deepEqual(fs.readdirSync(path.join(rootDir, 'skills')), []);
 });
