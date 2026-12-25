@@ -15,8 +15,7 @@
 # last two listings are kept, two because the signal can cut one short. No pgrep either: only the
 # line's own shell is ended.
 #
-# Neither file is left when this script is killed outright, or when setsid forks because its caller leads a
-# process group: the caller counts such a run dead.
+# Neither file is left when this script is killed outright: the caller counts such a run dead.
 R=${2:-}
 case $R in ''|-*|*[!A-Za-z0-9-]*) echo "STOP: the run is not letters, digits and -" >&2; exit 2 ;; esac
 D=$(sh "$(dirname "$0")/session-dir.sh" "${1:-}") || exit

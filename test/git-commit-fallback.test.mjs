@@ -248,6 +248,21 @@ for (const sh of shells) {
     }
   });
 
+  // The listing names both the old file and the new folder's files; the old name is now a directory.
+  test(`${sh}: a folder that replaced a file is committed through its files, and the stop says so`, () => {
+    const { d, r } = repo();
+    fs.rmSync(path.join(r, 'a'));
+    fs.mkdirSync(path.join(r, 'a'));
+    fs.writeFileSync(path.join(r, 'a', 'index'), 'x\n');
+    const stop = commit(sh, r, d, ['a', 'a/index']);
+    assert.match(stop, /^STOP: .*are directories.*leave the folder's own path out, also when it replaced a file/m, stop);
+    assert.equal(commits(r), 1);
+    const out = commit(sh, r, d, ['a/index']);
+    assert.doesNotMatch(out, /STOP|fatal/, out);
+    assert.equal(git(r, 'ls-tree', '-r', '--name-only', 'HEAD', '--', 'a'), 'a/index', 'the old file is still in the commit');
+    assert.equal(git(r, 'status', '--porcelain', '--', 'a'), '');
+  });
+
   test(`${sh}: a tracked submodule's new commit is still committed`, () => {
     const { d, r } = repo();
     git(r, 'init', '-q', 'sub');

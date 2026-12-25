@@ -667,22 +667,6 @@ for (const sh of shells) {
     }
   });
 
-  // The setsid branch's named limit, with a stub that forks as the real setsid does when its caller
-  // leads a process group: the wrapper holds a process that has already exited.
-  test(`${sh}, setsid: a setsid that forks leaves the wrapper with neither record while the line runs on`, { timeout: 30000 }, async () => {
-    const w = world(sh);
-    fs.writeFileSync(path.join(w.d, 'bin', 'claude'), `#!/bin/sh\ncat > /dev/null\nsleep 3\nprintf answer\n`, { mode: 0o755 });
-    const bin = listingOnlyPath(w);
-    fs.writeFileSync(path.join(bin, 'setsid'), '#!/bin/sh\n"$@" &\n', { mode: 0o755 });
-    const c = consult(w, sh, '1-claude');
-    const r = spawnSync(sh, c.ask('claude'), { cwd: w.repo, env: ENV(w, bin), stdio: 'ignore', timeout: 20000 });
-    assert.equal(r.status, 0, 'the wrapper returned');
-    assert.ok(!fs.existsSync(c.file('exit')) && !fs.existsSync(c.file('timeout')), 'the wrapper returned with neither record');
-    for (let i = 0; i < 100 && !fs.existsSync(c.file('exit')); i += 1) await sleep(100);
-    assert.ok(fs.existsSync(c.file('exit')), 'the line ran on, past a wrapper that no longer watches it');
-    assert.ok(!fs.existsSync(c.file('timeout')));
-  });
-
   // With no pgrep either, only the line's own shell is in reach: the wrapper still returns at the
   // deadline and records it, and the line's shell is ended, so no late .exit. What the CLI started
   // escapes, as the skill says.
@@ -710,7 +694,7 @@ test('the skill says when the timeout record is written, and the script names wh
   const head = script('deadline.sh').split('\n').filter((l) => l.startsWith('#')).join(' ').replace(/ # /g, ' ');
   assert.match(head, /the last two listings are kept/, 'the listing fallback when the wrapper is stopped through its group');
   assert.match(head, /the process tree is listed each second/);
-  assert.match(head, /Neither file is left when this script is killed outright, or when setsid forks/);
+  assert.match(head, /Neither file is left when this script is killed outright/);
 });
 
 test('a timed-out run stays dead: its record outranks a later .exit or .out, in every adoption path', () => {

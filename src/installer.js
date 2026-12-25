@@ -470,7 +470,7 @@ function preflightSections(sectionFiles, url) {
 // made them. A kept conflicting file or a failed link does not count.
 // Every section going into a file is written in one pass, with one symlink prompt: the first of
 // its section entries to get here writes them all, and each entry reports its own section.
-async function installSection(file, url, legacyReported, plan = { blocked: new Map(), sections: new Map(), writes: new Map(), passes: new Map() }) {
+async function installSection(file, url, legacyReported, plan) {
   const dest = expandPath(file.dest);
   const unrouted = unroutedSkills(file);
   if (unrouted.length) {
