@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { exists, isCorrectSymlink, isInPlace, lstatOrNull, replaceAtomically, replaceDirectoryWithSymlink, replaceSymlinkAtomically, sameIdentity, statOrNull } from './replace.js';
+import { exists, isCorrectSymlink, isInPlace, lstatOrNull, replaceAtomically, replaceDirectoryWithSymlink, replaceFileAtomically, replaceSymlinkAtomically, sameIdentity, statOrNull } from './replace.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -342,8 +342,11 @@ export function syncSkillMetadata(rootDir = ROOT_DIR, { apply = false } = {}) {
       }
 
       if (apply) {
-        fs.mkdirSync(path.dirname(yamlPath), { recursive: true });
-        fs.writeFileSync(yamlPath, expected, 'utf-8');
+        // Into the skill itself: an imported one can hold links that lead to the user's own files.
+        const agentsDir = path.dirname(yamlPath);
+        fs.mkdirSync(agentsDir, { recursive: true });
+        if (!fs.lstatSync(agentsDir).isDirectory()) throw new Error(`${agentsDir} is not a folder of its own, so nothing is written there`);
+        replaceFileAtomically(yamlPath, expected);
       }
       result.updated.push(skillName);
     } catch (error) {
@@ -385,7 +388,8 @@ export function importExternalSkills({
 
     const { environment: requestedEnvironment, skillName } = parsed;
     const destPath = path.join(rootDir, 'skills', skillName);
-    if (repoSkills.has(skillName)) {
+    // `TDD` is `tdd` on a volume that ignores case.
+    if ([...repoSkills].some(name => sameDirEntry(path.dirname(destPath), name, skillName))) {
       result.current.push({ skill: skillName, reason: 'already present in devkit/skills' });
       continue;
     }
@@ -424,10 +428,13 @@ export function importExternalSkills({
       continue;
     }
 
-    if (exists(destPath)) {
+    const inTheWay = lstatOrNull(destPath);
+    if (inTheWay !== null) {
       result.errors.push({
         skill: skillName,
-        message: `${destPath} is already there and is not a skill: move it away, then import again`,
+        message: inTheWay.isSymbolicLink()
+          ? `${destPath} is a link to ${fs.readlinkSync(destPath)}, not a skill of its own: put a copy of that folder in its place`
+          : `${destPath} is already there and is not a skill: move it away, then import again`,
       });
       continue;
     }
@@ -440,8 +447,11 @@ export function importExternalSkills({
       try {
         fs.mkdirSync(path.dirname(destPath), { recursive: true });
         // Whole or not at all: a partial copy would count as present on the next run. A skill that is
-        // itself a link is copied from where it leads, since a link in devkit/skills is no skill.
-        replaceAtomically(destPath, staged => fs.cpSync(fs.realpathSync(candidate.path), staged, { recursive: true }));
+        // itself a link is copied from where it leads, since a link in devkit/skills is no skill; that is
+        // often a clone, whose .git stays behind. Links inside it keep leading to the copy's own files.
+        replaceAtomically(destPath, staged => fs.cpSync(fs.realpathSync(candidate.path), staged, {
+          recursive: true, verbatimSymlinks: true, filter: from => path.basename(from) !== '.git',
+        }));
       } catch (error) {
         result.errors.push({
           skill: skillName,

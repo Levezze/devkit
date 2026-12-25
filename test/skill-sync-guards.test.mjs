@@ -152,3 +152,49 @@ test("with a skills folder that links into the checkout, a sync leaves all of it
   assert.equal(fs.readlinkSync(path.join(skills, 'mine')), elsewhere);
   assert.ok(fs.lstatSync(path.join(skills, 'alpha')).isDirectory());
 });
+
+test('the generated metadata is never written through a link out of the skill', (t) => {
+  for (const linked of ['agents', 'agents/openai.yaml']) {
+    const { rootDir, homeDir } = sandbox(t);
+    const elsewhere = path.join(homeDir, 'elsewhere');
+    write(path.join(elsewhere, 'openai.yaml'), 'mine\n');
+    const skill = path.join(homeDir, '.claude', 'skills', 'mine');
+    write(path.join(skill, 'SKILL.md'), skillText('mine'));
+    const link = path.join(skill, linked);
+    fs.mkdirSync(path.dirname(link), { recursive: true });
+    fs.symlinkSync(linked === 'agents' ? elsewhere : path.join(elsewhere, 'openai.yaml'), link);
+
+    const { metadata } = syncAllSkills({ rootDir, homeDir, apply: true, environments: ['claude'], forceImports: ['mine'] });
+
+    assert.equal(fs.readFileSync(path.join(elsewhere, 'openai.yaml'), 'utf8'), 'mine\n', linked);
+    if (linked === 'agents') assert.match(metadata.errors[0]?.message ?? '', /agents is not a folder of its own/);
+    else assert.deepEqual(metadata.updated, ['mine']);
+  }
+});
+
+test('an import copies the skill, not the clone around it, and links inside it stay inside', (t) => {
+  const { rootDir, homeDir } = sandbox(t);
+  const skill = path.join(homeDir, '.claude', 'skills', 'mine');
+  write(path.join(skill, 'SKILL.md'), skillText('mine'));
+  write(path.join(skill, '.git', 'config'), '[core]\n');
+  fs.symlinkSync('SKILL.md', path.join(skill, 'AGENTS.md'));
+  importExternalSkills({ rootDir, homeDir, apply: true, environments: ['claude'], forceImports: ['mine'] });
+  const copy = path.join(rootDir, 'skills', 'mine');
+  assert.deepEqual(fs.readdirSync(copy).sort(), ['AGENTS.md', 'SKILL.md']);
+  assert.equal(fs.readlinkSync(path.join(copy, 'AGENTS.md')), 'SKILL.md');
+});
+
+test('an import says what a link in devkit/skills leads to, and knows a skill under another spelling', (t) => {
+  const { rootDir, homeDir } = sandbox(t);
+  const skills = path.join(rootDir, 'skills');
+  write(path.join(homeDir, '.claude', 'skills', 'mine', 'SKILL.md'), skillText('mine'));
+  fs.symlinkSync(path.join(homeDir, 'elsewhere'), path.join(skills, 'mine'));
+  const options = { rootDir, homeDir, apply: true, environments: ['claude'] };
+  assert.match(importExternalSkills({ ...options, forceImports: ['mine'] }).errors[0]?.message ?? '', /is a link to .*elsewhere, not a skill of its own/);
+
+  write(path.join(skills, 'tdd', 'SKILL.md'), skillText('tdd'));
+  if (!fs.existsSync(path.join(skills, 'TDD'))) return; // a volume that minds case: two skills
+  write(path.join(homeDir, '.claude', 'skills', 'tdd', 'SKILL.md'), skillText('tdd'));
+  const { current, errors } = importExternalSkills({ ...options, forceImports: ['TDD'] });
+  assert.deepEqual([current.map(c => c.skill), errors], [['TDD'], []]);
+});

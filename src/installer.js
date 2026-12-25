@@ -242,7 +242,8 @@ async function handleExistingFile(destPath) {
 // link included, is left alone.
 function stillReplaceable(destPath, found) {
   const now = lstatOrNull(destPath);
-  if (now !== null && !sameIdentity(found, now)) {
+  // A new entry can get the number of one that was just deleted, but not its time of birth.
+  if (now !== null && !(sameIdentity(found, now) && found.birthtimeNs === now.birthtimeNs)) {
     throw new Error('something else was put there in the meantime, so it is left as it is');
   }
   return now;

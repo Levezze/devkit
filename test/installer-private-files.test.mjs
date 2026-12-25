@@ -177,3 +177,19 @@ test('git ignores the folder a key passes through on its way into .env', () => {
   const r = spawnSync('git', ['check-ignore', '-q', '.devkit-relink-AbC123/new'], { cwd: ROOT });
   assert.equal(r.status, 0);
 });
+
+test('a .env that is a link to nowhere gets no key, and the run says why', (t) => {
+  const { home, env } = freshHome(t);
+  fs.symlinkSync(path.join(home, 'gone.env'), env);
+  const r = installFilesInTerminal(home, [MCP], { key: 'typed-key' });
+  assert.match(r.out, /it is a link that leads nowhere/, r.out);
+  assert.ok(!fs.existsSync(path.join(home, 'gone.env')));
+});
+
+test('when neither the write nor the clean-up works, the run names what was left', (t) => {
+  const { home } = freshHome(t);
+  const r = installFilesInTerminal(home, [MCP], { key: 'typed-key', before: `fs.rmSync = () => { throw new Error('injected rm failure'); };
+    fs.renameSync = () => { throw new Error('injected rename failure'); };` });
+  const left = r.out.match(/delete (\S+), which could not be removed/)?.[1];
+  assert.ok(left && fs.existsSync(path.join(left, 'new')), r.out);
+});

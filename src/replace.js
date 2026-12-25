@@ -61,8 +61,7 @@ function stagingDirFor(destPath) {
   return fs.mkdtempSync(path.join(path.dirname(destPath), '.devkit-relink-'));
 }
 
-// A failure here changes nothing about whether the entry is in place, so it is not reported as one:
-// what stays is a hidden folder, empty unless the entry could not be built either.
+// A failure here changes nothing about whether the entry is in place, so it is not reported as one.
 function removeStagingDir(stagingDir) {
   try {
     fs.rmSync(stagingDir, { recursive: true, force: true });
@@ -80,9 +79,13 @@ export function replaceAtomically(destPath, build) {
     const staged = path.join(stagingDir, 'new');
     build(staged);
     fs.renameSync(staged, destPath);
-  } finally {
+  } catch (error) {
     removeStagingDir(stagingDir);
+    // What stays can hold all of the new entry, a key included.
+    if (exists(stagingDir)) throw new Error(`${error.message}; delete ${stagingDir}, which could not be removed`, { cause: error });
+    throw error;
   }
+  removeStagingDir(stagingDir);
 }
 
 export function replaceSymlinkAtomically(target, destPath) {

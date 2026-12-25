@@ -169,7 +169,10 @@ test('a folder that was replaced but could not be deleted is not a failed link',
 });
 
 test('what took the place of a folder or file while the user was asked is not replaced', (t) => {
-  for (const file of [LINK, COPY]) {
+  // Deleting it first can give the new entry the old one's number on disk.
+  const gone = dest => `fs.rmSync(${JSON.stringify(dest)}, { recursive: true })`;
+  const aside = dest => `fs.renameSync(${JSON.stringify(dest)}, ${JSON.stringify(`${dest}.old`)})`;
+  for (const [file, away] of [[LINK, aside], [COPY, aside], [LINK, gone], [COPY, gone]]) {
     const home = freshHome(t);
     const dest = at(home, file);
     if (file === LINK) write(path.join(dest, 'old.md'), 'old\n');
@@ -178,7 +181,7 @@ test('what took the place of a folder or file while the user was asked is not re
     const r = installFilesInTerminal(home, [file], {
       before: `const real = inquirer.prompt;
         inquirer.prompt = async (...args) => {
-          fs.renameSync(${JSON.stringify(dest)}, ${JSON.stringify(`${dest}.old`)});
+          ${away(dest)};
           fs.writeFileSync(${JSON.stringify(dest)}, 'theirs\\n');
           return real(...args);
         };`,
