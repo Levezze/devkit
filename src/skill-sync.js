@@ -341,11 +341,12 @@ export function syncSkillMetadata(rootDir = ROOT_DIR, { apply = false } = {}) {
         continue;
       }
 
+      // Never through a link, which can lead to the user's own files.
+      const agentsDir = path.dirname(yamlPath);
+      if (lstatOrNull(agentsDir)?.isDirectory() === false) throw new Error(`${agentsDir} is not a folder of its own, so nothing is written there`);
+
       if (apply) {
-        // Into the skill itself: an imported one can hold links that lead to the user's own files.
-        const agentsDir = path.dirname(yamlPath);
         fs.mkdirSync(agentsDir, { recursive: true });
-        if (!fs.lstatSync(agentsDir).isDirectory()) throw new Error(`${agentsDir} is not a folder of its own, so nothing is written there`);
         replaceFileAtomically(yamlPath, expected);
       }
       result.updated.push(skillName);
@@ -355,6 +356,37 @@ export function syncSkillMetadata(rootDir = ROOT_DIR, { apply = false } = {}) {
   }
 
   return result;
+}
+
+// Why a copy of this skill can't take its place, which an import does: the folder it was in becomes a
+// link to the copy. Null when it can.
+function whyNotImportable(skillPath) {
+  if (!lstatOrNull(skillPath)?.isSymbolicLink() && exists(path.join(skillPath, '.git'))) {
+    return `${skillPath} is a git clone, whose history an import would delete: move the clone elsewhere, link it there, then import again`;
+  }
+  try {
+    const link = linkOutOf(fs.realpathSync(skillPath));
+    return link === null ? null : `${link} is a link that leads out of the skill: put what it leads to in its place, then import again`;
+  } catch (error) {
+    return `cannot read all of ${skillPath}: ${error.message}`;
+  }
+}
+
+// The first link in a skill that is absolute or leads out of it, which a copy would break; null for none.
+function linkOutOf(root, dir = root) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const here = path.join(dir, entry.name);
+    if (here === path.join(root, '.git')) continue;
+    if (entry.isSymbolicLink()) {
+      const target = fs.readlinkSync(here);
+      const inside = path.relative(root, path.resolve(dir, target));
+      if (path.isAbsolute(target) || inside === '..' || inside.startsWith(`..${path.sep}`)) return here;
+    } else if (entry.isDirectory()) {
+      const found = linkOutOf(root, here);
+      if (found !== null) return found;
+    }
+  }
+  return null;
 }
 
 // NOTE: call this via syncAllSkills, not standalone. With apply:true it copies the
@@ -428,6 +460,12 @@ export function importExternalSkills({
       continue;
     }
 
+    const reason = whyNotImportable(candidate.path);
+    if (reason !== null) {
+      result.errors.push({ skill: skillName, message: reason });
+      continue;
+    }
+
     const inTheWay = lstatOrNull(destPath);
     if (inTheWay !== null) {
       result.errors.push({
@@ -449,8 +487,9 @@ export function importExternalSkills({
         // Whole or not at all: a partial copy would count as present on the next run. A skill that is
         // itself a link is copied from where it leads, since a link in devkit/skills is no skill; that is
         // often a clone, whose .git stays behind. Links inside it keep leading to the copy's own files.
-        replaceAtomically(destPath, staged => fs.cpSync(fs.realpathSync(candidate.path), staged, {
-          recursive: true, verbatimSymlinks: true, filter: from => path.basename(from) !== '.git',
+        const source = fs.realpathSync(candidate.path);
+        replaceAtomically(destPath, staged => fs.cpSync(source, staged, {
+          recursive: true, verbatimSymlinks: true, filter: from => from !== path.join(source, '.git'),
         }));
       } catch (error) {
         result.errors.push({
