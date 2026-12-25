@@ -229,7 +229,7 @@ for (const sh of shells) {
     fs.writeFileSync(lock, '');
     const out = commit(sh, r, d, ['a', 'other']);
     fs.rmSync(lock);
-    assert.match(out, /^STOP: git add or git commit failed/m, out);
+    assert.match(out, /^STOP: git add or git commit failed, and so did unstaging the listed paths/m, out);
     assert.equal(commits(r), 1, out);
     assert.equal(git(r, 'diff', '--cached', '--name-only'), '', 'the failed add left files staged');
   });
