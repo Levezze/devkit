@@ -91,9 +91,9 @@ what you ask for during the run, and the merge of the fixer of the review's
 deferred items, a subagent or this session (never with `--production` or a destructive migration). Any other response → stop.
 ```
 
-Wait for explicit authorization. It covers what the briefing shows, plus what the user asks for during the run and the merge of the fixer of this run's deferred items, a subagent or this session, never with `--production` or a destructive migration (invariant 3). Once given: set `risk-gate: granted` and `destructive-migrations: <filenames, or none>`.
+Wait for explicit authorization. It covers what the briefing shows, plus what the user asks for during the run and the merge of the fixer of this run's deferred items, a subagent or this session, never with `--production` or a destructive migration (invariant 3). Then set `risk-gate: granted`, `destructive-migrations: <filenames, or none>` and `red-checks: <each red check, or none>`.
 
-Either way, set `step: step-1` and `next-action: enter the review loop`, and go on. From here you stop only where a step or invariant 3 says so.
+Either way, set `step: step-1` and `next-action: enter the review loop`. From here you stop only where a step or invariant 3 says so.
 
 ## End-to-end run
 
@@ -154,15 +154,15 @@ On any STOP, read [`STOPS.md`](STOPS.md). CI that a fix commit turned red is a F
 
 ### Step 3 — Merge
 
-Recheck the PR (P1), then run `/merge-pr <N>` with the authorization "go", which clears its step-5 confirmation, except a hold line. Point it at `review-findings-file`. Its own gates all stand:
+Recheck the PR (P1), then run `/merge-pr <N>` with the authorization "go", which clears its step-5 confirmation, except a hold line. Point it at `review-findings-file`. Its gates stand:
 
-- **Red CI:** "go" covers only a check the briefing showed as red. Any other stops it: report the run URL.
+- **Red CI:** "go" covers only the failures in `authorizations.red-checks`. Any other stops it: report the run URL.
 - **A hold line in the PR body** (its gate prints `HOLD:`): "go" never answers it, so its `<holds>` stays `none`. Stop before its step-4 build, with `next-action: STOPPED — the PR body holds the merge; wait for the user`, and show the user the lines verbatim. The merge waits until their answer is applied and the line removed.
 - **An open `this PR` row in the request log:** it builds what can be built and leaves the merge. The head moved, so go back to the top of Step 2's loop, cap included. A row only the user can finish doesn't hold the merge.
 
 After merge completes: `merge-sha: <sha>`, `step: step-4`, `next-action: check post-merge migrate/seed`.
 
-**A merge that completes a plan** (`/merge-pr` reports `plan: complete` and leaves the close-out to you): add a line `close-out: <plan folder>` to the run-state, and finish Steps 4 and 5 first, which leave it `ACTIVE` at `step: close-out`, so a `/compact` can't lose it. Once the final report is printed, write `status: DONE` and `step: done`, then run `/documentation-pass --close <plan folder>`. Its PR gets its own `/afk-merge <PR URL>` run and risk gate; this run's grant doesn't cover it.
+**A merge that completes a plan** (`/merge-pr` reports `plan: complete` and leaves the close-out to you): add a line `close-out: <plan folder>` to the run-state, and finish Step 4 and Step 5 first, which leave it `status: ACTIVE` at `step: close-out`, so a `/compact` can't lose it. Once the final report is printed, write `status: DONE` and `step: done`, then run `/documentation-pass --close <plan folder>`. Its PR gets its own `/afk-merge <PR URL>` run and risk gate; this run's grant doesn't cover it.
 
 ### Step 4 — Post-merge migrate/seed (non-skippable)
 
@@ -206,7 +206,7 @@ Close-out: <follows: /documentation-pass --close <plan folder>, with its own /af
 Follow-ups: <the `[DEFERRED] Follow-ups from #<N>` issue URL, and who works it: a fixer subagent, this session once this report is printed (after the close-out when there is one), with the path of its `fixer-brief.md`, the configured agent, held until <who> lifts it (review file: <path>), or nobody yet | in merge-pr's report | none>
 Requests: <the log's open rows by level, a `this PR` row first with why it is open, and the log's path | none open | no log>
 Cleanup: <merge-pr's `cleanup:` lines | nothing to remove>
-Root main: <already current | fast-forwarded N commit(s) | BLOCKED — why>
+Root main: <already current | fast-forwarded N commit(s) | BLOCKED or skipped — why>
 Working dir: <main (root) | <branch> (worktree <path>)>
 
 Non-blocking questions (an answer that changes the code is a follow-up PR):

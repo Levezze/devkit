@@ -8,7 +8,7 @@
 RUN="$1"
 L() { cat "$RUN/pr/$1"; }; WT=$(L WT); HEAD_OID=$(L HEAD_OID); OUT="$RUN/intent"; i=0; TAB=$(printf '\t'); NL=$(printf '\nx'); NL=${NL%x}
 mkdir -p "$OUT" && : > "$OUT/index" || echo "STOP: cannot write the plan index"
-[ -e "$RUN/pr/PLAN" ] || { echo "no plan: intent.md is the whole intent"; exit 0; }
+[ -e "$RUN/pr/PLAN" ] || { echo "no plan in the repository: intent.md is the whole intent, with what you copied into $OUT"; exit 0; }
 while IFS= read -r p || [ -n "$p" ]; do
   [ -n "$p" ] || continue
   GIT_LITERAL_PATHSPECS=1 git -C "$WT" ls-tree -r -z --full-tree "$HEAD_OID" -- "$p" > "$RUN/pr/tree" || { echo "STOP: cannot list a plan path"; continue; }

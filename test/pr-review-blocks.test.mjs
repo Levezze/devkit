@@ -173,7 +173,7 @@ for (const sh of shells) {
   test(`${sh}: step 1 says there is no plan when none was named, and leaves an empty index`, () => {
     const f = fixture();
     assert.doesNotMatch(setup(f, sh, f.wt), /STOP/);
-    assert.equal(script(f, sh, 'plan-copies', f.wt), 'no plan: intent.md is the whole intent\n');
+    assert.equal(script(f, sh, 'plan-copies', f.wt), `no plan in the repository: intent.md is the whole intent, with what you copied into ${f.d}/run/intent\n`);
     assert.equal(fs.readFileSync(path.join(f.run, 'intent/index'), 'utf8'), '');
   });
 

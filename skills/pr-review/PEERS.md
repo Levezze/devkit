@@ -43,7 +43,7 @@ bash "<skill>/scripts/codex-launch.sh" "<run>" "<output-file>" "<snapshot>" "<ru
 
 codex gets a checkout of its own at `<snapshot>`, made without running a hook or a filter from the PR, and on a re-review it reads only the range since the last one. Its review mode keeps its own format, a summary and `[P1]`/`[P2]` comments with no verdict, so your own audit fills the Intent conformance and Questions blocks. When you write your own codex line: `-C`, `-m` and `-c` go before `review`, `--base` is required, and `review --base` takes no prompt.
 
-**Live when** this prints nothing. It also removes the snapshot, and keeps its result, so a resumed review can run it again:
+**Live when** this prints nothing and exits 0. It also removes the snapshot, and keeps its result, so a resumed review can run it again:
 
 ```bash
 bash "<skill>/scripts/codex-live.sh" "<run>" "<output-file>" "<snapshot>"
@@ -59,7 +59,7 @@ cd "<worktree>" && agy -p "<name> Perform a read-only PR review of this branch a
 
 `--dangerously-skip-permissions` is required with `-p`: without it agy refuses its own shell commands and still exits 0. Don't add `--disable-slash-commands` to `--mode plan`. `agy models` lists the model names.
 
-**Live when** this prints nothing. It checks the exit line, the first `Reviewed HEAD:` line and the verdict line:
+**Live when** this prints nothing and exits 0. It checks the exit line, the first `Reviewed HEAD:` line and the verdict line:
 
 ```bash
 bash "<skill>/scripts/answer-live.sh" "<run>" "<output-file>"
@@ -84,7 +84,7 @@ cd "<worktree>" && claude -p "Perform a read-only PR review of this branch again
   > "<output-file>" 2>&1; printf '\ndevkit-exit: %s\n' "$?" >> "<output-file>"
 ```
 
-**Live when** this prints nothing, as for agy:
+**Live when** this prints nothing and exits 0, as for agy:
 
 ```bash
 bash "<skill>/scripts/answer-live.sh" "<run>" "<output-file>"

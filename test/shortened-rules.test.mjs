@@ -1,4 +1,4 @@
-// The merge and build skills were shortened by a quarter. These are the rules an agent can't work out
+// The merge and build skills were cut to a quarter of their length. These are the rules an agent can't work out
 // for itself and would silently do wrong without, each where the step that needs it reads it.
 // Run: node --test test/shortened-rules.test.mjs
 import { test } from 'node:test';
@@ -38,6 +38,9 @@ test('git-commit keeps file names out of commands whichever way it commits', () 
 test('implement shows the Built: line state.sh reads', () => {
   assert.match(read('implement/SKILL.md'), /`Built: U2\.1, U2\.3`/);
   assert.match(read('implement/scripts/state.sh'), /\^Built:/);
+  const delegate = read('implement/delegate.md');
+  assert.doesNotMatch(part(delegate, '## 5. Land it', '## 6. Finish'), /record it|`Built:`/, 'one chunk is not the unit');
+  assert.match(delegate.slice(delegate.indexOf('## 6. Finish')), /every chunk landed[^\n]*full checks[^\n]*the unit is built only now/);
 });
 
 test('a changed decision gets a new D-n', () => {
@@ -46,5 +49,12 @@ test('a changed decision gets a new D-n', () => {
 
 test('fix-pr-review records an assumption before it can return to the loop', () => {
   const text = read('fix-pr-review/SKILL.md');
-  assert.match(part(text, '### 4. Pushbacks', '### 5. Fix'), /no-block override[^\n]*`assumed: <option> — <why>`/);
+  assert.match(part(text, '### 4. Pushbacks', '### 5. Fix'), /is a blocker question, and so is a `clarify` row[^\n]*no-block override[^\n]*`assumed: <option> — <why>`/);
+});
+
+test('afk-merge writes down which red checks the user accepted, and merges past no other', () => {
+  const text = read('afk-merge/SKILL.md');
+  assert.match(part(text, '## Risk gate', '## End-to-end run'), /`red-checks: <each red check, or none>`/);
+  assert.match(part(text, '### Step 3', '### Step 4'), /\*\*Red CI:\*\* "go" covers only the failures in `authorizations\.red-checks`/);
+  assert.match(read('afk-merge/scripts/new-run.sh'), /name, what failed, run URL/);
 });

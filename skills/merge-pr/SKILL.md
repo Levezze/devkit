@@ -83,7 +83,7 @@ Every step is a gate. Skip one only for a fact about this repository, and name i
 
 8. **Detect post-merge work** from `gh pr diff <N> --name-only`, and run it against the dev or staging database, never production:
    - Without a path the project names, migrations are under `prisma/migrations/`, `drizzle/migrations/`, `alembic/versions/`, `db/migrate/`, `internal/db/migrations/` or `migrations/`; seeds are `prisma/seed*.ts`, `prisma/data/`, `seeds/`, Django fixtures, or what a `seed` or `db:seed` command reads.
-   - **New migrations** → the project's migrate command, before the deploy completes: the new code may not run on the old schema. An order the project documents wins; in doubt, ask.
+   - **New migrations** → the project's migrate command, before the seeds and before the deploy completes: the new code may not run on the old schema. An order the project documents wins; in doubt, ask. *Unattended:* migrate first.
    - **Edited seeds** → the seed command, only when the project seeds again on every deploy.
    - **A destructive migration** (it drops or renames something, changes a type in a way existing data can fail, or adds NOT NULL to a filled column) → say what it destroys, and run it only when the user types `destructive ok`. An unattended run passes that only for a migration its risk gate named.
 

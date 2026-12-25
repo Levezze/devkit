@@ -9,6 +9,7 @@
 #   close-out: <plan folder>       added only when the merge completed a plan
 #   risk-gate: not-needed | granted   added at the risk gate; a file without it holds no grant
 #   destructive-migrations: none | <comma-separated filenames>
+#   red-checks: none | <each check the briefing showed red, one per line: name, what failed, run URL>
 #   question-block: blocking | overridden (--no-question-block)
 #   round-cap: 5 | <n> (the user raised it at an escalation)
 #   accepted-findings: none | <each finding the user accepted by name, one per line: file:line — finding>
@@ -26,7 +27,7 @@ STATE=$(mktemp "/tmp/afk-merge-${REPO}-pending.XXXXXX") || STATE=""   # new and 
   printf '%s\n' '<!-- afk-merge run-state -->' 'status: ACTIVE' 'procedure: afk-merge' 'pr: pending' 'pr-url: pending'
   printf 'branch: %s\nrepo: %s\n' "$(git branch --show-current)" "$REPO"
   [ ! -f "$WORKTREE/.git" ] || printf 'worktree: %s\n' "$WORKTREE"
-  printf '\nnext-action: complete pre-flight and reach risk gate\n\nauthorizations:\n  destructive-migrations: none\n  question-block: %s\n' "$QB"
+  printf '\nnext-action: complete pre-flight and reach risk gate\n\nauthorizations:\n  destructive-migrations: none\n  red-checks: none\n  question-block: %s\n' "$QB"
   printf '%s\n' '  round-cap: 5' '  accepted-findings: none' '' 'state:' '  step: preflight' '  cycle: 0' '  review-verdict: pending' \
     '  review-findings-file: pending' '  questions-file: pending' '  merge-sha: pending' '  migrations: pending' '  seeds: pending' '  assumed: none' '' \
     'log:' '<!-- one line per transition, newest last, max 10 lines -->'

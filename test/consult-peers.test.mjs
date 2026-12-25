@@ -727,8 +727,7 @@ test('a timed-out run stays dead: its record outranks a later .exit or .out, in 
 
 test('a background task that ended with neither an .exit nor a .timeout file is a dead launch, never waited on', () => {
   assert.match(skill, /ended with neither an `\.exit` nor a `\.timeout` file[^\n]*dead launch/i);
-  assert.match(peers, /counted dead/);
-  assert.doesNotMatch(peers, /is stopped and counted dead/);
+  assert.match(peers, /all hold: `\.exit` is `0`;[^\n]*Anything else is dead/, 'and nothing without an .exit counts');
 });
 
 test('the topic is fixed at the chat\'s first consult and names its peers for their life', () => {

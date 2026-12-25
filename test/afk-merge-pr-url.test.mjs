@@ -507,7 +507,7 @@ for (const sh of shells) {
       assert.match(path.basename(f), /^afk-merge-web-pending\.[A-Za-z0-9]+$/);
     }
     const [one, two] = [a, b].map((f) => fs.readFileSync(f, 'utf8'));
-    for (const line of ['status: ACTIVE', 'procedure: afk-merge', 'pr: pending', 'pr-url: pending', `branch: ${HOSTILE}`, 'repo: web', '  destructive-migrations: none', '  question-block: blocking', '  round-cap: 5', '  accepted-findings: none', '  step: preflight', '  cycle: 0', '  review-verdict: pending', '  review-findings-file: pending', '  questions-file: pending', '  merge-sha: pending', '  migrations: pending', '  seeds: pending', '  assumed: none', 'log:']) {
+    for (const line of ['status: ACTIVE', 'procedure: afk-merge', 'pr: pending', 'pr-url: pending', `branch: ${HOSTILE}`, 'repo: web', '  destructive-migrations: none', '  red-checks: none', '  question-block: blocking', '  round-cap: 5', '  accepted-findings: none', '  step: preflight', '  cycle: 0', '  review-verdict: pending', '  review-findings-file: pending', '  questions-file: pending', '  merge-sha: pending', '  migrations: pending', '  seeds: pending', '  assumed: none', 'log:']) {
       assert.ok(one.split('\n').includes(line), `${line} is missing:\n${one}`);
     }
     // No grant exists before the risk gate, and a run whose merge completed no plan has no close-out.

@@ -273,7 +273,7 @@ for (const sh of shells) {
     land(f, p.br);
     const { tip } = review(f, q.br);
     git(f.r, 'reset', '-q', '--hard', f.base);
-    assert.match(run(f, B.integrate, { '<branch>': q.br, '<tip>': tip }), /^STOP: .*review block again/m);
+    assert.match(run(f, B.integrate, { '<branch>': q.br, '<tip>': tip }), /^STOP: .*run review\.sh again/m);
     assert.equal(git(f.r, 'rev-parse', 'HEAD'), f.base);
     assert.equal(git(f.r, 'status', '--porcelain', '--untracked-files=no'), '');
     assert.ok(!fs.existsSync(path.join(f.r, 'q.txt')), 'the sibling was applied');

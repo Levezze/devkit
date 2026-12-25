@@ -54,7 +54,7 @@ Then run the chunk's command yourself in its worktree.
 
 1. `integrate.sh <run> <branch> <tip>`, with the tip you reviewed. `APPLIED` puts the change in your working tree; `EMPTY` means there was none.
 2. Commit exactly the paths in `<run>/paths` through `/git-commit`: that file is its `<list>`. A hook refuses → fix it and commit again.
-3. `landed.sh <run> <branch> <tip>`. `DIFFERS` → read `git diff <tip> HEAD`: a formatter's change or your own fix is fine, and you add `status <branch> integrated <commit>` to the ledger. Anything else is somebody's edit: stop and ask. Never rewrite the commit. With a plan, the unit's `Built:` line goes in a commit of its own after this, since the one before holds exactly `<run>/paths`.
+3. `landed.sh <run> <branch> <tip>`. `DIFFERS` → read `git diff <tip> HEAD`: a formatter's change or your own fix is fine, and you add `status <branch> integrated <commit>` to the ledger. Anything else is somebody's edit: stop and ask. Never rewrite the commit.
 4. `cleanup.sh <run> "refs/heads/delegate/<slug>/c<N>-*"` at once, before any wider check: linters may scan a leftover worktree. It throws away what is still in those worktrees.
 
 Independent chunks land one at a time, each after a new `review.sh`.
@@ -63,4 +63,4 @@ After a compaction, `<run>/ledger` and `git worktree list` tell you where you we
 
 ## 6. Finish
 
-With every chunk landed and the tree clean, run the spec's command and the project's full checks yourself; a fix is a commit of your own. After your last commit, run `frozen-tests.sh <run>`: a test it names may differ only by an extension you made on purpose, which you tell the user about; show them the diff of any other. Then `cleanup.sh <run> "refs/heads/delegate/<slug>/*"`, and delete `<run>`. A coder that stopped before it made its branch leaves a worktree on another one: look for it with `git worktree list`, and remove it when it is this run's and clean.
+With every chunk landed and the tree clean, run the spec's command and the project's full checks yourself; a fix is a commit of your own. With a plan, the unit is built only now: record it as `SKILL.md` §3 *Commit* says, in a commit of its own, since the ones before hold exactly `<run>/paths`. After your last commit, run `frozen-tests.sh <run>`: a test it names may differ only by an extension you made on purpose, which you tell the user about; show them the diff of any other. Then `cleanup.sh <run> "refs/heads/delegate/<slug>/*"`, and delete `<run>`. A coder that stopped before it made its branch leaves a worktree on another one: look for it with `git worktree list`, and remove it when it is this run's and clean.
