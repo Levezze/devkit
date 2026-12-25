@@ -56,7 +56,7 @@ test('pr-review tells every reviewer the range, overriding the launch line', () 
 });
 
 test('only a first review is told the PR is guilty until proven innocent', () => {
-  const audit = review.slice(review.indexOf('8. **Own audit.**'), review.indexOf('9. **Peer results.**'));
+  const audit = review.slice(review.indexOf('8. **Own audit.**'), review.indexOf('9. **Security result.**'));
   assert.match(audit, /first review[^.]*guilty until proven innocent/i);
   assert.doesNotMatch(section(review, '## Re-reviews'), /guilty/);
 });

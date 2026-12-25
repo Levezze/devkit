@@ -759,14 +759,14 @@ test('the ledger records whether each peer was live, and that is what picks last
   const sessions = peers.slice(start, peers.indexOf('\n## ', start + 1));
   assert.match(sessions, /"live": true/);
   assert.match(skill.slice(skill.indexOf('**Peer sessions.**'), skill.indexOf('**Accepted findings.**')), /`live`/);
-  const step9 = skill.slice(skill.indexOf('9. **Peer results.**'), skill.indexOf('10. **Questions.**'));
+  const step9 = skill.slice(skill.indexOf('**Peer results.**'), skill.indexOf('10. **Questions.**'));
   assert.match(step9, /`live`/);
 });
 
 test('a same-head rerun names its previous run, and a dead resume\'s live relaunch records its new id', () => {
   const sessions = skill.slice(skill.indexOf('**Peer sessions.**'), skill.indexOf('**Accepted findings.**'));
   assert.match(sessions, /same head[^\n]*previous[^\n]*(rerun|run again)/i);
-  const step9 = skill.slice(skill.indexOf('9. **Peer results.**'), skill.indexOf('10. **Questions.**'));
+  const step9 = skill.slice(skill.indexOf('**Peer results.**'), skill.indexOf('10. **Questions.**'));
   assert.match(step9, /relaunch[^\n]*new id/i);
 });
 
@@ -783,7 +783,7 @@ test('a same-head rerun resumes its round\'s peers only when it re-runs a re-rev
 test('a review that ends FAIL (peer shortfall) records nothing in the review-sessions ledger', () => {
   const sessions = skill.slice(skill.indexOf('**Peer sessions.**'), skill.indexOf('**Accepted findings.**'));
   assert.match(sessions, /`FAIL \(peer shortfall\)` records nothing/);
-  const step9 = skill.slice(skill.indexOf('9. **Peer results.**'), skill.indexOf('10. **Questions.**'));
+  const step9 = skill.slice(skill.indexOf('**Peer results.**'), skill.indexOf('10. **Questions.**'));
   const record = step9.split('\n').find((l) => l.includes('review-sessions/<pr>.json'));
   assert.ok(record, 'step 9 has the ledger write');
   assert.match(record, /`FAIL \(peer shortfall\)`[^\n]*(nothing|skip)/i, 'the shortfall exception sits where the write happens');
@@ -792,7 +792,7 @@ test('a review that ends FAIL (peer shortfall) records nothing in the review-ses
 test('claude\'s review id is recorded before launch, and a dead resume relaunches under a new id', () => {
   assert.match(skill, /record[^\n]*(UUID|`<session>`)[^\n]*before (it )?launch/i);
   assert.match(skill, /dead resume[^\n]*new (UUID|`<session>`)/i);
-  const step9 = skill.slice(skill.indexOf('9. **Peer results.**'), skill.indexOf('10. **Questions.**'));
+  const step9 = skill.slice(skill.indexOf('**Peer results.**'), skill.indexOf('10. **Questions.**'));
   assert.match(step9, /dead resume/i);
 });
 
