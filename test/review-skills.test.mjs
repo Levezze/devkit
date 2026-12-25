@@ -123,7 +123,8 @@ const accessBlocks = () => blocks('skills/plan-security/ACCESS.md');
 
 // A branch that adds a key and takes it out again, with a private file, a text with a character nobody sees,
 // a file that isn't text and names a program could take for a command or an option. It then merges a base
-// that has a key of its own, adds another key in the merge itself, and takes that one out again too.
+// that has a key of its own, adds another key in the merge itself, and takes that one out again too. Git's
+// own settings try to hide some of it: a file marked as not text, one shown through a program, two renames.
 function leaky(run) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'history-'));
   const { env, cleanup } = isolatedGitEnv();
@@ -133,12 +134,16 @@ function leaky(run) {
     const commit = message => { git('add', '.'); git('commit', '-qm', message); };
     const secret = `sk-${'a1B2'.repeat(8)}`;
     git('init', '-q', '-b', 'base');
-    write('README.md', 'hello\n'); commit('start');
+    git('config', 'diff.blank.textconv', 'true');
+    write('README.md', 'hello\n'); write('.env.example', 'A=\nB=2\nC=3\nD=4\n');
+    write('old.md', 'one\ntwo\nhid\u200bden\nfour\n'); commit('start');
     git('checkout', '-qb', 'change');
     write('mcp.json', `{"key": "${secret}"}\n`); commit('add');
     write('mcp.json', '{"key": "${KEY}"}\n'); write('prod.env', 'A=1\n');
     write('AGENTS.md', 'plain\nhid\u200bden\n'); write('café.md', 'é 👍\n');
-    write('.gitattributes', 'AGENTS.md -diff\n'); write('echo ran >marker |', 'x\n'); write('-v', 'x\n');
+    write('.gitattributes', 'AGENTS.md -diff\nshown.md diff=blank\n');
+    write('shown.md', 'x\u{e0141}\n'); git('mv', 'old.md', 'CLAUDE.md');
+    git('mv', '.env.example', '.env'); write('.env', 'A=1\nB=2\nC=3\nD=4\n'); write('echo ran >marker |', 'x\n'); write('-v', 'x\n');
     write('a logo.png', Buffer.from([0x89, 0x50, 0xff, 0xfe, 0x00, 0x0a])); commit('remove');
     git('checkout', '-q', 'base'); write('base.json', `{"key": "${secret}"}\n`); commit('base');
     const base = git('rev-parse', 'HEAD');
@@ -168,8 +173,8 @@ test('the check of a PR finds the same in its range, and text nobody can see', (
   const [keys, files, hidden, rest] = out.split(/^searched$/m)
     .map(part => part.split('\n').filter(line => line && !/^[0-9a-f]{7,}$/.test(line)).sort());
   assert.deepEqual(keys, ['mcp.json', 'mcp.json', 'merged.json', 'merged.json'], 'not the key the base has');
-  assert.deepEqual(files, ['prod.env']);
-  assert.deepEqual(hidden, ['AGENTS.md']);
+  assert.deepEqual(files, ['.env', 'prod.env']);
+  assert.deepEqual(hidden, ['AGENTS.md', 'CLAUDE.md', 'old.md', 'shown.md']);
   assert.deepEqual(rest, [], 'each search says that it ran');
   assert.ok(!out.includes(secret.slice(0, 12)), 'the value was printed');
   assert.ok(!fs.existsSync(path.join(dir, 'marker')), 'a file name was run');

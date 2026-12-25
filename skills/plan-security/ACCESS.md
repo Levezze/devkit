@@ -9,8 +9,8 @@ The results name real people. They stay on this machine: only counts and excepti
 Use the secret scanner the project or this machine already has. Without one, run this in each repository, after a fetch. It prints the commit, the date and the file, never the value; a commit with no file under it is a merge that is clean:
 
 ```bash
-git log --all -c --text --date=short --format='%h %ad' --name-only -G'(sk-[A-Za-z0-9_-]{20}|[rs]k_live_|gh[pousr]_[A-Za-z0-9]{30}|github_pa[t]_|AKIA[0-9A-Z]{16}|xox[abprs]-|AIza[0-9A-Za-z_-]{30}|BEGIN [A-Z ]*PRIVATE KEY|"private_ke[y]")'
-git log --all -c --date=short --format='%h %ad' --name-only --diff-filter=A -- '*.env' '*.env.*' '*.pem' '*.p12' '*.key' '*credentials*' '*.dump' '*.sql.gz'
+git log --all -c --text --no-textconv --no-renames --date=short --format='%h %ad' --name-only -G'(sk-[A-Za-z0-9_-]{20}|[rs]k_live_|gh[pousr]_[A-Za-z0-9]{30}|github_pa[t]_|AKIA[0-9A-Z]{16}|xox[abprs]-|AIza[0-9A-Za-z_-]{30}|BEGIN [A-Z ]*PRIVATE KEY|"private_ke[y]")'
+git log --all -c --no-renames --date=short --format='%h %ad' --name-only --diff-filter=A -- '*.env' '*.env.*' '*.pem' '*.p12' '*.key' '*credentials*' '*.dump' '*.sql.gz'
 ```
 
 Then look at each hit and tell a real value from a placeholder or a test, without printing it. A real one counts as known to everybody who can read the repository: it is an action under **Now**. Replacing it is what helps; rewriting the history doesn't reach the copies.
