@@ -19,7 +19,6 @@ case $STRATEGY in squash|merge|rebase) ;; *) echo "STOP: the strategy is squash,
 [ -f "$SHARE/policy.sh" ] || { echo "STOP: devkit's share/review is not installed: re-run its installer"; exit 1; }
 [ -n "$G" ] || { echo "STOP: not in a checkout of the repository"; exit 1; }
 HEAD_OID=$(gh pr view "$N" --json headRefOid -q .headRefOid)
-[ -z "$HEAD_OID" ] || [ "$(git -C "$HERE" rev-parse HEAD 2>/dev/null)" != "$HEAD_OID" ] || { echo "STOP: this PR would be judged by its own scripts: $HERE holds its head. Give the PR a worktree of its own and put that checkout back on the base branch"; exit 1; }
 
 [ "$(grep -m1 '^Verdict: ' "$F")" = "Verdict: PASS" ] || stop "the review's verdict is not PASS"
 [ "$(field 'Security')" = pass ] || stop "the review has no passing security check"
@@ -36,6 +35,7 @@ REPO=$(printf '%s\n' "$URL" | sed 's#/pull/[0-9]*$##')
 SRC=$(bash "$SHARE/pr-remote.sh" "$G" "$REPO") || stop "cannot list remotes"
 { git -C "$G" fetch -q "$SRC" "pull/$N/head" && [ "$(git -C "$G" rev-parse FETCH_HEAD)" = "$HEAD_OID" ]; } || stop "could not fetch the PR head, or it moved"
 git -C "$G" fetch -q "$SRC" "$BASE_OID" || stop "could not fetch the base"
+bash "$SHARE/own-scripts.sh" "$HERE" "$HEAD_OID" "$BASE_OID" || exit 1
 [ "$R" = "$HEAD_OID" ] || stop "the code changed after the review"
 MB=$(git -C "$G" merge-base "$BASE_OID" "$HEAD_OID") && [ "$BASE @ $MB" = "$BASE_LINE" ] || stop "the base changed after the review"
 

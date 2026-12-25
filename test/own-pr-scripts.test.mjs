@@ -1,5 +1,5 @@
-// An installed skill is a link into a devkit checkout. When that checkout has the head of the PR
-// under review checked out, the scripts that review and merge the PR are the PR author's own.
+// An installed skill is a link into a devkit checkout. When that checkout is at a commit of the PR
+// under review, the scripts that review and merge the PR are the PR author's own.
 // Run: node --test test/own-pr-scripts.test.mjs
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -33,6 +33,14 @@ for (const sh of shells) {
       assert.match(own.out, /STOP: this PR would be judged by its own scripts/);
       assert.notEqual(own.status, 0);
       assert.doesNotMatch(runFrom(f, sh, f.g, rel, args(f)).out, /judged by its own scripts/);
+      const older = path.join(f.d, 'older');
+      const git = (...a) => { const r = spawnSync('git', ['-C', f.wt, ...a], { env: f.env, encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr); return r.stdout.trim(); };
+      git('commit', '-q', '--allow-empty', '-m', 'a later commit of the PR');
+      git('worktree', 'add', '-q', '--detach', older, 'HEAD~1');
+      const check = (head, base) => spawnSync(sh, [repoFile('share/review/own-scripts.sh'), older, head, base], { env: f.env, encoding: 'utf8' });
+      const [head, base] = [git('rev-parse', 'HEAD'), git('merge-base', 'HEAD', 'main')];
+      assert.match(check(head, base).stdout, /STOP: this PR would be judged by its own scripts/, 'an earlier commit of the PR');
+      assert.deepEqual([check(head, head).status, check(base, base).status, check('0'.repeat(40), base).status], [0, 0, 0], 'the base has it, or the PR does not, or the head is unknown there');
     });
   }
 }
