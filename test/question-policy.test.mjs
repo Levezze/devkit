@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { afkMergeText, newRunScript } from './helpers/afk-merge.mjs';
 
 // Questions are policy that agents follow, so these pin the policy's wording where every skill
 // that applies it can find it: the definition, the verdict rule and the override.
@@ -9,6 +10,8 @@ const rubric = read('skills/adversarial-reviewer/SKILL.md');
 const review = read('skills/pr-review/SKILL.md');
 const afk = read('skills/afk-merge/SKILL.md');
 const merge = read('skills/merge-pr/SKILL.md');
+const planClose = read('skills/merge-pr/plan-close.md');
+const production = read('skills/merge-pr/production.md');
 const readme = read('README.md');
 const OVERRIDE_LINE = 'Questions: do not block merge';
 
@@ -20,7 +23,7 @@ test('the rubric marks every question blocker: true|false, intent first', () => 
 });
 
 test('a blocker question fails the review unless the no-block override is set', () => {
-  const verdict = review.slice(review.indexOf('11. **Synthesize.**'), review.indexOf('### Resuming'));
+  const verdict = review.slice(review.indexOf('11. **Synthesize.**'), review.indexOf('## Output'));
   assert.match(verdict, /blocker question/);
   assert.match(verdict, /no-block override/);
   for (const doc of [review, afk, readme]) {
@@ -30,19 +33,19 @@ test('a blocker question fails the review unless the no-block override is set', 
 });
 
 test('afk-merge keeps the override across a compact, in its authorizations', () => {
-  const state = afk.slice(afk.indexOf('authorizations:'), afk.indexOf('state:'));
-  assert.match(state, /question-block:/);
+  assert.match(newRunScript, /question-block: blocking \| overridden \(--no-question-block\)/);
+  assert.match(afk, /while `authorizations\.question-block` says `overridden`/);
   assert.match(afk, /decisions I made without you/i);
 });
 
 test('merge-pr no longer parses questions, and lists them after the merge', () => {
   const gate = merge.slice(merge.indexOf('**Review passed on this head.**'), merge.indexOf('4. **Local production-build gate'));
   assert.doesNotMatch(gate, /answered|Questions for the human section/);
-  assert.match(merge, /non-blocking questions/);
+  assert.match(merge, /\*\*Non-blocking questions\*\*/);
 });
 
 test('the carry-forward machinery is gone', () => {
-  for (const doc of [review, afk, merge, read('skills/fix-pr-review/SKILL.md')]) {
+  for (const doc of [review, afkMergeText, merge, read('skills/fix-pr-review/SKILL.md')]) {
     assert.doesNotMatch(doc, /- answered:|answer:` line|carry(ing)? forward/i);
   }
 });
@@ -51,7 +54,7 @@ test('the carry-forward machinery is gone', () => {
 test('the PR comment carries question ids and neutral summaries, never the question text', () => {
   const step = review.slice(review.indexOf('10. **Questions.**'), review.indexOf('11. **Synthesize.**'));
   assert.match(step, /`Q<k>`/);
-  assert.match(step, /no URLs/);
+  assert.match(step, /no person, workspace, source or URL/);
   assert.match(step, /the id alone/);
   assert.match(step, /never the question text/);
   const fix = read('skills/fix-pr-review/SKILL.md');
@@ -63,12 +66,12 @@ test('the PR comment carries question ids and neutral summaries, never the quest
 test('afk-merge resume never fixes past a hard stop, and takes a rerun with --no-question-block', () => {
   const loop = afk.slice(afk.indexOf('### Step 2'), afk.indexOf('### Step 3'));
   const toFix = loop.split('\n').filter((l) => /\/fix-pr-review|actionable = true/.test(l) && /FAIL/.test(l) && !/STOPPED/.test(l));
-  assert.ok(toFix.length >= 3, toFix.join('\n'));
+  assert.ok(toFix.length >= 1, 'the next-action a resume follows');
   for (const l of toFix) {
     assert.match(l, /peer shortfall/, l);
     assert.match(l, /blocker/, l);
   }
-  const resume = afk.slice(afk.indexOf('**If both pass:**'), afk.indexOf('## Preconditions'));
+  const resume = read('skills/afk-merge/RESUME.md');
   assert.match(resume, /--no-question-block/);
   assert.match(resume, /question-block: overridden/);
   assert.match(resume, /every other (grant|authorization)/);
@@ -77,7 +80,7 @@ test('afk-merge resume never fixes past a hard stop, and takes a rerun with --no
 // implement applies the same policy from the building side: it records questions where
 // fix-pr-review does, in its format, and an AFK run writes the plan line and never stops.
 test('implement records blocker questions in fix-pr-review\'s format and, AFK, writes the plan line', () => {
-  const impl = read('skills/implement/SKILL.md');
+  const impl = read('skills/implement/SKILL.md') + read('skills/implement/planned-slice.md');
   assert.match(impl, /blocker: true/);
   assert.match(impl, /fix-pr-review\/SKILL\.md/, 'points at fix-pr-review for the format');
   assert.match(impl, /assumed: <option> — <why>/);
@@ -89,13 +92,12 @@ test('implement records blocker questions in fix-pr-review\'s format and, AFK, w
 
 // A later session, merge-pr --production included, finds the questions through the PR body.
 test('afk-merge and merge-pr report the PR\'s Assumptions & Deviations and the plan\'s open questions', () => {
-  const state = afk.slice(afk.indexOf('<!-- afk-merge run-state -->'), afk.indexOf('log:'));
-  assert.match(state, /questions-file:/);
+  assert.match(newRunScript, /questions-file: pending/);
   const report = afk.slice(afk.indexOf('## Final report'), afk.indexOf('## Safety invariants'));
   assert.match(report, /Assumptions & Deviations/);
   assert.match(report, /open questions/i);
   const modeA = merge.slice(merge.indexOf('11. **Final state.**'), merge.indexOf('## Mode B'));
-  const modeB = merge.slice(merge.indexOf('20. **Final report.**'), merge.indexOf('## Anti-patterns'));
+  const modeB = production.slice(production.indexOf('20. **Final report.**'));
   for (const step of [modeA, modeB]) {
     assert.match(step, /Assumptions & Deviations/);
     assert.match(step, /open questions/i);
@@ -103,7 +105,7 @@ test('afk-merge and merge-pr report the PR\'s Assumptions & Deviations and the p
 });
 
 test('no skill still says the plan line is added by hand', () => {
-  for (const doc of [review, afk, readme]) assert.doesNotMatch(doc, /until (then|one does),? (it is )?add(ed)? (it )?by hand/i);
+  for (const doc of [review, afkMergeText, readme]) assert.doesNotMatch(doc, /until (then|one does),? (it is )?add(ed)? (it )?by hand/i);
 });
 
 // A partial slice ships with a Not built section; a story deferred there for frozen scope or a
@@ -118,7 +120,7 @@ test('a story the PR lists as not built, frozen or needing a human, is deferred,
 // A unit skipped only because it depends on a frozen or human unit carries that root reason, so
 // the review defers its story instead of failing a partial slice in an unattended run.
 test('a story skipped through a dependency on a deferred unit is deferred too', () => {
-  for (const doc of [rubric, review]) assert.match(doc, /Depends on/);
+  assert.match(rubric, /Depends on/);
   assert.match(read('skills/implement/pr-body.md'), /\(via U<n>\.<u>\)/);
 });
 
@@ -132,14 +134,15 @@ test('implement writes the intent, not-built, docs and questions-file parts of t
 
 test('merge-pr reports a fully built slice whose plan status never reached done', () => {
   const step = merge.slice(merge.indexOf('11. **Final state.**'), merge.indexOf('## Mode B'));
-  assert.match(step, /`done`/);
-  assert.match(step, /Not built/);
-  assert.match(step, /never commits/i);
+  assert.match(step, /`Slice:` line[^\n]*\[`plan-close\.md`\]\(plan-close\.md\)/, 'step 11 sends a slice there');
+  assert.match(planClose, /`done`/);
+  assert.match(planClose, /Not built/);
+  assert.match(planClose, /Nothing here commits to the default branch/i);
 });
 
 // Round 2: resume, scoped deferral, a per-run plan line, the canonical questions path, the tracker
 // at close, /pr's partial-slice mode, afk-merge's unreadable state and the slice-issue link.
-const impl = () => read('skills/implement/SKILL.md');
+const impl = () => read('skills/implement/SKILL.md') + read('skills/implement/planned-slice.md');
 const body = () => read('skills/implement/pr-body.md');
 
 test('implement resumes an in-progress slice without rebuilding its built units', () => {
@@ -149,14 +152,14 @@ test('implement resumes an in-progress slice without rebuilding its built units'
 });
 
 test('a Not built unit defers only its own work; every buildable unit is still verified', () => {
-  for (const doc of [rubric, review]) {
-    assert.match(doc, /every buildable unit's acceptance checks/i);
-    assert.match(doc, /any story the unit carries/);
-  }
+  // The rubric owns what a Not built unit defers; pr-review's verdict step sends the reader there.
+  assert.match(review, /`## Not built` counts as the rubric's \*\*Output\*\* says/);
+  assert.match(rubric, /every buildable unit's acceptance checks/i);
+  assert.match(rubric, /any story the unit carries/);
 });
 
 test('an interactive run removes a leftover plan line in its status commit', () => {
-  const status = impl().slice(impl().indexOf('**Status.**'), impl().indexOf('**Plan-less path'));
+  const status = impl().slice(impl().indexOf('**Status.**'), impl().indexOf('## While you build'));
   assert.ok(status.includes(OVERRIDE_LINE), status);
   assert.match(status, /[Ii]nteractive/);
   assert.match(status, /remove/);
@@ -166,17 +169,16 @@ test('Questions file names the canonical path for a local plan, none only withou
   const b = body();
   assert.match(b, /whether or not this build asked anything/);
   assert.match(b, /`none` only for a plan-less fix/);
-  for (const doc of [afk, merge]) assert.match(doc, /no open entries/);
+  for (const doc of [afk, planClose]) assert.match(doc, /no open entries/);
 });
 
 // The tracker flips to done only after the merge (merge-pr step 11), never from the closing commit.
 test('the external tracker reaches done after the merge, not at the closing commit', () => {
-  const close = impl().slice(impl().indexOf('1. **The closing commit**'), impl().indexOf('2. **Push:**'));
+  const close = impl().slice(impl().indexOf('## The closing commit'), impl().indexOf('## The report'));
   assert.match(close, /in review/);
   assert.match(close, /merge-pr/);
-  const step = merge.slice(merge.indexOf('11. **Final state.**'), merge.indexOf('## Mode B'));
-  assert.match(step, /views\.md/);
-  assert.match(step, /unreachable/);
+  assert.match(planClose, /views\.md/);
+  assert.match(planClose, /unreachable/);
 });
 
 test('/pr keeps a caller body\'s Part of and never adds Closes for that issue', () => {
@@ -186,8 +188,8 @@ test('/pr keeps a caller body\'s Part of and never adds Closes for that issue', 
 });
 
 test('afk-merge records an unreadable Questions file line and reports it', () => {
-  const state = afk.slice(afk.indexOf('<!-- afk-merge run-state -->'), afk.indexOf('log:'));
-  assert.match(state, /questions-file:.*unreadable/);
+  assert.match(newRunScript, /questions-file:.*unreadable/);
+  assert.match(afk, /Set `questions-file:`[^\n]*`unreadable`/);
   const report = afk.slice(afk.indexOf('## Final report'), afk.indexOf('## Safety invariants'));
   assert.match(report, /unreadable/);
 });
@@ -205,12 +207,12 @@ test('a resumed slice whose units are all built still opens its PR, and closes t
 });
 
 test('a story with one unit deferred and another built is judged on the built units', () => {
-  for (const doc of [rubric, review]) assert.match(doc, /partly deferred/);
+  assert.match(rubric, /partly deferred/);
 });
 
 // Round 3.
 test('a Not built unit backed by §0.4 is deferred only while its row is still frozen', () => {
-  for (const doc of [rubric, review]) assert.match(doc, /still frozen/);
+  assert.match(rubric, /still frozen/);
 });
 
 test('built units are recorded in the design doc inside each unit commit, and resume reads that record', () => {

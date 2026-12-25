@@ -134,6 +134,7 @@ test('picking a review skill alone also installs the resolver, and pr-review its
   const rubric = pr.filter(f => f.src === 'skills/adversarial-reviewer');
   assert.equal(rubric.length, 1, 'pr-review alone does not bring its rubric for the same environment');
   assert.match(rubric[0].dest, /\.codex\/skills/);
+  assert.equal(pr.filter(f => f.src === 'share/review').length, 1, 'pr-review alone does not bring the policy scripts it runs');
 });
 
 // The planners read their shared procedure, the resolver and the skills they call from sibling
@@ -153,6 +154,7 @@ const STUB_NEEDS = {
   'diagnosing-bugs': ['skills/build-fix', 'skills/implement'],
   ddd: ['skills/review-ui', 'skills/build-fix'],
   'e2e-playwright-test': ['skills/review-ui', 'skills/build-fix'],
+  'delegate-build': ['skills/implement', 'skills/git-commit'],
 };
 for (const [skill, needs] of Object.entries({ ...PLANNER_NEEDS, ...STUB_NEEDS })) {
   test(`picking ${skill} alone brings ${needs.join(', ')}`, () => {
@@ -231,15 +233,22 @@ test('setup-project brings the section writer and points at its installed path',
     .some(f => f.src === 'bin/devkit-section.mjs'), 'setup-devkit does not need the writer');
 });
 
-// implement hands its coding to tdd or delegate-build, opens the PR with pr, hands an AFK run to
+// implement codes through tdd, or hands the typing to the low-effort-coder agent, opens the PR with pr, hands an AFK run to
 // afk-merge, reads the plan layout from plan-implementation and the questions format from
 // fix-pr-review, and finds the plan through the resolver; a manual pick brings all of them.
 test('picking implement alone brings the skills it hands off to and the resolver', () => {
   for (const env of ['claude', 'codex']) {
     const files = withPrerequisites(getAllItems([env]).filter(item => item.src === 'skills/implement'));
-    for (const src of ['skills/tdd', 'skills/delegate-build', 'skills/pr', 'skills/afk-merge', 'skills/merge-pr', 'skills/fix-pr-review', 'skills/git-commit', 'skills/plan-implementation', 'skills/pr-review', 'skills/adversarial-reviewer', 'bin/devkit-config.mjs']) {
+    for (const src of ['share/shell', 'skills/tdd', 'skills/pr', 'skills/afk-merge', 'skills/merge-pr', 'skills/fix-pr-review', 'skills/git-commit', 'skills/plan-implementation', 'skills/pr-review', 'skills/adversarial-reviewer', 'bin/devkit-config.mjs']) {
       assert.equal(files.filter(f => f.src === src).length, 1, `implement alone does not bring ${src} for ${env}`);
     }
+  }
+});
+
+test('picking implement alone brings the coder its delegate.md hands the typing to, in Claude Code only', () => {
+  for (const [env, count] of [['claude', 1], ['cursor', 0], ['codex', 0], ['antigravity', 0]]) {
+    const files = withPrerequisites(getAllItems([env]).filter(item => item.src === 'skills/implement'));
+    assert.equal(files.filter(f => f.src === 'claude/agents/low-effort-coder.md').length, count, env);
   }
 });
 
@@ -297,14 +306,14 @@ test('picking merge-pr alone brings the shared planner docs and no planner skill
   // through git-commit and its agent), so those come too. A merge that completes a plan starts its
   // close-out through documentation-pass, which brings the ADR rule (domain-modeling) and its agent.
   // It checks the request log before it merges, so the checker comes too, and its review starts
-  // the security check. Still no planner skill
-  // and no setup-project.
-  for (const [env, count] of [['claude', 15], ['cursor', 15], ['codex', 12], ['antigravity', 12]]) {
+  // the security check. Its gate runs share/review's policy script. Still no planner skill and no
+  // setup-project.
+  for (const [env, count] of [['claude', 17], ['cursor', 17], ['codex', 14], ['antigravity', 14]]) {
     const files = picked(env, 'merge-pr');
     assert.deepEqual(files.map(f => f.src).sort(), [
-      'bin/devkit-config.mjs', 'bin/devkit-requests.mjs', 'share/planner', 'skills/adversarial-reviewer', 'skills/merge-pr', 'skills/pr-review', 'skills/review-pr-security',
+      'bin/devkit-config.mjs', 'bin/devkit-requests.mjs', 'share/planner', 'share/review', 'share/shell', 'skills/adversarial-reviewer', 'skills/merge-pr', 'skills/pr-review', 'skills/review-pr-security',
       'skills/pr', 'skills/fix-pr-review', 'skills/git-commit', 'skills/documentation-pass', 'skills/domain-modeling',
-      ...(count === 15 ? ['claude/agents/code-reviewer.md', 'claude/agents/git-master.md', 'claude/agents/documentation-scholar.md'] : []),
+      ...(count === 17 ? ['claude/agents/code-reviewer.md', 'claude/agents/git-master.md', 'claude/agents/documentation-scholar.md'] : []),
     ].sort(), env);
     for (const src of PLANNER_SKILLS) assert.ok(!files.some(f => f.src === src), `${env}: merge-pr brought ${src}`);
     assert.equal(files.length, count, env);

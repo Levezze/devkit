@@ -3,13 +3,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
-import { shells, stepBlock } from './helpers/pr-fixture.mjs';
+import { runSkillScript, script, shells } from './helpers/scripts.mjs';
 
 // implement reads README §0.4 Frozen scope mechanically (plan-feature/roadmap.md fixes its shape)
 // and never builds a row whose Not before date is still ahead (D-10).
-const skill = fs.readFileSync(new URL('../skills/implement/SKILL.md', import.meta.url), 'utf8');
-const block = stepBlock(skill, '**Frozen scope (D-10).**', '**Status.**');
+const FROZEN = script('skills/implement/scripts/frozen.sh');
 const dirs = [];
 after(() => { for (const d of dirs) fs.rmSync(d, { recursive: true, force: true }); });
 
@@ -20,9 +18,7 @@ function run(sh, readme, today = TODAY) {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'implement-frozen-'));
   dirs.push(d);
   if (readme !== undefined) fs.writeFileSync(path.join(d, 'README.md'), readme);
-  fs.writeFileSync(path.join(d, 'frozen.sh'), block);
-  const r = spawnSync(sh, ['frozen.sh'], { cwd: d, encoding: 'utf8', env: { ...process.env, IMPLEMENT_TODAY: today } });
-  return { out: `${r.stdout}${r.stderr}`, d };
+  return { out: runSkillScript(sh, FROZEN, [d], { cwd: os.tmpdir(), env: { ...process.env, IMPLEMENT_TODAY: today } }), d };
 }
 
 const plan = (rows) => `# Plan\n\n## §0.3 Roadmap\n\n| ID | Not before | Why |\n|---|---|---|\n| S9 | 2999-01-01 | not frozen scope, another table |\n\n## §0.4 Frozen scope\n\nIn scope, but not to be built before its date.\n\n| ID | Not before | Why |\n|---|---|---|\n${rows}\n## §0.5 Decisions\n\n| ID | Decision | Argued in | Date |\n|---|---|---|---|\n| D-1 | 2999-01-01 | §0.2 | |\n`;
@@ -52,6 +48,14 @@ for (const sh of shells) {
     const { out } = run(sh, undefined);
     assert.match(out, /^STOP: /m, out);
     assert.doesNotMatch(out, /frozen check done/, out);
+  });
+
+  test(`${sh}: without a plan folder, or with one that isn't there, the check stops`, () => {
+    for (const args of [[], [''], [path.join(os.tmpdir(), 'implement-no-such-folder')]]) {
+      const out = runSkillScript(sh, FROZEN, args, { cwd: os.tmpdir(), env: { ...process.env, IMPLEMENT_TODAY: TODAY } });
+      assert.match(out, /^STOP: no such plan folder$/m, out);
+      assert.doesNotMatch(out, /frozen check done/, out);
+    }
   });
 
   test(`${sh}: a row dated today is buildable`, () => {

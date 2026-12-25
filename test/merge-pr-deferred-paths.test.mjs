@@ -3,12 +3,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isolatedGitEnv } from './helpers/git-env.mjs';
-import { prFixture, setGh, runScript, pwned, shells, stepBlock } from './helpers/pr-fixture.mjs';
+import { prFixture, setGh, runFile, pwned, shells } from './helpers/pr-fixture.mjs';
 
 // merge-pr step 11 files a review's deferred items in an issue anyone may read. An item keeps its
 // file:line only when that path is in the merge commit, and the paths are the reviewers' text.
 const skill = fs.readFileSync(new URL('../skills/merge-pr/SKILL.md', import.meta.url), 'utf8');
-const block = stepBlock(skill, '**Deferred items.**', '**Plan files from the PR body.**');
 
 const isolated = isolatedGitEnv('merge-deferred-home-');
 const fixtures = [];
@@ -42,17 +41,17 @@ function fixture() {
 
 function tracked(f, sh, text) {
   fs.writeFileSync(path.join(f.d, 'paths'), text);
-  return runScript(f, sh, 'deferred-paths.sh', block.replaceAll('<N>', '7').replaceAll('<pathsfile>', path.join(f.d, 'paths')), f.g);
+  return runFile(f, sh, 'skills/merge-pr/scripts/deferred-paths.sh', ['7', path.join(f.d, 'paths')], f.g);
 }
 
-// The path check sits between the filing paragraph and the hand-on, so the skip a fixer's merge
-// takes has to name all three: "the next" alone would stop at the path check and let a fixer start a fixer.
+// The hand-on is a paragraph of its own, so the skip a fixer's merge takes has to name it too:
+// skipping only the filing would let a fixer start a fixer.
 test('a fixer\'s merge skips the path check and the hand-on along with the filing', () => {
   const from = skill.indexOf('**Deferred items.**');
-  const paths = skill.indexOf('The paths are the reviewers\' text.', from);
+  const paths = skill.indexOf('scripts/deferred-paths.sh', from);
   const handOn = skill.indexOf('Then hand the items on', from);
-  assert.ok(from < paths && paths < handOn && handOn < skill.indexOf('**Plan files from the PR body.**'), 'filing, then the path check, then the hand-on');
-  assert.match(skill.slice(from, paths), /skip this paragraph and the next two, the path check and the hand-on:/);
+  assert.ok(from < paths && paths < handOn && handOn < skill.indexOf('## Mode B'), 'filing, then the path check, then the hand-on');
+  assert.match(skill.slice(from, paths), /Skip this paragraph and the hand-on when you are a fixer, or when the PR is a fixer's/);
 });
 
 for (const sh of shells) {
@@ -70,9 +69,9 @@ for (const sh of shells) {
     // Each of these names something real to a looser lookup: a tree, two files through a glob or
     // pathspec magic, the repository root, and a file reached by leaving the repository.
     const out = tracked(f, sh, ['docs/plans', 'docs/plans/', 'g*.js', '?.js', ':(glob)*.js', ':/a.js', '.', './a.js', 'docs/../a.js', '../src/a.js', path.join(f.src, 'a.js')].join('\n') + '\n');
-    assert.equal(out, '', out);
+    assert.equal(out, 'no path is tracked\n', 'and a run that found none says so: silence means it never ran');
     fs.writeFileSync(path.join(f.g, 'local-only.js'), 'never committed\n');
-    assert.equal(tracked(f, sh, 'local-only.js\n'), '', 'the checkout is not the merge commit');
+    assert.equal(tracked(f, sh, 'local-only.js\n'), 'no path is tracked\n', 'the checkout is not the merge commit');
   });
 
   test(`${sh}: a remote that lacks the merge commit doesn't end the search`, () => {

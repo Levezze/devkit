@@ -9,7 +9,8 @@ import { gitIn, shells, HOSTILE, HOSTILE_DIR } from './helpers/pr-fixture.mjs';
 // The resumable-procedures guard in the global instructions. A state file's `worktree:` value is a
 // directory name and `branch:` a name someone picked, so the guard must read them as data.
 const doc = fs.readFileSync(new URL('../claude/CLAUDE.md', import.meta.url), 'utf8');
-const afk = fs.readFileSync(new URL('../skills/afk-merge/SKILL.md', import.meta.url), 'utf8');
+const afkResume = fs.readFileSync(new URL('../skills/afk-merge/RESUME.md', import.meta.url), 'utf8');
+const activeRuns = fs.readFileSync(new URL('../skills/afk-merge/scripts/active-runs.sh', import.meta.url), 'utf8');
 
 const isolated = isolatedGitEnv('resume-guard-home-');
 after(() => isolated.cleanup());
@@ -23,14 +24,9 @@ function guardBlock() {
   return m[1];
 }
 
-// afk-merge's own resume check, for its state files only.
-function afkBlock() {
-  const section = afk.slice(afk.indexOf('## Resuming?'), afk.indexOf('## Preconditions'));
-  const m = section.match(/```bash\n([\s\S]*?)```/);
-  assert.ok(m, 'afk-merge has a runnable resume block');
-  assert.doesNotMatch(m[1], /<[\w-]+>/, 'the afk-merge guard takes no placeholders');
-  return m[1];
-}
+// afk-merge's own resume check, for its state files only: a script the skill runs with sh, so the
+// shell under test launches it that way.
+const afkBlock = () => `sh -s <<'GUARD'\n${activeRuns}GUARD\n`;
 
 // The per-file check between `do` and `done`, which both guards must share.
 const loopBody = (block) => block.slice(block.indexOf('; do\n') + 5, block.indexOf('\ndone'));
@@ -138,7 +134,7 @@ for (const sh of shells) {
 // Step 2 of both guards asks gh about the PR the block printed, never a value read from the file.
 test('both liveness guards read the PR the block names', () => {
   const step2 = (text) => text.slice(text.indexOf('liveness guard'), text.indexOf('**If both pass:**'));
-  for (const text of [doc.slice(doc.indexOf('## Resumable procedures')), afk.slice(afk.indexOf('## Resuming?'))]) {
+  for (const text of [doc.slice(doc.indexOf('## Resumable procedures')), afkResume]) {
     const s = step2(text);
     assert.match(s, /gh pr view "<PR>" --json state -q \.state/, s);
     assert.match(s, /`pr unknown`/, s);
@@ -148,7 +144,7 @@ test('both liveness guards read the PR the block names', () => {
 
 // /afk-merge <URL> is about one PR: an active run for another PR is someone else's, and stays as is.
 test('afk-merge with a URL resumes only the run for that PR', () => {
-  const section = afk.slice(afk.indexOf('## Resuming?'), afk.indexOf('## Preconditions'));
+  const section = afkResume;
   assert.match(section, /\*\*Invoked with a `<PR URL>`\*\*/, section);
   assert.match(section, /leave every other file untouched/i, section);
 });
@@ -162,5 +158,5 @@ test('the global rule, under /afk-merge <URL>, considers only that URL\'s file',
 });
 
 test('afk-merge and the global guard check each state file the same way', () => {
-  assert.equal(loopBody(afkBlock()), loopBody(guardBlock()));
+  assert.equal(loopBody(activeRuns), loopBody(guardBlock()));
 });

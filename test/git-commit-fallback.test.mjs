@@ -1,6 +1,6 @@
 // /git-commit dispatches the git-master agent. Codex and Antigravity have no agent target, and a
-// manual install can lack the agent, so the skill carries a direct-commit fallback with the same
-// branch and staging checks. These tests run that block in a scratch repository.
+// manual install can lack the agent, so the skill commits through a script with the same
+// branch and staging checks. These tests run that script in a scratch repository.
 // Run: node --test test/git-commit-fallback.test.mjs
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,11 +8,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { HOSTILE, HOSTILE_FILE, IN_PROGRESS, gitIn, markInProgress, shells, stepBlock } from './helpers/pr-fixture.mjs';
+import { HOSTILE, HOSTILE_FILE, IN_PROGRESS, gitIn, markInProgress } from './helpers/pr-fixture.mjs';
+import { COMMIT, runSkillScript, shells } from './helpers/scripts.mjs';
 import { batchMode, credentialRemote, lateMarker, psWorks, quietHelper, recordingSetsid, recordingSsh, stallingSsh, waitUntil, withoutProcessGroups } from './helpers/remote-fixture.mjs';
 
 const skill = fs.readFileSync(new URL('../skills/git-commit/SKILL.md', import.meta.url), 'utf8');
-const block = stepBlock(skill, '## Without git-master', 'Additional details:');
 const dirs = [];
 after(() => { for (const d of dirs) fs.rmSync(d, { recursive: true, force: true }); });
 
@@ -40,10 +40,7 @@ function commit(sh, r, d, files, message = 'fix: change a\n', cwd = r, extraEnv 
   const msg = path.join(d, 'msg');
   fs.writeFileSync(list, files.map(f => `${f}\n`).join(''));
   fs.writeFileSync(msg, message);
-  const script = path.join(d, 'commit.sh');
-  fs.writeFileSync(script, block.replaceAll('<list>', list).replaceAll('<msg>', msg));
-  const res = spawnSync(sh, [script], { cwd, env: { ...env, ...extraEnv }, encoding: 'utf8' });
-  return `${res.stdout}${res.stderr}`;
+  return runSkillScript(sh, COMMIT, [list, msg], { cwd, env: { ...env, ...extraEnv } });
 }
 
 const commits = (r) => Number(git(r, 'rev-list', '--count', 'HEAD'));
@@ -636,9 +633,7 @@ for (const sh of shells) {
       fs.writeFileSync(path.join(bin, 'wc'), `#!/bin/sh\n{ find "${tmp}" -perm -004 ! -type d; find "${tmp}" -mindepth 1 -type d -perm -004; ls "${d}" | grep '^list\\.'; } >> "${rec}" 2>&1\nexec ${realWc} "$@"\n`, { mode: 0o755 });
       const list = path.join(d, 'list'); const msg = path.join(d, 'msg');
       fs.writeFileSync(list, files.map(f => `${f}\n`).join('')); fs.writeFileSync(msg, 'fix: change a\n');
-      const script = path.join(d, 'commit.sh');
-      fs.writeFileSync(script, `umask 022\n${block.replaceAll('<list>', list).replaceAll('<msg>', msg)}`);
-      const res = spawnSync(sh, [script], { cwd: r, env: { ...env, TMPDIR: tmp, PATH: `${bin}:${process.env.PATH}` }, encoding: 'utf8' });
+      const res = spawnSync(sh, ['-c', `umask 022; exec ${sh} "$@"`, sh, COMMIT, list, msg], { cwd: r, env: { ...env, TMPDIR: tmp, PATH: `${bin}:${process.env.PATH}` }, encoding: 'utf8' });
       const out = `${res.stdout}${res.stderr}`;
       assert.ok(fs.existsSync(rec), `the scan never ran: ${out}`);
       assert.equal(fs.readFileSync(rec, 'utf8'), '', 'a scratch file was readable by others or sat beside the list');
@@ -660,9 +655,7 @@ for (const sh of shells) {
     fs.writeFileSync(path.join(bin, 'wc'), `#!/bin/sh\n{ ls "${tmp}/scratch" | sed 's/^/seen: /'; find "${tmp}" -perm -004 ! -type d; find "${tmp}" -perm -040 ! -type d; } >> "${rec}" 2>&1\nexec ${real('wc')} "$@"\n`, { mode: 0o755 });
     const list = path.join(d, 'list'); const msg = path.join(d, 'msg');
     fs.writeFileSync(list, 'a\n'); fs.writeFileSync(msg, 'fix: change a\n');
-    const script = path.join(d, 'commit.sh');
-    fs.writeFileSync(script, `umask 022\n${block.replaceAll('<list>', list).replaceAll('<msg>', msg)}`);
-    const res = spawnSync(sh, [script], { cwd: r, env: { ...env, PATH: `${bin}:${process.env.PATH}` }, encoding: 'utf8' });
+    const res = spawnSync(sh, ['-c', `umask 022; exec ${sh} "$@"`, sh, COMMIT, list, msg], { cwd: r, env: { ...env, PATH: `${bin}:${process.env.PATH}` }, encoding: 'utf8' });
     return { r, tmp, out: `${res.stdout}${res.stderr}`, rec: fs.existsSync(rec) ? fs.readFileSync(rec, 'utf8') : null };
   };
 
@@ -694,7 +687,31 @@ for (const sh of shells) {
   });
 }
 
+// Called through an installed skill's symlink, the script finds the shared functions beside it, and a
+// copied skill finds the installed ones. With neither it stops, instead of reading a missing
+// `bounded` as a remote that didn't answer.
+test('a symlinked skill commits, a copied one only with the shared functions installed', () => {
+  const linked = repo();
+  fs.symlinkSync(path.dirname(path.dirname(COMMIT)), path.join(linked.d, 'git-commit'));
+  const copied = repo();
+  fs.mkdirSync(path.join(copied.d, 'a/b/scripts'), { recursive: true });
+  fs.copyFileSync(COMMIT, path.join(copied.d, 'a/b/scripts/commit.sh'));
+  const run = ({ d, r }, script) => {
+    fs.writeFileSync(path.join(d, 'list'), 'a\n'); fs.writeFileSync(path.join(d, 'msg'), 'fix: change a\n');
+    return runSkillScript('sh', script, [path.join(d, 'list'), path.join(d, 'msg')], { cwd: r, env: { ...env, HOME: path.join(d, 'home') } });
+  };
+  assert.doesNotMatch(run(linked, path.join(linked.d, 'git-commit/scripts/commit.sh')), /STOP/);
+  assert.equal(commits(linked.r), 2);
+  assert.match(run(copied, path.join(copied.d, 'a/b/scripts/commit.sh')), /^STOP: .*git\.sh is missing/);
+  assert.equal(commits(copied.r), 1);
+  fs.mkdirSync(path.join(copied.d, 'home/.config/devkit/share'), { recursive: true });
+  fs.symlinkSync(path.join(path.dirname(COMMIT), '../../../share/shell'), path.join(copied.d, 'home/.config/devkit/share/shell'));
+  assert.doesNotMatch(run(copied, path.join(copied.d, 'a/b/scripts/commit.sh')), /STOP/);
+  assert.equal(commits(copied.r), 2);
+});
+
 test('the newline scan counts bytes in the C locale', () => {
+  const block = fs.readFileSync(COMMIT, 'utf8');
   assert.match(block, /LC_ALL=C tr -cd '\\n'/);
   assert.match(block, /LC_ALL=C wc -c/);
 });

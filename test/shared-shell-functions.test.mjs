@@ -1,43 +1,30 @@
-// Skills are read one file at a time, so a shell function two skills need is written out in
-// each. These copies must stay the same function: a fix made in one and not the other leaves two
-// skills that disagree about the same remote.
+// share/shell/git.sh holds the functions the skills' scripts share for asking a git remote. Each
+// script loads that file: a copy of its own could be fixed in one place and not the other, and leave
+// two skills that disagree about the same remote.
 // Run: node --test test/shared-shell-functions.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
-const read = (name) => fs.readFileSync(new URL(`../skills/${name}/SKILL.md`, import.meta.url), 'utf8');
-const skills = { implement: read('implement'), 'afk-merge': read('afk-merge'), 'git-commit': read('git-commit') };
+const read = (p) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+const shared = read('share/shell/git.sh');
+const users = ['skills/afk-merge/scripts/resolve-pr.sh', 'skills/git-commit/scripts/commit.sh', 'skills/git-commit/scripts/ready.sh', 'skills/implement/scripts/state.sh'];
+const skillTexts = ['afk-merge', 'git-commit', 'implement'].map((s) => `skills/${s}/SKILL.md`);
 
-// Every definition of `name` that starts a line: a one-line body, or a block closed by `}` in the
-// first column.
-function defs(doc, name) {
-  const found = [];
-  const lines = doc.split('\n');
-  for (let i = 0; i < lines.length; i++) {
-    if (!lines[i].startsWith(`${name}() {`)) continue;
-    if (lines[i].trimEnd().endsWith('}')) { found.push(lines[i]); continue; }
-    const end = lines.indexOf('}', i);
-    assert.ok(end > i, `${name}: no closing brace`);
-    found.push(lines.slice(i, end + 1).join('\n'));
-  }
-  return found;
-}
+const count = (doc, name) => doc.split('\n').filter((l) => l.startsWith(`${name}() {`)).length;
 
-for (const [name, where] of [
-  ['sshx', ['implement', 'afk-merge', 'git-commit']],
-  ['bounded', ['implement', 'afk-merge', 'git-commit']],
-  ['canon', ['implement', 'afk-merge']],
-  ['hostport', ['implement', 'afk-merge']],
-  ['on_host', ['implement', 'afk-merge']],
-  ['repo_of', ['implement', 'afk-merge']],
-]) {
-  test(`${name}() is one function in ${where.join(', ')}`, () => {
-    const copies = where.map((skill) => {
-      const d = defs(skills[skill], name);
-      assert.equal(d.length, 1, `${skill} defines ${name}() ${d.length} times`);
-      return d[0];
-    });
-    for (let i = 1; i < copies.length; i++) assert.equal(copies[i], copies[0], `${where[i]}'s ${name}() differs from ${where[0]}'s`);
+for (const name of ['sshx', 'bounded', 'canon', 'hostport', 'on_host', 'repo_of', 'in_progress']) {
+  test(`${name}() is defined once, in the shared file`, () => {
+    assert.equal(count(shared, name), 1, 'share/shell/git.sh');
+    for (const p of [...users, ...skillTexts]) assert.equal(count(read(p), name), 0, `${p} has a ${name}() of its own`);
   });
 }
+
+test('each script loads the shared file beside it, else the installed one, and stops with neither', () => {
+  for (const p of users) assert.match(read(p), /\/\.\.\/\.\.\/\.\.\/share\/shell\/git\.sh\n\[ -f "\$LIB" \] \|\| LIB=\$HOME\/\.config\/devkit\/share\/shell\/git\.sh\n\[ -f "\$LIB" \] \|\| \{ echo "STOP: [^\n]*\n\. "\$LIB"$/m, p);
+});
+
+test('a stalled remote is ended under dash too', () => {
+  assert.match(shared, /kill -s "\$s" -- -"\$BP"/);
+  assert.doesNotMatch(shared, /kill -(?!s )[^\s]+ -- /, 'dash refuses this form, and nothing would end the call');
+});

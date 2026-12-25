@@ -1,7 +1,8 @@
-// delegate-build's manager moves a coder's work between worktrees with the bash blocks in its
-// SKILL.md. These tests run those blocks, and git-commit's direct-commit block for the commit in
-// between, against scratch repositories: a simulated coder works in a locked worktree on its own
-// branch, and each test asserts the tree that lands on the manager's branch.
+// Delegating a build (skills/implement/delegate.md): the manager moves a coder's work between
+// worktrees with the scripts in skills/implement/scripts/delegate/. These tests run them, and
+// git-commit's commit script for the commit in between, against scratch repositories: a simulated
+// coder works in a locked worktree on its own branch, and each test asserts the tree that lands on
+// the manager's branch.
 // Run: node --test test/delegate-build-git.test.mjs
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,20 +12,20 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { isolatedGitEnv } from './helpers/git-env.mjs';
-import { gitIn, shells, stepBlock } from './helpers/pr-fixture.mjs';
+import { gitIn } from './helpers/pr-fixture.mjs';
+import { COMMIT, runSkillScript, script, shells } from './helpers/scripts.mjs';
 
-const read = (p) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
-const skill = read('skills/delegate-build/SKILL.md');
+// The scripts, and which of a case's values each one takes, in order.
+const at = (name) => script(`skills/implement/scripts/delegate/${name}.sh`);
 const B = {
-  reserve: stepBlock(skill, '## Step 0', '## Step 1'),
-  record: stepBlock(skill, '### Each coder gets its own worktree', '## Step 4'),
-  review: stepBlock(skill, '## Step 4', '### Integrate'),
-  integrate: stepBlock(skill, '### Integrate', '## Step 5', 0),
-  post: stepBlock(skill, '### Integrate', '## Step 5', 1),
-  cleanup: stepBlock(skill, '### Integrate', '## Step 5', 2),
-  frozen: stepBlock(skill, '## Step 5', '## Anti-patterns'),
-  get rebaseline() { return stepBlock(skill, '### Each coder gets its own worktree', '## Step 4', 1); },
-  commit: stepBlock(read('skills/git-commit/SKILL.md'), '## Without git-master', 'Additional details:'),
+  reserve: [at('reserve'), '<slug>'],
+  record: [at('attempt'), '<run>', '<branch>', '<base>', '<from>'],
+  rebaseline: [at('extend-test'), '<run>', '<commit>', '<base>'],
+  review: [at('review'), '<run>', '<branch>'],
+  integrate: [at('integrate'), '<run>', '<branch>', '<tip>'],
+  post: [at('landed'), '<run>', '<branch>', '<tip>'],
+  cleanup: [at('cleanup'), '<run>', '<refs>'],
+  frozen: [at('frozen-tests'), '<run>'],
 };
 
 const { env, cleanup: cleanHome } = isolatedGitEnv('delegate-build-');
@@ -51,13 +52,9 @@ function hook(f, name, body) {
   git(f.r, 'config', 'core.hooksPath', dir);
 }
 
-function run(f, block, vars, cwd = f.r, extra = {}) {
-  let text = block;
-  for (const [k, v] of Object.entries({ '<run>': f.run, ...vars })) text = text.replaceAll(k, v);
-  const script = path.join(f.d, `block-${crypto.randomBytes(4).toString('hex')}.sh`);
-  fs.writeFileSync(script, text);
-  const res = spawnSync(f.sh, [script], { cwd, env: { ...env, ...extra }, encoding: 'utf8' });
-  return `${res.stdout}${res.stderr}`;
+function run(f, [file, ...names], vars, cwd = f.r, extra = {}) {
+  const values = { '<run>': f.run, ...vars };
+  return runSkillScript(f.sh, file, names.map((n) => values[n]), { cwd, env: { ...env, ...extra } });
 }
 
 // A manager on feat/x with a reserved run, its tests committed and frozen at the chunk base.
@@ -112,7 +109,7 @@ function land(f, br) {
   if (/APPLIED/.test(integ)) {
     const msg = path.join(f.d, 'msg');
     fs.writeFileSync(msg, `feat: integrate ${br}\n`);
-    committed = run(f, B.commit, { '<list>': path.join(f.run, 'paths'), '<msg>': msg });
+    committed = runSkillScript(f.sh, COMMIT, [path.join(f.run, 'paths'), msg], { cwd: f.r, env });
   }
   const post = /APPLIED/.test(integ) ? run(f, B.post, { '<branch>': br, '<tip>': rv.tip }) : '';
   return { tip: rv.tip, review: rv.out, integ, committed, post };
@@ -276,7 +273,7 @@ for (const sh of shells) {
     land(f, p.br);
     const { tip } = review(f, q.br);
     git(f.r, 'reset', '-q', '--hard', f.base);
-    assert.match(run(f, B.integrate, { '<branch>': q.br, '<tip>': tip }), /^STOP: .*review block again/m);
+    assert.match(run(f, B.integrate, { '<branch>': q.br, '<tip>': tip }), /^STOP: .*run review\.sh again/m);
     assert.equal(git(f.r, 'rev-parse', 'HEAD'), f.base);
     assert.equal(git(f.r, 'status', '--porcelain', '--untracked-files=no'), '');
     assert.ok(!fs.existsSync(path.join(f.r, 'q.txt')), 'the sibling was applied');
@@ -398,6 +395,17 @@ for (const sh of shells) {
     fs.rmSync(other, { recursive: true, force: true });
     run(f, B.cleanup, { '<refs>': `refs/heads/delegate/${f.slug}/*` });
     assert.ok(git(f.r, 'worktree', 'list', '--porcelain').includes(`worktree ${other}`), 'cleanup pruned an unrelated worktree');
+  });
+
+  test(`${sh}: cleanup takes only the branches of its own run`, () => {
+    const f = setup(sh);
+    coder(f, { edit: (wt) => fs.writeFileSync(path.join(wt, 'x'), '1\n') });
+    git(f.r, 'branch', 'feat/mine'); git(f.r, 'branch', 'delegate/other-run/c1-r1');
+    const before = git(f.r, 'for-each-ref', '--format=%(refname)', 'refs/heads/');
+    for (const refs of ['refs/heads/*', 'refs/heads/feat/*', 'refs/heads/delegate/*', 'refs/heads/delegate/other-run/*', `refs/heads/delegate/${f.slug}`, '']) {
+      assert.match(run(f, B.cleanup, { '<refs>': refs }), /^STOP: .*not under this run's branches/m, refs);
+    }
+    assert.equal(git(f.r, 'for-each-ref', '--format=%(refname)', 'refs/heads/'), before);
   });
 
   test(`${sh}: a frozen baseline moves only past the manager's own extension`, () => {

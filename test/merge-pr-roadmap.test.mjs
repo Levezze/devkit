@@ -8,10 +8,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { shells, stepBlock } from './helpers/pr-fixture.mjs';
+import { repoFile, shells } from './helpers/pr-fixture.mjs';
 
 const skill = fs.readFileSync(new URL('../skills/merge-pr/SKILL.md', import.meta.url), 'utf8');
-const block = stepBlock(skill, '**Roadmap row.**', '## Mode B');
+const script = repoFile('skills/merge-pr/scripts/roadmap.sh');
 const dirs = [];
 after(() => { for (const d of dirs) fs.rmSync(d, { recursive: true, force: true }); });
 
@@ -25,9 +25,7 @@ function roadmap(sh, readme, slice) {
   if (readme !== null) { file = path.join(d, 'README $(touch PWNED).md'); fs.writeFileSync(file, readme); }
   const args = path.join(d, 'args');
   fs.writeFileSync(args, `${file}\n${slice}\n`);
-  const script = path.join(d, 'roadmap.sh');
-  fs.writeFileSync(script, block.replaceAll('<args>', args));
-  const res = spawnSync(sh, [script], { cwd: d, encoding: 'utf8' });
+  const res = spawnSync(sh, [script, args], { cwd: d, encoding: 'utf8' });
   assert.ok(!fs.existsSync(path.join(d, 'PWNED')), 'a path or slice ran as shell');
   return `${res.stdout}${res.stderr}`;
 }
@@ -67,8 +65,7 @@ for (const sh of shells) {
     dirs.push(d);
     fs.writeFileSync(path.join(d, 'x=y.md'), ROADMAP('| S1 | Now | US-1 | — | done | — | — |\n'));
     fs.writeFileSync(path.join(d, 'args'), 'x=y.md\nS1\n');
-    fs.writeFileSync(path.join(d, 'roadmap.sh'), block.replaceAll('<args>', path.join(d, 'args')));
-    const res = spawnSync(sh, [path.join(d, 'roadmap.sh')], { cwd: d, encoding: 'utf8', input: '', timeout: 10000 });
+    const res = spawnSync(sh, [script, path.join(d, 'args')], { cwd: d, encoding: 'utf8', input: '', timeout: 10000 });
     assert.match(`${res.stdout}${res.stderr}`, /^roadmap: S1 done$/m);
   });
 
@@ -80,7 +77,7 @@ for (const sh of shells) {
 }
 
 test('step 11 flags only a row that is missing or not done, never a plan with no roadmap', () => {
-  const step = skill.slice(skill.indexOf('11. **Final state.**'), skill.indexOf('## Mode B'));
+  const step = fs.readFileSync(new URL('../skills/merge-pr/plan-close.md', import.meta.url), 'utf8');
   assert.match(step, /`roadmap: none/);
   assert.match(step, /has no row/);
 });

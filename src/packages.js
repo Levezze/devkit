@@ -113,8 +113,11 @@ export const packages = {
       // The planner's shared docs, read by the planners and by skills that only need the plan
       // layout (merge-pr, pseudocode, write-a-prd, prd-to-issues), so those don't bring the planner.
       { src: 'share/planner', dest: '~/.config/devkit/share/planner', name: 'shared planner docs' },
-      // The procedure the four repository-wide reviews share (/review:architecture and the rest).
+      // What the reviews share: the procedure of the four repository-wide ones
+      // (/review:architecture and the rest), and the policy scripts of /pr-review and /merge-pr.
       { src: 'share/review', dest: '~/.config/devkit/share/review', name: 'shared review procedure' },
+      // The shell functions the skills' scripts share: asking a git remote without a prompt or a hang.
+      { src: 'share/shell', dest: '~/.config/devkit/share/shell', name: 'shared shell functions' },
       // /setup-project writes the workflow section into a repo's CLAUDE.md / AGENTS.md through this,
       // with the installer's markers and rules.
       { src: 'bin/devkit-section.mjs', dest: '~/.config/devkit/bin/devkit-section', name: 'devkit-section writer' },
@@ -146,17 +149,20 @@ export const packages = {
 // without:
 // - the setup skills need the resolver and their shared reference, and setup-project the
 //   section writer;
-// - the review skills need the resolver, and pr-review copies the adversarial-reviewer rubric
-//   and briefs review-pr-security's reader from its siblings;
+// - the review skills need the resolver, and pr-review copies the adversarial-reviewer rubric,
+//   briefs review-pr-security's reader from its siblings and captures the review policy with
+//   share/review's scripts;
 // - merge-pr's gate needs a pr-review run, the fixer it starts opens a PR with pr and fixes its
-//   review with fix-pr-review, and its close reads share/planner's views.md. pr-review alone is
+//   review with fix-pr-review, and its close reads share/planner's views.md. Its gate hashes the
+//   review policy with share/review's policy.sh, as pr-review does. pr-review alone is
 //   a read-only review: its hand-off to fix-pr-review and merge-pr applies only inside a request
 //   to merge, so it doesn't bring them;
-//   fix-pr-review commits through git-commit; afk-merge runs pr, merge-pr and fix-pr-review;
-// - implement hands its coding to tdd or delegate-build, opens the PR with pr, hands an AFK run
-//   to afk-merge, and reads the plan layout from share/planner (via plan-implementation), the
-//   questions format from fix-pr-review and the blocker definition from adversarial-reviewer. It,
-//   pr-review, fix-pr-review and merge-pr run the request log's checker;
+//   fix-pr-review commits through git-commit, whose script reads share/shell; afk-merge runs pr,
+//   merge-pr and fix-pr-review, and its script reads share/shell;
+// - implement codes through tdd, or hands the typing to low-effort-coder, opens the PR with pr,
+//   hands an AFK run to afk-merge, runs scripts that read share/shell, and reads the plan layout
+//   from share/planner (via plan-implementation), the questions format from fix-pr-review and the
+//   blocker definition from adversarial-reviewer. It, pr-review, fix-pr-review and merge-pr run the request log's checker;
 // - plan-implementation runs the resolver and reads write-a-prd, prd-to-issues, pseudocode and
 //   setup-project; plan-feature runs plan-implementation and grilling. The planners' shared docs
 //   are their own target, share/planner, so write-a-prd, prd-to-issues, pseudocode and merge-pr
@@ -177,8 +183,8 @@ export const packages = {
 // - consult-peers runs the resolver for its own section and carries its own launch lines, so it
 //   needs nothing from pr-review;
 // - a skill can also need an agent: git-commit dispatches git-master, pr-review's audit runs
-//   code-reviewer, delegate-build hands its coding to low-effort-coder and commits through
-//   git-commit, and documentation-pass runs documentation-scholar.
+//   code-reviewer, implement can hand the typing to low-effort-coder, and documentation-pass runs
+//   documentation-scholar.
 // - the ADR rule lives in domain-modeling's ADR-FORMAT.md, so documentation-pass, implement and
 //   plan-implementation bring it; merge-pr starts a finished plan's close-out through
 //   documentation-pass, which reads share/planner's archiving rules and opens its PR through git-commit and pr; discussion-doc keeps a
@@ -194,14 +200,14 @@ const BUILD_NEEDS = ['skills/implement', 'skills/tdd', 'skills/plan-implementati
 const PREREQUISITES = {
   'skills/setup-devkit': SETUP_PREREQUISITE_SRCS,
   'skills/setup-project': [...SETUP_PREREQUISITE_SRCS, 'bin/devkit-section.mjs'],
-  'skills/pr-review': ['bin/devkit-config.mjs', 'bin/devkit-requests.mjs', 'skills/adversarial-reviewer', 'skills/review-pr-security', 'claude/agents/code-reviewer.md'],
+  'skills/pr-review': ['bin/devkit-config.mjs', 'bin/devkit-requests.mjs', 'share/review', 'skills/adversarial-reviewer', 'skills/review-pr-security', 'claude/agents/code-reviewer.md'],
   'skills/review-pr-security': ['bin/devkit-config.mjs'],
-  'skills/git-commit': ['claude/agents/git-master.md'],
+  'skills/git-commit': ['claude/agents/git-master.md', 'share/shell'],
   'skills/fix-pr-review': ['bin/devkit-config.mjs', 'bin/devkit-requests.mjs', 'skills/git-commit'],
   'skills/adversarial-reviewer': ['bin/devkit-config.mjs'],
   'skills/consult-peers': ['bin/devkit-config.mjs'],
-  'skills/merge-pr': ['skills/pr-review', 'share/planner', 'bin/devkit-requests.mjs', 'skills/fix-pr-review', 'skills/pr', 'skills/documentation-pass'],
-  'skills/afk-merge': ['skills/pr', 'skills/merge-pr', 'skills/fix-pr-review'],
+  'skills/merge-pr': ['skills/pr-review', 'share/planner', 'share/review', 'bin/devkit-requests.mjs', 'skills/fix-pr-review', 'skills/pr', 'skills/documentation-pass'],
+  'skills/afk-merge': ['share/shell', 'skills/pr', 'skills/merge-pr', 'skills/fix-pr-review'],
   'skills/plan-implementation': ['bin/devkit-config.mjs', 'share/planner', 'skills/write-a-prd', 'skills/prd-to-issues', 'skills/pseudocode', 'skills/setup-project', 'skills/discussion-doc', 'skills/domain-modeling', 'skills/build-chore', 'skills/build-fix'],
   'skills/write-a-prd': ['bin/devkit-config.mjs', 'share/planner'],
   'share/planner': ['bin/devkit-config.mjs'],
@@ -232,11 +238,11 @@ const PREREQUISITES = {
   'skills/ddd': ['skills/review-ui'],
   'skills/e2e-playwright-test': ['skills/review-ui'],
   'skills/evaluate': ['skills/implement', 'skills/pr-review'],
-  'skills/delegate-build': ['claude/agents/low-effort-coder.md', 'skills/git-commit'],
+  'skills/delegate-build': ['skills/implement'],
   'skills/documentation-pass': ['claude/agents/documentation-scholar.md', 'skills/domain-modeling', 'share/planner', 'skills/git-commit', 'skills/pr'],
   'skills/discussion-doc': ['share/planner'],
   'skills/document': ['skills/implement', 'skills/pr-review', 'skills/documentation-pass'],
-  'skills/implement': ['bin/devkit-config.mjs', 'bin/devkit-requests.mjs', 'share/planner', 'skills/tdd', 'skills/delegate-build', 'skills/pr', 'skills/afk-merge', 'skills/fix-pr-review', 'skills/git-commit', 'skills/plan-implementation', 'skills/adversarial-reviewer', 'skills/domain-modeling'],
+  'skills/implement': ['bin/devkit-config.mjs', 'bin/devkit-requests.mjs', 'share/planner', 'share/shell', 'claude/agents/low-effort-coder.md', 'skills/tdd', 'skills/pr', 'skills/afk-merge', 'skills/fix-pr-review', 'skills/git-commit', 'skills/plan-implementation', 'skills/adversarial-reviewer', 'skills/domain-modeling'],
 };
 
 // The prerequisites a skill names itself, before the transitive walk.

@@ -7,10 +7,11 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { newRunScript } from './helpers/afk-merge.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { shells, stepBlock } from './helpers/pr-fixture.mjs';
+import { repoFile, shells } from './helpers/pr-fixture.mjs';
 
 const root = new URL('../', import.meta.url);
 const read = (p) => fs.readFileSync(new URL(p, root), 'utf8');
@@ -27,8 +28,10 @@ const opening = read('share/planner/opening.md');
 const template = read('skills/plan-implementation/templates/README.md');
 const planImpl = read('skills/plan-implementation/SKILL.md');
 const planFeature = read('skills/plan-feature/SKILL.md');
-const implement = read('skills/implement/SKILL.md');
+const slice = read('skills/implement/planned-slice.md'); // implement's own file for a slice of a plan
+const implement = read('skills/implement/SKILL.md') + slice;
 const mergePr = read('skills/merge-pr/SKILL.md');
+const planClose = read('skills/merge-pr/plan-close.md');
 const afkMerge = read('skills/afk-merge/SKILL.md');
 const prReview = read('skills/pr-review/SKILL.md');
 const discussion = read('skills/discussion-doc/SKILL.md');
@@ -138,10 +141,11 @@ test('U1.2: the grill marks ADR-worthy decisions, and the slice that builds one 
 
 test('U1.3: implement writes As built notes, asks the ADR question, and says when its merge completes the plan', () => {
   assert.match(implement, /\*As built\*/);
-  const build = section(implement, '## 3. Build each unit');
+  const build = section(slice, '## While you build');
   assert.match(build, /ADR/);
   assert.match(build, /AFK/);
-  const pr = section(implement, '## 5. Open the PR');
+  assert.match(section(read('skills/implement/SKILL.md'), '## 5. Open the PR'), /planned-slice\.md\) \*The closing commit\*/);
+  const pr = section(slice, '## The closing commit');
   assert.match(pr, /\*As built\*/);
   assert.match(pr, /completes the plan/);
   assert.match(pr, /close-out/);
@@ -180,7 +184,7 @@ test('U1.5: plan-folder says how a plan stays current and how it is archived', (
 });
 
 test('U1.6: merge-pr starts the close-out when a merge completes the plan; afk-merge gives it its own run', () => {
-  const step = mergePr.slice(mergePr.indexOf('11. **Final state.**'), mergePr.indexOf('## Mode B'));
+  const step = section(planClose, '## Close-out');
   assert.match(step, /plan: complete/);
   assert.match(step, /documentation-pass --close/);
   assert.match(step, /whoever (it|you) reports? to/);
@@ -188,7 +192,7 @@ test('U1.6: merge-pr starts the close-out when a merge completes the plan; afk-m
   assert.match(afkMerge, /its own `\/afk-merge <PR URL>` run/);
   // Inside /afk-merge, merge-pr leaves the close-out to it, so post-merge Steps 4 and 5 finish first.
   assert.match(step, /Inside an `\/afk-merge` run, don't run it here/);
-  const afkPlan = afkMerge.slice(afkMerge.indexOf('**A merge that completes a plan.**'));
+  const afkPlan = afkMerge.slice(afkMerge.indexOf('**A merge that completes a plan**'));
   assert.match(afkPlan, /Step 4 and Step 5/);
   assert.match(afkPlan, /final report is printed/);
   assert.match(afkMerge, /unless the run-state has a `close-out:` line/);
@@ -201,17 +205,16 @@ test('U1.6: merge-pr starts the close-out when a merge completes the plan; afk-m
 // the file, the file itself says to retire it before the close-out starts, and the close-out runs
 // from the structured close-out: field, never from free text in the file.
 test('afk-merge keeps a pending close-out recoverable until it starts', () => {
-  const format = afkMerge.slice(afkMerge.indexOf('**Format:**'), afkMerge.indexOf('**Authorization field is the safety gate.**'));
-  assert.match(format, /^close-out: <plan folder>$/m, 'the Format block lists close-out: as a value only');
-  assert.match(format, /step: [^\n]*\| close-out \| done/, 'close-out is a step');
-  const plan = afkMerge.slice(afkMerge.indexOf('**A merge that completes a plan.**'), afkMerge.indexOf('### Step 4'));
+  assert.match(newRunScript, /^#   close-out: <plan folder> {2,}added only when the merge completed a plan$/m, 'the format lists close-out: as a value only');
+  assert.match(newRunScript, /step: [^\n]*\| close-out \| done/, 'close-out is a step');
+  const plan = afkMerge.slice(afkMerge.indexOf('**A merge that completes a plan**'), afkMerge.indexOf('### Step 4'));
   assert.match(plan, /`status: ACTIVE`/);
   assert.match(plan, /`step: close-out`/);
   assert.match(plan, /`status: DONE`[^\n]*then run `\/documentation-pass --close/);
   const step5 = afkMerge.slice(afkMerge.indexOf('### Step 5'), afkMerge.indexOf('## Final report'));
   assert.match(step5, /^next-action: write status: DONE and step: done, then start \/documentation-pass --close <plan folder>$/m,
     'the persisted next-action retires the file before the close-out starts');
-  const resume = afkMerge.slice(afkMerge.indexOf('## Resuming?'), afkMerge.indexOf('## Preconditions'));
+  const resume = read('skills/afk-merge/RESUME.md');
   const rule = workflowGlobal.slice(workflowGlobal.indexOf('## Resumable procedures'), workflowGlobal.indexOf('## CBC in plan mode'));
   for (const text of [resume, rule]) {
     const carve = text.slice(text.indexOf('file at `step: close-out`**'));
@@ -241,9 +244,8 @@ test('afk-merge keeps a pending close-out recoverable until it starts', () => {
 });
 
 test('merge-pr says where the close-out falls under --production', () => {
-  const step = mergePr.slice(mergePr.indexOf('**Close-out.**'), mergePr.indexOf('## Mode B'));
-  assert.match(step, /Under `--production`[^\n]*after Mode B's forward-merge/);
-  const modeB = mergePr.slice(mergePr.indexOf('## Mode B'));
+  assert.match(section(planClose, '## Close-out'), /Under `--production`[^\n]*after Mode B's forward-merge/);
+  const modeB = read('skills/merge-pr/production.md');
   assert.match(modeB, /^20\. \*\*Final report\.\*\*[^\n]*`plan: complete`[^\n]*close-out/m, 'Mode B ends by starting the close-out');
   assert.match(modeB, /declined or aborted promotion[^\n]*close-out/, 'an aborted promotion still starts the close-out');
 });
@@ -251,7 +253,7 @@ test('merge-pr says where the close-out falls under --production', () => {
 test('documentation-pass reads a status\'s first word the way merge-pr does', () => {
   const close = section(docPass, '## Close a plan');
   assert.match(close, /ended by anything but a letter or digit/);
-  assert.match(mergePr, /ended by anything but a letter or digit/);
+  assert.match(planClose, /ended by anything but a letter or digit/);
 });
 
 test('the Archived line\'s placeholder names the docs its rule names', () => {
@@ -277,7 +279,6 @@ test('U1.3: the PR body carries the Close-out line', () => {
   assert.match(read('skills/implement/pr-body.md'), /^Close-out: follows this merge \| Close-out: after <open slice IDs> merge$/m);
 });
 
-const block = stepBlock(mergePr, '**Roadmap row.**', '## Mode B');
 const ROADMAP = (rows) => `# Plan\n\n## §0.3 Roadmap\n*updated 2026-12-09*\n\n| Slice | Bucket | Stories | Blocked by | Status | Tracker | Published |\n|---|---|---|---|---|---|---|\n${rows}\n## §0.4 Frozen scope\n`;
 function planState(sh, readme, slice) {
   const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plan-state-')));
@@ -286,9 +287,7 @@ function planState(sh, readme, slice) {
   fs.writeFileSync(file, readme);
   const args = path.join(d, 'args');
   fs.writeFileSync(args, `${file}\n${slice}\n`);
-  const script = path.join(d, 'state.sh');
-  fs.writeFileSync(script, block.replaceAll('<args>', args));
-  const r = spawnSync(sh, [script], { cwd: d, encoding: 'utf8' });
+  const r = spawnSync(sh, [repoFile('skills/merge-pr/scripts/roadmap.sh'), args], { cwd: d, encoding: 'utf8' });
   return `${r.stdout}${r.stderr}`;
 }
 

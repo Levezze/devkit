@@ -16,7 +16,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { shells } from './helpers/pr-fixture.mjs';
+import { shells } from './helpers/scripts.mjs';
 import { git, DESIGN, design, fixture, state, build, row } from './helpers/implement-resume-fixture.mjs';
 
 for (const sh of shells) {

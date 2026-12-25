@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isolatedGitEnv } from './helpers/git-env.mjs';
-import { IN_PROGRESS, markInProgress, prFixture, runScript, pwned, shells, stepBlock } from './helpers/pr-fixture.mjs';
+import { IN_PROGRESS, markInProgress, prFixture, pwned } from './helpers/pr-fixture.mjs';
+import { COMMIT, runSkillScript, script, shells } from './helpers/scripts.mjs';
 
 const skill = fs.readFileSync(process.env.FIX_PR_REVIEW_SKILL || new URL('../skills/fix-pr-review/SKILL.md', import.meta.url), 'utf8');
-const gitCommit = fs.readFileSync(new URL('../skills/git-commit/SKILL.md', import.meta.url), 'utf8');
 
 const isolated = isolatedGitEnv('fix-review-home-');
 const fixtures = [];
@@ -19,14 +19,15 @@ function fixture(prepare = () => {}) {
   return f;
 }
 
-// The plan-folder check, run in the author's checkout with <pfile> naming a file that holds the
+const runEnv = (f) => ({ cwd: f.wt, env: { ...f.env, PATH: `${f.d}/bin:${f.env.PATH}` } });
+
+// The plan-folder check, run in the author's checkout with a file that holds the
 // plan folder; the folder never reaches the shell as text, and questions.md is derived from it.
 function check(sh, dir, prepare) {
   const f = fixture(prepare);
   const pfile = path.join(f.d, 'pfile');
   fs.writeFileSync(pfile, dir);
-  const block = stepBlock(skill, '## Open questions are not findings', '## Process');
-  return { f, out: runScript(f, sh, 'q.sh', block.replaceAll('<pfile>', pfile), f.wt) };
+  return { f, out: runSkillScript(sh, script('skills/fix-pr-review/scripts/questions-file.sh'), [pfile], runEnv(f)) };
 }
 
 const ok = (out, target = 'questions.md') => { assert.match(out, new RegExp(`^questions file ok: ${target.replace('.', '\\.')}$`, 'm'), out); assert.doesNotMatch(out, /STOP/, out); };
@@ -120,21 +121,11 @@ for (const sh of shells) {
     assert.ok(!pwned(f));
   });
 
-  // Step 7 commits through git-commit's guarded fallback when git-master can't be dispatched, so
-  // the two never drift into different staging and cleanup rules. Its only block of its own is the
-  // pre-commit check, which runs before either path.
-  test(`${sh}: step 7 has no commit block of its own and names git-commit's fallback`, () => {
-    const step = skill.slice(skill.indexOf('### 7. Commit'), skill.indexOf('### 8. Push'));
-    assert.doesNotMatch(step, /git (add|commit)\b[^\n]*pathspec/, step);
-    assert.match(step, /\*Without git-master\* block/, step);
-  });
-
-  // The pre-commit check runs before git-master or the fallback, so a stray staged file or a
+  // The pre-commit check (git-commit's ready.sh) runs before git-master or the fallback, so a stray staged file or a
   // pending merge stops the step on both paths, and git-master commits only the listed paths.
   function precheck(sh, prepare = () => {}) {
     const f = fixture((f) => { fs.writeFileSync(path.join(f.wt, 'b'), 'changed\n'); prepare(f); });
-    const block = stepBlock(skill, '### 7. Commit', '### 8. Push');
-    return { f, out: runScript(f, sh, 'pre.sh', block, f.wt) };
+    return { f, out: runSkillScript(sh, script('skills/git-commit/scripts/ready.sh'), [], runEnv(f)) };
   }
 
   test(`${sh}: before either commit path, an unrelated staged file stops the step`, () => {
@@ -164,12 +155,6 @@ for (const sh of shells) {
     assert.match(out, /^ready to commit$/m, out);
   });
 
-  test(`${sh}: step 7 runs the check before both paths and limits git-master to the listed paths`, () => {
-    const step = skill.slice(skill.indexOf('### 7. Commit'), skill.indexOf('### 8. Push'));
-    assert.match(step, /before (dispatching )?`git-master` or the fallback/, step);
-    assert.match(step, /only the listed paths/, step);
-  });
-
   // The commit takes the changed files from a list file; a name starting with `"` is a C-quoted
   // pathspec to git unless the list is NUL-delimited.
   function commit(sh, names, prepare = () => {}) {
@@ -183,9 +168,8 @@ for (const sh of shells) {
     const msg = path.join(f.d, 'msg');
     fs.writeFileSync(list, names.map((n) => `${n}\n`).join(''));
     fs.writeFileSync(msg, 'fix: review round\n');
-    const block = stepBlock(gitCommit, '## Without git-master', 'Additional details:');
     const before = f.git(f.wt, 'rev-parse', 'HEAD');
-    const out = runScript(f, sh, 'commit.sh', block.replaceAll('<list>', list).replaceAll('<msg>', msg), f.wt);
+    const out = runSkillScript(sh, COMMIT, [list, msg], runEnv(f));
     return { f, out, before };
   }
 
@@ -204,3 +188,13 @@ for (const sh of shells) {
     assert.equal(f.git(f.wt, 'rev-parse', 'HEAD'), before);
   });
 }
+
+// Step 7 commits through git-commit, whichever path it takes, so the two never drift into different
+// staging and cleanup rules.
+test('step 7 runs the check first, commits through /git-commit only, and limits git-master to the listed paths', () => {
+  const step = skill.slice(skill.indexOf('### 7. Commit'), skill.indexOf('### 8. Push'));
+  const check = step.indexOf('../git-commit/scripts/ready.sh');
+  assert.ok(check >= 0 && check < step.indexOf('through `/git-commit`'), step);
+  assert.doesNotMatch(step, /git (add|commit) /, step);
+  assert.match(step, /`git-master` commits only the listed paths/, step);
+});

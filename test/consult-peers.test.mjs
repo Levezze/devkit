@@ -1,25 +1,25 @@
 // Behaviour pins for skills/consult-peers: the rules a consult must keep, and its launch lines
-// run against stub CLIs, so the documented commands and these tests can't drift apart.
+// (scripts/ask.sh under scripts/deadline.sh) run against stub CLIs.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { shells } from './helpers/scripts.mjs';
 
 const read = (rel) => fs.readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8');
 const skill = read('skills/consult-peers/SKILL.md');
 const peers = read('skills/consult-peers/PEERS.md');
+const SCRIPTS = fileURLToPath(new URL('../skills/consult-peers/scripts', import.meta.url));
+const script = (name) => fs.readFileSync(path.join(SCRIPTS, name), 'utf8');
 
 function section(doc, heading) {
   const start = doc.indexOf(`\n## ${heading}\n`);
   assert.ok(start >= 0, `has a ## ${heading} section`);
   const end = doc.indexOf('\n## ', start + 1);
   return doc.slice(start, end < 0 ? undefined : end);
-}
-
-function blocks(doc) {
-  return [...doc.matchAll(/```bash\n([\s\S]*?)```/g)].map((m) => m[1]);
 }
 
 test('the skill reads its own machine-only config section', () => {
@@ -45,25 +45,24 @@ test('a prompt carries the user\'s own words, quoted with context, and asks peer
 
 test('a prompt is written to a file and never pasted into a command', () => {
   assert.match(skill, /file tool/i);
-  for (const block of blocks(peers)) assert.doesNotMatch(block, /<question>|<quotes>/);
+  assert.match(skill, /never pasted into a command/);
 });
 
-test('a missing prompt file launches nothing, and the setup fails closed outside git', () => {
-  const [setup] = blocks(section(peers, 'Session directory'));
+test('outside git the setup makes nothing and fails', () => {
   const d = fs.mkdtempSync(path.join(tmp, 'nogit-'));
-  const r = spawnSync('sh', ['-c', `${setup.replaceAll('<host>', 'claude-x')} echo RAN`], { cwd: d, encoding: 'utf8', env: { ...process.env, GIT_CEILING_DIRECTORIES: d } });
-  assert.doesNotMatch(r.stdout, /RAN/);
-  assert.match(blocks(section(peers, 'agy'))[0], /^\{ \[ -s "\$D\/<run>\.md" \] && agy /);
+  const r = spawnSync('sh', [path.join(SCRIPTS, 'session-dir.sh'), 'claude-x'], { cwd: d, encoding: 'utf8', env: { ...process.env, GIT_CEILING_DIRECTORIES: d } });
+  assert.notEqual(r.status, 0);
+  assert.equal(r.stdout, '');
+  assert.deepEqual(fs.readdirSync(d), []);
 });
 
 // Each host session gets its own peers: two chats on one plan never share a peer's session.
 test('peers belong to the host session, not to a topic another chat can share', () => {
-  const [setup] = blocks(section(peers, 'Session directory'));
-  assert.match(setup, /consult-peers\/<host>"/);
-  assert.doesNotMatch(setup, /<topic>/);
+  assert.match(skill, /`devkit\/consult-peers\/<host>\/`/);
   assert.match(skill, /`<host>`/);
   assert.match(skill, /CLAUDE_CODE_SESSION_ID/);
   assert.match(skill, /its own peers/i);
+  assert.match(skill, /never shared with another chat/);
 });
 
 test('sessions live under the git common dir, never /tmp', () => {
@@ -74,71 +73,105 @@ test('sessions live under the git common dir, never /tmp', () => {
 
 test('every peer is named [peer]-<topic> and runs read-only', () => {
   assert.match(skill, /\[peer\]-<topic>/);
-  const claude = section(peers, 'claude');
-  assert.match(claude, /--permission-mode dontAsk/);
-  assert.match(claude, /--setting-sources ""/);
-  assert.match(claude, /--strict-mcp-config/);
-  assert.match(section(peers, 'codex'), /-s read-only/);
-  assert.match(section(peers, 'codex'), /sandbox_mode='"read-only"'/);
-  assert.match(section(peers, 'agy'), /--mode plan --sandbox/);
+  const lines = script('ask.sh').split('\n').filter((l) => l.startsWith('{ '));
+  const of = (cli) => lines.filter((l) => l.includes(` ${cli} `) || l.startsWith(`{ ${cli} `));
+  for (const cli of ['claude', 'codex']) assert.equal(of(cli).length, 2, `${cli}: a first turn and a resume`);
+  for (const l of of('claude')) assert.match(l, /--permission-mode dontAsk .*--setting-sources "" --strict-mcp-config/);
+  assert.match(of('codex')[0], /-s read-only/);
+  assert.match(of('codex')[1], /sandbox_mode='"read-only"'/);
+  for (const l of of('agy')) assert.match(l, /--mode plan --sandbox/);
 });
 
-test('a user can override codex\'s model and effort for one consultation, its retry included', () => {
-  const model = section(peers, 'codex').split('\n').find((l) => l.startsWith('- **Model:**'));
-  assert.ok(model, 'codex states its model');
-  assert.match(model, /`-m`/, 'names the model flag to change');
-  assert.match(model, /`model_reasoning_effort`/, 'names the effort setting to change');
-  assert.match(model, /retry/, 'a dead resume\'s retry keeps the override');
-  assert.match(model, /next consultation/, 'and the next consultation goes back to the default');
-  assert.match(model, /whatever model and effort Codex's own config names, as in `pr-review`/, 'the default is the user\'s own Codex default');
-  assert.doesNotMatch(section(peers, 'codex'), /gpt-/, 'no codex model is pinned');
-});
-
-// Measured: a resumed codex or claude session stays on the model it last ran on, so every resume line states the default itself.
+// Measured: a resumed codex or claude session stays on the model it last ran on, so every resume states the default itself.
 test('an override lasts one consultation for every peer', () => {
-  const rule = (cli) => section(peers, cli).split('\n').find((l) => l.startsWith('- **Model:**')) ?? '';
-  for (const cli of ['claude', 'codex', 'agy']) {
-    assert.match(rule(cli), /on every \w+ launch of that consultation, a dead resume's retry included/, `${cli}: every launch, the retry too`);
-    assert.match(rule(cli), /next consultation/, `${cli}: what the next consultation does`);
-  }
-  assert.match(rule('claude'), /account's default/);
-  assert.match(rule('claude'), /`--model default`/, 'claude\'s resume line undoes an override itself');
-  assert.match(rule('codex'), /a resumed session keeps the model and effort it last ran on/);
-  assert.match(rule('codex'), /the resume line always passes what the config names now/, 'whatever the session last ran on, config edits included');
-  assert.match(rule('codex'), /config names no model or no effort[^.]*leave that flag out/, 'an unnamed setting has nothing to pass');
-  assert.match(rule('codex'), /override of that setting[^.]*clear `session` and `started`[^.]*next consultation starts codex fresh/, 'so there an override must not outlive its consultation');
+  const run = section(peers, 'Running a peer');
+  assert.match(run, /`--model <model>`, `--effort <effort>`[^\n]*on every launch of that consultation, a dead resume's retry included/, 'every launch, the retry too');
+  assert.match(run, /next consultation is back on the default/);
+  const codex = section(peers, 'codex');
+  assert.match(codex, /whatever model and effort Codex's own config names, as in `pr-review`/, 'the default is the user\'s own Codex default');
+  assert.match(codex, /a resume passes what the config names now/, 'whatever the session last ran on, config edits included');
+  assert.match(codex, /prints no value for the setting the user overrode, clear `session` and `started`[^.]*next consultation starts codex fresh/, 'an unnamed or refused setting can\'t undo an override, so the session must not outlive its consultation');
+  assert.match(section(peers, 'claude'), /account's default/);
+  for (const doc of [codex, script('ask.sh')]) assert.doesNotMatch(doc, /gpt-/, 'no codex model is pinned');
   for (const doc of [peers, skill]) assert.doesNotMatch(doc, /"override"|`override`/, 'no override state to keep or lose');
 });
 
 test('a codex session cleared after an override is never brought back from its output', () => {
-  const rule = section(peers, 'codex').split('\n').find((l) => l.startsWith('- **Model:**')) ?? '';
-  assert.match(rule, /Write the cleared id as `cleared` on the entry/, 'the file says which id was dropped');
-  assert.match(rule, /or names one refused above, leave that flag out; after an override of that setting, clear/, 'a refused value can\'t undo an override either');
+  assert.match(section(peers, 'codex'), /Write the cleared id as `cleared` on the entry/, 'the file says which id was dropped');
   assert.match(skill, /An entry may also carry `cleared`/, 'the file\'s format names the field');
   assert.match(skill, /never the id the entry names as `cleared`/, 'the recovery rule itself has the exception');
   assert.match(skill, /A newer run's id is recovered as usual/, 'only that id is barred, not every later one');
 });
 
 test('a codex session no flag can move back is accepted, not hidden', () => {
-  const rule = section(peers, 'codex').split('\n').find((l) => l.startsWith('- **Model:**')) ?? '';
-  assert.match(rule, /dropped from the config[^.]*stays on it/, 'an unnamed setting leaves the resumed session where it was');
-  assert.match(rule, /That is accepted/);
+  const codex = section(peers, 'codex');
+  assert.match(codex, /dropped from the config[^.]*stays on it/, 'an unnamed setting leaves the resumed session where it was');
+  assert.match(codex, /That is accepted/);
+});
+
+// A question about security is asked in sessions of its own, so no earlier turn reaches it and no later consult resumes it.
+test('a security question gets fresh sessions, kept apart', () => {
+  const s2 = skill.slice(skill.indexOf('## 2.'), skill.indexOf('## 3.'));
+  assert.match(s2, /\*\*Security\.\*\* A question about security always goes to fresh sessions, kept apart: use `<host>-security-<n>` as `<host>`, with an `<n>` not used before/);
+  const once = s2.slice(s2.indexOf('**One-off.**')).split('\n')[0];
+  assert.match(once, /`session-dir\.sh --once`/);
+  assert.match(once, /no quotes, paths or transcript/);
+  assert.match(once, /first turn only/);
+  assert.match(once, /Write no `sessions\.json`, put the answer where the skill says/);
 });
 
 // Measured on codex-cli 0.179.0: a first turn takes a trusted project's .codex/config.toml over the user's, so a
 // resume that read only the user's file moved the session to another effort.
-test('codex\'s model and effort come from the config a first turn would use', () => {
-  const p = peers.split('\n').find((l) => l.startsWith('Placeholders, each filled')) ?? '';
-  const at = ['`.codex/config.toml`', '`${CODEX_HOME:-$HOME/.codex}/config.toml`', '`/etc/codex/config.toml`'].map((f) => p.indexOf(f));
-  assert.ok(at.every((i) => i >= 0), 'names the project, user and system files');
-  assert.deepEqual(at, [...at].sort((x, y) => x - y), 'in the order Codex ranks them');
-  assert.match(p, /each from the first of these files that names it/, 'the first file wins');
-  assert.match(p, /only when Codex trusts the project/, 'an untrusted project\'s file is ignored, as Codex ignores it');
-  assert.match(p, /this checkout's own entry decides, and only a checkout with none takes the repository's main one's/, 'a linked worktree inherits the main checkout\'s trust, but its own untrusted entry wins');
-  assert.match(p, /when that first value is anything else, leave its flag out, and don't read the next file/, 'a refused value never falls through to a file the first turn did not use');
-  assert.match(p, /applies no profile without `--profile`/, 'profiles are ruled out, not forgotten');
-  assert.match(p, /Use a `<model>` or `<effort>` only when it is letters, digits and `\. _ - \/ :`/, 'a repository\'s file never puts shell syntax in the line');
-});
+for (const sh of shells) {
+  test(`${sh}: codex's model and effort come from the config a first turn would use`, () => {
+    const d = fs.mkdtempSync(path.join(tmp, 'codex-'));
+    const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t', CODEX_HOME: path.join(d, 'home'), CODEX_SYSTEM_CONFIG: path.join(d, 'system.toml') };
+    const repo = path.join(d, 'repo');
+    const linked = path.join(d, 'linked');
+    const sub = path.join(repo, 'a', 'b');
+    for (const dir of [path.join(d, 'home'), sub, path.join(repo, '.codex')]) fs.mkdirSync(dir, { recursive: true });
+    for (const args of [['init', '-q', repo], ['-C', repo, 'commit', '-q', '--allow-empty', '-m', 'x'], ['-C', repo, 'worktree', 'add', '-q', '--detach', linked]]) assert.equal(spawnSync('git', args, { env }).status, 0);
+    fs.mkdirSync(path.join(linked, '.codex'));
+    const put = (user, project, system) => {
+      for (const [f, text] of [[path.join(d, 'home/config.toml'), user], [path.join(d, 'system.toml'), system], [path.join(repo, '.codex/config.toml'), project], [path.join(linked, '.codex/config.toml'), project]]) {
+        fs.rmSync(f, { force: true });
+        if (text !== undefined) fs.writeFileSync(f, text);
+      }
+    };
+    const got = (cwd) => {
+      const r = spawnSync(sh, [path.join(SCRIPTS, 'codex-defaults.sh')], { cwd, env, encoding: 'utf8' });
+      assert.equal(r.stderr, '');
+      return r.stdout.replace(/^model: ?(.*)\neffort: ?(.*)\n$/, '$1|$2');
+    };
+    const trust = (dir, level = 'trusted') => `\n[projects."${dir}"]\ntrust_level = "${level}"\n`;
+    const user = 'model = "user-m" # mine\nmodel_reasoning_effort = \'high\'\n';
+
+    put(undefined, undefined, undefined);
+    assert.equal(got(repo), '|', 'nothing configured, nothing passed');
+    put(undefined, undefined, 'model = "sys-m"\n');
+    assert.equal(got(repo), 'sys-m|', 'the system file is the last');
+    put(user, 'model = "proj-m"\n', 'model = "sys-m"\n');
+    assert.equal(got(repo), 'user-m|high', 'an untrusted project\'s file is ignored, as Codex ignores it');
+    put(user + trust(repo), 'model = "proj-m"\n', undefined);
+    assert.equal(got(repo), 'proj-m|high', 'a trusted project\'s file beats the user\'s, one setting at a time');
+    assert.equal(got(sub), 'proj-m|high', 'from a folder below it too');
+    assert.equal(got(linked), 'proj-m|high', 'a linked worktree with no entry takes the main checkout\'s trust');
+    put(user + trust(repo) + trust(linked, 'untrusted'), 'model = "proj-m"\n', undefined);
+    assert.equal(got(linked), 'user-m|high', 'but its own entry wins');
+    put(user + trust(repo), 'model = "x; touch PWNED"\n', undefined);
+    assert.equal(got(repo), '|high', 'a refused value never falls through to a file the first turn did not use');
+    put('[profiles.fast]\nmodel = "profile-m"\n', undefined, undefined);
+    assert.equal(got(repo), '|', 'a profile is not the top level');
+    put('notes = """\nmodel = "in-text"\n"""\nmodel = "real-m"\n', undefined, undefined);
+    assert.equal(got(repo), 'real-m|', 'text inside a multi-line string is no setting');
+    put('# use \"\"\" or \'\'\' for long text\nmodel = "real-m" # and \"\"\" here\nmodel_reasoning_effort = "high"\n', undefined, undefined);
+    assert.equal(got(repo), 'real-m|high', 'quotes inside a comment open no string');
+    put('title = "a # b"\nquoted = "x \\" # \\"\\"\\""\nmodel = "real-m"\n', undefined, undefined);
+    assert.equal(got(repo), 'real-m|', 'nor do a # or an escaped quote inside a string');
+    put('notes = \"\"\"one line\"\"\"\npairs = [\n  ["a", "b"],\n  ["c"]\n]\nmodel = "real-m"\n', undefined, undefined);
+    assert.equal(got(repo), 'real-m|', 'an array over several lines is no table header');
+  });
+}
 
 test('the built-in peer set is every installed CLI minus the host\'s own', () => {
   const rule = section(peers, 'Peers');
@@ -150,7 +183,6 @@ test('the built-in peer set is every installed CLI minus the host\'s own', () =>
 // prompt holds $(...) and backticks: neither may run, and each stub must get the prompt intact.
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'consult-')));
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
-const shells = ['bash', 'zsh'].filter((sh) => spawnSync(sh, ['-c', 'true']).status === 0);
 const PROMPT = 'Question: does $(touch PWNED) or `touch PWNED2` run?\n';
 
 function world(sh) {
@@ -169,77 +201,196 @@ function world(sh) {
   for (const [cli, o] of Object.entries(out)) {
     fs.writeFileSync(path.join(d, 'bin', cli), `#!/bin/sh\nprintf '%s\\n' "$@" > "${d}/${cli}.args"\ncat > "${d}/${cli}.stdin"\nprintf '%s' '${o}'\n`, { mode: 0o755 });
   }
-  const run = (block, values) => {
-    let s = block;
-    for (const [k, v] of Object.entries(values)) s = s.replaceAll(k, v);
-    return spawnSync(sh, ['-c', s], { cwd: repo, env: { ...env, PATH: `${d}/bin:${env.PATH}` }, encoding: 'utf8', input: '' });
-  };
+  // The scripts start each other and the line with sh, so sh on PATH is the shell under test.
+  fs.symlinkSync(spawnSync('sh', ['-c', `command -v ${sh}`], { encoding: 'utf8' }).stdout.trim(), path.join(d, 'bin', 'sh'));
+  // The codex config a resume reads.
+  fs.mkdirSync(path.join(d, 'codex-home'));
+  fs.writeFileSync(path.join(d, 'codex-home', 'config.toml'), 'model = "config-model"\nmodel_reasoning_effort = "config-effort"\n');
   const pwned = () => ['PWNED', 'PWNED2'].some((f) => fs.existsSync(path.join(d, f)) || fs.existsSync(path.join(repo, f)));
-  return { d, repo, run, pwned };
+  return { d, repo, pwned };
 }
 
-const VALUES = { '<host>': 'claude-b8db694d-41f1-4135-ae2a-c36cef9d19dd', '<topic>': 'consult-peers', '<n>': '1', '<uuid>': '11111111-2222-4333-8444-555555555555', '<id>': '0199aaaa-bbbb-7ccc-8ddd-eeeeffff0000', '<model>': 'config-model', '<effort>': 'config-effort' };
+const HOST = 'claude-b8db694d-41f1-4135-ae2a-c36cef9d19dd';
+const UUID = '11111111-2222-4333-8444-555555555555';
+const ID = '0199aaaa-bbbb-7ccc-8ddd-eeeeffff0000';
+const ENV = (w, PATH = `${w.d}/bin:${process.env.PATH}`) => ({ ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_CEILING_DIRECTORIES: w.d, CODEX_HOME: path.join(w.d, 'codex-home'), CODEX_SYSTEM_CONFIG: '/dev/null', PATH });
+
+// The session directory with <run>'s prompt in it. `ask` is the argument list that launches a peer
+// for that run, `wrap` the one that runs any line; `edit` changes deadline.sh in a copy.
+function consult(w, sh, run, prompt = PROMPT) {
+  const made = spawnSync(sh, [path.join(SCRIPTS, 'session-dir.sh'), HOST], { cwd: w.repo, env: ENV(w), encoding: 'utf8' });
+  assert.equal(made.status, 0, made.stderr);
+  const dir = path.join(w.repo, '.git', 'devkit', 'consult-peers', HOST);
+  assert.equal(made.stdout, `${dir}\n`);
+  if (prompt !== null) fs.writeFileSync(path.join(dir, `${run}.md`), prompt);
+  const at = (edit) => {
+    if (!edit) return SCRIPTS;
+    const to = path.join(w.d, 'scripts');
+    fs.cpSync(SCRIPTS, to, { recursive: true });
+    const before = script('deadline.sh');
+    const after_ = edit(before);
+    assert.notEqual(after_, before, 'the edit changed the script');
+    fs.writeFileSync(path.join(to, 'deadline.sh'), after_);
+    return to;
+  };
+  const ask = (cli, { resume, edit, more = [] } = {}) => [path.join(at(edit), 'ask.sh'), cli, '--host', HOST, '--run', run, '--topic', 'consult-peers',
+    ...(resume ? ['--resume', ID] : cli === 'claude' ? ['--session', UUID] : []), ...more];
+  return { dir, ask, wrap: [path.join(SCRIPTS, 'deadline.sh'), HOST, run], file: (ext) => path.join(dir, `${run}.${ext}`) };
+}
+const go = (w, sh, args, { PATH, cwd = w.repo, input = '' } = {}) => spawnSync(sh, args, { cwd, env: ENV(w, PATH), encoding: 'utf8', input });
 
 for (const sh of shells) {
   for (const cli of ['codex', 'claude', 'agy']) {
+    // First turn and resume, under the deadline, from the hostile repository path.
     test(`${sh}: ${cli}'s first turn and resume take the prompt from its file, as data`, () => {
       const w = world(sh);
-      const [setup] = blocks(section(peers, 'Session directory'));
-      assert.match(setup, /&&\s*$/, 'the setup stops the line when the lookup fails');
-      assert.equal(w.run(`${setup} true`, VALUES).status, 0);
-      const dir = path.join(w.repo, '.git', 'devkit', 'consult-peers', 'claude-b8db694d-41f1-4135-ae2a-c36cef9d19dd');
-      assert.ok(fs.statSync(dir).isDirectory(), 'the setup makes the session directory');
-      fs.writeFileSync(path.join(dir, `1-${cli}.md`), PROMPT);
-      const [first, resume] = blocks(section(peers, cli));
-      for (const line of [first, resume]) {
-        const r = w.run(setup + line, { ...VALUES, '<run>': `1-${cli}` });
+      const c = consult(w, sh, `1-${cli}`);
+      assert.equal(fs.statSync(c.dir).mode & 0o777, 0o700, 'the session directory is owner-only: it holds the user\'s words');
+      for (const resume of [false, true]) {
+        for (const f of [c.file('exit'), c.file('out'), path.join(w.d, `${cli}.args`), path.join(w.d, `${cli}.stdin`)]) fs.rmSync(f, { force: true });
+        const r = go(w, sh, c.ask(cli, { resume }));
         assert.equal(r.status, 0, r.stderr);
+        assert.equal(fs.readFileSync(c.file('exit'), 'utf8').trim(), '0');
+        assert.ok(fs.readFileSync(c.file('out'), 'utf8').includes('answer'));
+        assert.ok(!fs.existsSync(c.file('timeout')));
         const args = fs.readFileSync(path.join(w.d, `${cli}.args`), 'utf8');
-        const stdin = fs.readFileSync(path.join(w.d, `${cli}.stdin`), 'utf8');
+        const a = args.split('\n');
+        const after1 = (flag) => a[a.indexOf(flag) + 1];
         if (cli === 'agy') {
           // agy -p reads no stdin, so it gets the prompt file's path; the user's words stay out of argv, where ps shows them.
           assert.ok(!args.includes(PROMPT.trim()), 'agy\'s argv holds none of the prompt');
-          assert.ok(args.includes(path.join(dir, '1-agy.md')), 'agy\'s argv names its prompt file');
-          const argv = args.split('\n');
-          assert.ok(argv[argv.indexOf('-p') + 1].startsWith('[peer]-consult-peers '), 'agy\'s prompt starts with its name');
-        } else assert.ok(stdin.includes(PROMPT.trim()), `${cli} got the prompt intact on stdin`);
-        assert.ok(fs.readFileSync(path.join(dir, `1-${cli}.out`), 'utf8').includes('answer'));
-        assert.equal(fs.readFileSync(path.join(dir, `1-${cli}.exit`), 'utf8').trim(), '0');
+          assert.ok(args.includes(c.file('md')), 'agy\'s argv names its prompt file');
+          assert.ok(after1('-p').startsWith('[peer]-consult-peers '), 'agy\'s prompt starts with its name');
+          // agy is the one peer pinned, to the model and effort pr-review pins.
+          assert.equal(after1('--model'), 'gemini-4-neon-high', 'agy runs on Gemini 4 Neon, first turn and resume');
+          assert.equal(after1('--effort'), 'high', 'at high effort');
+          assert.equal(after1('--mode'), 'plan');
+          if (resume) assert.equal(after1('--conversation'), ID);
+          else assert.ok(!a.includes('--conversation'));
+        } else assert.ok(fs.readFileSync(path.join(w.d, `${cli}.stdin`), 'utf8').includes(PROMPT.trim()), `${cli} got the prompt intact on stdin`);
+        if (cli === 'codex' && resume) {
+          assert.deepEqual(a.slice(0, 2), ['exec', 'resume']);
+          assert.ok(a.includes(ID));
+          assert.ok(a.includes('sandbox_mode="read-only"'), 'codex\'s quoted sandbox setting reached it as one argument');
+          // The same default as pr-review's codex line: the user's own Codex config picks the model and effort.
+          assert.equal(after1('-m'), 'config-model', 'a resumed codex returns to the config\'s model');
+          assert.ok(a.includes('model_reasoning_effort="config-effort"'), 'and to its effort');
+        } else if (cli === 'codex') {
+          assert.equal(after1('-s'), 'read-only');
+          assert.ok(!a.includes('-m') && !a.includes('--model'), 'a fresh codex session gets no model flag');
+          assert.ok(!args.includes('model_reasoning_effort'), 'and no effort setting');
+        }
+        if (cli === 'claude') {
+          assert.equal(after1('--permission-mode'), 'dontAsk');
+          assert.equal(after1('--setting-sources'), '');
+          assert.ok(a.includes('--strict-mcp-config'));
+          if (resume) {
+            assert.equal(after1('--resume'), ID);
+            assert.equal(after1('--model'), 'default', 'a resumed claude returns to the account\'s default model');
+          } else {
+            assert.equal(after1('--session-id'), UUID);
+            assert.equal(after1('-n'), '[peer]-consult-peers');
+            assert.ok(!a.includes('--model'), 'a fresh claude session is on it already');
+          }
+        }
       }
-      assert.match(fs.readFileSync(path.join(w.d, `${cli}.args`), 'utf8'), cli === 'agy' ? /--conversation/ : /resume/);
       assert.ok(!w.pwned(), 'the prompt or the repository path ran as shell');
-      assert.equal(fs.statSync(dir).mode & 0o777, 0o700, 'the session directory is owner-only: it holds the user\'s words');
     });
 
-    test(`${sh}: ${cli}'s lines launch nothing and write nothing when the setup fails`, () => {
+    test(`${sh}: a model or effort the user asks for reaches ${cli} on a first turn and on a resume`, () => {
       const w = world(sh);
-      const [setup] = blocks(section(peers, 'Session directory'));
+      const c = consult(w, sh, `1-${cli}`);
+      const more = ['--model', 'other-model', ...(cli === 'claude' ? [] : ['--effort', 'low'])];
+      for (const resume of [false, true]) {
+        fs.rmSync(c.file('exit'), { force: true });
+        assert.equal(go(w, sh, c.ask(cli, { resume, more })).status, 0);
+        const a = fs.readFileSync(path.join(w.d, `${cli}.args`), 'utf8').split('\n');
+        assert.equal(a[a.indexOf(cli === 'codex' ? '-m' : '--model') + 1], 'other-model');
+        if (cli === 'codex') assert.ok(a.includes('model_reasoning_effort="low"'));
+        if (cli === 'agy') assert.equal(a[a.indexOf('--effort') + 1], 'low');
+      }
+    });
+
+    test(`${sh}: ${cli} is not launched and nothing is written when the setup fails`, () => {
+      const w = world(sh);
+      const c = consult(w, sh, `1-${cli}`);
       const nogit = fs.mkdtempSync(path.join(w.d, 'nogit-'));
-      for (const line of blocks(section(peers, cli))) {
-        let s = setup + line;
-        for (const [k, v] of Object.entries({ ...VALUES, '<run>': `1-${cli}` })) s = s.replaceAll(k, v);
-        const r = spawnSync(sh, ['-c', s], { cwd: nogit, encoding: 'utf8', input: '', env: { ...process.env, PATH: `${w.d}/bin:${process.env.PATH}`, GIT_CEILING_DIRECTORIES: w.d } });
-        assert.notEqual(r.status, 0, 'the failed lookup is the line\'s status');
-        assert.doesNotMatch(r.stderr, /\.exit/, 'nothing tried to write an .exit file');
+      for (const resume of [false, true]) {
+        const r = go(w, sh, c.ask(cli, { resume }), { cwd: nogit });
+        assert.notEqual(r.status, 0, 'the failed lookup is the launch\'s status');
+        assert.doesNotMatch(r.stderr, /\.exit|\.timeout/, 'nothing tried to write a record');
+        assert.deepEqual(fs.readdirSync(nogit), []);
         assert.ok(!fs.existsSync(path.join(w.d, `${cli}.args`)), `${cli} never ran`);
       }
     });
   }
-}
 
-for (const sh of shells) {
+  // /plan:security asks peers that know nothing about the project, in sessions that aren't kept.
+  test(`${sh}: a one-off starts each peer in an empty folder outside the project and keeps no session`, () => {
+    const w = world(sh);
+    const temp = path.join(w.d, 'temp dir');
+    fs.mkdirSync(temp);
+    const env = { ...ENV(w), TMPDIR: temp, OLDPWD: w.repo };
+    const made = spawnSync(sh, [path.join(SCRIPTS, 'session-dir.sh'), '--once'], { cwd: w.repo, env, encoding: 'utf8' });
+    assert.equal(made.status, 0, made.stderr);
+    const dir = made.stdout.trimEnd();
+    assert.equal(path.dirname(dir), temp);
+    assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
+    assert.ok(!fs.existsSync(path.join(w.repo, '.git', 'devkit')), 'nothing is kept in the repository');
+    for (const cli of ['codex', 'claude', 'agy']) {
+      const stub = path.join(w.d, 'bin', cli);
+      fs.writeFileSync(stub, fs.readFileSync(stub, 'utf8').replace('#!/bin/sh\n', `#!/bin/sh\npwd > "${w.d}/${cli}.cwd"\nls -A >> "${w.d}/${cli}.cwd"\nenv > "${w.d}/${cli}.env"\n`));
+      fs.writeFileSync(path.join(dir, `1-${cli}.md`), PROMPT);
+      const args = [path.join(SCRIPTS, 'ask.sh'), cli, '--host', dir, '--run', `1-${cli}`, '--topic', 'security', ...(cli === 'claude' ? ['--session', UUID] : [])];
+      const r = spawnSync(sh, args, { cwd: w.repo, env, encoding: 'utf8', input: '' });
+      assert.equal(r.status, 0, r.stderr);
+      assert.equal(fs.readFileSync(path.join(dir, `1-${cli}.exit`), 'utf8').trim(), '0');
+      assert.equal(fs.readFileSync(path.join(w.d, `${cli}.cwd`), 'utf8'), `${dir}/empty\n`, 'an empty folder');
+      const a = fs.readFileSync(path.join(w.d, `${cli}.args`), 'utf8').split('\n');
+      if (cli === 'codex') assert.ok(a.includes('--ephemeral') && a.includes('--skip-git-repo-check') && a.includes('read-only'));
+      if (cli === 'claude') assert.ok(a.includes('--no-session-persistence'));
+      assert.ok(!a.join('\n').includes(w.repo), 'no argument names the project');
+      assert.doesNotMatch(fs.readFileSync(path.join(w.d, `${cli}.env`), 'utf8'), /^(OLD)?PWD=.*repo/m, 'nor does its folder history');
+      const again = spawnSync(sh, [...args, '--resume', ID], { cwd: w.repo, env, encoding: 'utf8', input: '' });
+      assert.match(again.stderr, /STOP: a one-off has no session to resume/);
+    }
+    // A configured peer brings its own line, which runs under deadline.sh and not through ask.sh.
+    const mine = spawnSync(sh, [path.join(SCRIPTS, 'deadline.sh'), dir, '1-mine'], { cwd: w.repo, env, encoding: 'utf8', input: `{ pwd > "${w.d}/mine"; printf '%s\\n' "\${OLDPWD-none}" >> "${w.d}/mine"; echo 0 > "$D/1-mine.exit"; }\n` });
+    assert.equal(mine.status, 0, mine.stderr);
+    const [cwd, before] = fs.readFileSync(path.join(w.d, 'mine'), 'utf8').split('\n');
+    assert.equal(cwd, `${dir}/empty`, 'a configured peer starts in the empty folder too');
+    assert.ok(['none', `${dir}/empty`].includes(before), `OLDPWD names the project: ${before}`);
+    const c = consult(w, sh, '1-codex');
+    const other = c.ask('codex');
+    other[other.indexOf('--host') + 1] = temp;
+    assert.notEqual(go(w, sh, other).status, 0, 'any other folder is refused');
+    assert.ok(!w.pwned());
+  });
+
+  test(`${sh}: a value that could be shell text or a flag is refused before anything runs`, () => {
+    const w = world(sh);
+    const c = consult(w, sh, '1-codex');
+    const swap = (flag, value) => { const a = c.ask('codex', { resume: true, more: ['--model', 'm', '--effort', 'e'] }); a[a.indexOf(flag) + 1] = value; return a; };
+    for (const flag of ['--host', '--run', '--topic', '--resume', '--model', '--effort']) {
+      for (const bad of ['$(touch PWNED)', 'a b', "x'; touch PWNED; '", '-x', '../up', ...(flag === '--model' || flag === '--effort' ? [] : [''])]) {
+        if (bad === '../up' && /model|effort/.test(flag)) continue;
+        const r = go(w, sh, swap(flag, bad));
+        assert.notEqual(r.status, 0, `${flag} ${bad}`);
+        assert.match(r.stderr, /STOP/, `${flag} ${bad}`);
+      }
+    }
+    assert.ok(!fs.existsSync(path.join(w.d, 'codex.args')), 'codex never ran');
+    assert.ok(!w.pwned());
+  });
+
   test(`${sh}: agy never runs on a missing or empty prompt file, first turn or resume`, () => {
     const w = world(sh);
-    const [setup] = blocks(section(peers, 'Session directory'));
-    w.run(`${setup} true`, VALUES);
-    const dir = path.join(w.repo, '.git', 'devkit', 'consult-peers', VALUES['<host>']);
-    for (const [i, line] of blocks(section(peers, 'agy')).entries()) {
-      for (const empty of [true, false]) {
-        const run = `${i}-${empty}-agy`;
-        if (empty) fs.writeFileSync(path.join(dir, `${run}.md`), '');
-        w.run(setup + line, { ...VALUES, '<run>': run });
-        assert.ok(!fs.existsSync(path.join(w.d, 'agy.args')), `agy ran on a ${empty ? 'empty' : 'missing'} prompt file`);
-        assert.notEqual(fs.readFileSync(path.join(dir, `${run}.exit`), 'utf8').trim(), '0', 'the run is dead, not live');
+    for (const resume of [false, true]) {
+      for (const prompt of ['', null]) {
+        const c = consult(w, sh, `${resume}-${prompt === null ? 'none' : 'empty'}-agy`, prompt);
+        go(w, sh, c.ask('agy', { resume }));
+        assert.ok(!fs.existsSync(path.join(w.d, 'agy.args')), `agy ran on a ${prompt === null ? 'missing' : 'empty'} prompt file`);
+        assert.notEqual(fs.readFileSync(c.file('exit'), 'utf8').trim(), '0', 'the run is dead, not live');
       }
     }
   });
@@ -269,7 +420,7 @@ const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 function listingOnlyPath(w) {
   const bin = path.join(w.d, 'minbin');
   fs.mkdirSync(bin);
-  for (const tool of ['sh', 'bash', 'zsh', 'git', 'mkdir', 'chmod', 'date', 'sleep', 'cat', 'pgrep']) {
+  for (const tool of ['dash', 'bash', 'zsh', 'git', 'mkdir', 'chmod', 'date', 'sleep', 'cat', 'pgrep', 'dirname', 'sed']) {
     const r = spawnSync('sh', ['-c', `command -v ${tool}`], { encoding: 'utf8' });
     if (r.status === 0) fs.symlinkSync(r.stdout.trim(), path.join(bin, tool));
   }
@@ -283,19 +434,12 @@ for (const sh of shells) {
       test(`${sh}, ${mode}: the deadline ends a run that outlives it (${kind}) and records the timeout`, () => {
         const w = world(sh);
         fs.writeFileSync(path.join(w.d, 'bin', 'claude'), stub(w.d), { mode: 0o755 });
-        const [setup] = blocks(section(peers, 'Session directory'));
-        const [deadline] = blocks(section(peers, 'Deadline'));
-        assert.match(deadline, /<line>/);
-        assert.match(deadline, /\b900\b/, 'the deadline is 15 minutes');
-        w.run(`${setup} true`, VALUES);
-        const dir = path.join(w.repo, '.git', 'devkit', 'consult-peers', VALUES['<host>']);
-        fs.writeFileSync(path.join(dir, '1-claude.md'), PROMPT);
-        const [first] = blocks(section(peers, 'claude'));
-        let s = setup + deadline.replaceAll('<line>', first.trim()).replaceAll('900', '3');
-        for (const [k, v] of Object.entries({ ...VALUES, '<run>': '1-claude' })) s = s.replaceAll(k, v);
+        assert.match(script('deadline.sh'), /-ge 900 \]/, 'the deadline is 15 minutes');
+        const c = consult(w, sh, '1-claude');
+        const { dir } = c;
         const PATH = mode === 'listing' ? listingOnlyPath(w) : `${w.d}/bin:${process.env.PATH}`;
         const t0 = Date.now();
-        spawnSync(sh, ['-c', s], { cwd: w.repo, env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', PATH }, encoding: 'utf8', input: '' });
+        go(w, sh, c.ask('claude', { edit: (b) => b.replaceAll('900', '3') }), { PATH });
         assert.ok(Date.now() - t0 < 15000, 'the wrapper returned at its deadline, not when the CLI would have');
         assert.ok(fs.existsSync(path.join(dir, '1-claude.timeout')), 'the timeout is recorded');
         spawnSync('sleep', ['5']);
@@ -321,16 +465,10 @@ for (const sh of shells) {
     test(`${sh}, ${mode}: a wrapper that is stopped ends its line too, and records it`, { timeout: 60000 }, async () => {
       const w = world(sh);
       fs.writeFileSync(path.join(w.d, 'bin', 'claude'), STUBS['a CLI and child that ignore TERM'](w.d), { mode: 0o755 });
-      const [setup] = blocks(section(peers, 'Session directory'));
-      const [deadline] = blocks(section(peers, 'Deadline'));
-      w.run(`${setup} true`, VALUES);
-      const dir = path.join(w.repo, '.git', 'devkit', 'consult-peers', VALUES['<host>']);
-      fs.writeFileSync(path.join(dir, '1-claude.md'), PROMPT);
-      const [first] = blocks(section(peers, 'claude'));
-      let s = setup + deadline.replaceAll('<line>', first.trim());
-      for (const [k, v] of Object.entries({ ...VALUES, '<run>': '1-claude' })) s = s.replaceAll(k, v);
+      const c = consult(w, sh, '1-claude');
+      const { dir } = c;
       const PATH = mode === 'listing' ? listingOnlyPath(w) : `${w.d}/bin:${process.env.PATH}`;
-      const child = spawn(sh, ['-c', s], { cwd: w.repo, env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', PATH }, detached: true, stdio: 'ignore' });
+      const child = spawn(sh, c.ask('claude'), { cwd: w.repo, env: ENV(w, PATH), detached: true, stdio: 'ignore' });
       const exited = new Promise((resolve) => child.on('exit', resolve));
       const pidsFile = path.join(w.d, 'pids');
       const started = () => fs.existsSync(pidsFile) && fs.readFileSync(pidsFile, 'utf8').trim().split('\n').length === 3;
@@ -351,51 +489,14 @@ for (const sh of shells) {
     });
   }
 
-  test(`${sh}: a run inside its deadline records no timeout, and a failed setup still launches nothing`, () => {
-    const w = world(sh);
-    const [setup] = blocks(section(peers, 'Session directory'));
-    const [deadline] = blocks(section(peers, 'Deadline'));
-    w.run(`${setup} true`, VALUES);
-    const dir = path.join(w.repo, '.git', 'devkit', 'consult-peers', VALUES['<host>']);
-    fs.writeFileSync(path.join(dir, '1-codex.md'), PROMPT);
-    const [first] = blocks(section(peers, 'codex'));
-    const r = w.run(setup + deadline.replaceAll('<line>', first.trim()), { ...VALUES, '<run>': '1-codex' });
-    assert.equal(r.status, 0, r.stderr);
-    assert.equal(fs.readFileSync(path.join(dir, '1-codex.exit'), 'utf8').trim(), '0');
-    assert.ok(!fs.existsSync(path.join(dir, '1-codex.timeout')));
-    assert.ok(!w.pwned(), 'the prompt or the repository path ran as shell');
-
-    const nogit = fs.mkdtempSync(path.join(w.d, 'nogit-'));
-    let s = setup + deadline.replaceAll('<line>', first.trim());
-    for (const [k, v] of Object.entries({ ...VALUES, '<run>': '2-codex' })) s = s.replaceAll(k, v);
-    fs.rmSync(path.join(w.d, 'codex.args'));
-    const f = spawnSync(sh, ['-c', s], { cwd: nogit, encoding: 'utf8', input: '', env: { ...process.env, PATH: `${w.d}/bin:${process.env.PATH}`, GIT_CEILING_DIRECTORIES: w.d } });
-    assert.notEqual(f.status, 0, 'the failed lookup is the call\'s status');
-    assert.doesNotMatch(f.stderr, /\.exit|\.timeout/, 'nothing tried to write a record');
-    assert.ok(!fs.existsSync(path.join(w.d, 'codex.args')), 'codex never ran');
-  });
 }
 
 // --- the wrapper's stops, signals, branches and odd lines ---
 
-const ENV = (PATH) => ({ ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', PATH });
-// The session directory with <run>'s prompt in it, and the wrapper around `line` for that run.
-function consult(w, run) {
-  const [setup] = blocks(section(peers, 'Session directory'));
-  w.run(`${setup} true`, VALUES);
-  const dir = path.join(w.repo, '.git', 'devkit', 'consult-peers', VALUES['<host>']);
-  fs.writeFileSync(path.join(dir, `${run}.md`), PROMPT);
-  const wrap = (line, edit = (b) => b) => {
-    let s = setup + edit(blocks(section(peers, 'Deadline'))[0]).replaceAll('<line>', line.trim());
-    for (const [k, v] of Object.entries({ ...VALUES, '<run>': run })) s = s.replaceAll(k, v);
-    return s;
-  };
-  return { dir, wrap, file: (ext) => path.join(dir, `${run}.${ext}`) };
-}
 // The wrapper started on its own, as a harness starts a tool call: a session of its own, so a
 // signal can go to it alone or to its group.
-function launch(w, sh, script, PATH) {
-  const child = spawn(sh, ['-c', script], { cwd: w.repo, env: ENV(PATH), detached: true, stdio: 'ignore' });
+function launch(w, sh, args, PATH) {
+  const child = spawn(sh, args, { cwd: w.repo, env: ENV(w, PATH), detached: true, stdio: 'ignore' });
   const exited = new Promise((resolve) => child.on('exit', resolve));
   const within = (ms) => Promise.race([exited.then(() => 'exited'), sleep(ms).then(() => 'still running')]);
   const pids = () => pidsIn(path.join(w.d, 'pids'));
@@ -434,79 +535,16 @@ const withSetsid = (w) => {
 };
 
 for (const sh of shells) {
-  // A configured peer's line is any shell text. Read inside a command substitution, a `case` in it
-  // (an unmatched parenthesis) stopped old shells (bash 3.2, macOS's own) parsing the wrapper.
+  // A configured peer's line is any shell text; the wrapper takes it on stdin, as written.
   test(`${sh}: the wrapper takes a line that holds a case, a quote and a backtick`, () => {
     const w = world(sh);
-    const c = consult(w, '1-claude');
-    const r = spawnSync(sh, ['-c', c.wrap('{ case "it\'s" in *s) : \'`\' ;; esac; echo 0 > "$D/<run>.exit"; }')], { cwd: w.repo, env: ENV(`${w.d}/bin:${process.env.PATH}`), encoding: 'utf8', input: '' });
+    const c = consult(w, sh, '1-claude');
+    const r = go(w, sh, c.wrap, { input: '{ case "it\'s" in *s) : \'`\' ;; esac; echo 0 > "$D/1-claude.exit"; }\n' });
     assert.equal(r.status, 0, r.stderr);
     assert.doesNotMatch(r.stderr, /syntax error|unexpected/);
     assert.equal(fs.readFileSync(c.file('exit'), 'utf8').trim(), '0');
     assert.ok(!fs.existsSync(c.file('timeout')));
   });
-
-  // The wrapper is pasted into the host's own shell, aliases included.
-  test(`${sh}: the wrapper reads its line with the real cat in a shell that aliases cat`, () => {
-    const w = world(sh);
-    const c = consult(w, '1-codex');
-    const [first] = blocks(section(peers, 'codex'));
-    // Sourced, so each shell parses the wrapper with the alias already defined (zsh parses a -c string before it runs any of it).
-    fs.writeFileSync(path.join(w.d, 'wrapped.sh'), `cat > '${w.d}/canary' < /dev/null\n${c.wrap(first)}\n`);
-    const aliased = `shopt -s expand_aliases 2> /dev/null\nalias cat='echo ALIASED'\n. '${w.d}/wrapped.sh'`;
-    const r = spawnSync(sh, ['-c', aliased], { cwd: w.repo, env: ENV(`${w.d}/bin:${process.env.PATH}`), encoding: 'utf8', input: '' });
-    assert.equal(fs.readFileSync(path.join(w.d, 'canary'), 'utf8').trim(), 'ALIASED', 'the alias is in force in the shell the wrapper runs in');
-    assert.equal(r.status, 0, r.stderr);
-    assert.equal(fs.readFileSync(c.file('exit'), 'utf8').trim(), '0');
-    assert.ok(fs.readFileSync(path.join(w.d, 'codex.stdin'), 'utf8').includes(PROMPT.trim()), 'codex got the prompt: the line ran as written');
-  });
-
-  // Every CLI's lines, first turn and resume, inside the wrapper, from the hostile repository path.
-  for (const cli of ['codex', 'claude', 'agy']) {
-    test(`${sh}: ${cli}'s lines run inside the wrapper as they do bare, the path and prompt as data`, () => {
-      const w = world(sh);
-      const c = consult(w, `1-${cli}`);
-      const lines = blocks(section(peers, cli)).slice(0, 2);
-      for (const line of lines) {
-        for (const f of [c.file('exit'), c.file('out'), path.join(w.d, `${cli}.args`), path.join(w.d, `${cli}.stdin`)]) fs.rmSync(f, { force: true });
-        const r = spawnSync(sh, ['-c', c.wrap(line)], { cwd: w.repo, env: ENV(`${w.d}/bin:${process.env.PATH}`), encoding: 'utf8', input: '' });
-        assert.equal(r.status, 0, r.stderr);
-        assert.equal(fs.readFileSync(c.file('exit'), 'utf8').trim(), '0');
-        assert.ok(fs.readFileSync(c.file('out'), 'utf8').includes('answer'));
-        assert.ok(!fs.existsSync(c.file('timeout')));
-        const args = fs.readFileSync(path.join(w.d, `${cli}.args`), 'utf8');
-        if (cli === 'agy') {
-          assert.ok(!args.includes(PROMPT.trim()), 'agy\'s argv holds none of the prompt');
-          assert.ok(args.includes(c.file('md')), 'agy\'s argv names its prompt file');
-        } else assert.ok(fs.readFileSync(path.join(w.d, `${cli}.stdin`), 'utf8').includes(PROMPT.trim()), `${cli} got the prompt intact on stdin`);
-        if (line === lines[1]) assert.match(args, cli === 'agy' ? /--conversation/ : /resume/, 'the second line is the resume, flags intact');
-        if (cli === 'codex' && line === lines[1]) assert.ok(args.split('\n').includes('sandbox_mode="read-only"'), 'codex\'s quoted sandbox setting reached it as one argument');
-        if (cli === 'codex') {
-          // The same default as pr-review's codex line: the user's own Codex config picks the model and effort.
-          const a = args.split('\n');
-          if (line === lines[1]) {
-            assert.equal(a[a.indexOf('-m') + 1], 'config-model', 'a resumed codex returns to the config\'s model');
-            assert.ok(a.includes('model_reasoning_effort="config-effort"'), 'and to its effort');
-          } else {
-            assert.ok(!a.includes('-m') && !a.includes('--model'), 'a fresh codex session gets no model flag');
-            assert.ok(!args.includes('model_reasoning_effort'), 'and no effort setting');
-          }
-        }
-        if (cli === 'claude') {
-          const a = args.split('\n');
-          if (line === lines[1]) assert.equal(a[a.indexOf('--model') + 1], 'default', 'a resumed claude returns to the account\'s default model');
-          else assert.ok(!a.includes('--model'), 'a fresh claude session is on it already');
-        }
-        if (cli === 'agy') {
-          // agy is the one peer pinned, to the model and effort pr-review pins.
-          const a = args.split('\n');
-          assert.equal(a[a.indexOf('--model') + 1], 'gemini-4-neon-high', 'agy runs on Gemini 4 Neon, first turn and resume');
-          assert.equal(a[a.indexOf('--effort') + 1], 'high', 'at high effort');
-        }
-      }
-      assert.ok(!w.pwned(), 'the prompt or the repository path ran as shell');
-    });
-  }
 
   // A signal to the wrapper alone must not wait for the loop's sleep: a host that follows TERM
   // with KILL inside a second would end the wrapper before it ended its line. The sleep is made
@@ -514,8 +552,8 @@ for (const sh of shells) {
   test(`${sh}: a wrapper stopped by a signal to itself alone ends its line at once`, { timeout: 60000 }, async () => {
     const w = world(sh);
     fs.writeFileSync(path.join(w.d, 'bin', 'claude'), TERM_DEAF(w.d), { mode: 0o755 });
-    const c = consult(w, '1-claude');
-    const l = launch(w, sh, c.wrap(blocks(section(peers, 'claude'))[0], (b) => b.replaceAll('sleep 1', 'sleep 8')), `${w.d}/bin:${process.env.PATH}`);
+    const c = consult(w, sh, '1-claude');
+    const l = launch(w, sh, c.ask('claude', { edit: (b) => b.replaceAll('sleep 1', 'sleep 8') }), `${w.d}/bin:${process.env.PATH}`);
     try {
       const pids = await l.started();
       assert.equal(pids.length, 3, 'the stub started its processes');
@@ -532,9 +570,9 @@ for (const sh of shells) {
   test(`${sh}, listing: a wrapper stopped through its group still ends a CLI that ignores TERM`, { timeout: 60000 }, async () => {
     const w = world(sh);
     fs.writeFileSync(path.join(w.d, 'bin', 'claude'), TERM_DEAF(w.d), { mode: 0o755 });
-    const c = consult(w, '1-claude');
+    const c = consult(w, sh, '1-claude');
     const pg = loggingPgrep(w);
-    const l = launch(w, sh, c.wrap(blocks(section(peers, 'claude'))[0]), pg.bin);
+    const l = launch(w, sh, c.ask('claude'), pg.bin);
     try {
       const pids = await l.started();
       assert.equal(pids.length, 3, 'the stub started its processes');
@@ -552,9 +590,9 @@ for (const sh of shells) {
   test(`${sh}, listing: a group signal that lands during a listing does not lose the one before it`, { timeout: 60000 }, async () => {
     const w = world(sh);
     fs.writeFileSync(path.join(w.d, 'bin', 'claude'), TERM_DEAF(w.d), { mode: 0o755 });
-    const c = consult(w, '1-claude');
+    const c = consult(w, sh, '1-claude');
     const pg = loggingPgrep(w);
-    const l = launch(w, sh, c.wrap(blocks(section(peers, 'claude'))[0]), pg.bin);
+    const l = launch(w, sh, c.ask('claude'), pg.bin);
     try {
       const pids = await l.started();
       assert.equal(pids.length, 3, 'the stub started its processes');
@@ -574,8 +612,8 @@ for (const sh of shells) {
     test(`${sh}: a wrapper stopped with ${signal} ends its line too, and records it`, { timeout: 60000 }, async () => {
       const w = world(sh);
       fs.writeFileSync(path.join(w.d, 'bin', 'claude'), TERM_DEAF(w.d), { mode: 0o755 });
-      const c = consult(w, '1-claude');
-      const l = launch(w, sh, c.wrap(blocks(section(peers, 'claude'))[0]), `${w.d}/bin:${process.env.PATH}`);
+      const c = consult(w, sh, '1-claude');
+      const l = launch(w, sh, c.ask('claude'), `${w.d}/bin:${process.env.PATH}`);
       try {
         const pids = await l.started();
         assert.equal(pids.length, 3, 'the stub started its processes');
@@ -592,8 +630,8 @@ for (const sh of shells) {
   for (const mode of ['process group', 'listing']) test(`${sh}, ${mode}: a wrapper stopped after its line finished keeps the run's exit and records no timeout`, { timeout: 60000 }, async () => {
     const w = world(sh);
     fs.writeFileSync(path.join(w.d, 'bin', 'claude'), `#!/bin/sh\ncat > /dev/null\nsleep 0.3\nprintf '%s' '{"type":"result","session_id":"11111111-2222-4333-8444-555555555555","result":"claude answer"}'\n`, { mode: 0o755 });
-    const c = consult(w, '1-claude');
-    const l = launch(w, sh, c.wrap(blocks(section(peers, 'claude'))[0], (b) => b.replaceAll('sleep 1', 'sleep 8')), mode === 'listing' ? listingOnlyPath(w) : `${w.d}/bin:${process.env.PATH}`);
+    const c = consult(w, sh, '1-claude');
+    const l = launch(w, sh, c.ask('claude', { edit: (b) => b.replaceAll('sleep 1', 'sleep 8') }), mode === 'listing' ? listingOnlyPath(w) : `${w.d}/bin:${process.env.PATH}`);
     try {
       const written = () => fs.existsSync(c.file('exit')) && fs.readFileSync(c.file('exit'), 'utf8').endsWith('\n');
       for (let i = 0; i < 100 && !written(); i += 1) await sleep(100);
@@ -613,8 +651,8 @@ for (const sh of shells) {
     fs.writeFileSync(path.join(w.d, 'bin', 'claude'), TERM_DEAF(w.d), { mode: 0o755 });
     const PATH = withSetsid(w);
     if (!PATH) { t.skip('no perl on this machine to build a setsid stub with'); return; }
-    const c = consult(w, '1-claude');
-    spawnSync(sh, ['-c', c.wrap(blocks(section(peers, 'claude'))[0], (b) => b.replaceAll('900', '3'))], { cwd: w.repo, env: ENV(PATH), encoding: 'utf8', input: '' });
+    const c = consult(w, sh, '1-claude');
+    go(w, sh, c.ask('claude', { edit: (b) => b.replaceAll('900', '3') }), { PATH });
     try {
       assert.ok(fs.existsSync(path.join(w.d, 'setsid.ran')), 'the setsid branch ran');
       assert.ok(fs.existsSync(c.file('timeout')), 'the timeout is recorded');
@@ -636,8 +674,8 @@ for (const sh of shells) {
     fs.writeFileSync(path.join(w.d, 'bin', 'claude'), `#!/bin/sh\ncat > /dev/null\nsleep 3\nprintf answer\n`, { mode: 0o755 });
     const bin = listingOnlyPath(w);
     fs.writeFileSync(path.join(bin, 'setsid'), '#!/bin/sh\n"$@" &\n', { mode: 0o755 });
-    const c = consult(w, '1-claude');
-    const r = spawnSync(sh, ['-c', c.wrap(blocks(section(peers, 'claude'))[0])], { cwd: w.repo, env: ENV(bin), stdio: 'ignore', timeout: 20000 });
+    const c = consult(w, sh, '1-claude');
+    const r = spawnSync(sh, c.ask('claude'), { cwd: w.repo, env: ENV(w, bin), stdio: 'ignore', timeout: 20000 });
     assert.equal(r.status, 0, 'the wrapper returned');
     assert.ok(!fs.existsSync(c.file('exit')) && !fs.existsSync(c.file('timeout')), 'the wrapper returned with neither record');
     for (let i = 0; i < 100 && !fs.existsSync(c.file('exit')); i += 1) await sleep(100);
@@ -653,9 +691,9 @@ for (const sh of shells) {
     fs.writeFileSync(path.join(w.d, 'bin', 'claude'), STUBS['a child that writes late'](w.d), { mode: 0o755 });
     const bin = listingOnlyPath(w);
     fs.rmSync(path.join(bin, 'pgrep'), { force: true });
-    const c = consult(w, '1-claude');
+    const c = consult(w, sh, '1-claude');
     const t0 = Date.now();
-    spawnSync(sh, ['-c', c.wrap(blocks(section(peers, 'claude'))[0], (b) => b.replaceAll('900', '3'))], { cwd: w.repo, env: ENV(bin), encoding: 'utf8', input: '' });
+    go(w, sh, c.ask('claude', { edit: (b) => b.replaceAll('900', '3') }), { PATH: bin });
     try {
       assert.ok(Date.now() - t0 < 15000, 'the wrapper returned at its deadline');
       assert.ok(fs.existsSync(c.file('timeout')), 'the timeout is recorded');
@@ -666,18 +704,13 @@ for (const sh of shells) {
   });
 }
 
-test('the skill says who writes the timeout record, and names what the wrapper cannot reach', () => {
-  const dir = section(peers, 'Session directory');
-  assert.match(dir, /`<run>\.timeout` is what the \*Deadline\* wrapper writes when the line outlives it or the wrapper is stopped/);
-  assert.match(dir, /you, with your file tool, when the wrapper was killed outright/);
-  assert.doesNotMatch(dir, /when the wrapper itself was stopped/);
-  const deadline = section(peers, 'Deadline');
-  assert.match(deadline, /keeps the loop's last two listings/, 'the listing fallback when the wrapper is stopped through its group');
-  assert.match(deadline, /lists the tree \(`pgrep -P`\) each second/, 'the fallback no longer lists once');
-  assert.doesNotMatch(deadline, /lists the tree \(`pgrep -P`\) once/);
-  assert.match(deadline, /Apart from that `setsid` limit, only a wrapper killed outright/);
-  assert.match(skill, /its wrapper was killed outright, or `setsid` forked under job control/, 'SKILL.md names every cause of a task that ends with neither file');
-  assert.match(deadline, /job control[^.]*`setsid` forks/, 'the setsid branch\'s limit is named');
+test('the skill says when the timeout record is written, and the script names what it cannot reach', () => {
+  const run = section(peers, 'Running a peer');
+  assert.match(run, /`<run>\.timeout`, when the run outlives its deadline or its script is stopped/);
+  const head = script('deadline.sh').split('\n').filter((l) => l.startsWith('#')).join(' ').replace(/ # /g, ' ');
+  assert.match(head, /the last two listings are kept/, 'the listing fallback when the wrapper is stopped through its group');
+  assert.match(head, /the process tree is listed each second/);
+  assert.match(head, /Neither file is left when this script is killed outright, or when setsid forks/);
 });
 
 test('a timed-out run stays dead: its record outranks a later .exit or .out, in every adoption path', () => {
@@ -694,8 +727,7 @@ test('a timed-out run stays dead: its record outranks a later .exit or .out, in 
 
 test('a background task that ended with neither an .exit nor a .timeout file is a dead launch, never waited on', () => {
   assert.match(skill, /ended with neither an `\.exit` nor a `\.timeout` file[^\n]*dead launch/i);
-  assert.match(peers, /counted dead/);
-  assert.doesNotMatch(peers, /is stopped and counted dead/);
+  assert.match(peers, /all hold: `\.exit` is `0`;[^\n]*Anything else is dead/, 'and nothing without an .exit counts');
 });
 
 test('the topic is fixed at the chat\'s first consult and names its peers for their life', () => {
@@ -710,7 +742,7 @@ test('an unset host session id never merges chats: the key needs a non-empty id'
 });
 
 test('no peer allowlist runs git status, which can take index.lock in the live checkout', () => {
-  for (const doc of [peers, read('skills/pr-review/PEERS.md')]) assert.doesNotMatch(doc, /Bash\(git status:\*\)/);
+  for (const doc of [peers, script('ask.sh'), read('skills/pr-review/PEERS.md')]) assert.doesNotMatch(doc, /Bash\(git status:\*\)/);
 });
 
 test('a fresh claude id is pending until its run is live, and a dead fresh run clears it', () => {
@@ -726,19 +758,14 @@ test('a configured peer list still skips the host, and PEERS says so once', () =
 
 test('the session directory is made owner-only before the first file is written into it', () => {
   const s2 = skill.slice(skill.indexOf('## 2.'), skill.indexOf('## 3.'));
-  assert.match(s2, /before (you write|writing) (anything|the first file)[^\n]*setup line/i);
+  assert.match(s2, /before (you write|writing) (anything|the first file)[^\n]*`session-dir\.sh <host>`/i);
 });
 
-// The standalone setup prints the directory it made private, so the file tool writes into that
+// The setup prints the directory it made private, so the file tool writes into that
 // same absolute path rather than one the host works out on its own. From a linked worktree that
 // path is under the shared git common dir, not the worktree's own .git file.
 for (const sh of shells) {
-  test(`${sh}: the standalone setup line prints the owner-only directory it made, from a linked worktree too`, () => {
-    const s2 = skill.slice(skill.indexOf('## 2.'), skill.indexOf('## 3.'));
-    const tail = `printf '%s\\n' "$D"`;
-    assert.ok(s2.includes(tail), 'SKILL §2 names the printing tail');
-    assert.ok(section(peers, 'Session directory').includes(`&& ${tail}`), 'PEERS names the printing tail');
-    const [setup] = blocks(section(peers, 'Session directory'));
+  test(`${sh}: the setup prints the owner-only directory it made, from a linked worktree too`, () => {
     const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'consult-setup-')));
     try {
       const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
@@ -749,7 +776,7 @@ for (const sh of shells) {
       assert.equal(spawnSync('git', ['-C', repo, 'worktree', 'add', '-q', '--detach', linked], { env }).status, 0);
       const want = path.join(repo, '.git', 'devkit', 'consult-peers', 'claude-x');
       for (const cwd of [repo, linked]) {
-        const r = spawnSync(sh, ['-c', `${setup.replaceAll('<host>', 'claude-x')} ${tail}`], { cwd, env, encoding: 'utf8' });
+        const r = spawnSync(sh, [path.join(SCRIPTS, 'session-dir.sh'), 'claude-x'], { cwd, env, encoding: 'utf8' });
         assert.equal(r.status, 0, r.stderr);
         assert.equal(r.stdout, `${want}\n`);
         assert.equal(fs.statSync(want).mode & 0o777, 0o700);
@@ -762,25 +789,13 @@ for (const sh of shells) {
 
 test('agy is the one CLI that gets the prompt file\'s path as text, and the docs say so', () => {
   assert.doesNotMatch(skill, /each line in PEERS\.md reads the file/);
-  assert.match(section(peers, 'Session directory'), /agy[^\n]*path[^\n]*prompt text|prompt text[^\n]*agy/i);
+  assert.match(section(peers, 'agy'), /agy gets only the prompt file's path/);
 });
 
-test('the session directory\'s file set names the timeout record, and the host\'s own fallback waits past the wrapper', () => {
-  const dir = section(peers, 'Session directory');
-  assert.match(dir, /`(<run>)?\.timeout`/);
+test('the host\'s own fallback waits past the wrapper', () => {
   const live = section(peers, 'Live when');
   assert.match(live, /17 minutes/);
-  assert.match(section(peers, 'Deadline'), /date \+%s/, 'the wrapper measures wall time, not loop turns');
-});
-
-// The wrapper is pasted into the host's own shell, which carries the user's aliases (devkit's
-// zshrc aliases cat to bat), so it reads its line with the real cat and names its helpers so that
-// no common command or alias shadows them.
-test('the deadline wrapper is safe from the host shell\'s aliases', () => {
-  const [deadline] = blocks(section(peers, 'Deadline'));
-  assert.match(deadline, /L=\$\(command cat\)/);
-  assert.match(deadline, /<<'LINE'\n<line>\nLINE\n/, 'the line sits in a quoted here-document');
-  assert.doesNotMatch(deadline, /(^|[^_\w])tree\(\)/);
+  assert.match(script('deadline.sh'), /date \+%s/, 'the wrapper measures wall time, not loop turns');
 });
 
 // D-22: naming the host's own CLI is not enough; the section must also say to run it anyway.

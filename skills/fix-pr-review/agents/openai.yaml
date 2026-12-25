@@ -1,4 +1,4 @@
 interface:
   display_name: "Fix PR Review"
-  short_description: "Reconcile and apply fixes from my own /pr-review output plus any external PR reviews."
-  default_prompt: "Use the /fix-pr-review skill: Reconcile and apply fixes from my own /pr-review output plus any external PR reviews."
+  short_description: "Fix what my own /pr-review found, plus any external review pasted with it (optional)."
+  default_prompt: "Use the /fix-pr-review skill: Fix what my own /pr-review found, plus any external review pasted with it (optional)."

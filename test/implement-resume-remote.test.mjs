@@ -7,9 +7,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
-import { HOSTILE, shells } from './helpers/pr-fixture.mjs';
-import { skill, block, git, hostedUrl, fixture, state, build, push, tip, row, sshBin } from './helpers/implement-resume-fixture.mjs';
+import { HOSTILE } from './helpers/pr-fixture.mjs';
+import { runSkillScript, shells } from './helpers/scripts.mjs';
+import { STATE, skill, git, hostedUrl, fixture, state, build, push, tip, row, sshBin } from './helpers/implement-resume-fixture.mjs';
 import { batchMode, credentialRemote, lateMarker, psWorks, quietHelper, recordingSetsid, recordingSsh, stallingSsh, waitUntil, withoutProcessGroups } from './helpers/remote-fixture.mjs';
 
 for (const sh of shells) {
@@ -519,20 +519,18 @@ for (const sh of shells) {
   test(`${sh}: a missing args file stops it`, () => {
     const fx = fixture();
     git(fx.r, 'checkout', '-qb', 'feat/S1-login');
-    const script = path.join(fx.d, 'noargs.sh');
-    fs.writeFileSync(script, block.replaceAll('<args>', path.join(fx.d, 'absent')));
-    const res = spawnSync(sh, [script], { cwd: fx.r, env: fx.env, encoding: 'utf8' });
-    assert.match(`${res.stdout}${res.stderr}`, /^STOP: /m);
-    assert.doesNotMatch(res.stdout, /^unshipped:/m);
+    const out = runSkillScript(sh, STATE, [path.join(fx.d, 'absent')], { cwd: fx.r, env: fx.env });
+    assert.match(out, /^STOP: /m);
+    assert.doesNotMatch(out, /^unshipped:/m);
   });
 
-  test(`${sh}: the block names the remote it chose, and §5 pushes there`, () => {
+  test(`${sh}: state.sh names the remote it chose, and §5 pushes there`, () => {
     const fx = fixture();
     git(fx.r, 'checkout', '-qb', 'feat/S1-login');
     assert.equal(state(sh, fx).line('remote'), 'origin');
     const push = skill.slice(skill.indexOf('2. **Push:**'), skill.indexOf('3. **Open it yourself.**'));
     assert.doesNotMatch(push, /push -u origin/, push);
-    assert.match(push, /values of the block's `remote:`, `push remote:` and `base branch:` lines/, push);
+    assert.match(push, /values of its `remote:`, `push remote:` and `base branch:` lines/, push);
     assert.match(push, /line 1 empty when `remote:` is empty/, push);
   });
 

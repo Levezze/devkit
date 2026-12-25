@@ -4,24 +4,22 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { isolatedGitEnv } from './helpers/git-env.mjs';
-import { prFixture, setGh, setIssues, pushCommit, runScript, pwned, shells, stepBlock, upperSchemeRemote, installDevkitConfig, HOSTILE } from './helpers/pr-fixture.mjs';
+import { prFixture, setGh, setIssues, pushCommit, pwned, shells, runFile, upperSchemeRemote, installDevkitConfig, HOSTILE } from './helpers/pr-fixture.mjs';
 
 const skill = fs.readFileSync(process.env.MERGE_PR_SKILL || new URL('../skills/merge-pr/SKILL.md', import.meta.url), 'utf8');
-const review = fs.readFileSync(new URL('../skills/pr-review/SKILL.md', import.meta.url), 'utf8');
 
 const isolated = isolatedGitEnv('merge-gate-home-');
 installDevkitConfig(isolated.home);
 const fixtures = [];
 after(() => { isolated.cleanup(); for (const f of fixtures) fs.rmSync(f.d, { recursive: true, force: true }); });
 
-// The base's review policy as pr-review records it: its step 0 setup, then the capture block that
-// follows it, run as documented. merge-pr must reach the same hash on its own.
+// The base's review policy as pr-review records it: its step 0 scripts, run as it calls them.
+// merge-pr must reach the same hash on its own.
 function reviewPolicy(f, sh = shells[0]) {
   const run = fs.mkdtempSync(path.join(f.d, 'run-'));
-  const fill = (block) => block.replaceAll('<pr>', '7').replaceAll('<run>', run);
-  const setup = runScript(f, sh, 'setup.sh', fill(stepBlock(review, '0. **Set up.**', '1. **Intent sources.**')), f.wt);
+  const setup = runFile(f, sh, 'skills/pr-review/scripts/setup.sh', ['7', run], f.wt);
   assert.doesNotMatch(setup, /STOP/, setup);
-  const out = runScript(f, sh, 'policy.sh', fill(stepBlock(review, '0. **Set up.**', '1. **Intent sources.**', 1)), f.wt);
+  const out = runFile(f, sh, 'skills/pr-review/scripts/capture.sh', [run], f.wt);
   assert.doesNotMatch(out, /STOP/, out);
   const policy = fs.readFileSync(path.join(run, 'pr/POLICY'), 'utf8').trim();
   assert.match(policy, /^[0-9a-f]{40,64}$/, policy);
@@ -51,12 +49,10 @@ function advanceBase(f, file, content) {
   setGh(f, { baseRefOid: pushCommit(f, 'main', 'refs/heads/main', file, content) });
 }
 
-// The documented gate, run as an agent runs it: one shell call with <N> and <final.md> filled in.
+// The gate, run as the skill calls it.
+const GATE = 'skills/merge-pr/scripts/gate.sh';
 function gate(f, sh, opts) {
-  const finalMd = writeFinal(f, opts);
-  const block = stepBlock(skill, '**Review passed on this head.**', '4. **Local production-build gate');
-  assert.equal([...skill.slice(skill.indexOf('**Review passed on this head.**'), skill.indexOf('4. **Local production-build gate')).matchAll(/```bash/g)].length, 1, 'the gate is one block');
-  return runScript(f, sh, 'gate.sh', block.replaceAll('<N>', '7').replaceAll('<final.md>', finalMd), f.g);
+  return runFile(f, sh, GATE, ['7', writeFinal(f, opts)], f.g);
 }
 
 function accepted(out, f) {
@@ -340,9 +336,7 @@ for (const sh of shells) {
   function merge(f, sh, holds = 'none') {
     fs.writeFileSync(path.join(f.d, 'bin/gh'), `#!/bin/sh\ncase " $* " in *" merge "*) printf '%s\\n' "$*" >> "${f.d}/merged"; exit 0 ;; esac\nfor a in "$@"; do [ -f "${f.d}/gh.$a" ] && exec cat "${f.d}/gh.$a"; done\nexit 1\n`, { mode: 0o755 });
     const finalMd = writeFinal(f);
-    const gateBlock = stepBlock(skill, '**Review passed on this head.**', '4. **Local production-build gate');
-    const mergeLine = stepBlock(skill, '6. **Merge.**', '7. **Checkout main');
-    const out = runScript(f, sh, 'merge.sh', (gateBlock + mergeLine).replaceAll('<N>', '7').replaceAll('<final.md>', finalMd).replaceAll('<holds>', holds), f.g);
+    const out = runFile(f, sh, GATE, ['7', finalMd, 'merge', holds], f.g);
     const merged = path.join(f.d, 'merged');
     return { out, merged: fs.existsSync(merged) ? fs.readFileSync(merged, 'utf8') : '' };
   }
@@ -553,14 +547,6 @@ for (const sh of shells) {
 
 }
 
-test('every norm() copy in merge-pr and pr-review is the same function, lowercasing before it strips', () => {
-  const review = fs.readFileSync(new URL('../skills/pr-review/SKILL.md', import.meta.url), 'utf8');
-  const copies = [...`${skill}\n${review}`.matchAll(/^\s*(norm\(\) \{.*\})$/gm)].map((m) => m[1]);
-  assert.equal(copies.length, 3, copies.join('\n'));
-  assert.equal(new Set(copies).size, 1, copies.join('\n'));
-  assert.match(copies[0], /tr 'A-Z' 'a-z' \| sed/);
-});
-
 // A SHA can be on several branches and in several workflows, so the latest run for it proves
 // nothing about this PR; its own check rollup for the reviewed head does.
 test('the CI step gates on the PR\'s own checks for the reviewed head', () => {
@@ -574,9 +560,9 @@ test('the CI step gates on the PR\'s own checks for the reviewed head', () => {
 
 // The required check the merge step recommends runs on the PR's own events. An issue body is part
 // of the policy and editing it is not a PR event, so the step has to say that check won't see it.
-test('the merge step says an issue edit never reruns the recommended required check', () => {
-  const step = skill.slice(skill.indexOf('6. **Merge.**'), skill.indexOf('7. **Checkout main'));
-  const para = step.split('\n').find((l) => /devkit ships no such check/.test(l));
+test('the branch-protection advice says an issue edit never reruns the recommended required check', () => {
+  assert.match(skill.slice(skill.indexOf('6. **Merge.**'), skill.indexOf('7. **Checkout main')), /branch-protection\.md/);
+  const para = fs.readFileSync(new URL('../skills/merge-pr/branch-protection.md', import.meta.url), 'utf8');
   assert.match(para, /closing or `Part of` issue/);
   assert.match(para, /no pull-request event/);
   assert.match(para, /this skill's own recheck/);

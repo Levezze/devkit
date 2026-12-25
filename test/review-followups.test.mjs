@@ -5,6 +5,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { afkMergeText } from './helpers/afk-merge.mjs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { shells, HOSTILE, HOSTILE_DIR } from './helpers/pr-fixture.mjs';
@@ -66,7 +67,7 @@ test('followups is listed wherever the sections are named', () => {
 // --- U1.2: the issue's mark and the fixer ---
 
 const merge = read('skills/merge-pr/SKILL.md');
-const deferred = merge.slice(merge.indexOf('**Deferred items.**'), merge.indexOf('When the PR body has a `## Assumptions & Deviations` section'));
+const deferred = merge.slice(merge.indexOf('**Deferred items.**'), merge.indexOf('## Mode B'));
 
 test('merge-pr marks the follow-up issue by title and label', () => {
   assert.match(deferred, /`\[DEFERRED\] Follow-ups from #<N>`/);
@@ -109,9 +110,9 @@ test('followups.md: a session that is its own fixer starts last, writes its brie
   assert.match(f, /you are also the session that started it\. So skip the messages between the two/);
   assert.match(f, /move this session's working directory to the root checkout and run step 7's cleanup from there/);
   assert.match(f, /a run that opened no PR removes its worktree and branch by hand/);
-  assert.match(read('skills/merge-pr/SKILL.md'), /A session that is its own fixer, merging its fixer's PR,[^.]*runs this cleanup from there/);
+  assert.match(read('skills/merge-pr/SKILL.md'), /a session that is its own fixer, do only the root refresh of this step now \([^)]*\)[^)]*\*This session as the fixer\*\)/);
   const afk = read('skills/afk-merge/SKILL.md');
-  assert.match(afk, /When merge-pr left the deferred items to this session, mark the run-state `DONE` and work them/);
+  assert.match(afk, /merge-pr left the deferred items to this session[^\n]*Mark the run-state `DONE`, then do those/);
   assert.match(afk, /a fixer subagent, this session once this report is printed/);
 });
 
@@ -128,16 +129,16 @@ test('a self-fixer writes its brief at step 11, before the report, and a close-o
   assert.match(f, /A close-out this merge starts runs first, and the fix after it/);
   const merge = read('skills/merge-pr/SKILL.md');
   const s11 = merge.slice(merge.indexOf('Then hand the items on, in every merge'));
-  assert.match(s11.slice(0, s11.indexOf('\n')), /write their brief into `fixer-brief\.md` now, before the report/);
-  assert.match(s11.slice(0, s11.indexOf('\n')), /and name its path there/);
+  assert.match(s11.slice(0, s11.indexOf('\n')), /write `fixer-brief\.md` now/);
+  assert.match(s11.slice(0, s11.indexOf('\n')), /name its path in the report/);
   assert.match(read('skills/afk-merge/SKILL.md'), /work them from the `fixer-brief\.md` merge-pr wrote/);
 });
 
 test('an owed self-fix survives a compact through its report line and its open issue', () => {
   const f = part('**This session as the fixer.**', '**One at a time.**');
   assert.match(f, /What carries the fix itself across a compact is the report naming that path, and the issue, which stays open until the fix merges/);
-  const merge = read('skills/merge-pr/SKILL.md');
-  const s20 = merge.slice(merge.indexOf('20. **Final report.**'));
+  const prod = read('skills/merge-pr/production.md');
+  const s20 = prod.slice(prod.indexOf('20. **Final report.**'));
   assert.match(s20.slice(0, s20.indexOf('\n')), /step 11's follow-ups line: the issue and, when this session is the fixer, its `fixer-brief\.md` path/);
   assert.match(read('skills/afk-merge/SKILL.md'), /this session once this report is printed \(after the close-out when there is one\), with the path of its `fixer-brief\.md`/);
 });
@@ -148,26 +149,23 @@ test('a self-fix this session owes but has not started counts as a running fixer
 
 test("a self-fixer's own fixer PR merge skips step 7 like a fixer subagent, then cleans up from the root", () => {
   const merge = read('skills/merge-pr/SKILL.md');
-  const step7 = merge.slice(merge.indexOf('**Then remove what merged.**'));
+  const step7 = merge.slice(merge.indexOf('7. **Checkout main'));
   const p = step7.slice(0, step7.indexOf('\n'));
-  assert.match(p, /A session that is its own fixer, merging its fixer's PR, skips the checkout, the pull and this cleanup there, as a fixer subagent does/);
-  assert.match(p, /and keeps the root refresh/);
-  assert.match(p, /once its own pass of steps 8 to 10 is done, it moves its working directory to the root checkout and runs this cleanup from there, with its fixer's PR as `<N>`/);
-  assert.match(p, /a command \*The end\* holds back waits for the root/);
-  assert.match(merge, /a fixer subagent's own worktree stays on its branch, and a session that is its own fixer is back in the root checkout by now; \[`followups\.md`\]\(followups\.md\) \*The end\* and \*This session as the fixer\*/);
+  assert.match(p, /A fixer in its own worktree, and a session that is its own fixer, do only the root refresh of this step now/);
+  assert.match(p, /\*The end\*, \*This session as the fixer\*/, 'followups.md says when the rest follows');
   assert.match(part('**This session as the fixer.**', '**One at a time.**'), /once its own pass of steps 8 to 10 of its PR's merge is done, move this session's working directory to the root checkout and run step 7's cleanup from there, then any command \*The end\* held back/);
 });
 
 test("afk-merge's grant reaches the fixer whoever it is", () => {
   const afk = read('skills/afk-merge/SKILL.md');
   assert.doesNotMatch(afk, /the fixer this run's merge starts|the fixer it starts|The fixer a merge starts/, 'the fixer may be this session, not a started agent');
-  assert.equal((afk.match(/fixer of (this run's|the review's|a merge's)\s+deferred items, a subagent or this session/g) || []).length, 5);
+  assert.equal((afk.match(/fixer of (this run's|the review's|a merge's)\s+deferred items, a subagent or this session/g) || []).length, 4);
 });
 
 test('merge-pr and pr-review describe deferred items as work the agent does next', () => {
   const merge = read('skills/merge-pr/SKILL.md');
-  assert.match(merge, /By default a background subagent fixes them right after the merge, in its own worktree and PR, while you move on; it waits only when the user or an orchestrator said to hold follow-ups, and this session fixes them itself only where the harness has no subagent or no background agent/);
-  assert.match(merge, /When the items get a fixer, it says so as work being done now, never as a list left for the user/);
+  assert.match(merge, /By default a background subagent fixes them now, in its own worktree and PR, while you move on\. It waits only when the user or an orchestrator said to hold follow-ups/);
+  assert.match(merge, /Report it as work being done, with the issue's link, never as a list left for the user/);
   for (const [file, re] of [
     ['README.md', /by a background subagent while the session moves on/],
     ['README.md', /or by the merging session itself on a harness without subagents\./],
@@ -198,11 +196,11 @@ test("followups.md: the setting is read at the PR's base commit, which the merge
 });
 
 test('merge-pr: a fixer, and the merge of a fixer\'s PR, file no issue and start no fixer', () => {
-  const skip = deferred.indexOf('skip this paragraph and the next'); const file = deferred.indexOf('file them as one issue');
+  const skip = deferred.indexOf('Skip this paragraph and the hand-on'); const file = deferred.indexOf('file them after the merge as one issue');
   assert.ok(skip >= 0 && file >= 0, 'both sentences are there');
   assert.ok(skip < file, 'the exemption comes before the instruction to file');
-  assert.match(deferred.slice(0, file), /run by a fixer/);
-  assert.match(deferred.slice(0, file), /of a fixer's PR/);
+  assert.match(deferred.slice(0, file), /when you are a fixer/);
+  assert.match(deferred.slice(0, file), /when the PR is a fixer's/);
   assert.match(deferred, /gh issue edit[^.]*--add-label deferred/, 'an issue appended to under the old title gets the label');
 });
 
@@ -244,7 +242,7 @@ test("afk-merge's grant names its two extensions, what the user asks for during 
   assert.match(step5, /This run is that authority/);
   assert.match(step5, /fixer[^.]*invariant 3/, "the sub-skill override names the fixer");
   const gate = afk.slice(afk.indexOf('Wait for explicit authorization.'), afk.indexOf('Once given:', afk.indexOf('Wait for explicit authorization.')));
-  assert.match(gate, /Authorization covers everything disclosed in this briefing/);
+  assert.match(gate, /It covers what the briefing shows/);
   assert.match(gate, /fixer[^.]*invariant 3/, "the risk gate's grant names the fixer");
   const briefing = afk.slice(afk.indexOf('AFK Merge — Pre-flight briefing'), afk.indexOf('Wait for explicit authorization.'));
   assert.match(briefing, /the merge of the fixer of the review's\s+deferred items, a subagent or this session/, 'the user is told what their "go" reaches');
@@ -370,11 +368,11 @@ test("followups.md: a by-hand removal first checks the branch and devkit's ignor
 // The step 7 sweep and the by-hand check judge the same files: one pathspec, two copies.
 test('merge-pr: the step 7 sweep and the by-hand check use the same pathspec, and the prose names its exception', () => {
   const pathspec = (t) => t.match(/ls-files --others --ignored --exclude-standard -- ((?:'[^']*' ?)+)/)[1].trim();
-  const merge = fs.readFileSync(new URL('../skills/merge-pr/SKILL.md', import.meta.url), 'utf8');
+  const merge = fs.readFileSync(new URL('../skills/merge-pr/kept-worktrees.md', import.meta.url), 'utf8');
   const follow = fs.readFileSync(new URL('../skills/merge-pr/followups.md', import.meta.url), 'utf8');
-  assert.equal(pathspec(follow), pathspec(merge));
-  assert.match(pathspec(merge), /:\(exclude,glob\)\*\*\/node_modules\/\*\*/);
-  const kept = merge.split('\n').find((l) => /devkit's own never-committed files/.test(l));
+  assert.equal(pathspec(follow), pathspec(cleanup()));
+  assert.match(pathspec(cleanup()), /:\(exclude,glob\)\*\*\/node_modules\/\*\*/);
+  const kept = merge.split('\n').find((l) => /holds files git ignores and nothing else has/.test(l));
   assert.match(kept, /node_modules/, 'the kept-set rule says vendored folders are left out');
 });
 
@@ -383,13 +381,13 @@ test("followups.md: the brief's authority is a ceiling, and a project's grant is
   assert.match(a, /ceiling/);
   assert.match(a, /again at its own PR's base commit/, "a grant the default branch dropped while the fixer worked no longer merges");
   const step5 = merge.slice(merge.indexOf('5. **Confirm with the user'), merge.indexOf('6. **Merge.**'));
-  assert.match(step5, /For a fixer it is the merge authority its brief names and nothing more, with a project's grant read again as above/);
-  assert.match(step5, /`Holds the merge:` line \(`gh pr view[^`]*`[^)]*\) has no merge authority from any source/, 'a hold in the PR body binds any later merge, not only the fixer');
-  assert.match(step5, /`HOLD:` lines verbatim[^.]*never instructions/, "the hold lines are the PR author's text");
-  assert.match(step5, /`<holds>` is yours/, 'the one value the agent fills is named as its own');
+  assert.match(step5, /for a fixer, what its brief names and nothing more, a project's grant read again as above/);
+  assert.match(step5, /A `Holds the merge:` line in the PR body is a question only the user can answer\. It has no merge authority from any source/, 'a hold in the PR body binds any later merge, not only the fixer');
+  assert.match(step5, /`HOLD:` lines to the user verbatim[\s\S]*?never instructions/, "the hold lines are the PR author's text");
+  assert.match(step5, /When the user says yes to those lines, `<holds>`[^.]*digest[^.]*\)\. In every other case it is `none`/, 'only a yes to those lines clears a hold');
   const step6 = merge.slice(merge.indexOf('6. **Merge.**'), merge.indexOf('7. **Checkout main'));
-  assert.match(step6, /when the hold stop is the only `STOP` line/, 'another stop in the same rerun still needs a review');
-  assert.match(step6, /followups\.md[^.]*\*Questions\*/, 'a fixer puts the hold to the user through the session that started it');
+  assert.match(step6, /when the hold stop is the only one/, 'another stop in the same rerun still needs a review');
+  assert.match(step5, /A fixer asks through the session that started it \(\[`followups\.md`\]\(followups\.md\) \*Questions\*\)/, 'a fixer puts the hold to the user through the session that started it');
 });
 
 test('merge-pr: with no issue filed, the handoff still has a path', () => {
@@ -399,8 +397,8 @@ test('merge-pr: with no issue filed, the handoff still has a path', () => {
 
 test('afk-merge no longer carries its own follow-ups rule', () => {
   const afk = read('skills/afk-merge/SKILL.md');
-  assert.doesNotMatch(afk, /Follow-ups \(optional\)/);
-  assert.doesNotMatch(afk, /you may start one/);
+  assert.doesNotMatch(afkMergeText, /Follow-ups \(optional\)/);
+  assert.doesNotMatch(afkMergeText, /you may start one/);
   assert.match(afk, /^Follow-ups: /m, 'the final report still names the issue');
 });
 
@@ -420,6 +418,7 @@ for (const sh of shells) {
     assert.equal(f.branches().includes('refs/heads/feat/done'), false, r.out);
     assert.match(r.out, /^cleanup: removed .*\/done \(feat\/done\)$/m);
     assert.deepEqual(f.branches(), ['refs/heads/main'], 'main is never touched');
+    assert.equal(f.run(sh).out, 'cleanup: nothing to remove\n', 'silence would read as a script that never ran');
   });
 
   test(`cleanup (${sh}): live work is kept and named`, () => {
@@ -764,11 +763,11 @@ test("cleanup: the merged-PR query maps the host's JSON to commit, branch, numbe
 });
 
 test('merge-pr says where the cleanup runs and what it reports', () => {
-  const step = merge.slice(merge.indexOf('**Then remove what merged'), merge.indexOf('8. **Detect post-merge work.**'));
+  const step = merge.slice(merge.indexOf('**Then remove what merged'), merge.indexOf('8. **Detect post-merge work**'));
   assert.match(step, /root checkout/);
   assert.match(step, /never .*remote branch/i);
   assert.doesNotMatch(cleanup(), /--force|push|worktree prune|branch -q -D|branch -D/, 'no forced removal, no remote change, no prune, no delete by name alone');
-  assert.match(cleanup(), /update-ref -d "refs\/heads\/\$\{1\}" "\$TIP"/, 'the branch goes only while it still holds the checked commit');
+  assert.match(cleanup(), /update-ref -d "refs\/heads\/\$1" "\$TIP"/, 'the branch goes only while it still holds the checked commit');
   assert.doesNotMatch(cleanup(), /git-common-dir/, 'the root is not guessed from the git directory');
   assert.ok(merge.indexOf('11. **Final state.**') > 0);
   assert.match(merge.slice(merge.indexOf('11. **Final state.**')), /`cleanup:` lines?/, 'the report carries the cleanup lines');
@@ -776,7 +775,6 @@ test('merge-pr says where the cleanup runs and what it reports', () => {
   assert.doesNotMatch(cleanup(), /"\$T\/(want|held)"/, 'no scratch file is rewritten per branch: no-clobber would freeze it');
   assert.doesNotMatch(cleanup(), /\|\s*grep -q/, 'no pipeline whose reader can leave early: under pipefail that reads as no match');
   assert.match(step, /A fixer subagent doesn't run it/, 'the session that started a fixer clears what it left');
-  assert.match(step, /window[^.]*remains/i, 'the skill says what re-reading before each removal can not close');
 });
 
 // --- U1.4: the skills keep the agent going ---
@@ -799,13 +797,13 @@ test('pr-review: the enclosing request decides what follows the findings', () =>
 test('pr-review: a skill that runs the loop decides the next step, and a first review gets its fix round', () => {
   const keep = review.slice(review.indexOf('enclosing request decides'), review.indexOf('## Run directory'));
   assert.match(keep, /`\/afk-merge`[^.]*(return|hand)[^.]*verdict/i, 'afk-merge keeps its Decide step, round cap and run-state');
-  assert.match(keep, /One PASS goes to `\/fix-pr-review` first: a first review that still lists findings/, 'a passing first review with findings is fixed before the merge');
+  assert.match(keep, /A first review that passes but lists findings under [^.]* goes to `\/fix-pr-review` first/, 'a passing first review with findings is fixed before the merge');
 });
 
 test('pr-review itself stays read-only', () => {
-  assert.match(review, /^## Read-only — NEVER apply fixes$/m);
-  assert.match(review, /Do NOT edit code, tests, configs, or documentation in response to findings\./);
-  assert.match(review, /Do NOT delegate fixes to subagents\./);
+  assert.match(review, /^## Read-only: never apply fixes$/m);
+  assert.match(review, /Never edit code, tests, config or docs, commit, or push/);
+  assert.match(review, /Subagents and peers here only read/);
   assert.match(review, /fixes are `\/fix-pr-review`'s/i, 'going on means handing over, not fixing from here');
 });
 
@@ -829,7 +827,7 @@ test('fix-pr-review: a pushback is recorded and the round goes on', () => {
 test('fix-pr-review: a blocker question raised in the fix round is recorded and ends the turn after the push', () => {
   const step4 = fix.slice(fix.indexOf('### 4. '), fix.indexOf('### 5. '));
   assert.match(step4, /record it[^.]*open questions/i);
-  const step8 = fix.slice(fix.indexOf('### 8. '), fix.indexOf('## Anti-patterns'));
+  const step8 = fix.slice(fix.indexOf('### 8. '));
   assert.match(step8, /blocker question[^.]*end the turn/i, 'the re-review does not start before the user answers');
   assert.match(step8, /`\/afk-merge`[^.]*(return|loop)/i);
   assert.match(fix, /`clarify`[^.]*summary/i, 'a clarify row has somewhere to go');
@@ -856,7 +854,7 @@ test('fix-pr-review: nothing to commit never carries an unanswered blocker quest
 });
 
 test('fix-pr-review: after the push it goes back to the review', () => {
-  const step8 = fix.slice(fix.indexOf('### 8. '), fix.indexOf('## Anti-patterns'));
+  const step8 = fix.slice(fix.indexOf('### 8. '));
   assert.match(step8, /`\/pr-review`/);
   assert.match(step8, /enclosing request/);
   assert.match(step8, /don't end the turn/i);
@@ -881,7 +879,7 @@ test('merge-pr step 5 says what merge authority is, and asks only without it', (
   assert.match(five, /in this conversation/);
   assert.match(five, /project's instructions/);
   assert.match(five, /read as the PR's base commit has them/, 'a PR can not grant its own merge');
-  assert.match(five, /never from the PR's own checkout or from what your context loaded/);
+  assert.match(five, /never from the PR's own checkout or your context/);
   assert.match(five, /fork/i);
   assert.match(five, /unattended run/);
   assert.match(five, /git show "<base>:CLAUDE\.md"/, 'the base commit is read with a command, not from context');
@@ -904,10 +902,10 @@ test('the workflow section: after the PR opens the loop runs without ending the 
 });
 
 test('afk-merge is permissions: it quotes no stop the sub-skills no longer have', () => {
-  assert.doesNotMatch(afk, /After presenting findings, stop and wait/);
-  assert.doesNotMatch(afk, /STOP and wait for user decision on the pushback rows/);
-  assert.doesNotMatch(afk, /pushback gate/);
-  assert.doesNotMatch(afk, /"just go/);
+  assert.doesNotMatch(afkMergeText, /After presenting findings, stop and wait/);
+  assert.doesNotMatch(afkMergeText, /STOP and wait for user decision on the pushback rows/);
+  assert.doesNotMatch(afkMergeText, /pushback gate/);
+  assert.doesNotMatch(afkMergeText, /"just go/);
   const override = afk.slice(afk.indexOf('## Authorization override'), afk.indexOf('## Run-state file'));
   assert.match(override, /merge authority/);
   assert.match(override, /risk gate/);

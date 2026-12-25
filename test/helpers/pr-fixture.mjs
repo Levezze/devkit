@@ -104,10 +104,10 @@ export function pushCommit(f, branch, ref, file, content = `${file}\n`) {
   return sha;
 }
 
-export function runScript(f, sh, name, script, cwd) {
-  const file = path.join(f.d, name);
-  fs.writeFileSync(file, script);
-  const r = spawnSync(sh, [file], { cwd, env: { ...f.env, PATH: `${f.d}/bin:${f.env.PATH}` }, encoding: 'utf8' });
+// A skill's or share/'s script, run by path with its values as arguments, as the skill calls it.
+export const repoFile = (rel) => fileURLToPath(new URL(`../../${rel}`, import.meta.url));
+export function runFile(f, sh, rel, args, cwd) {
+  const r = spawnSync(sh, [repoFile(rel), ...args], { cwd, env: { ...f.env, PATH: `${f.d}/bin:${f.env.PATH}` }, encoding: 'utf8' });
   return `${r.stdout}${r.stderr}`;
 }
 
@@ -122,15 +122,6 @@ export function installDevkitConfig(home) {
 export function pwned(f) {
   const dirs = [f.d, f.g, f.wt, f.src];
   return dirs.some((p) => fs.existsSync(path.join(p, 'PWNED')));
-}
-
-// The bash block of a skill's numbered step, dedented as the agent runs it.
-export function stepBlock(doc, from, to, index = 0) {
-  const section = doc.slice(doc.indexOf(from), doc.indexOf(to));
-  assert.ok(doc.includes(from) && doc.includes(to), `missing anchors ${from} / ${to}`);
-  const blocks = [...section.matchAll(/```bash\n([\s\S]*?)```/g)];
-  assert.ok(blocks[index], `no bash block ${index} between ${from} and ${to}`);
-  return blocks[index][1].replace(/^ {3,4}/gm, '');
 }
 
 // Every git operation that leaves a commit half-done, as its marker in the git directory: a pending

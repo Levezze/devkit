@@ -5,10 +5,12 @@ import { spawnSync } from 'node:child_process';
 
 const peers = fs.readFileSync(new URL('../skills/pr-review/PEERS.md', import.meta.url), 'utf8');
 
-// The documented check, run as the shell runs it, so the doc and the test can't drift apart.
+const script = (name) => fs.readFileSync(new URL(`../skills/pr-review/scripts/${name}.sh`, import.meta.url), 'utf8');
+
+// The script's own check, run as the shell runs it, so the script and the test can't drift apart.
 function verdictCheck() {
-  const m = peers.match(/^grep -q -E '([^']+)' "\$f" \|\| echo "dead: no verdict line"$/m);
-  assert.ok(m, 'PEERS.md has a verdict grep');
+  const m = script('answer-live').match(/^grep -q -E '([^']+)' "\$f" \|\| echo "dead: no verdict line"$/m);
+  assert.ok(m, 'answer-live.sh has a verdict grep');
   return m[1];
 }
 
@@ -48,8 +50,9 @@ test('the verdict check rejects the unfilled template and near misses', () => {
 });
 
 test('every launch line puts the exit sentinel on a line of its own', () => {
-  const launches = peers.split('\n').filter((l) => l.includes('devkit-exit:') && l.includes('>> "<output-file>"'));
-  assert.ok(launches.length >= 3, 'codex, agy and claude launch lines');
+  const codex = script('codex-launch').replaceAll('"$O"', '"<output-file>"');
+  const launches = `${codex}\n${peers}`.split('\n').filter((l) => l.includes('devkit-exit:') && l.includes('>> "<output-file>"'));
+  assert.ok(launches.length >= 5, 'codex, and agy and claude with their resume lines');
   for (const l of launches) assert.match(l, /; printf '\\ndevkit-exit: %s\\n' "\$\?" >> "<output-file>"$/);
 });
 
@@ -113,9 +116,13 @@ after(() => { fs.rmSync(tmp, { recursive: true, force: true }); isolated.cleanup
 const git = gitIn(isolated.env);
 const shells = ['bash', 'zsh'].filter((sh) => spawnSync(sh, ['-c', 'true']).status === 0);
 const BASE = 'b'.repeat(40);
+const SKILL_DIR = path.resolve(import.meta.dirname, '../skills/pr-review');
 const SESSION = '11111111-2222-4333-8444-555555555555';
 const NAME = '[review]-pr-review-7-20261207-aBc123';
 const skill = fs.readFileSync(new URL('../skills/pr-review/SKILL.md', import.meta.url), 'utf8');
+const reReview = fs.readFileSync(new URL('../skills/pr-review/re-review.md', import.meta.url), 'utf8');
+const peerSessions = reReview.slice(reReview.indexOf('## Peer sessions'));
+const peerResults = skill.slice(skill.indexOf('**Peer results.**'), skill.indexOf('10. **Questions.**'));
 const argsOf = (w) => fs.readFileSync(path.join(w.d, 'args'), 'utf8').split('\n');
 
 function filler() {
@@ -125,7 +132,7 @@ function filler() {
   const vars = Object.fromEntries([...section.matchAll(/^\| `(<[\w-]+>)` \| `(\$\w+)`/gm)].map((m) => [m[1], m[2]]));
   assert.deepEqual(Object.keys(vars).sort(), ['<base>', '<head>', '<worktree>']);
   return (block, run, values) => {
-    let s = preamble[1].replaceAll('<run>', run) + block;
+    let s = (preamble[1] + block).replaceAll('<run>', run).replaceAll('<skill>', SKILL_DIR);
     for (const [k, v] of Object.entries(vars)) s = s.replaceAll(k, v);
     for (const [k, v] of Object.entries(values)) s = s.replaceAll(k, v);
     return s;
@@ -182,6 +189,19 @@ for (const sh of shells) {
     assert.equal(args[args.indexOf('--base') + 1], BASE);
     assert.equal(fs.readFileSync(path.join(w.d, 'cwd'), 'utf8').trim(), w.snapshot);
     assert.ok(!w.pwned(), 'the checkout path ran as shell');
+  });
+
+  test(`${sh}: a model given to the codex launch goes before review, and none is named without one`, () => {
+    const w = world(sh, 'codex');
+    const [launch] = peerBlocks('codex');
+    w.exec(launch);
+    assert.ok(!argsOf(w).includes('-m'));
+    fs.rmSync(w.snapshot, { recursive: true, force: true });
+    git(w.wt, 'worktree', 'prune');
+    w.exec(launch.trimEnd() + ' "gpt x"');
+    const args = argsOf(w);
+    assert.equal(args[args.indexOf('-m') + 1], 'gpt x');
+    assert.ok(args.indexOf('-m') < args.indexOf('review'));
   });
 
   // On a re-review codex's native range is the delta: it diffs against the range's start, which
@@ -355,11 +375,9 @@ for (const sh of shells) {
   // git's own attribute lookup decides, under the attribute sources the checkout uses: a path whose
   // filter attribute is set or names a driver refuses codex. A comment, a path that merely says
   // "filter", an unset or unspecified filter, or a quoted pattern leaves codex free to run.
-  const nofilterDefs = () => [...peers.matchAll(/nofilter\(\) \(.*?' \)/g)].map((m) => m[0]);
+  const nofilter = path.join(SKILL_DIR, 'scripts/nofilter.sh');
   test(`${sh}: info/attributes refuses codex only when git finds a filter on a snapshot path`, () => {
-    const defs = nofilterDefs();
-    assert.equal(defs.length, 2, 'the launch line and the check define nofilter');
-    assert.equal(new Set(defs).size, 1, 'both copies are the same');
+    for (const name of ['codex-launch', 'codex-live']) assert.match(script(name), /bash "\$HERE\/nofilter\.sh"/, `${name} asks it`);
     const d = fs.mkdtempSync(path.join(tmp, 'attrs-'));
     const repo = path.join(d, 'r');
     git(d, 'init', '-q', repo);
@@ -370,7 +388,7 @@ for (const sh of shells) {
     git(repo, 'add', '-A'); git(repo, 'commit', '-qm', 'files');
     const file = git(repo, 'rev-parse', '--path-format=absolute', '--git-path', 'info/attributes');
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    const run = (tree = 'HEAD', dir = repo) => spawnSync(sh, ['-c', `${defs[0]}; nofilter "$1" "$2"`, sh, dir, tree], { env: isolated.env }).status === 0;
+    const run = (tree = 'HEAD', dir = repo) => spawnSync(sh, [nofilter, dir, tree], { env: isolated.env }).status === 0;
     const ok = (text) => { fs.writeFileSync(file, text); return run(); };
     for (const text of ['# a filter would run here\n', 'src/filters/** linguist-generated\n', '* -filter\n', '* !filter\n', '*.txt text eol=lf\n', '\n', '"a filter b" text\n', '[attr]innocent filter=evil\n', '* Filter=evil\n']) assert.ok(ok(text), JSON.stringify(text));
     for (const text of ['* filter\n', '*.bin filter=lfs diff=lfs\n', '[attr]innocent filter=evil\n* innocent\n', '*.bin -text filter=evil\r\n', '# fine\n*.bin   filter=lfs\n', '*.bin\rfilter=evil\n', '"a filter b" filter=evil\n']) assert.ok(!ok(text), JSON.stringify(text));
@@ -382,7 +400,7 @@ for (const sh of shells) {
     const entry = Buffer.concat([Buffer.from(`100644 blob ${blob}\t`), Buffer.from([0xff]), Buffer.from('.txt\0')]);
     const tree = spawnSync('git', ['-C', repo, 'mktree', '-z'], { input: entry, env: isolated.env, encoding: 'utf8' }).stdout.trim();
     assert.match(tree, /^[0-9a-f]{40}$/);
-    assert.ok(spawnSync(sh, ['-c', `${defs[0]}; nofilter "$1" "$2"`, sh, repo, tree], { env: { ...isolated.env, LC_ALL: 'en_US.UTF-8' } }).status === 0, 'a non-UTF-8 path name under a UTF-8 locale');
+    assert.ok(spawnSync(sh, [nofilter, repo, tree], { env: { ...isolated.env, LC_ALL: 'en_US.UTF-8' } }).status === 0, 'a non-UTF-8 path name under a UTF-8 locale');
     assert.ok(!run('no-such-tree'), 'a lookup that fails refuses');
     assert.ok(!run('HEAD', path.join(d, 'not-a-repo')), 'a lookup outside a repository refuses');
   });
@@ -390,7 +408,6 @@ for (const sh of shells) {
   // `filter=unset` names a driver called "unset", and git prints the same word for it as for `-filter`;
   // likewise "unspecified". The words can't be told apart, so such a driver refuses codex outright.
   test(`${sh}: a filter driver named unset or unspecified refuses codex`, () => {
-    const defs = nofilterDefs();
     for (const name of ['unset', 'unspecified']) {
       const d = fs.mkdtempSync(path.join(tmp, 'driver-'));
       const repo = path.join(d, 'r');
@@ -399,7 +416,7 @@ for (const sh of shells) {
       git(repo, 'add', '-A'); git(repo, 'commit', '-qm', 'files');
       const file = git(repo, 'rev-parse', '--path-format=absolute', '--git-path', 'info/attributes');
       fs.mkdirSync(path.dirname(file), { recursive: true });
-      const run = () => spawnSync(sh, ['-c', `${defs[0]}; nofilter "$1" HEAD`, sh, repo], { env: isolated.env }).status === 0;
+      const run = () => spawnSync(sh, [nofilter, repo, 'HEAD'], { env: isolated.env }).status === 0;
       fs.writeFileSync(file, `* filter=${name}\n`);
       assert.ok(run(), `filter=${name} with no such driver runs nothing`);
       // The driver is real: a checkout under these attributes runs it.
@@ -737,19 +754,19 @@ test('the read-only contract names the review-sessions ledger and what happens w
 });
 
 test('a re-review prefers last round\'s live reviewers, then fills by fallback order', () => {
-  const sessions = skill.slice(skill.indexOf('**Peer sessions.**'), skill.indexOf('**Accepted findings.**'));
+  const sessions = peerSessions;
   assert.match(sessions, /previous round's live (reviewers|peers)[^\n]*still available/i);
   assert.match(sessions, /up to the tier's count/i);
 });
 
 test('the ledger is looked up by the previous review\'s run, and a rerun replaces its own round', () => {
-  const sessions = skill.slice(skill.indexOf('**Peer sessions.**'), skill.indexOf('**Accepted findings.**'));
+  const sessions = peerSessions;
   assert.match(sessions, /`run`/);
-  assert.match(skill, /replac[a-z]* (that|this|its) round's entry|replaces? the entry/i);
+  assert.match(sessionText(), /replac[a-z]* (that|this|its) round's entry|replaces? the entry/i);
 });
 
 test('a known previous run with no ledger entry starts fresh; only a review with no run falls back to the head', () => {
-  const sessions = skill.slice(skill.indexOf('**Peer sessions.**'), skill.indexOf('**Accepted findings.**'));
+  const sessions = peerSessions;
   assert.match(sessions, /no (such )?round[^\n]*(start|starts) fresh/i);
   assert.match(sessions, /names no run[^\n]*`head`/i);
 });
@@ -758,22 +775,21 @@ test('the ledger records whether each peer was live, and that is what picks last
   const start = peers.indexOf('\n## Review sessions\n');
   const sessions = peers.slice(start, peers.indexOf('\n## ', start + 1));
   assert.match(sessions, /"live": true/);
-  assert.match(skill.slice(skill.indexOf('**Peer sessions.**'), skill.indexOf('**Accepted findings.**')), /`live`/);
-  const step9 = skill.slice(skill.indexOf('**Peer results.**'), skill.indexOf('10. **Questions.**'));
-  assert.match(step9, /`live`/);
+  assert.match(peerSessions, /`live`/);
+  assert.match(sessions, /`live` says whether its run was live/);
+  assert.match(peerResults, /Record the round[^\n]*`PEERS\.md` \*\*Review sessions\*\*/, 'step 9 sends the reader there');
 });
 
 test('a same-head rerun names its previous run, and a dead resume\'s live relaunch records its new id', () => {
-  const sessions = skill.slice(skill.indexOf('**Peer sessions.**'), skill.indexOf('**Accepted findings.**'));
+  const sessions = peerSessions;
   assert.match(sessions, /same head[^\n]*previous[^\n]*(rerun|run again)/i);
-  const step9 = skill.slice(skill.indexOf('**Peer results.**'), skill.indexOf('10. **Questions.**'));
-  assert.match(step9, /relaunch[^\n]*new id/i);
+  assert.match(sessionText(), /fresh launch after a dead resume[^\n]*records that new id/i);
 });
 
 // A first review always starts its peers fresh, so running one again at the same head must too:
 // only a re-review run again resumes its round's peers.
 test('a same-head rerun resumes its round\'s peers only when it re-runs a re-review', () => {
-  const sessions = skill.slice(skill.indexOf('**Peer sessions.**'), skill.indexOf('**Accepted findings.**'));
+  const sessions = peerSessions;
   assert.match(sessions, /same head rerun of a re-review[^\n]*peers resume/i);
   assert.match(sessions, /first review run again[^\n]*fresh/i);
 });
@@ -781,19 +797,16 @@ test('a same-head rerun resumes its round\'s peers only when it re-runs a re-rev
 // A shortfall judged nothing; recording it would let a rerun's dead round replace the completed
 // round's entry, and the next re-review would resume nobody.
 test('a review that ends FAIL (peer shortfall) records nothing in the review-sessions ledger', () => {
-  const sessions = skill.slice(skill.indexOf('**Peer sessions.**'), skill.indexOf('**Accepted findings.**'));
-  assert.match(sessions, /`FAIL \(peer shortfall\)` records nothing/);
-  const step9 = skill.slice(skill.indexOf('**Peer results.**'), skill.indexOf('10. **Questions.**'));
-  const record = step9.split('\n').find((l) => l.includes('review-sessions/<pr>.json'));
+  assert.match(sessionText(), /`FAIL \(peer shortfall\)` records none/);
+  const record = peerResults.split('\n').find((l) => l.includes('review-sessions/<pr>.json'));
   assert.ok(record, 'step 9 has the ledger write');
   assert.match(record, /`FAIL \(peer shortfall\)`[^\n]*(nothing|skip)/i, 'the shortfall exception sits where the write happens');
 });
 
 test('claude\'s review id is recorded before launch, and a dead resume relaunches under a new id', () => {
   assert.match(skill, /record[^\n]*(UUID|`<session>`)[^\n]*before (it )?launch/i);
-  assert.match(skill, /dead resume[^\n]*new (UUID|`<session>`)/i);
-  const step9 = skill.slice(skill.indexOf('**Peer results.**'), skill.indexOf('10. **Questions.**'));
-  assert.match(step9, /dead resume/i);
+  assert.match(peerSessions, /dead resume[^\n]*new (UUID|`<session>`)/i);
+  assert.match(peerResults, /dead resume/i);
 });
 
 test('a pointer config inherits the built-in resume lines, and setup documents <session> and <name>', () => {
@@ -812,5 +825,5 @@ test('re-reviews resume the previous round\'s claude and agy from review-session
   assert.match(sessions, /`codex`[^\n]*fresh/);
   assert.match(skill, /review-sessions/);
   assert.match(skill, /dead resume/i);
-  assert.match(skill, /first review[^\n]*fresh/i);
+  assert.match(peerSessions, /first review[^\n]*fresh/i);
 });

@@ -1,4 +1,4 @@
-// afk-merge's P1 block: which PR the run works on. /implement hands it the PR's URL; a bare
+// afk-merge's P1 script (scripts/resolve-pr.sh): which PR the run works on. /implement hands it the PR's URL; a bare
 // /afk-merge looks the PR up by branch. Either way the run settles on one URL and one number, and
 // stops when the number gh resolves in this checkout is a different PR, since /pr-review and
 // /merge-pr take a number.
@@ -9,13 +9,15 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { HOSTILE, gitIn, shells, stepBlock } from './helpers/pr-fixture.mjs';
+import { HOSTILE, gitIn } from './helpers/pr-fixture.mjs';
 import { isolatedGitEnv } from './helpers/git-env.mjs';
 import { sshBin } from './helpers/remote-fixture.mjs';
+import { copyScripts } from './helpers/afk-merge.mjs';
+import { shells } from './helpers/scripts.mjs';
 
 const skill = fs.readFileSync(new URL('../skills/afk-merge/SKILL.md', import.meta.url), 'utf8');
 const implement = fs.readFileSync(new URL('../skills/implement/SKILL.md', import.meta.url), 'utf8');
-const block = stepBlock(skill, '### P1 — PR existence', '### P2');
+const resumeDoc = fs.readFileSync(new URL('../skills/afk-merge/RESUME.md', import.meta.url), 'utf8');
 const dirs = [];
 const isolated = isolatedGitEnv('afk-p1-home-');
 after(() => { for (const d of dirs) fs.rmSync(d, { recursive: true, force: true }); isolated.cleanup(); });
@@ -69,9 +71,8 @@ function p1(sh, fx, url = '', cur = '') {
   const stateArgs = path.join(fx.d, 'state.args');
   fs.writeFileSync(stateArgs, `${cur}\n`);
   fs.mkdirSync(path.join(fx.d, 'state'), { recursive: true });
-  const script = path.join(fx.d, 'p1.sh');
-  fs.writeFileSync(script, block.replaceAll('<args>', args).replaceAll('<state args>', stateArgs).replaceAll('/tmp/afk-merge-', `${fx.d}/state/afk-merge-`));
-  const res = spawnSync(sh, [script], { cwd: fx.r, env: fx.env, encoding: 'utf8' });
+  const script = path.join(copyScripts(path.join(fx.d, 'scripts'), path.join(fx.d, 'state')), 'resolve-pr.sh');
+  const res = spawnSync(sh, [script, args, stateArgs], { cwd: fx.r, env: fx.env, encoding: 'utf8' });
   const out = `${res.stdout}${res.stderr}`;
   return { out, line: (k) => (out.match(new RegExp(`^${k}: (.*)$`, 'm')) || [])[1] };
 }
@@ -473,71 +474,78 @@ for (const sh of shells) {
 }
 
 test('the run-state keeps the PR URL, and the run uses it for CI, the diff and merge', () => {
-  const state = skill.slice(skill.indexOf('<!-- afk-merge run-state -->'), skill.indexOf('log:'));
-  assert.match(state, /^pr-url: /m, state);
   assert.match(skill, /`\/afk-merge <PR URL>`/);
   const p2 = skill.slice(skill.indexOf('### P2'), skill.indexOf('### P3'));
+  assert.ok(p2.length > 0, 'has a P2 section');
   assert.match(p2, /gh pr view "<PR URL>"|gh pr view <PR URL>/, p2);
   assert.doesNotMatch(p2, /gh run list --branch/, p2);
   const p3 = skill.slice(skill.indexOf('### P3'), skill.indexOf('### P4'));
   assert.doesNotMatch(p3, /gh pr diff <N>/, p3);
   const step4 = skill.slice(skill.indexOf('### Step 4'), skill.indexOf('### Step 5'));
   assert.doesNotMatch(step4, /gh pr diff <N>/, step4);
-  // Every sub-skill that takes a number is called only after P1's block confirms that number.
-  assert.match(skill, /Before every `\/pr-review`, `\/fix-pr-review` and `\/merge-pr` call/);
+  // Every sub-skill that takes a number is called only after P1's script confirms that number.
+  assert.match(skill, /\*\*Recheck the PR\*\* before every `\/pr-review`, `\/fix-pr-review` and `\/merge-pr`/);
 });
 
 // P0 writes the file before P1 knows the PR; P1's `state file:` line is where it moves to.
 // Two runs in one repository at once each get a pending file of their own, created exclusively.
 for (const sh of shells) {
-  test(`${sh}: P0 makes a new pending state file for each run`, () => {
-    const fx = fixture();
+  test(`${sh}: P0 makes a new pending state file for each run, with every field at its start value`, () => {
+    const fx = fixture(HOSTILE);
     fs.mkdirSync(path.join(fx.d, 'state'));
-    const p0 = stepBlock(skill, '### P0', '### P1').replaceAll('/tmp/afk-merge-', `${fx.d}/state/afk-merge-`);
-    const run = () => {
-      const res = spawnSync(sh, ['-c', p0], { cwd: fx.r, env: fx.env, encoding: 'utf8' });
+    const script = path.join(copyScripts(path.join(fx.d, 'scripts'), path.join(fx.d, 'state')), 'new-run.sh');
+    const linked = path.join(fx.d, 'linked');
+    git(fx.r, 'worktree', 'add', '-q', '-b', 'other', linked);
+    const run = (cwd, ...args) => {
+      const res = spawnSync(sh, [script, ...args], { cwd, env: fx.env, encoding: 'utf8' });
       return (`${res.stdout}`.match(/^state file: (.*)$/m) || [])[1];
     };
-    const [a, b] = [run(), run()];
+    const [a, b] = [run(fx.r), run(linked, '--no-question-block')];
     assert.ok(a && b && a !== b, `${a} ${b}`);
     for (const f of [a, b]) {
       assert.ok(fs.existsSync(f), f);
       assert.match(path.basename(f), /^afk-merge-web-pending\.[A-Za-z0-9]+$/);
     }
+    const [one, two] = [a, b].map((f) => fs.readFileSync(f, 'utf8'));
+    for (const line of ['status: ACTIVE', 'procedure: afk-merge', 'pr: pending', 'pr-url: pending', `branch: ${HOSTILE}`, 'repo: web', '  destructive-migrations: none', '  red-checks: none', '  question-block: blocking', '  round-cap: 5', '  accepted-findings: none', '  step: preflight', '  cycle: 0', '  review-verdict: pending', '  review-findings-file: pending', '  questions-file: pending', '  merge-sha: pending', '  migrations: pending', '  seeds: pending', '  assumed: none', 'log:']) {
+      assert.ok(one.split('\n').includes(line), `${line} is missing:\n${one}`);
+    }
+    // No grant exists before the risk gate, and a run whose merge completed no plan has no close-out.
+    assert.doesNotMatch(one, /risk-gate|close-out/);
+    assert.doesNotMatch(one, /^worktree:/m, 'the main checkout is no worktree');
+    assert.match(two, new RegExp(`^worktree: ${linked}$`, 'm'));
+    assert.match(two, /^ {2}question-block: overridden \(--no-question-block\)$/m);
+    assert.ok(!fs.existsSync(path.join(fx.r, 'PWNED')), 'the branch name ran as shell');
   });
 }
 
-test('P0 writes pending PR fields, and P1 names the state file', () => {
-  const p0 = skill.slice(skill.indexOf('### P0'), skill.indexOf('### P1'));
-  assert.match(p0, /`pr: pending`/, p0);
-  assert.match(p0, /`pr-url: pending`/, p0);
+test('P1 names the state file, and a run that stops there releases its pending one', () => {
   const p1s = skill.slice(skill.indexOf('### P1'), skill.indexOf('### P2'));
-  assert.match(p1s, /`state file:`/, p1s);
+  assert.match(p1s, /\*\*`pr: <N>`\*\*: move the run-state file to the printed `state file:` path/, p1s);
   // A run that stops at P1 releases its pending file, so it never blocks another worktree.
   assert.match(p1s, /\*\*`STOP`\*\*[^\n]*`status: DONE`/, p1s);
   // However the PR is found, the file ends up at P1's state file path.
-  assert.match(p1s, /\*\*`pr: none`\*\*[^\n]*move the file to its `state file:` path/, p1s);
-  const step1 = skill.slice(skill.indexOf('### Step 1'), skill.indexOf('### Step 2'));
-  assert.match(step1, /move the run-state file to its `state file:` path/, step1);
+  assert.match(p1s, /\*\*`pr: none`\*\*[^\n]*go on as for `pr: <N>`/, p1s);
   // Every rerun of P1 names the run-state file, or the run would stop on its own file.
-  const steps = skill.slice(skill.indexOf('### Step 1'), skill.indexOf('### Step 4'));
-  const reruns = steps.match(/run P1's block with [^\n(]*/gi) || [];
-  assert.ok(reruns.length >= 4, reruns.join('\n'));
-  for (const r of reruns) assert.match(r, /run-state file's path/, r);
+  assert.match(p1s, /\*\*Recheck the PR\*\*[^\n]*`pr-url` and the run-state file's path/, p1s);
+  const steps = skill.slice(skill.indexOf('### Step 2'), skill.indexOf('### Step 4'));
+  for (const next of ['/pr-review <N>', '/fix-pr-review <N>', '`/merge-pr <N>`']) {
+    assert.ok(steps.split('\n').some((l) => /recheck the PR \(P1\), then/i.test(l) && l.includes(next)), `${next} runs only after a recheck`);
+  }
 });
 
 // A state file written before pr-url existed is named by number. Before it goes on, the run pins
 // that number to a URL the way P1 checks one, and never falls back to finding the PR by branch.
 // A PR URL names the same PR whatever the case of its host, owner and repository.
 test('resume matches a PR URL without case in its host, owner and repository', () => {
-  const resume = skill.slice(skill.indexOf('## Resuming?'), skill.indexOf('## Preconditions'));
+  const resume = resumeDoc;
   assert.match(resume, /ignoring case in its host, owner and repository/, resume);
   const global = fs.readFileSync(new URL('../claude/CLAUDE.md', import.meta.url), 'utf8');
   assert.match(global, /ignoring case in its host, owner and repository/);
 });
 
 test('a resumed number-only state file is upgraded to a URL first, or stops', () => {
-  const resume = skill.slice(skill.indexOf('## Resuming?'), skill.indexOf('## Preconditions'));
+  const resume = resumeDoc;
   assert.match(resume, /\*\*A file named by number\*\*/, resume);
   assert.match(resume, /never look the PR up by branch/i, resume);
   const global = fs.readFileSync(new URL('../claude/CLAUDE.md', import.meta.url), 'utf8');
