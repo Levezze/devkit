@@ -11,7 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setupHints } from '../src/setup-offer.js';
 import { discoverSkillNames } from '../src/skill-sync.js';
-import { getFilesForPackages, getAllItems, withSetupPrerequisites, directPrerequisites } from '../src/packages.js';
+import { getFilesForPackages, getAllItems, withSetupPrerequisites, directPrerequisites, ROUTING_SKILL_SRCS } from '../src/packages.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -166,6 +166,12 @@ for (const [skill, needs] of Object.entries({ ...PLANNER_NEEDS, ...STUB_NEEDS })
     }
   });
 }
+
+// setup-project offers the same workflow section as the installer, so it looks for the same skills.
+test('setup-project checks for every skill the workflow section routes to', () => {
+  const step = fs.readFileSync(path.join(ROOT, 'skills/setup-project/SKILL.md'), 'utf8').split('\n').find(l => l.startsWith('1. **Look.** If `~/.config/devkit/bin/devkit-section`'));
+  for (const src of ROUTING_SKILL_SRCS.filter(s => s.startsWith('skills/'))) assert.ok(step.includes(`\`${src.slice('skills/'.length)}\``), src);
+});
 
 test('picking merge-pr alone brings pr-review and, through it, the resolver and rubric', () => {
   const files = withSetupPrerequisites(getAllItems(['claude']).filter(item => item.src === 'skills/merge-pr'));

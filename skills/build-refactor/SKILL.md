@@ -1,13 +1,13 @@
 ---
 name: "build:refactor"
-description: "Changes the structure of code and nothing it does: merging duplicates, moving a boundary, splitting a module, removing what is no longer used. The existing tests stay as they are and keep passing. Use for the structural work a code-quality or architecture review found, or when the user asks to restructure or clean up code."
+description: "Changes the structure of code and nothing it does: merging duplicates, moving a boundary, splitting a module, removing what is no longer used. The tests of its behaviour stay as they are and keep passing. Use for the structural work a code-quality or architecture review found, or when the user asks to restructure or clean up code."
 ---
 
 # Build: refactor
 
 A better shape, with the same behaviour for everyone who uses it.
 
-**Around it.** The branch, the request log, the docs, the PR and what follows are [`/implement`](../implement/SKILL.md)'s: its §0, the *Plan-less path* in §1, §2, and §4 to §6. The questions asked here are that path's questions. This skill takes the place of §3's coding; its commits and checks stay. Every `../` path is relative to this skill's real directory: resolve it with `realpath` first. `--afk` means what it means there. More than one PR of work → `/plan-feature` first; the new shape is still open → `/plan-implementation`.
+**Around it.** The branch, the request log, the docs, the PR and what follows are [`/implement`](../implement/SKILL.md)'s: its §0, the *Plan-less path* in §1, §2, and §4 to §6. The questions asked here are that path's questions. This skill takes the place of §3's coding; its commits and checks stay. Every `../` path is relative to this skill's real directory: resolve it with `realpath` first. `--afk` means what it means there. *Unattended*, when it turns out to need a plan: finish the part that stands on its own, and put the rest into the PR or the report with what you propose. More than one PR of work → `/plan-feature` first; the new shape is still open → `/plan-implementation`.
 
 ## 1. Before you move anything
 

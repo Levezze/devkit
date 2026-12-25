@@ -1,6 +1,6 @@
 # The project plan's form
 
-Keep the headings, and leave out what a small project doesn't need. The sections are numbered as `/discussion-doc` says, with the document's key `0`, since feature plans sit below it. Dates come from `date`.
+Keep the headings, and leave out what a small project doesn't need. The sections are numbered as `/discussion-doc` says, with the document's key `0`, since feature plans sit below it. Dates come from `date`; the one at the top is enough, without one under each heading.
 
 ```markdown
 # <Project>
@@ -46,6 +46,6 @@ We stop if: <what would end it>
 - <date>: <what, and why>
 ```
 
-- A feature's plan cites a decision here as `project D-1`, since it has a D-1 of its own.
+- A feature's plan has the same numbers for other things, so it cites this one as `project 0.5`, `project D-1` and `project Q-2`.
 - How far a feature is stands in its own plan and its PRs, and `/plan:status` puts it together. It isn't copied here.
 - Weak spots, passwords and anything else private stay out. The security plan has its own place (`/plan:security`).

@@ -13,6 +13,7 @@ Look these up before asking anything. A question whose answer is on disk wastes 
 - **Does it already exist?** Survey the current state per likely repo: relevant code, data, contracts, tests, recent PRs. Partial or complete support changes the scope, so the survey comes **before** the scale questions. In Claude Code, dispatch one research subagent per repo in parallel; elsewhere, survey each repo yourself in turn.
 - **Where the plan lives:** follow [`plan-folder.md`](plan-folder.md). The result is a proposed folder plus the reason.
 - **Existing plan:** if a plan with this slug already exists there, offer `resume` instead ([`resume.md`](resume.md)).
+- **A project plan:** when the plans folder holds a `project.md` (`/plan:project`), read it first: its purpose, its *Out* list and its decisions hold here too. The new README links it in an `Up:` line.
 - **A discussion doc to start from:** when the user points at one, the opening writes into it (above), and it is folded into the plan when the card is approved (step 2), as [`discussion-doc`](../../skills/discussion-doc/SKILL.md) *Folded into a plan* says.
 - **Conventions:** each repo's `CLAUDE.md` / `AGENTS.md`.
 - **Product heart:** the logic the repo exists for. This becomes the proposed deep review tier ([`review-tiers.md`](review-tiers.md)).

@@ -15,7 +15,7 @@ Every `../` path is relative to this skill's real directory: resolve it with `re
 
 ## 1. Start from what exists
 
-- **The plan itself.** One file, `project.md`, in the folder that holds the project's feature plans ([`plan-folder.md`](../../share/planner/plan-folder.md) *Where it lives* finds it). A project of several repositories has one. The user may keep it elsewhere or cut their work up differently: follow them. [`PROJECT.md`](PROJECT.md) is the form, and `/discussion-doc` says how the conversation points into it.
+- **The plan itself.** One file, `project.md`, directly in the plans folder, above the folders of the single plans ([`plan-folder.md`](../../share/planner/plan-folder.md) *Where it lives* finds it). A project of several repositories has one. The user may keep it elsewhere or cut their work up differently: follow them. [`PROJECT.md`](PROJECT.md) is the form, and `/discussion-doc` says how the conversation points into it.
 - **When there is one already**, this is a repeat visit: go to §6.
 - **When there is code already**, read it first: the guides, the parts, what people use today, what shipped lately. Write that down as it is, and mark the direction you infer from it as inferred.
 - **The user's own words**, in this chat and in earlier notes, go into the plan in their wording wherever that is clearer than yours.

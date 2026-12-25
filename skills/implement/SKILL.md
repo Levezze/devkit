@@ -10,7 +10,7 @@ The builder at the bottom of the planning ladder. It turns a contract into commi
 Invocations:
 
 - `/implement <plan> S<n>`: build one slice of a plan. `<plan>` is a slug or a plan folder path.
-- `/implement <change>`: a small change with no plan (the plan-less path). `/build:chore`, `/build:fix` and `/build:refactor` run on this path and bring their own way of working in place of §3: take the one that fits.
+- `/implement <change>`: a small change with no plan (the plan-less path). `/build:chore`, `/build:fix` and `/build:refactor` run on this path and bring their own way of working in place of §3: take the one that fits, or stay with §3 when it isn't installed.
 - `--afk` on either: an unattended run. AFK is only ever this argument, never inferred, because it ends in an unattended merge.
 
 Two hard lines, in every mode:

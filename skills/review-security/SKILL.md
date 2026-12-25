@@ -61,4 +61,4 @@ Read only what you are allowed to. What you can't see becomes a short list of ch
 
 ## 8. Fixing
 
-A code fix comes with a test that fails without it. Rotating, revoking or removing access happens only with the user's yes for that item. Which laws apply to this data is a question for a professional: name it, and don't answer it.
+A code fix comes with a test that fails without it. Rotating, revoking or removing access happens only with the user's yes for that item; *unattended*, it waits in the report. Which laws apply to this data is a question for a professional: name it, and don't answer it.

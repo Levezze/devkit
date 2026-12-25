@@ -132,8 +132,8 @@ export const packages = {
       // /implement, /fix-pr-review and /merge-pr check the request log
       // (share/planner/request-log.md) against the chat's own record with this. It only reads.
       { src: 'bin/devkit-requests.mjs', dest: '~/.config/devkit/bin/devkit-requests', name: 'devkit-requests checker' },
-      // The section routes every code change to /implement, /plan-implementation and
-      // /plan-feature, so it ships with them (see ROUTING_SKILL_SRCS).
+      // The section routes every code change to a build or plan skill, so it ships with them
+      // (see ROUTING_SKILL_SRCS).
       ...sectionFiles('claude/devkit-workflow.md', 'workflow', 'devkit workflow section'),
     ]
   },
@@ -203,7 +203,7 @@ export const packages = {
 export const SETUP_PREREQUISITE_SRCS = ['bin/devkit-config.mjs', 'share/workflow-setup.md'];
 // What share/review sends an agent to. The skills are listed here and not under share/review, which
 // is one file for every environment and would bring them for all of them.
-const REVIEW_NEEDS = ['share/review', 'skills/consult-peers', 'skills/implement', 'skills/plan-implementation', 'skills/plan-feature'];
+const REVIEW_NEEDS = ['share/review', 'skills/consult-peers', 'skills/implement', 'skills/build-fix', 'skills/build-refactor', 'skills/plan-implementation', 'skills/plan-feature'];
 // The build skills replace /implement's coding step and leave everything around it to /implement.
 const BUILD_NEEDS = ['skills/implement', 'skills/tdd', 'skills/plan-implementation'];
 const PREREQUISITES = {
@@ -229,7 +229,7 @@ const PREREQUISITES = {
   'skills/build-security': ['skills/plan-security', 'skills/wizard'],
   'skills/build-fix': BUILD_NEEDS,
   'skills/build-chore': [...BUILD_NEEDS, 'skills/build-fix', 'skills/build-refactor'],
-  'skills/build-refactor': [...BUILD_NEEDS, 'skills/build-fix'],
+  'skills/build-refactor': [...BUILD_NEEDS, 'skills/build-fix', 'skills/plan-feature'],
   'skills/build-prototype': ['skills/discussion-doc', 'skills/plan-feature', 'skills/plan-implementation'],
   'skills/plan-project': ['bin/devkit-config.mjs', 'share/planner', 'skills/plan-status', 'skills/review-concept', 'skills/plan-feature', 'skills/plan-implementation', 'skills/plan-security', 'skills/build-prototype', 'skills/discussion-doc', 'skills/domain-modeling'],
   'skills/plan-status': ['bin/devkit-config.mjs', 'share/planner'],

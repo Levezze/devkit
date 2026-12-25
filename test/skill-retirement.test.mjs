@@ -88,13 +88,16 @@ test('the README credits triage and lists it under the GitHub tracking mode', ()
 test('no skill, instruction file or README row still sends anyone to a retired skill', () => {
   const files = execFileSync('git', ['ls-files', 'skills', 'claude', 'README.md', 'CLAUDE_INSTRUCTIONS.md'], { cwd: ROOT, encoding: 'utf8' })
     .split('\n').filter((f) => f && fs.existsSync(path.join(ROOT, f)));
+  // The old name as a command or in backticks. A guide's file name (`…/e2e-playwright-test.md`) is not a call.
+  const names = Object.keys(RETIRED).join('|');
+  const call = new RegExp(`(^|[^\\w/])/(${names})(?![\\w.-])|\`(${names})\`|\\b(grill-me|ubiquitous-language|improve-codebase-architecture)\\b`);
   const offenders = [];
   for (const file of files) {
     const stub = Object.keys(RETIRED).find((s) => file.startsWith(`skills/${s}/`));
     if (stub) continue;
     read(file).split('\n').forEach((line, i) => {
       if (/retired/i.test(line)) return;
-      if (/grill-me|ubiquitous-language|improve-codebase-architecture|review-code|\/evaluate\b|`evaluate`|\/document([^a-z-]|$)|`document`/.test(line)) {
+      if (call.test(line)) {
         offenders.push(`${file}:${i + 1}: ${line.trim()}`);
       }
     });

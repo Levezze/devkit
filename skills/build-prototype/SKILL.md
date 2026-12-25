@@ -9,6 +9,8 @@ Would this work, and which way? Find out by building, not by arguing.
 
 What comes out is knowledge: a log, conclusions and a recommendation. The code is thrown away. The way that wins is planned and built again properly.
 
+**Unattended** means started with `--afk`, or the user said they are away: where a step asks them, take its *Unattended* line.
+
 ## 1. The question
 
 Settle with the user, in a few lines:
@@ -53,4 +55,4 @@ Put them at the top of the same file:
 
 Then go through it with the user. *Unattended:* leave it for them; don't start building the winner unless the request said so.
 
-**Afterwards.** "Build it" → `/plan-feature` or `/plan-implementation`, with the conclusions as input. Nothing from an experiment's branch is merged or copied over unread. Keep the branches until that plan is written, then remove the worktrees and, with the user's yes, the branches.
+**Afterwards.** "Build it" → `/plan-feature` or `/plan-implementation`, with the conclusions as input. Nothing from an experiment's branch is merged or copied over unread. Keep the branches until that plan is written or the idea is dropped. Then remove the worktrees and, with the user's yes, the branches; first see that the log holds what was worth keeping, since its commit numbers stop working. *Unattended:* keep the branches.
