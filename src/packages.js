@@ -230,6 +230,7 @@ const PREREQUISITES = {
   'skills/pseudocode': ['share/planner', 'skills/discussion-doc'],
   'skills/grill-me': ['skills/grilling'],
   'skills/grill-with-docs': ['skills/grilling', 'skills/domain-modeling'],
+  'skills/triage': ['skills/grilling', 'skills/domain-modeling'],
   'skills/improve-codebase-architecture': ['skills/review-architecture'],
   'skills/diagnosing-bugs': ['skills/build-fix'],
   'skills/ddd': ['skills/review-ui'],
