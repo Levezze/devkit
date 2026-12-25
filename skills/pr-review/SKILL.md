@@ -13,7 +13,7 @@ No PR merges until this review passes. You audit it, peer reviewers read the sam
 
 Never edit code, tests, config or docs, commit, or push: fixes are `/fix-pr-review`'s. Subagents and peers here only read; brief them as analysts.
 
-It writes its run directory under `/tmp`, one PR comment with the open questions' ids (step 10), and `review-sessions/<pr>.json` in the git common dir, never committed (step 9).
+It writes its run directory under `/tmp`, one PR comment with the open questions' ids (step 10), and `review-sessions/<pr>.json` in the git common dir, never committed (step 9). When that last one can't be written, say so in Notes and go on.
 
 **What follows the findings: the enclosing request decides.**
 
@@ -25,14 +25,14 @@ Four outcomes always end the turn, because only the user can move them: a FAIL o
 
 ## Run directory
 
-Each run gets its own, readable only by you, for everything it writes under `/tmp`: it holds PR text and private rules.
+Each run gets its own, readable only by you: it holds PR text and private rules.
 
 ```bash
 TS=$(date -u +%Y%m%dT%H%M%SZ)
 RUN=$(mktemp -d "/tmp/pr-review-<pr#>-$TS-XXXXXX") && chmod 700 "$RUN"
 ```
 
-Write into it as you go, so a cut-off session loses nothing:
+Write into it as you go:
 
 - `main.md` — your own audit
 - `subagent.md`, `security.md`, `<peer>.md` — the other reviewers' results

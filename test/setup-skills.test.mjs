@@ -308,12 +308,12 @@ test('picking merge-pr alone brings the shared planner docs and no planner skill
   // It checks the request log before it merges, so the checker comes too, and its review starts
   // the security check. Its gate runs share/review's policy script. Still no planner skill and no
   // setup-project.
-  for (const [env, count] of [['claude', 16], ['cursor', 16], ['codex', 13], ['antigravity', 13]]) {
+  for (const [env, count] of [['claude', 17], ['cursor', 17], ['codex', 14], ['antigravity', 14]]) {
     const files = picked(env, 'merge-pr');
     assert.deepEqual(files.map(f => f.src).sort(), [
       'bin/devkit-config.mjs', 'bin/devkit-requests.mjs', 'share/planner', 'share/review', 'share/shell', 'skills/adversarial-reviewer', 'skills/merge-pr', 'skills/pr-review', 'skills/review-pr-security',
       'skills/pr', 'skills/fix-pr-review', 'skills/git-commit', 'skills/documentation-pass', 'skills/domain-modeling',
-      ...(count === 16 ? ['claude/agents/code-reviewer.md', 'claude/agents/git-master.md', 'claude/agents/documentation-scholar.md'] : []),
+      ...(count === 17 ? ['claude/agents/code-reviewer.md', 'claude/agents/git-master.md', 'claude/agents/documentation-scholar.md'] : []),
     ].sort(), env);
     for (const src of PLANNER_SKILLS) assert.ok(!files.some(f => f.src === src), `${env}: merge-pr brought ${src}`);
     assert.equal(files.length, count, env);
