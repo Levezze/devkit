@@ -287,7 +287,7 @@ function messagesOf(chat) {
     if (tool === 'claude' && message.from !== 'another agent') {
       const sent = textOf(claudeContent(d));
       const injected = (d.isMeta || d.attachment?.isMeta || NOT_TYPED.test(sent)) && message.from !== 'user';
-      note(deliveries, key, place, injected ? { time, left: '', whole: sent.replace(NOT_TYPED, '').trim() } : { time, left: words(sent) });
+      note(deliveries, key, place, injected ? { time, prompt: sent.replace(NOT_TYPED, '').trim(), parts: [] } : { time, parts: [words(sent)] });
     }
     if (message.empty) return;
     if (Number.isNaN(time)) { unread++; return; }
@@ -307,24 +307,35 @@ function messagesOf(chat) {
     else add(reply.key, reply.time, { from: 'the app, in your voice', text: `quick reply: ${reply.text}` });
   }
   // Each entry needs a delivery of its own that holds all its words: several can arrive as one
-  // message, and the same words sent twice are two messages. The latest entry picks first, since
-  // the fewest deliveries came after it.
+  // message, and the same words sent twice are two messages. The longest entry picks first, since it
+  // fits in the fewest places and a shorter one could take words out of its delivery; among equals
+  // the latest, since the fewest deliveries came after it.
+  // The record doesn't say where one message of a delivery ends. So lines of two messages that together
+  // read like a third can be taken for it, and what they belong to is then shown as lost.
   const byTime = map => [...map].sort(([, a], [, b]) => a.time - b.time);
   const arrived = byTime(deliveries).map(([, d]) => d);
-  const lost = [];
-  for (const [key, entry] of byTime(queue).reverse()) {
-    const message = read(entry.content);
-    if (message?.from !== 'user' || message.empty) continue;
-    const wanted = words(entry.content);
-    const after = arrived.filter(d => (d.whole === entry.content.trim() || d.left.includes(wanted)) && reached(d, entry));
-    // The mark keeps what stood on both sides of a message from reading as one.
-    const delivery = after.find(d => d.whole || d.left.split('\0').includes(wanted)) ?? after[0];
-    const start = delivery?.left.lastIndexOf(wanted);
-    if (delivery?.whole) delivery.whole = undefined;
-    else if (delivery) delivery.left = `${delivery.left.slice(0, start)}\n\0\n${delivery.left.slice(start + wanted.length)}`;
-    else lost.unshift([key, entry.time, { ...message, from: 'user, queued; nothing shows the agent got it' }]);
+  const sent = byTime(queue)
+    .map(([key, entry]) => ({ ...entry, key, message: read(entry.content), wanted: words(entry.content) }))
+    .filter(({ message }) => message?.from === 'user' && !message.empty);
+  for (const entry of [...sent].reverse().sort((a, b) => b.wanted.length - a.wanted.length)) {
+    const after = arrived.filter(d => reached(d, entry));
+    // An injected prompt can be nothing else's delivery, so it goes first and leaves the user's words
+    // to the user's messages.
+    const injected = after.find(d => d.prompt === entry.content.trim());
+    const holds = part => part.includes(entry.wanted);
+    const parts = after.find(d => d.parts.some(holds))?.parts;
+    entry.arrived = Boolean(injected || parts);
+    if (injected) injected.prompt = undefined;
+    else if (parts) {
+      // What stood on both sides of a message stays two parts, never read as one.
+      const nth = parts.findLastIndex(holds);
+      const start = parts[nth].lastIndexOf(entry.wanted);
+      parts.splice(nth, 1, `${parts[nth].slice(0, start)}\n`, `\n${parts[nth].slice(start + entry.wanted.length)}`);
+    }
   }
-  for (const found of lost) add(...found);
+  for (const { key, time, message } of sent.filter(entry => !entry.arrived)) {
+    add(key, time, { ...message, from: 'user, queued; nothing shows the agent got it' });
+  }
   if (unread) warn(`${unread} line${unread === 1 ? '' : 's'} of the record of ${chat} could not be read; ${BY_HAND}`);
   if (!messages.size && !unread) warn(`no message was recognised in the record of ${chat}: it can't be opened, or its format has changed; ${BY_HAND}`);
   return [...messages.values()].sort((a, b) => a.time - b.time);
