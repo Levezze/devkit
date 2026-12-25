@@ -37,17 +37,17 @@ Name a deferred item in the summary and nowhere else: the next review re-checks 
 
 `FAIL (peer shortfall)`, or a FAIL that only the security check holds (`Security: incomplete`, or a pushed secret nobody has replaced) → say so: no commit clears it. Fix the findings only if the user asks.
 
-Read the PR's whole diff (`gh pr diff <pr>`), every file a finding names in full, and the issue and PRD it closes. The rules the review applied are in `rules.md`, in the directory its `Full review:` line names; never look for it by PR number, which another repository can share. Gone: `~/.config/devkit/bin/devkit-config review-rules --project-ref "<base commit>"`, and follow what it prints; only `# source: default`, or `none` → the repository's own instructions; exit 2 → stop and show the error.
+Read the PR's whole diff (`gh pr diff <pr>`), every file a finding names in full, and the issue and PRD it closes. The rules the review applied are in `rules.md`, in the directory its `Full review:` line names; never look for it by PR number, which repositories can share. Gone: `~/.config/devkit/bin/devkit-config review-rules --project-ref "<base commit>"`, and follow what it prints; only `# source: default`, or `none` → the repository's own instructions; exit 2 → stop and show the error.
 
 ### 2. One list of findings
 
-One table for all reviews, one row per problem: who raised it, the claim, the evidence, your verdict, and the root cause when you agree. Verdicts: `agree`, `pushback`, `clarify`; on a re-review `defer` for a minor item, and on any review `defer` for a finding marked `(accepted)`.
+One table for all reviews, one row per problem: who raised it, the claim, the evidence, your verdict, and the root cause if you agree. Verdicts: `agree`, `pushback`, `clarify`; on a re-review `defer` for a minor item, and on any review `defer` for a finding marked `(accepted)`.
 
 ### 3. Judge each one
 
-A review is input, not an order, your own included; the default is to fix. Push back only when it misread the code, reaches beyond the PRD, contradicts another finding in a way that matters, objects to something documented as intended, or when its fix would break documented behaviour, a recorded decision or a project rule. On a first review, never because it's only style, a smell or a missing test.
+A review is input, not an order, your own included; the default is to fix. Push back only when it misread the code, reaches beyond the PRD, contradicts another finding in a way that matters, objects to something documented as intended, or when its fix would break documented behaviour, a recorded decision or a project rule. On a first review, never because it's style, a smell or a missing test.
 
-**"Doesn't exist", "invalid", "can't work"**, about a syntax, an API, a version or a model: agree only after running something that proves it: your knowledge has an end date, and so has every reviewer's. No proof, and green tests say otherwise → push back.
+**"Doesn't exist", "invalid", "can't work"**, about a syntax, an API, a version or a model: agree only after running something that proves it: your knowledge has an end date, as every reviewer's has. No proof, and green tests say otherwise → push back.
 
 ### 4. Pushbacks
 
