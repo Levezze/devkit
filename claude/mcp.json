@@ -3,18 +3,18 @@
     "context7": {
       "type": "stdio",
       "command": "npx",
-      "args": ["-y", "@upstash/context7-mcp", "--api-key", "__CONTEXT7_API_KEY__"],
-      "env": {}
+      "args": ["-y", "@upstash/context7-mcp@4.9.14"],
+      "env": { "CONTEXT7_API_KEY": "__CONTEXT7_API_KEY__" }
     },
     "playwright": {
       "type": "stdio",
       "command": "npx",
-      "args": ["-y", "@playwright/mcp@latest"],
+      "args": ["-y", "@playwright/mcp@0.0.87"],
       "env": {}
     },
     "shadcn": {
       "command": "npx",
-      "args": ["shadcn@latest", "mcp"]
+      "args": ["shadcn@4.24.1", "mcp"]
     }
   }
 }

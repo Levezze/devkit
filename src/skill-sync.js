@@ -1,12 +1,15 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { exists, isCorrectSymlink, isInPlace, lstatOrNull, replaceAtomically, replaceDirectoryWithSymlink, replaceFileAtomically, replaceSymlinkAtomically, sameIdentity, statOrNull } from './replace.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 export const ROOT_DIR = path.resolve(__dirname, '..');
 
-const ENVIRONMENTS = {
+// Each tool's skills folder, under the home folder. The one list of them: the installer builds its
+// skill destinations from it too (src/packages.js).
+export const ENVIRONMENTS = {
   claude: ['.claude', 'skills'],
   codex: ['.codex', 'skills'],
   cursor: ['.cursor', 'skills'],
@@ -18,15 +21,6 @@ const MODEL_TIERS = new Set(['highest']);
 const MODEL_TIER_INSTRUCTIONS = {
   highest: 'Use the highest available model and reasoning tier for this skill.',
 };
-
-function exists(filePath) {
-  try {
-    fs.lstatSync(filePath);
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 const IGNORE_FILE = 'sync-skills.ignore';
 
@@ -54,29 +48,6 @@ export function isBareSkillName(name) {
 // skills differing only by case are reported as a conflict instead of being linked.
 function foldSkillName(name) {
   return String(name).normalize('NFC').toLowerCase();
-}
-
-// Identity checks read dev and ino as BigInt: a Number cannot hold every 64-bit inode exactly,
-// so two distinct entries could otherwise compare equal.
-function lstatOrNull(filePath) {
-  try {
-    return fs.lstatSync(filePath, { bigint: true });
-  } catch {
-    return null;
-  }
-}
-
-function statOrNull(filePath) {
-  try {
-    return fs.statSync(filePath, { bigint: true });
-  } catch {
-    return null;
-  }
-}
-
-// Whether two (BigInt) stats describe the same filesystem entry.
-function sameIdentity(statA, statB) {
-  return statA !== null && statB !== null && statA.dev === statB.dev && statA.ino === statB.ino;
 }
 
 // Whether two skill names denote the same skill. Folding alone cannot model a case-insensitive
@@ -153,23 +124,23 @@ export function readReplicateList(rootDir = ROOT_DIR) {
   return readOptionalListFile(rootDir, REPLICATE_FILE, { strict: true });
 }
 
-function selectedEnvironmentEntries(environments = Object.keys(ENVIRONMENTS)) {
-  const selected = Array.isArray(environments) ? environments : String(environments).split(',');
-  return selected
-    .map(environment => String(environment).trim())
-    .filter(environment => Object.hasOwn(ENVIRONMENTS, environment))
-    .map(environment => [environment, ENVIRONMENTS[environment]]);
+export class UnknownEnvironmentError extends Error {}
+
+// The names in a comma-separated list of environments; `source` is where it came from, for the
+// message. A name devkit does not know throws instead of being dropped: a typo must not widen a
+// run to every environment, or turn it into one that does nothing and reports that all is well.
+// An empty list is returned as such, and the caller decides what it means.
+export function parseEnvironmentList(value, source = 'environments') {
+  const names = String(value).split(',').map(name => name.trim()).filter(Boolean);
+  const unknown = names.filter(name => !Object.hasOwn(ENVIRONMENTS, name));
+  if (unknown.length > 0) {
+    throw new UnknownEnvironmentError(`${source}=${JSON.stringify(value)} names ${unknown.join(', ')}, which devkit does not know. Set it to a comma-separated list of ${Object.keys(ENVIRONMENTS).join(', ')}, or leave it out for all. Nothing was changed.`);
+  }
+  return names;
 }
 
-function isCorrectSymlink(destPath, expectedTarget) {
-  try {
-    const stat = fs.lstatSync(destPath);
-    if (!stat.isSymbolicLink()) return false;
-    const actual = fs.readlinkSync(destPath);
-    return path.resolve(path.dirname(destPath), actual) === path.resolve(expectedTarget);
-  } catch {
-    return false;
-  }
+function selectedEnvironmentEntries(environments = Object.keys(ENVIRONMENTS)) {
+  return parseEnvironmentList(environments).map(environment => [environment, ENVIRONMENTS[environment]]);
 }
 
 function readSymlinkTarget(destPath) {
@@ -255,7 +226,7 @@ function parseScalar(raw) {
   return value;
 }
 
-export function parseFrontmatter(content) {
+function parseFrontmatter(content) {
   if (!content.startsWith('---\n')) {
     throw new Error('SKILL.md is missing YAML frontmatter');
   }
@@ -305,10 +276,6 @@ export function discoverSkills(rootDir = ROOT_DIR) {
     .sort((a, b) => a.localeCompare(b));
 }
 
-export function discoverSkillNames(rootDir = ROOT_DIR) {
-  return discoverSkills(rootDir);
-}
-
 export function readSkillMetadata(rootDir, skillName) {
   const skillPath = path.join(rootDir, 'skills', skillName, 'SKILL.md');
   const content = fs.readFileSync(skillPath, 'utf-8');
@@ -328,11 +295,9 @@ export function readSkillMetadata(rootDir, skillName) {
 
   return {
     name: metadata.name,
-    description: metadata.description,
     summary: firstSentence(metadata.description),
     modelTier,
     model: metadata.model,
-    effort: metadata.effort,
     disableModelInvocation: metadata['disable-model-invocation'] === 'true',
   };
 }
@@ -376,9 +341,13 @@ export function syncSkillMetadata(rootDir = ROOT_DIR, { apply = false } = {}) {
         continue;
       }
 
+      // Never through a link, which can lead to the user's own files.
+      const agentsDir = path.dirname(yamlPath);
+      if (lstatOrNull(agentsDir)?.isDirectory() === false) throw new Error(`${agentsDir} is not a folder of its own, so nothing is written there`);
+
       if (apply) {
-        fs.mkdirSync(path.dirname(yamlPath), { recursive: true });
-        fs.writeFileSync(yamlPath, expected, 'utf-8');
+        fs.mkdirSync(agentsDir, { recursive: true });
+        replaceFileAtomically(yamlPath, expected);
       }
       result.updated.push(skillName);
     } catch (error) {
@@ -387,6 +356,37 @@ export function syncSkillMetadata(rootDir = ROOT_DIR, { apply = false } = {}) {
   }
 
   return result;
+}
+
+// Why a copy of this skill can't take its place, which an import does: the folder it was in becomes a
+// link to the copy. Null when it can.
+function whyNotImportable(skillPath) {
+  if (!lstatOrNull(skillPath)?.isSymbolicLink() && exists(path.join(skillPath, '.git'))) {
+    return `${skillPath} is a git clone, whose history an import would delete: move the clone elsewhere, link it there, then import again`;
+  }
+  try {
+    const link = linkOutOf(fs.realpathSync(skillPath));
+    return link === null ? null : `${link} is a link that leads out of the skill: put what it leads to in its place, then import again`;
+  } catch (error) {
+    return `cannot read all of ${skillPath}: ${error.message}`;
+  }
+}
+
+// The first link in a skill that is absolute or leads out of it, which a copy would break; null for none.
+function linkOutOf(root, dir = root) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const here = path.join(dir, entry.name);
+    if (here === path.join(root, '.git')) continue;
+    if (entry.isSymbolicLink()) {
+      const target = fs.readlinkSync(here);
+      const inside = path.relative(root, path.resolve(dir, target));
+      if (path.isAbsolute(target) || inside === '..' || inside.startsWith(`..${path.sep}`)) return here;
+    } else if (entry.isDirectory()) {
+      const found = linkOutOf(root, here);
+      if (found !== null) return found;
+    }
+  }
+  return null;
 }
 
 // NOTE: call this via syncAllSkills, not standalone. With apply:true it copies the
@@ -420,7 +420,8 @@ export function importExternalSkills({
 
     const { environment: requestedEnvironment, skillName } = parsed;
     const destPath = path.join(rootDir, 'skills', skillName);
-    if (repoSkills.has(skillName)) {
+    // `TDD` is `tdd` on a volume that ignores case.
+    if ([...repoSkills].some(name => sameDirEntry(path.dirname(destPath), name, skillName))) {
       result.current.push({ skill: skillName, reason: 'already present in devkit/skills' });
       continue;
     }
@@ -459,6 +460,23 @@ export function importExternalSkills({
       continue;
     }
 
+    const reason = whyNotImportable(candidate.path);
+    if (reason !== null) {
+      result.errors.push({ skill: skillName, message: reason });
+      continue;
+    }
+
+    const inTheWay = lstatOrNull(destPath);
+    if (inTheWay !== null) {
+      result.errors.push({
+        skill: skillName,
+        message: inTheWay.isSymbolicLink()
+          ? `${destPath} is a link to ${fs.readlinkSync(destPath)}, not a skill of its own: put a copy of that folder in its place`
+          : `${destPath} is already there and is not a skill: move it away, then import again`,
+      });
+      continue;
+    }
+
     // Dedup duplicate selectors (e.g. ['foo', 'foo']) in both dry-run and apply so
     // the dry-run report matches what apply would actually do.
     repoSkills.add(skillName);
@@ -466,7 +484,13 @@ export function importExternalSkills({
     if (apply) {
       try {
         fs.mkdirSync(path.dirname(destPath), { recursive: true });
-        fs.cpSync(candidate.path, destPath, { recursive: true });
+        // Whole or not at all: a partial copy would count as present on the next run. A skill that is
+        // itself a link is copied from where it leads, since a link in devkit/skills is no skill; that is
+        // often a clone, whose .git stays behind. Links inside it keep leading to the copy's own files.
+        const source = fs.realpathSync(candidate.path);
+        replaceAtomically(destPath, staged => fs.cpSync(source, staged, {
+          recursive: true, verbatimSymlinks: true, filter: from => from !== path.join(source, '.git'),
+        }));
       } catch (error) {
         result.errors.push({
           skill: skillName,
@@ -492,7 +516,6 @@ export function syncInstalledSkillLinks({
   homeDir = process.env.HOME,
   apply = false,
   environments = Object.keys(ENVIRONMENTS),
-  forceRelinkSkills = [],
   forceRelinkTargets = [],
   plannedRepoSkills = [],
   ignoredSkills = [],
@@ -520,7 +543,6 @@ export function syncInstalledSkillLinks({
   for (const skillName of [...repoSkills]) {
     if (isExcluded(skillName)) repoSkills.delete(skillName);
   }
-  const forceRelinkSet = new Set(forceRelinkSkills);
   const forceRelinkTargetSet = new Set(forceRelinkTargets);
   const ignoredSet = new Set(ignoredSkills);
 
@@ -537,7 +559,7 @@ export function syncInstalledSkillLinks({
       const srcPath = path.join(rootDir, 'skills', skillName);
       const destPath = path.join(envSkillsDir, skillName);
 
-      if (isCorrectSymlink(destPath, srcPath)) {
+      if (isInPlace(destPath, srcPath)) {
         result.current.push({ environment, skill: skillName });
         continue;
       }
@@ -560,39 +582,12 @@ export function syncInstalledSkillLinks({
           }
           result.fixed.push({ environment, skill: skillName, reason: 'relinked stale symlink' });
         } else {
-          if (forceRelinkSet.has(skillName) || forceRelinkTargetSet.has(`${environment}/${skillName}`)) {
+          if (forceRelinkTargetSet.has(`${environment}/${skillName}`)) {
+            let left = null;
             if (apply) {
-              // Move the real dir aside before symlinking instead of rm-then-symlink:
-              // if symlinkSync throws after an rmSync the env would lose the directory
-              // entirely (orphaned — devkit has the copy, the env has nothing). Renaming
-              // aside lets us restore on failure so a partial relink never destroys data.
-              // The backup goes into a freshly allocated private directory (mkdtemp, in the
-              // same parent so the rename stays on one volume), never a fixed name: a fixed
-              // `<name>.relink-bak` could be another skill, and clearing it would delete it.
-              let stagingDir = null;
-              let backupPath = null;
               try {
-                stagingDir = fs.mkdtempSync(path.join(envSkillsDir, '.devkit-relink-'));
-                backupPath = path.join(stagingDir, 'backup');
-                fs.renameSync(destPath, backupPath);
-                fs.symlinkSync(srcPath, destPath);
-                fs.rmSync(stagingDir, { recursive: true, force: true });
+                left = replaceDirectoryWithSymlink(srcPath, destPath);
               } catch (error) {
-                if (backupPath !== null && !exists(destPath) && exists(backupPath)) {
-                  try {
-                    fs.renameSync(backupPath, destPath);
-                  } catch {
-                    // leave the backup in place for manual recovery
-                  }
-                }
-                if (stagingDir !== null && !exists(backupPath)) {
-                  // Ours and now empty; a backup still inside it is kept for recovery.
-                  try {
-                    fs.rmSync(stagingDir, { recursive: true, force: true });
-                  } catch {
-                    // harmless leftover: a hidden, empty directory
-                  }
-                }
                 result.bigGaps.push({
                   environment,
                   skill: skillName,
@@ -604,7 +599,7 @@ export function syncInstalledSkillLinks({
             result.fixed.push({
               environment,
               skill: skillName,
-              reason: 'force relinked existing skill directory',
+              reason: `force relinked existing skill directory${left ? `; the old one could not be deleted; it is in ${left}` : ''}`,
             });
             continue;
           }
@@ -723,23 +718,6 @@ function inspectOwnerCopy(ownerPath) {
     };
   }
   return { state: 'ok', stat };
-}
-
-// Replace the symlink at destPath with one pointing at target, without a window where destPath
-// is missing: build the new link inside a freshly allocated private staging directory (mkdtemp,
-// a hidden sibling so the rename stays on one volume), then rename it over the old one (rename
-// replaces the link itself, atomically). If creating the new link fails, the old link is
-// untouched. Only the staging directory this call created is ever removed; a predictable
-// temporary name could collide with an entry that belongs to someone else.
-function replaceSymlinkAtomically(target, destPath) {
-  const stagingDir = fs.mkdtempSync(path.join(path.dirname(destPath), '.devkit-relink-'));
-  try {
-    const stagedLink = path.join(stagingDir, 'link');
-    fs.symlinkSync(target, stagedLink);
-    fs.renameSync(stagedLink, destPath);
-  } finally {
-    fs.rmSync(stagingDir, { recursive: true, force: true });
-  }
 }
 
 // Skills OWNED by another tool live as a real directory in the Claude Code user scope
@@ -920,13 +898,7 @@ export function syncAllSkills(options = {}) {
     ...options,
     plannedRepoSkills: importedSkillNames,
     excludedSkills: replicate.conflicts,
-    forceRelinkSkills: [
-      ...(options.forceRelinkSkills ?? []),
-    ],
-    forceRelinkTargets: [
-      ...(options.forceRelinkTargets ?? []),
-      ...imports.imported.map(item => `${item.environment}/${item.skill}`),
-    ],
+    forceRelinkTargets: imports.imported.map(item => `${item.environment}/${item.skill}`),
     // Replicated skills are real dirs in ~/.claude and symlinks in the other envs — none live in
     // devkit/skills, so without this every replicated skill would be flagged as an "installed but
     // not in devkit" gap in every env. They are passed separately from the exact-match ignore

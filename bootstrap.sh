@@ -147,6 +147,7 @@ select_ai_environments() {
   fi
 
   selected="${selected//,/ }"
+  set -f # a name with * or ? is an unknown name, not a pattern for the files here
   for choice in $selected; do
     case "$choice" in
       1|claude|Claude|claude-code|Claude-Code) INSTALL_CLAUDE=1 ;;
@@ -159,8 +160,13 @@ select_ai_environments() {
         INSTALL_CURSOR=1
         INSTALL_ANTIGRAVITY=1
         ;;
+      *)
+        print_error "The list names $choice, which devkit does not know. Use a comma-separated list of claude, codex, cursor, antigravity (or 1-4, or all). Nothing was changed."
+        exit 2
+        ;;
     esac
   done
+  set +f
 
   if [[ "$INSTALL_CLAUDE" != "1" && "$INSTALL_CODEX" != "1" && "$INSTALL_CURSOR" != "1" && "$INSTALL_ANTIGRAVITY" != "1" ]]; then
     print_warning "No AI coding environments selected; defaulting to all."

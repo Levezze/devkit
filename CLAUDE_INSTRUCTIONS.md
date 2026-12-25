@@ -30,8 +30,8 @@ Set up my MCP servers. Add these to my ~/.mcp.json using the latest installation
 6. claude-context - Codebase indexing and semantic search
 
 For each server:
-1. Look up the latest npm package name and version
-2. Add the configuration to ~/.mcp.json
+1. Look up the npm package name and its newest version that is at least a week old
+2. Add the configuration to ~/.mcp.json with that exact version, never @latest
 3. Verify the configuration is correct
 
 shadcn is already configured.
@@ -46,11 +46,13 @@ If you prefer to configure MCP servers manually, add them to `~/.mcp.json`:
   "mcpServers": {
     "server-name": {
       "command": "npx",
-      "args": ["package-name@latest"]
+      "args": ["-y", "package-name@1.2.3"]
     }
   }
 }
 ```
+
+Name an exact version, never `@latest` or none: npx runs whatever the name points at when your agent starts, so a hijacked release would run on your machine the same day. Raise the version on purpose, some days after its release.
 
 ## Installed Components
 
@@ -81,7 +83,7 @@ If you prefer to configure MCP servers manually, add them to `~/.mcp.json`:
 
 1. Check if the server is configured in `~/.mcp.json`
 2. Verify the npm package exists: `npm info <package-name>`
-3. Try running manually: `npx <package-name>`
+3. Try running it by hand, with the version in the config: `npx <package-name>@<version>`
 4. Check Claude Code logs for errors
 
 ### Settings Not Applied

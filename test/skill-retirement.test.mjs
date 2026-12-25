@@ -90,7 +90,9 @@ test('no skill, instruction file or README row still sends anyone to a retired s
     .split('\n').filter((f) => f && fs.existsSync(path.join(ROOT, f)));
   // The old name as a command or in backticks. A guide's file name (`…/e2e-playwright-test.md`) is not a call.
   const names = Object.keys(RETIRED).join('|');
-  const call = new RegExp(`(^|[^\\w/])/(${names})(?![\\w.-])|\`(${names})\`|\\b(grill-me|ubiquitous-language|improve-codebase-architecture)\\b`);
+  const call = new RegExp(`(^|[^\\w/])/(${names})(?![\\w-]|\\.\\w)|\`(${names})\`|\\b(grill-me|ubiquitous-language|improve-codebase-architecture)\\b`);
+  for (const line of ['Run /evaluate.', 'Run `/ddd`', 'then /review-code now']) assert.match(line, call);
+  for (const line of ['docs/guides/e2e-playwright-test.md', '/e2e-playwright-test.md', '/ddd-notes']) assert.doesNotMatch(line, call);
   const offenders = [];
   for (const file of files) {
     const stub = Object.keys(RETIRED).find((s) => file.startsWith(`skills/${s}/`));

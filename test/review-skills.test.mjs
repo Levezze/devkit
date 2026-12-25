@@ -10,8 +10,8 @@ import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { isolatedGitEnv } from './helpers/git-env.mjs';
-import { discoverSkillNames, generatedOpenAiYaml, readSkillMetadata } from '../src/skill-sync.js';
-import { getAllItems, getFilesForPackages, withSetupPrerequisites } from '../src/packages.js';
+import { discoverSkills, generatedOpenAiYaml, readSkillMetadata } from '../src/skill-sync.js';
+import { getAllItems, getFilesForPackages, withPrerequisites } from '../src/packages.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = p => fs.readFileSync(path.join(ROOT, p), 'utf8');
@@ -45,8 +45,8 @@ for (const [folder, display] of Object.entries(GROUPED)) {
 for (const folder of Object.keys(REVIEWS)) {
   test(`picking ${folder} alone brings the procedure and everything that sends work on`, () => {
     for (const env of ['claude', 'codex', 'cursor', 'antigravity']) {
-      const srcs = withSetupPrerequisites(getAllItems([env]).filter(i => i.src === `skills/${folder}`)).map(f => f.src);
-      for (const src of ['share/review', 'bin/devkit-config.mjs', 'skills/consult-peers', 'skills/implement', 'skills/plan-implementation', 'skills/plan-feature']) {
+      const srcs = withPrerequisites(getAllItems([env]).filter(i => i.src === `skills/${folder}`)).map(f => f.src);
+      for (const src of ['share/review', 'bin/devkit-config.mjs', 'skills/consult-peers', 'skills/implement', 'skills/build-fix', 'skills/build-refactor', 'skills/plan-implementation', 'skills/plan-feature']) {
         assert.equal(srcs.filter(s => s === src).length, 1, `${folder} alone does not bring ${src} for ${env}`);
       }
     }
@@ -66,7 +66,7 @@ test('the shared procedure is installed for every tool', () => {
 
 test('every command and file the reviews name exists', () => {
   // a skill answers to its folder's name too: /pr-review is review:pr
-  const commands = new Set(discoverSkillNames(ROOT).flatMap(s => [s, readSkillMetadata(ROOT, s).name]));
+  const commands = new Set(discoverSkills(ROOT).flatMap(s => [s, readSkillMetadata(ROOT, s).name]));
   for (const file of TEXTS) {
     const text = read(file);
     for (const [, name] of text.matchAll(/`\/([a-z][a-z0-9:-]*)/g)) assert.ok(commands.has(name), `${file} sends the agent to /${name}, which is not a skill`);
@@ -86,7 +86,7 @@ test('each step that asks the user says what an unattended run does instead', ()
 test('picking either security skill alone brings the other, the review and everything they hand work to', () => {
   for (const env of ['claude', 'codex', 'cursor', 'antigravity']) {
     for (const folder of Object.keys(SECURITY)) {
-      const srcs = withSetupPrerequisites(getAllItems([env]).filter(i => i.src === `skills/${folder}`)).map(f => f.src);
+      const srcs = withPrerequisites(getAllItems([env]).filter(i => i.src === `skills/${folder}`)).map(f => f.src);
       for (const src of ['skills/plan-security', 'skills/build-security', 'skills/review-security', 'share/review', 'skills/wizard', 'skills/consult-peers', 'skills/implement', 'skills/plan-implementation', 'skills/plan-feature']) {
         assert.equal(srcs.filter(s => s === src).length, 1, `${folder} alone does not bring ${src} for ${env}`);
       }
@@ -214,7 +214,7 @@ test('every PR review starts the security check, with no peers and on a fix roun
 
 test('picking pr-review alone brings the security check', () => {
   for (const env of ['claude', 'codex', 'cursor', 'antigravity']) {
-    const srcs = withSetupPrerequisites(getAllItems([env]).filter(i => i.src === 'skills/pr-review')).map(f => f.src);
+    const srcs = withPrerequisites(getAllItems([env]).filter(i => i.src === 'skills/pr-review')).map(f => f.src);
     assert.equal(srcs.filter(s => s === 'skills/review-pr-security').length, 1, env);
   }
 });
@@ -232,7 +232,7 @@ test('the build skills leave everything around the change to the parts of implem
   for (const folder of ['build-chore', 'build-fix', 'build-refactor']) {
     assert.match(read(`skills/${folder}/SKILL.md`), /\]\(\.\.\/implement\/SKILL\.md\)'s: its §0, the \*Plan-less path\* in §1, §2, and §4 to §6\..*takes the place of §3's coding; its commits and checks stay/, folder);
     for (const env of ['claude', 'codex', 'cursor', 'antigravity']) {
-      const srcs = withSetupPrerequisites(getAllItems([env]).filter(i => i.src === `skills/${folder}`)).map(f => f.src);
+      const srcs = withPrerequisites(getAllItems([env]).filter(i => i.src === `skills/${folder}`)).map(f => f.src);
       for (const src of ['skills/implement', 'skills/tdd', 'skills/plan-implementation', 'skills/pr-review', ...(folder === 'build-fix' ? [] : ['skills/plan-feature'])]) assert.equal(srcs.filter(s => s === src).length, 1, `${folder} alone does not bring ${src} for ${env}`);
     }
   }
@@ -240,11 +240,24 @@ test('the build skills leave everything around the change to the parts of implem
 
 // A skill picked on its own in Manual mode still has every skill it sends the agent to.
 test('each build, plan and review skill comes with the skills it hands work to', () => {
-  const folderOf = new Map(discoverSkillNames(ROOT).flatMap(s => [[s, s], [readSkillMetadata(ROOT, s).name, s]]));
+  const folderOf = new Map(discoverSkills(ROOT).flatMap(s => [[s, s], [readSkillMetadata(ROOT, s).name, s]]));
   for (const folder of ['build-chore', 'build-fix', 'build-prototype', 'build-refactor', 'plan-project', 'plan-status', 'review-concept', 'review-ui']) {
-    const srcs = withSetupPrerequisites(getAllItems(['claude']).filter(i => i.src === `skills/${folder}`)).map(f => f.src);
+    const srcs = withPrerequisites(getAllItems(['claude']).filter(i => i.src === `skills/${folder}`)).map(f => f.src);
     for (const [, name] of read(`skills/${folder}/SKILL.md`).matchAll(/`\/([a-z][a-z0-9:-]*)/g)) {
       assert.ok(srcs.includes(`skills/${folderOf.get(name)}`), `${folder} alone does not bring /${name}`);
+    }
+  }
+});
+
+// The planners' descriptions send small and broken work elsewhere, so that has to be there too.
+test('a planner picked on its own brings the skills its description points to', () => {
+  const folderOf = new Map(discoverSkills(ROOT).flatMap(s => [[s, s], [readSkillMetadata(ROOT, s).name, s]]));
+  for (const folder of ['plan-feature', 'plan-implementation']) {
+    const names = [...read(`skills/${folder}/SKILL.md`).match(/^description: (.*)$/m)[1].matchAll(/\/([a-z][a-z0-9:-]*)/g)].map(m => m[1]);
+    assert.ok(names.includes('build:fix'), folder);
+    for (const env of ['claude', 'codex', 'cursor', 'antigravity']) {
+      const srcs = withPrerequisites(getAllItems([env]).filter(i => i.src === `skills/${folder}`)).map(f => f.src);
+      for (const name of names) if (name !== 'plan-feature') assert.ok(srcs.includes(`skills/${folderOf.get(name)}`), `${folder} alone does not bring /${name} for ${env}`);
     }
   }
 });

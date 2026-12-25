@@ -3,6 +3,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import chalk from 'chalk';
 import { syncSkillMetadata } from './skill-sync.js';
+import { exists, isInPlace, lstatOrNull, replaceDirectoryWithSymlink, replaceFileAtomically, replaceSymlinkAtomically, sameIdentity, statOrNull } from './replace.js';
 import { ask } from './prompt.js';
 import { OLD_INSTRUCTION_LINKS, missingRoutingSkills, getFilesForPackages } from './packages.js';
 import {
@@ -27,6 +28,14 @@ function envFilePath() {
   return process.env.DEVKIT_ENV_FILE || path.join(ROOT_DIR, '.env');
 }
 
+// One line of .env as [name, value], or null for a comment, a blank line or anything else.
+function parseEnvLine(line) {
+  const trimmed = line.trim();
+  const eq = trimmed.indexOf('=');
+  if (trimmed.startsWith('#') || eq === -1) return null;
+  return [trimmed.slice(0, eq).trim(), trimmed.slice(eq + 1).trim()];
+}
+
 // Load .env file into a key-value map
 function loadEnv() {
   const envPath = envFilePath();
@@ -34,11 +43,8 @@ function loadEnv() {
   try {
     const content = fs.readFileSync(envPath, 'utf-8');
     for (const line of content.split('\n')) {
-      const trimmed = line.trim();
-      if (!trimmed || trimmed.startsWith('#')) continue;
-      const eq = trimmed.indexOf('=');
-      if (eq === -1) continue;
-      vars[trimmed.slice(0, eq).trim()] = trimmed.slice(eq + 1).trim();
+      const entry = parseEnvLine(line);
+      if (entry) vars[entry[0]] = entry[1];
     }
   } catch {
     // .env is optional
@@ -46,12 +52,70 @@ function loadEnv() {
   return vars;
 }
 
-// Save resolved vars back to .env for future runs
+// Save the keys typed in this run to .env for future runs. The file is the user's, so every other
+// line stays as it is: a name already there gets its value where it stands (the last one, which is
+// the one loadEnv uses), and a new one goes at the end.
 function saveEnv(vars) {
   const envPath = envFilePath();
-  const lines = Object.entries(vars).map(([k, v]) => `${k}=${v}`);
-  fs.writeFileSync(envPath, lines.join('\n') + '\n', 'utf-8');
+  let content = '';
+  try {
+    content = fs.readFileSync(envPath, 'utf-8');
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+  const lines = content.replace(/\n$/, '').split('\n');
+  if (content === '') lines.pop();
+  for (const [key, value] of Object.entries(vars)) {
+    const at = lines.findLastIndex(line => parseEnvLine(line)?.[0] === key);
+    if (at === -1) lines.push(`${key}=${value}`);
+    else lines[at] = `${key}=${value}`;
+  }
+  // Through a link, so the link stays. A file the user made read-only is not written.
+  const real = exists(envPath) ? fs.realpathSync(envPath) : envPath;
+  if (exists(real)) fs.accessSync(real, fs.constants.W_OK);
+  replaceFileAtomically(real, lines.join('\n') + '\n', PRIVATE);
 }
+
+// A file that can hold an API key is for its owner only.
+const PRIVATE = 0o600;
+
+// Takes everyone else's access off such a file when it is already there. Its content is not touched,
+// so this also goes for one the user keeps. A link is not followed: the file it points at may be
+// shared on purpose, so the user is told instead. Returns whether a key may be written there: no
+// file yet, or a regular file that only its owner can open.
+function tighten(filePath) {
+  if (!exists(filePath)) return true;
+  const stat = statOrNull(filePath);
+  if (stat === null || !stat.isFile()) return false;
+  const mode = Number(stat.mode) & 0o777;
+  if ((mode & 0o077) === 0) return true;
+  try {
+    if (fs.lstatSync(filePath).isSymbolicLink()) {
+      const real = fs.realpathSync(filePath);
+      console.log(chalk.yellow(`  ! ${filePath} can hold an API key, and other users of this machine can open the file it links to. To stop that: chmod 600 ${real}`));
+      return false;
+    }
+    fs.chmodSync(filePath, mode & 0o700);
+    console.log(chalk.gray(`  ${filePath} can hold an API key: only you can read it now`));
+    return true;
+  } catch (error) {
+    console.log(chalk.yellow(`  ! Could not make ${filePath} readable only by you: ${error.message}`));
+    return false;
+  }
+}
+
+// A ~/.mcp.json the user keeps from an older install can still pass its key as an argument.
+function warnKeyOnCommandLine(filePath) {
+  try {
+    if (!fs.statSync(filePath).isFile() || !fs.readFileSync(filePath, 'utf-8').includes('"--api-key"')) return;
+  } catch {
+    return;
+  }
+  console.log(chalk.yellow(`  ! ${filePath} passes an API key on the command line, where other users of this machine can see it. Move it to that server's "env", or run this again and overwrite the file`));
+}
+
+// A token in a source file that stands for an API key.
+const PLACEHOLDER = /__([A-Z0-9_]+)__/g;
 
 // Scan source files for __PLACEHOLDER__ tokens: key -> destinations that carry it
 function findPlaceholders(files) {
@@ -60,7 +124,7 @@ function findPlaceholders(files) {
     const srcPath = path.join(ROOT_DIR, file.src);
     try {
       const content = fs.readFileSync(srcPath, 'utf-8');
-      for (const match of content.matchAll(/__([A-Z0-9_]+)__/g)) {
+      for (const match of content.matchAll(PLACEHOLDER)) {
         if (!keys.has(match[1])) keys.set(match[1], new Set());
         keys.get(match[1]).add(file.dest);
       }
@@ -71,15 +135,16 @@ function findPlaceholders(files) {
 
 // Prompt user for any missing API keys before installation
 async function resolveApiKeys(files) {
+  const mayHoldKey = tighten(envFilePath());
   const envVars = loadEnv();
   // Without a terminal an existing destination is always kept, so only a file about to be
   // copied fresh can carry a placeholder, and only those count.
   const copied = files.filter(file => file.mode !== 'section');
   const writable = process.stdin.isTTY === true
     ? copied
-    : copied.filter(file => file.mode !== 'link' && !fileExists(expandPath(file.dest)));
+    : copied.filter(file => file.mode !== 'link' && !exists(expandPath(file.dest)));
   const needed = findPlaceholders(writable);
-  let changed = false;
+  const typed = {};
 
   for (const [key, dests] of needed) {
     if (envVars[key]) continue;
@@ -99,14 +164,18 @@ async function resolveApiKeys(files) {
     }, '', `skipped; ${[...dests].join(', ')} keeps the __${key}__ placeholder. To fill it in later, edit that file, or put ${key} in devkit's .env and re-run in a terminal, choosing to overwrite it`);
 
     if (value.trim()) {
-      envVars[key] = value.trim();
-      changed = true;
+      envVars[key] = typed[key] = value.trim();
     }
   }
 
-  if (changed) {
-    saveEnv(envVars);
-    console.log(chalk.gray('  Saved to .env for future runs'));
+  if (Object.keys(typed).length > 0) {
+    try {
+      if (!mayHoldKey) throw new Error(statOrNull(envFilePath()) ? 'it is not a file that only you can open' : 'it is a link that leads nowhere');
+      saveEnv(typed);
+      console.log(chalk.gray('  Saved to .env for future runs'));
+    } catch (error) {
+      console.log(chalk.yellow(`  ! Not saved for future runs in ${envFilePath()}: ${error.message}`));
+    }
   }
 
   return envVars;
@@ -114,7 +183,7 @@ async function resolveApiKeys(files) {
 
 // Substitute __PLACEHOLDER__ tokens in file content
 function substituteEnvVars(content, envVars) {
-  return content.replace(/__([A-Z0-9_]+)__/g, (match, key) => {
+  return content.replace(PLACEHOLDER, (match, key) => {
     return envVars[key] ?? match;
   });
 }
@@ -130,40 +199,14 @@ function expandPath(filePath) {
 // Overwrite strategy state
 let overwriteStrategy = null; // null, 'all', 'none'
 
-// Check if file exists (lstat — does not follow symlinks)
-function fileExists(filePath) {
-  try {
-    fs.lstatSync(filePath);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-// Returns true if destPath is already a symlink resolving to expectedTarget.
-// linkFile always passes an absolute srcPath to symlinkSync, so readlink returns
-// an absolute path; path.resolve(dir, absolute) returns absolute unchanged.
-// The dir prefix is harmless and keeps the comparison correct if a future change
-// switches to relative symlinks.
-function isCorrectSymlink(destPath, expectedTarget) {
-  try {
-    const stat = fs.lstatSync(destPath);
-    if (!stat.isSymbolicLink()) return false;
-    const actual = fs.readlinkSync(destPath);
-    return path.resolve(path.dirname(destPath), actual) === path.resolve(expectedTarget);
-  } catch {
-    return false;
-  }
-}
-
-// Is this item's destination a symlink back into devkit? After an install, that is the test
-// for "this skill is usable": a kept conflicting destination is not.
+// Is this item's destination devkit's own: a symlink back into it, or the source itself? After an
+// install, that is the test for "this skill is usable": a kept conflicting destination is not.
 export function isLinkedFromDevkit(file) {
-  return isCorrectSymlink(expandPath(file.dest), path.join(ROOT_DIR, file.src));
+  return isInPlace(expandPath(file.dest), path.join(ROOT_DIR, file.src));
 }
 
 // Prompt for overwrite handling
-async function handleExistingFile(destPath, fileName) {
+async function handleExistingFile(destPath) {
   // If we have a global strategy, use it
   if (overwriteStrategy === 'all') return true;
   if (overwriteStrategy === 'none') return false;
@@ -194,9 +237,21 @@ async function handleExistingFile(destPath, fileName) {
   }
 }
 
+// What is at the destination now, null for nothing. The user agreed to replace what was `found`
+// before they were asked. Something else that took its place since, a folder above it turned into a
+// link included, is left alone.
+function stillReplaceable(destPath, found) {
+  const now = lstatOrNull(destPath);
+  // A new entry can get the number of one that was just deleted, but not its time of birth.
+  if (now !== null && !(sameIdentity(found, now) && found.birthtimeNs === now.birthtimeNs)) {
+    throw new Error('something else was put there in the meantime, so it is left as it is');
+  }
+  return now;
+}
+
 // Ensure directory exists
 function ensureDir(dirPath) {
-  if (!fileExists(dirPath)) {
+  if (!exists(dirPath)) {
     fs.mkdirSync(dirPath, { recursive: true });
   }
 }
@@ -208,17 +263,25 @@ async function copyFile(file, envVars) {
   const destDir = path.dirname(destPath);
 
   // Check if source exists
-  if (!fileExists(srcPath)) {
+  if (!exists(srcPath)) {
     console.log(chalk.red(`  ✗ Source not found: ${file.src}`));
     return { success: false, skipped: false, file };
   }
 
-  // Check if destination exists
-  const replace = fileExists(destPath);
-  if (replace) {
-    const shouldOverwrite = await handleExistingFile(destPath, file.name);
+  if (sameIdentity(lstatOrNull(destPath), lstatOrNull(srcPath))) {
+    console.log(chalk.gray(`  ○ Already in place ${file.name}`));
+    return { success: true, skipped: true, file };
+  }
+
+  const found = lstatOrNull(destPath);
+  if (found !== null) {
+    const shouldOverwrite = await handleExistingFile(destPath);
     if (!shouldOverwrite) {
       console.log(chalk.gray(`  ○ Skipped ${file.name}`));
+      if (findPlaceholders([file]).size > 0) {
+        tighten(destPath);
+        warnKeyOnCommandLine(destPath);
+      }
       return { success: true, skipped: true, file };
     }
   }
@@ -226,13 +289,11 @@ async function copyFile(file, envVars) {
   // Any failure here, such as a regular file where a parent directory should be, is reported for
   // this destination and the run goes on to the next.
   try {
-    // Remove existing dest (could be file or symlink) before writing
-    if (replace) fs.rmSync(destPath, { force: true });
+    // The source is read before anything at the destination changes.
+    const source = fs.readFileSync(srcPath, 'utf-8');
     ensureDir(destDir);
-    // Copy the file, substituting env vars in text files
-    const content = fs.readFileSync(srcPath, 'utf-8');
-    const processed = substituteEnvVars(content, envVars);
-    fs.writeFileSync(destPath, processed, 'utf-8');
+    stillReplaceable(destPath, found);
+    replaceFileAtomically(destPath, substituteEnvVars(source, envVars), source.search(PLACEHOLDER) === -1 ? undefined : PRIVATE);
     console.log(chalk.green(`  ✓ Copied ${file.name}`));
     return { success: true, skipped: false, file };
   } catch (error) {
@@ -247,19 +308,19 @@ async function linkFile(file) {
   const destPath = expandPath(file.dest);
   const destDir = path.dirname(destPath);
 
-  if (!fileExists(srcPath)) {
+  if (!exists(srcPath)) {
     console.log(chalk.red(`  ✗ Source not found: ${file.src}`));
     return { success: false, skipped: false, file };
   }
 
-  // Already a correct symlink → silent no-op
-  if (isCorrectSymlink(destPath, srcPath)) {
+  // Already there → silent no-op
+  if (isLinkedFromDevkit(file)) {
     return { success: true, skipped: true, file };
   }
 
-  const replace = fileExists(destPath);
-  if (replace) {
-    const shouldOverwrite = await handleExistingFile(destPath, file.name);
+  const found = lstatOrNull(destPath);
+  if (found !== null) {
+    const shouldOverwrite = await handleExistingFile(destPath);
     if (!shouldOverwrite) {
       console.log(chalk.gray(`  ○ Skipped ${file.name}`));
       return { success: true, skipped: true, file };
@@ -268,10 +329,14 @@ async function linkFile(file) {
 
   // As in copyFile, a failure is reported for this destination and the run goes on.
   try {
-    if (replace) fs.rmSync(destPath, { recursive: true, force: true });
     ensureDir(destDir);
-    fs.symlinkSync(srcPath, destPath);
+    const now = stillReplaceable(destPath, found);
+    let left = null;
+    if (now === null) fs.symlinkSync(srcPath, destPath);
+    else if (now.isDirectory()) left = replaceDirectoryWithSymlink(srcPath, destPath);
+    else replaceSymlinkAtomically(srcPath, destPath);
     console.log(chalk.green(`  ✓ Linked ${file.name}`));
+    if (left) console.log(chalk.yellow(`  ! The folder that was there could not be deleted; it is in ${left}`));
     return { success: true, skipped: false, file };
   } catch (error) {
     console.log(chalk.red(`  ✗ Failed to link ${file.name}: ${error.message}`));
@@ -598,15 +663,16 @@ export async function installFiles(files, { environments } = {}) {
   const sectionFiles = files.filter(file => file.mode === 'section');
   const repoUrl = sectionFiles.length ? repoUrlFor(ROOT_DIR) : null;
   const legacyReported = new Set();
-  // Worked out when the first section is reached, once this run's links are done.
-  let blocked = null;
+  // What goes into each file, and which files are held back. Worked out when the first section is
+  // reached, once this run's links are done.
+  let sectionPlan = null;
 
   // Sections never reach copyFile or linkFile: an instruction file is added to, never replaced.
   // They come last, so the workflow section can check the links it routes to are really there.
   const ordered = [...files.filter(file => file.mode !== 'section'), ...sectionFiles];
   for (const file of ordered) {
     const result = file.mode === 'section'
-      ? await installSection(file, repoUrl, legacyReported, blocked ??= preflightSections(sectionFiles, repoUrl))
+      ? await installSection(file, repoUrl, legacyReported, sectionPlan ??= preflightSections(sectionFiles, repoUrl))
       : file.mode === 'link'
         ? await linkFile(file)
         : await copyFile(file, envVars);
@@ -639,7 +705,9 @@ export async function installFiles(files, { environments } = {}) {
 
   console.log('');
 
-  if (results.copied > 0 || results.skipped > 0) {
+  if (results.failed > 0) {
+    console.log(chalk.yellow(`Not finished: ${results.failed} file(s) failed. Fix what is reported above, then re-run.`));
+  } else if (results.copied > 0 || results.skipped > 0) {
     console.log(chalk.green('Done! Restart your AI coding tools to pick up the settings.'));
   }
 

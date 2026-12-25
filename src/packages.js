@@ -1,4 +1,4 @@
-import { discoverSkillNames } from './skill-sync.js';
+import { ENVIRONMENTS, discoverSkills } from './skill-sync.js';
 
 // Package definitions for AI coding settings installer
 
@@ -21,7 +21,7 @@ export const aiEnvironments = {
   }
 };
 
-const skillNames = discoverSkillNames();
+const skillNames = discoverSkills();
 
 function skillFilesForEnvironment(environment, destRoot) {
   const label = aiEnvironments[environment].name;
@@ -68,8 +68,6 @@ export const OLD_INSTRUCTION_LINKS = [
 export const packages = {
   settings: {
     name: 'Core Settings',
-    description: 'Permissions, auto-approve settings, and MCP configuration',
-    category: 'settings',
     defaultMode: 'copy',
     files: [
       { src: 'claude/settings.json', dest: '~/.claude/settings.json', name: 'Claude settings.json', environments: ['claude'] },
@@ -80,15 +78,11 @@ export const packages = {
   // unchecked, and DEVKIT_PERSONAL=1 adds it to an unattended run.
   personal: {
     name: 'Personal Instructions (opt-in)',
-    description: "devkit maintainer's personal claude/CLAUDE.md, added as its own section beside the workflow section",
-    category: 'personal',
     defaultMode: 'section',
     files: sectionFiles('claude/CLAUDE.md', 'personal', 'personal section'),
   },
   agents: {
     name: 'Agents',
-    description: 'Specialized subagents for different tasks (Claude Code and Cursor)',
-    category: 'agents',
     defaultMode: 'link',
     files: [
       { src: 'claude/agents/git-master.md', dest: '~/.claude/agents/git-master.md', name: 'Claude git-master', environments: ['claude'] },
@@ -108,14 +102,9 @@ export const packages = {
   },
   skills: {
     name: 'Skills',
-    description: 'Custom slash command skills shared across Claude Code, Codex, Cursor, and Antigravity (including T3 Code), and the devkit workflow section that routes code changes to them. Each skill entry symlinks the whole skill directory so files added later appear automatically.',
-    category: 'skills',
     defaultMode: 'link',
     files: [
-      ...skillFilesForEnvironment('claude', '~/.claude/skills'),
-      ...skillFilesForEnvironment('codex', '~/.codex/skills'),
-      ...skillFilesForEnvironment('cursor', '~/.cursor/skills'),
-      ...skillFilesForEnvironment('antigravity', '~/.gemini/config/skills'),
+      ...Object.entries(ENVIRONMENTS).flatMap(([environment, parts]) => skillFilesForEnvironment(environment, `~/${parts.join('/')}`)),
       // Skills call the resolver by absolute path: GUI agent shells often lack the user's PATH.
       { src: 'bin/devkit-config.mjs', dest: '~/.config/devkit/bin/devkit-config', name: 'devkit-config resolver' },
       // Shared reference for /setup-devkit and /setup-project, installed beside the resolver they
@@ -139,8 +128,6 @@ export const packages = {
   },
   plugins: {
     name: 'Plugins Reference',
-    description: 'Plugin list for manual installation reference',
-    category: 'plugins',
     defaultMode: 'copy',
     files: [
       { src: 'claude/plugins/installed_plugins.json', dest: '~/.claude/plugins/installed_plugins.json', name: 'plugins.json', environments: ['claude'] },
@@ -148,8 +135,6 @@ export const packages = {
   },
   shell: {
     name: 'Shell Config',
-    description: 'Managed .zshrc with plugins, aliases, and tool inits (carapace, atuin, zoxide, fzf)',
-    category: 'shell',
     defaultMode: 'copy',
     files: [
       { src: 'shell/zshrc', dest: '~/.zshrc', name: '.zshrc' },
@@ -181,7 +166,7 @@ export const packages = {
 //   with them; grilling only names it, for when one is already open, so it doesn't bring it.
 //   The walk adds each file once, so a cycle ends it;
 // - the repository-wide reviews follow one procedure, share/review, which gets a second reading from
-//   consult-peers and sends what it finds to implement and the planners; review-architecture also
+//   consult-peers and sends what it finds to the build skills, implement and the planners; review-architecture also
 //   reads domain-modeling's ADR-FORMAT.md. plan-security does two of review-security's steps and
 //   hands its account work to build-security, which reads the plan's rules back from it, and the
 //   principles to setup-project;
@@ -217,7 +202,7 @@ const PREREQUISITES = {
   'skills/consult-peers': ['bin/devkit-config.mjs'],
   'skills/merge-pr': ['skills/pr-review', 'share/planner', 'bin/devkit-requests.mjs', 'skills/fix-pr-review', 'skills/pr', 'skills/documentation-pass'],
   'skills/afk-merge': ['skills/pr', 'skills/merge-pr', 'skills/fix-pr-review'],
-  'skills/plan-implementation': ['bin/devkit-config.mjs', 'share/planner', 'skills/write-a-prd', 'skills/prd-to-issues', 'skills/pseudocode', 'skills/setup-project', 'skills/discussion-doc', 'skills/domain-modeling'],
+  'skills/plan-implementation': ['bin/devkit-config.mjs', 'share/planner', 'skills/write-a-prd', 'skills/prd-to-issues', 'skills/pseudocode', 'skills/setup-project', 'skills/discussion-doc', 'skills/domain-modeling', 'skills/build-chore', 'skills/build-fix'],
   'skills/write-a-prd': ['bin/devkit-config.mjs', 'share/planner'],
   'share/planner': ['bin/devkit-config.mjs'],
   'share/review': ['bin/devkit-config.mjs'],
@@ -262,7 +247,7 @@ export function directPrerequisites(src) {
 // The packages a prerequisite can come from.
 const PREREQUISITE_PACKAGES = ['skills', 'agents'];
 
-export function withSetupPrerequisites(items) {
+export function withPrerequisites(items) {
   const out = [...items];
   const sameEnv = (file, item) => !file.environments || !item.environments
     || file.environments.some(env => item.environments.includes(env));
@@ -301,16 +286,12 @@ export function instructionSections(selectedEnvironments = Object.keys(aiEnviron
   return getFilesForPackages(Object.keys(packages), selectedEnvironments).filter(file => file.mode === 'section');
 }
 
-// Installation modes
+// Installation modes that need no picking: the packages each installs. cli.js describes them.
 export const modes = {
   minimal: {
-    name: 'Minimal',
-    description: 'Settings + permissions only',
     packages: ['settings']
   },
   full: {
-    name: 'Full',
-    description: 'Everything (settings, agents, skills, plugins, shell)',
     packages: ['settings', 'agents', 'skills', 'plugins', 'shell']
   }
 };
