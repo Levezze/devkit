@@ -38,13 +38,15 @@ export function exists(filePath) {
   return lstatOrNull(filePath) !== null;
 }
 
-// Whether destPath is already a symlink to expectedTarget. A relative link is read from its folder.
+// Whether destPath is already a symlink to expectedTarget: as it is spelled, and where the disk leads,
+// which a `..` behind another link can change. A relative link is read from its folder.
 export function isCorrectSymlink(destPath, expectedTarget) {
   try {
     const stat = fs.lstatSync(destPath);
     if (!stat.isSymbolicLink()) return false;
     const actual = fs.readlinkSync(destPath);
-    return path.resolve(path.dirname(destPath), actual) === path.resolve(expectedTarget);
+    return path.resolve(path.dirname(destPath), actual) === path.resolve(expectedTarget)
+      && sameIdentity(statOrNull(destPath), statOrNull(expectedTarget));
   } catch {
     return false;
   }

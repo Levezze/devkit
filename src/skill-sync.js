@@ -160,7 +160,7 @@ function readSymlinkTarget(destPath) {
 function leadsToRemovedSkill(linkPath, rootDir) {
   const target = readSymlinkTarget(linkPath);
   if (target === null || !path.isAbsolute(target) || path.normalize(target) !== target) return false;
-  if (path.basename(target) !== path.basename(linkPath)) return false;
+  if (!sameDirEntry(path.dirname(linkPath), path.basename(target), path.basename(linkPath))) return false;
   const skillsDir = statOrNull(path.join(rootDir, 'skills'));
   if (!sameIdentity(statOrNull(path.dirname(target)), skillsDir) || sameIdentity(statOrNull(path.dirname(linkPath)), skillsDir)) return false;
   try {
@@ -521,7 +521,13 @@ export function importExternalSkills({
         const source = fs.realpathSync.native(candidate.path); // the folder whyNotImportable looked at
         replaceAtomically(destPath, staged => {
           fs.cpSync(source, staged, {
-            recursive: true, verbatimSymlinks: true, filter: from => from !== path.join(source, '.git'),
+            recursive: true, verbatimSymlinks: true,
+            filter: (from, to) => {
+              if (from === path.join(source, '.git')) return false;
+              // `NOTES.md` and `notes.md` are one file in a checkout that ignores case.
+              if (exists(to)) throw new Error(`${from} has the name of another file of the skill in this checkout: rename it, then import again`);
+              return true;
+            },
           });
           // Its own metadata makes way for the generated one, and can hold more than that does.
           const yamlPath = path.join(staged, 'agents', 'openai.yaml');
@@ -816,8 +822,9 @@ export function syncReplicatedSkills({
 
   const ownerParts = ENVIRONMENTS.claude;
   // Replicate to every SELECTED non-owner env; the owner (claude) is the source, not a target.
-  const targetEntries = selectedEnvironmentEntries(environments)
-    .filter(([environment]) => environment !== 'claude');
+  const selectedEntries = selectedEnvironmentEntries(environments);
+  const targetEntries = selectedEntries.filter(([environment]) => environment !== 'claude');
+  const claudeSelected = targetEntries.length < selectedEntries.length;
   const repoSkills = [...new Set([...discoverSkills(rootDir), ...plannedRepoSkills])];
 
   for (const skillName of names) {
@@ -841,8 +848,9 @@ export function syncReplicatedSkills({
 
     const ownerPath = path.join(homeDir, ...ownerParts, skillName);
     const owner = inspectOwnerCopy(ownerPath);
-    // A dead link of devkit's own is no owner copy: syncInstalledSkillLinks removes it.
-    if (owner.state === 'absent' || leadsToRemovedSkill(ownerPath, rootDir)) {
+    // A dead link of devkit's own is no owner copy: syncInstalledSkillLinks removes it, in a run that
+    // includes claude. Any other run reports it.
+    if (owner.state === 'absent' || (claudeSelected && leadsToRemovedSkill(ownerPath, rootDir))) {
       result.current.push({ skill: skillName, reason: 'owner copy not installed; nothing to replicate' });
       continue;
     }
