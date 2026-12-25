@@ -153,6 +153,15 @@ function readSymlinkTarget(destPath) {
   }
 }
 
+// Devkit's own link whose skill is gone: it points straight into this checkout's skills folder, and
+// nothing is there. A link into another checkout or a missing volume is somebody else's.
+function leadsToRemovedSkill(linkPath, rootDir) {
+  const target = readSymlinkTarget(linkPath);
+  if (target === null) return false;
+  const full = path.resolve(path.dirname(linkPath), target);
+  return lstatOrNull(full) === null && sameIdentity(statOrNull(path.dirname(full)), statOrNull(path.join(rootDir, 'skills')));
+}
+
 function validateSkillSelector(selector) {
   const parts = String(selector).split('/').map(part => part.trim()).filter(Boolean);
   if (parts.length < 1 || parts.length > 2) {
@@ -631,6 +640,12 @@ export function syncInstalledSkillLinks({
 
     for (const skillName of installed) {
       if (repoSkills.has(skillName)) continue;
+      // A link of devkit's own to a skill it no longer has: it leads nowhere, so there is nothing to keep.
+      if (leadsToRemovedSkill(path.join(envSkillsDir, skillName), rootDir)) {
+        if (apply) fs.unlinkSync(path.join(envSkillsDir, skillName));
+        result.fixed.push({ environment, skill: skillName, reason: 'removed the link to a skill devkit no longer has' });
+        continue;
+      }
       // Conflicts keep the conservative case-fold: they were already reported. A replicate name
       // only covers its own directory entry, so on a case-sensitive volume an unrelated `FOO`
       // is still reported when `foo` is listed.

@@ -146,10 +146,7 @@ const PLANNER_NEEDS = {
 // A retired skill's stub sends the user to the skills that replaced it, so those come with it.
 const STUB_NEEDS = {
   'grill-me': ['skills/grilling'],
-  'ubiquitous-language': ['skills/domain-modeling'],
-  'review-code': ['skills/adversarial-reviewer', 'bin/devkit-config.mjs'],
-  evaluate: ['skills/implement', 'skills/pr-review'],
-  document: ['skills/implement', 'skills/pr-review', 'skills/documentation-pass'],
+  'grill-with-docs': ['skills/grilling', 'skills/domain-modeling'],
   'improve-codebase-architecture': ['skills/review-architecture', 'share/review'],
   'diagnosing-bugs': ['skills/build-fix', 'skills/implement'],
   ddd: ['skills/review-ui', 'skills/build-fix'],

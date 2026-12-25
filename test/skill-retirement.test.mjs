@@ -16,16 +16,20 @@ const yaml = (skill) => read(`skills/${skill}/agents/openai.yaml`);
 
 const RETIRED = {
   'grill-me': 'grilling',
-  'ubiquitous-language': 'domain-modeling',
-  'review-code': 'adversarial-reviewer',
-  evaluate: 'implement',
-  document: 'implement',
+  'grill-with-docs': 'grilling',
   'improve-codebase-architecture': 'review:architecture',
   'diagnosing-bugs': 'build:fix',
   ddd: 'review:ui',
   'e2e-playwright-test': 'review:ui',
   'delegate-build': 'build:implement',
 };
+
+// Stubs that did their time. Nothing may send anyone to these either.
+const GONE = ['document', 'evaluate', 'review-code', 'ubiquitous-language'];
+
+test('the oldest stubs are gone', () => {
+  for (const skill of GONE) assert.ok(!fs.existsSync(path.join(ROOT, 'skills', skill)), skill);
+});
 
 for (const [skill, replacement] of Object.entries(RETIRED)) {
   test(`${skill} is a stub that names ${replacement}`, () => {
@@ -41,13 +45,6 @@ for (const [skill, replacement] of Object.entries(RETIRED)) {
     );
   });
 }
-
-test('evaluate and document name the implement and pr-review steps that replaced them', () => {
-  assert.match(body('evaluate'), /How this meets your intent/);
-  assert.match(body('evaluate'), /`\/pr-review`/);
-  assert.match(body('document'), /docs/i);
-  assert.match(body('document'), /`\/pr-review`/);
-});
 
 // Regeneration is the guard: openai.yaml is derived from frontmatter, so the policy block
 // survives a sync only if the frontmatter carries the flag.
@@ -90,7 +87,7 @@ test('no skill, instruction file or README row still sends anyone to a retired s
   const files = execFileSync('git', ['ls-files', 'skills', 'claude', 'README.md', 'CLAUDE_INSTRUCTIONS.md'], { cwd: ROOT, encoding: 'utf8' })
     .split('\n').filter((f) => f && fs.existsSync(path.join(ROOT, f)));
   // The old name as a command or in backticks. A guide's file name (`…/e2e-playwright-test.md`) is not a call.
-  const names = Object.keys(RETIRED).join('|');
+  const names = [...Object.keys(RETIRED), ...GONE].join('|');
   const call = new RegExp(`(^|[^\\w/])/(${names})(?![\\w-]|\\.\\w)|\`(${names})\`|\\b(grill-me|ubiquitous-language|improve-codebase-architecture|delegate-build)\\b`);
   for (const line of ['Run /evaluate.', 'Run `/ddd`', 'then /review-code now']) assert.match(line, call);
   for (const line of ['docs/guides/e2e-playwright-test.md', '/e2e-playwright-test.md', '/ddd-notes']) assert.doesNotMatch(line, call);
@@ -110,5 +107,5 @@ test('no skill, instruction file or README row still sends anyone to a retired s
 
 test('the workflow section routes to no retired skill', () => {
   const section = read('claude/devkit-workflow.md');
-  for (const name of [...Object.keys(RETIRED), 'wayfinder']) assert.ok(!section.includes(`/${name}`), name);
+  for (const name of [...Object.keys(RETIRED), ...GONE, 'wayfinder']) assert.ok(!section.includes(`/${name}`), name);
 });

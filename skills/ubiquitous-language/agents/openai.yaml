@@ -1,6 +1,0 @@
-interface:
-  display_name: "Ubiquitous Language"
-  short_description: "Retired: replaced by domain-modeling."
-  default_prompt: "Use the /ubiquitous-language skill: Retired: replaced by domain-modeling."
-policy:
-  allow_implicit_invocation: false

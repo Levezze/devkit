@@ -178,8 +178,7 @@ export const packages = {
 //   principles to setup-project;
 // - plan-project doubts its idea through review-concept, looks at where things stand through
 //   plan-status, and hands each feature to the planners;
-// - a retired skill's stub names its replacements, so picking the stub brings them, and
-//   grill-with-docs reads grilling and domain-modeling;
+// - a retired skill's stub names its replacements, so picking the stub brings them;
 // - consult-peers runs the resolver for its own section and carries its own launch lines, so it
 //   needs nothing from pr-review;
 // - a skill can also need an agent: git-commit dispatches git-master, pr-review's audit runs
@@ -231,17 +230,13 @@ const PREREQUISITES = {
   'skills/pseudocode': ['share/planner', 'skills/discussion-doc'],
   'skills/grill-me': ['skills/grilling'],
   'skills/grill-with-docs': ['skills/grilling', 'skills/domain-modeling'],
-  'skills/ubiquitous-language': ['skills/domain-modeling'],
-  'skills/review-code': ['skills/adversarial-reviewer'],
   'skills/improve-codebase-architecture': ['skills/review-architecture'],
   'skills/diagnosing-bugs': ['skills/build-fix'],
   'skills/ddd': ['skills/review-ui'],
   'skills/e2e-playwright-test': ['skills/review-ui'],
-  'skills/evaluate': ['skills/implement', 'skills/pr-review'],
   'skills/delegate-build': ['skills/implement'],
   'skills/documentation-pass': ['claude/agents/documentation-scholar.md', 'skills/domain-modeling', 'share/planner', 'skills/git-commit', 'skills/pr'],
   'skills/discussion-doc': ['share/planner'],
-  'skills/document': ['skills/implement', 'skills/pr-review', 'skills/documentation-pass'],
   'skills/implement': ['bin/devkit-config.mjs', 'bin/devkit-requests.mjs', 'share/planner', 'share/shell', 'claude/agents/low-effort-coder.md', 'skills/tdd', 'skills/pr', 'skills/afk-merge', 'skills/fix-pr-review', 'skills/git-commit', 'skills/plan-implementation', 'skills/adversarial-reviewer', 'skills/domain-modeling'],
 };
 

@@ -55,6 +55,31 @@ test("a user's own file at a devkit skill's name is reported and kept", (t) => {
   assert.ok(bigGaps.some(g => g.skill === 'alpha' && /exists but is not a symlink/.test(g.reason)), JSON.stringify(bigGaps));
 });
 
+test('a link to a skill devkit no longer has is removed, and only that', (t) => {
+  const { rootDir, homeDir } = sandbox(t);
+  write(path.join(rootDir, 'skills', 'alpha', 'SKILL.md'), skillText('alpha'));
+  const other = path.join(path.dirname(rootDir), 'other', 'skills');
+  fs.mkdirSync(other, { recursive: true });
+  const skills = path.join(homeDir, '.claude', 'skills');
+  write(path.join(skills, 'mine', 'SKILL.md'), skillText('mine'));
+  const link = (name, target) => fs.symlinkSync(target, path.join(skills, name));
+  link('gone', path.join(rootDir, 'skills', 'gone'));
+  link('elsewhere', path.join(other, 'elsewhere'));
+  link('unmounted', path.join(path.dirname(rootDir), 'not-there', 'skills', 'unmounted'));
+  link('deeper', path.join(rootDir, 'skills', 'alpha', 'deeper'));
+  const there = () => fs.readdirSync(skills).sort();
+  const before = there();
+
+  const dry = syncInstalledSkillLinks({ rootDir, homeDir, environments: ['claude'] });
+  assert.ok(dry.fixed.some(f => f.skill === 'gone' && /removed/.test(f.reason)), JSON.stringify(dry.fixed));
+  assert.deepEqual(there(), before, 'a dry run changed something');
+
+  const { fixed, bigGaps } = syncInstalledSkillLinks({ rootDir, homeDir, apply: true, environments: ['claude'] });
+  assert.deepEqual(fixed.filter(f => /removed/.test(f.reason)).map(f => f.skill), ['gone']);
+  assert.deepEqual(there(), ['alpha', 'deeper', 'elsewhere', 'mine', 'unmounted']);
+  assert.deepEqual(bigGaps.map(g => g.skill).sort(), ['deeper', 'elsewhere', 'mine', 'unmounted']);
+});
+
 test('a force-import with two different sources takes neither, and both stay', (t) => {
   const { rootDir, homeDir } = sandbox(t);
   const sources = {
