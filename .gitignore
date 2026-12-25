@@ -2,6 +2,8 @@ node_modules/
 .DS_Store
 *.log
 .env
+# a file or skill on its way into place; one can hold a key (src/replace.js)
+.devkit-relink-*/
 *.original.md
 sync-skills.ignore
 sync-skills.replicate

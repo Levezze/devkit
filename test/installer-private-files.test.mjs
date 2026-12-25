@@ -7,7 +7,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { installFilesInTerminal } from './helpers/installer-terminal.mjs';
+import { spawnSync } from 'node:child_process';
+import { ROOT, installFilesInTerminal } from './helpers/installer-terminal.mjs';
 
 const MCP = { src: 'claude/mcp.json', dest: '~/.mcp.json', name: 'Claude mcp.json', mode: 'copy' };
 const SETTINGS = { src: 'claude/settings.json', dest: '~/.claude/settings.json', name: 'Claude settings.json', mode: 'copy' };
@@ -145,4 +146,34 @@ test('a kept file from an older install that passes its key on the command line 
     assert.equal(/command line/.test(r.out), said, r.out);
     assert.doesNotMatch(r.out, /old-key/);
   }
+});
+
+test('a read-only .env stays as it is, and the run says the key was not saved', { skip: process.getuid?.() === 0 }, (t) => {
+  const { home, env } = freshHome(t);
+  writeMode(env, 'OTHER=1\n', 0o400);
+  const r = installFilesInTerminal(home, [MCP], { key: 'typed-key' });
+  assert.equal(r.results?.copied, 1, r.out);
+  assert.match(r.out, /Not saved for future runs/, r.out);
+  assert.equal(fs.readFileSync(env, 'utf8'), 'OTHER=1\n');
+  assert.equal(modeOf(env), '400');
+});
+
+test('a key that was saved is reported as saved when only the clean-up failed', (t) => {
+  const { home, env } = freshHome(t);
+  const r = installFilesInTerminal(home, [MCP], { key: 'typed-key', before: "fs.rmSync = () => { throw new Error('injected rm failure'); };" });
+  assert.deepEqual(r.results, { copied: 1, skipped: 0, failed: 0 }, r.out);
+  assert.match(r.out, /Saved to \.env/, r.out);
+  assert.equal(fs.readFileSync(env, 'utf8'), 'CONTEXT7_API_KEY=typed-key\n');
+});
+
+test('a kept destination that is a pipe is not read: that would wait for ever', (t) => {
+  const { home, mcp } = freshHome(t);
+  if (spawnSync('mkfifo', [mcp]).status !== 0) return t.skip('no mkfifo');
+  const r = installFilesInTerminal(home, [MCP], { overwrite: 'skip' });
+  assert.equal(r.results?.skipped, 1, r.out);
+});
+
+test('git ignores the folder a key passes through on its way into .env', () => {
+  const r = spawnSync('git', ['check-ignore', '-q', '.devkit-relink-AbC123/new'], { cwd: ROOT });
+  assert.equal(r.status, 0);
 });

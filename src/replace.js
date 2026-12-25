@@ -50,8 +50,25 @@ export function isCorrectSymlink(destPath, expectedTarget) {
   }
 }
 
+// Whether devkit's own entry is already at destPath: a link to it, or the source itself, when a
+// folder above destPath (say `~/.claude/skills`) links into the checkout. Replacing it there would
+// replace the checkout's own copy.
+export function isInPlace(destPath, srcPath) {
+  return isCorrectSymlink(destPath, srcPath) || sameIdentity(lstatOrNull(destPath), lstatOrNull(srcPath));
+}
+
 function stagingDirFor(destPath) {
   return fs.mkdtempSync(path.join(path.dirname(destPath), '.devkit-relink-'));
+}
+
+// A failure here changes nothing about whether the entry is in place, so it is not reported as one:
+// what stays is a hidden folder, empty unless the entry could not be built either.
+function removeStagingDir(stagingDir) {
+  try {
+    fs.rmSync(stagingDir, { recursive: true, force: true });
+  } catch {
+    // see above
+  }
 }
 
 // Builds the new entry in a staging directory, then renames it to destPath, over a file or link that
@@ -64,7 +81,7 @@ export function replaceAtomically(destPath, build) {
     build(staged);
     fs.renameSync(staged, destPath);
   } finally {
-    fs.rmSync(stagingDir, { recursive: true, force: true });
+    removeStagingDir(stagingDir);
   }
 }
 
@@ -101,11 +118,7 @@ export function replaceDirectoryWithSymlink(target, destPath) {
     if (exists(backupPath)) {
       throw new Error(`${error.message}; what was there is in ${backupPath}`, { cause: error });
     }
-    try {
-      fs.rmSync(stagingDir, { recursive: true, force: true });
-    } catch {
-      // harmless leftover: a hidden, empty directory
-    }
+    removeStagingDir(stagingDir);
     throw error;
   }
   try {

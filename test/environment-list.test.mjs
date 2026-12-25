@@ -90,10 +90,10 @@ test('bootstrap.sh stops at an unknown name, before it installs anything', () =>
   const select = value => spawnSync('bash', ['-c', `${functions}\nselect_ai_environments\necho "chosen: $(selected_ai_envs_csv)"`], {
     env: { PATH: process.env.PATH, HOME: os.tmpdir(), DEVKIT_AI_ENVS: value }, input: '', encoding: 'utf8', timeout: 30000,
   });
-  for (const value of ['claud', 'codex,claud']) {
+  for (const value of ['claud', 'codex,claud', 'claud?', 'clau*']) {
     const r = select(value);
     assert.equal(r.status, 2, r.stdout + r.stderr);
-    assert.match(r.stdout + r.stderr, /claud\b.*devkit does not know.*claude, codex, cursor, antigravity.*Nothing was changed/);
+    assert.match(r.stdout + r.stderr, /names clau\S*, which devkit does not know.*claude, codex, cursor, antigravity.*Nothing was changed/);
   }
   assert.match(select('codex, agy').stdout, /chosen: codex,antigravity/);
 });

@@ -167,3 +167,37 @@ test('a folder that was replaced but could not be deleted is not a failed link',
   const left = r.out.match(/could not be deleted; it is in (\S+)/)?.[1];
   assert.ok(left && fs.existsSync(path.join(left, 'mine.md')), r.out);
 });
+
+test('what took the place of a folder or file while the user was asked is not replaced', (t) => {
+  for (const file of [LINK, COPY]) {
+    const home = freshHome(t);
+    const dest = at(home, file);
+    if (file === LINK) write(path.join(dest, 'old.md'), 'old\n');
+    else write(dest, 'old\n');
+    // Somebody else swaps it at the moment the question is answered.
+    const r = installFilesInTerminal(home, [file], {
+      before: `const real = inquirer.prompt;
+        inquirer.prompt = async (...args) => {
+          fs.renameSync(${JSON.stringify(dest)}, ${JSON.stringify(`${dest}.old`)});
+          fs.writeFileSync(${JSON.stringify(dest)}, 'theirs\\n');
+          return real(...args);
+        };`,
+    });
+    assert.equal(r.results?.failed, 1, r.out);
+    assert.match(r.out, /in the meantime/, r.out);
+    assert.equal(fs.readFileSync(dest, 'utf8'), 'theirs\n');
+  }
+});
+
+test('what the user removed while they were asked is simply installed', (t) => {
+  for (const file of [LINK, COPY]) {
+    const home = freshHome(t);
+    const dest = at(home, file);
+    write(dest, 'old\n');
+    const r = installFilesInTerminal(home, [file], {
+      before: `const real = inquirer.prompt;
+        inquirer.prompt = async (...args) => { fs.unlinkSync(${JSON.stringify(dest)}); return real(...args); };`,
+    });
+    assert.deepEqual(r.results, { copied: 1, skipped: 0, failed: 0 }, r.out);
+  }
+});

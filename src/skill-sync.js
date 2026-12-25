@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { exists, isCorrectSymlink, lstatOrNull, replaceAtomically, replaceDirectoryWithSymlink, replaceSymlinkAtomically, sameIdentity, statOrNull } from './replace.js';
+import { exists, isCorrectSymlink, isInPlace, lstatOrNull, replaceAtomically, replaceDirectoryWithSymlink, replaceSymlinkAtomically, sameIdentity, statOrNull } from './replace.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -424,6 +424,14 @@ export function importExternalSkills({
       continue;
     }
 
+    if (exists(destPath)) {
+      result.errors.push({
+        skill: skillName,
+        message: `${destPath} is already there and is not a skill: move it away, then import again`,
+      });
+      continue;
+    }
+
     // Dedup duplicate selectors (e.g. ['foo', 'foo']) in both dry-run and apply so
     // the dry-run report matches what apply would actually do.
     repoSkills.add(skillName);
@@ -431,8 +439,9 @@ export function importExternalSkills({
     if (apply) {
       try {
         fs.mkdirSync(path.dirname(destPath), { recursive: true });
-        // Whole or not at all: a partial copy would count as present on the next run.
-        replaceAtomically(destPath, staged => fs.cpSync(candidate.path, staged, { recursive: true }));
+        // Whole or not at all: a partial copy would count as present on the next run. A skill that is
+        // itself a link is copied from where it leads, since a link in devkit/skills is no skill.
+        replaceAtomically(destPath, staged => fs.cpSync(fs.realpathSync(candidate.path), staged, { recursive: true }));
       } catch (error) {
         result.errors.push({
           skill: skillName,
@@ -501,7 +510,7 @@ export function syncInstalledSkillLinks({
       const srcPath = path.join(rootDir, 'skills', skillName);
       const destPath = path.join(envSkillsDir, skillName);
 
-      if (isCorrectSymlink(destPath, srcPath)) {
+      if (isInPlace(destPath, srcPath)) {
         result.current.push({ environment, skill: skillName });
         continue;
       }

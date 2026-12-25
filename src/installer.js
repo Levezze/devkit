@@ -3,7 +3,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import chalk from 'chalk';
 import { syncSkillMetadata } from './skill-sync.js';
-import { exists, isCorrectSymlink, lstatOrNull, replaceDirectoryWithSymlink, replaceFileAtomically, replaceSymlinkAtomically, sameIdentity, statOrNull } from './replace.js';
+import { exists, isInPlace, lstatOrNull, replaceDirectoryWithSymlink, replaceFileAtomically, replaceSymlinkAtomically, sameIdentity, statOrNull } from './replace.js';
 import { ask } from './prompt.js';
 import { OLD_INSTRUCTION_LINKS, missingRoutingSkills, getFilesForPackages } from './packages.js';
 import {
@@ -70,8 +70,10 @@ function saveEnv(vars) {
     if (at === -1) lines.push(`${key}=${value}`);
     else lines[at] = `${key}=${value}`;
   }
-  // Through a link, so the link stays.
-  replaceFileAtomically(exists(envPath) ? fs.realpathSync(envPath) : envPath, lines.join('\n') + '\n', PRIVATE);
+  // Through a link, so the link stays. A file the user made read-only is not written.
+  const real = exists(envPath) ? fs.realpathSync(envPath) : envPath;
+  if (exists(real)) fs.accessSync(real, fs.constants.W_OK);
+  replaceFileAtomically(real, lines.join('\n') + '\n', PRIVATE);
 }
 
 // A file that can hold an API key is for its owner only.
@@ -105,7 +107,7 @@ function tighten(filePath) {
 // A ~/.mcp.json the user keeps from an older install can still pass its key as an argument.
 function warnKeyOnCommandLine(filePath) {
   try {
-    if (!fs.readFileSync(filePath, 'utf-8').includes('"--api-key"')) return;
+    if (!fs.statSync(filePath).isFile() || !fs.readFileSync(filePath, 'utf-8').includes('"--api-key"')) return;
   } catch {
     return;
   }
@@ -168,7 +170,7 @@ async function resolveApiKeys(files) {
 
   if (Object.keys(typed).length > 0) {
     try {
-      if (!mayHoldKey) throw new Error('it is not a file that only you can open');
+      if (!mayHoldKey) throw new Error(statOrNull(envFilePath()) ? 'it is not a file that only you can open' : 'it is a link that leads nowhere');
       saveEnv(typed);
       console.log(chalk.gray('  Saved to .env for future runs'));
     } catch (error) {
@@ -197,18 +199,10 @@ function expandPath(filePath) {
 // Overwrite strategy state
 let overwriteStrategy = null; // null, 'all', 'none'
 
-// Whether two paths are one entry on disk: a folder above the destination links into the checkout,
-// say `~/.claude/skills`. Replacing it would replace the checkout's own copy.
-function isSourceItself(destPath, srcPath) {
-  return sameIdentity(lstatOrNull(destPath), lstatOrNull(srcPath));
-}
-
 // Is this item's destination devkit's own: a symlink back into it, or the source itself? After an
 // install, that is the test for "this skill is usable": a kept conflicting destination is not.
 export function isLinkedFromDevkit(file) {
-  const destPath = expandPath(file.dest);
-  const srcPath = path.join(ROOT_DIR, file.src);
-  return isCorrectSymlink(destPath, srcPath) || isSourceItself(destPath, srcPath);
+  return isInPlace(expandPath(file.dest), path.join(ROOT_DIR, file.src));
 }
 
 // Prompt for overwrite handling
@@ -243,6 +237,17 @@ async function handleExistingFile(destPath) {
   }
 }
 
+// What is at the destination now, null for nothing. The user agreed to replace what was `found`
+// before they were asked. Something else that took its place since, a folder above it turned into a
+// link included, is left alone.
+function stillReplaceable(destPath, found) {
+  const now = lstatOrNull(destPath);
+  if (now !== null && !sameIdentity(found, now)) {
+    throw new Error('something else was put there in the meantime, so it is left as it is');
+  }
+  return now;
+}
+
 // Ensure directory exists
 function ensureDir(dirPath) {
   if (!exists(dirPath)) {
@@ -262,13 +267,13 @@ async function copyFile(file, envVars) {
     return { success: false, skipped: false, file };
   }
 
-  if (isSourceItself(destPath, srcPath)) {
+  if (sameIdentity(lstatOrNull(destPath), lstatOrNull(srcPath))) {
     console.log(chalk.gray(`  ○ Already in place ${file.name}`));
     return { success: true, skipped: true, file };
   }
 
-  // Check if destination exists
-  if (exists(destPath)) {
+  const found = lstatOrNull(destPath);
+  if (found !== null) {
     const shouldOverwrite = await handleExistingFile(destPath);
     if (!shouldOverwrite) {
       console.log(chalk.gray(`  ○ Skipped ${file.name}`));
@@ -286,6 +291,7 @@ async function copyFile(file, envVars) {
     // The source is read before anything at the destination changes.
     const source = fs.readFileSync(srcPath, 'utf-8');
     ensureDir(destDir);
+    stillReplaceable(destPath, found);
     replaceFileAtomically(destPath, substituteEnvVars(source, envVars), source.search(PLACEHOLDER) === -1 ? undefined : PRIVATE);
     console.log(chalk.green(`  ✓ Copied ${file.name}`));
     return { success: true, skipped: false, file };
@@ -311,8 +317,8 @@ async function linkFile(file) {
     return { success: true, skipped: true, file };
   }
 
-  const replace = exists(destPath);
-  if (replace) {
+  const found = lstatOrNull(destPath);
+  if (found !== null) {
     const shouldOverwrite = await handleExistingFile(destPath);
     if (!shouldOverwrite) {
       console.log(chalk.gray(`  ○ Skipped ${file.name}`));
@@ -323,10 +329,10 @@ async function linkFile(file) {
   // As in copyFile, a failure is reported for this destination and the run goes on.
   try {
     ensureDir(destDir);
+    const now = stillReplaceable(destPath, found);
     let left = null;
-    // Something that appeared after the question makes this fail: nobody agreed to replace it.
-    if (!replace) fs.symlinkSync(srcPath, destPath);
-    else if (fs.lstatSync(destPath).isDirectory()) left = replaceDirectoryWithSymlink(srcPath, destPath);
+    if (now === null) fs.symlinkSync(srcPath, destPath);
+    else if (now.isDirectory()) left = replaceDirectoryWithSymlink(srcPath, destPath);
     else replaceSymlinkAtomically(srcPath, destPath);
     console.log(chalk.green(`  ✓ Linked ${file.name}`));
     if (left) console.log(chalk.yellow(`  ! The folder that was there could not be deleted; it is in ${left}`));
