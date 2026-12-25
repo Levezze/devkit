@@ -307,33 +307,33 @@ function messagesOf(chat) {
     else add(reply.key, reply.time, { from: 'the app, in your voice', text: `quick reply: ${reply.text}` });
   }
   // Each entry needs a delivery of its own that holds all its words: several can arrive as one
-  // message, and the same words sent twice are two messages. The latest entry picks first, since
-  // the fewest deliveries came after it.
+  // message, and the same words sent twice are two messages. The longest entry picks first, since it
+  // fits in the fewest places and a shorter one could take words out of its delivery; among equals
+  // the latest, since the fewest deliveries came after it.
   const byTime = map => [...map].sort(([, a], [, b]) => a.time - b.time);
   const arrived = byTime(deliveries).map(([, d]) => d);
-  const lost = [];
-  for (const [key, entry] of byTime(queue).reverse()) {
-    const message = read(entry.content);
-    if (message?.from !== 'user' || message.empty) continue;
-    const wanted = words(entry.content);
+  const sent = byTime(queue)
+    .map(([key, entry]) => ({ ...entry, key, message: read(entry.content), wanted: words(entry.content) }))
+    .filter(({ message }) => message?.from === 'user' && !message.empty);
+  for (const entry of [...sent].reverse().sort((a, b) => b.wanted.length - a.wanted.length)) {
     const after = arrived.filter(d => reached(d, entry));
     // An injected prompt can be nothing else's delivery, so it goes first and leaves the user's words
     // to the user's messages.
     const injected = after.find(d => d.prompt === entry.content.trim());
-    if (injected) { injected.prompt = undefined; continue; }
-    // Then a part that is this message alone, before one that holds more. What stood on both sides
-    // of a message stays two parts, never read as one.
-    const fit = [part => part === wanted, part => part.includes(wanted)].find(f => after.some(d => d.parts.some(f)));
-    if (!fit) {
-      lost.unshift([key, entry.time, { ...message, from: 'user, queued; nothing shows the agent got it' }]);
-      continue;
+    const holds = part => part.includes(entry.wanted);
+    const parts = after.find(d => d.parts.some(holds))?.parts;
+    entry.arrived = Boolean(injected || parts);
+    if (injected) injected.prompt = undefined;
+    else if (parts) {
+      // What stood on both sides of a message stays two parts, never read as one.
+      const nth = parts.findLastIndex(holds);
+      const start = parts[nth].lastIndexOf(entry.wanted);
+      parts.splice(nth, 1, `${parts[nth].slice(0, start)}\n`, `\n${parts[nth].slice(start + entry.wanted.length)}`);
     }
-    const { parts } = after.find(d => d.parts.some(fit));
-    const nth = parts.findLastIndex(fit);
-    const start = parts[nth].lastIndexOf(wanted);
-    parts.splice(nth, 1, `${parts[nth].slice(0, start)}\n`, `\n${parts[nth].slice(start + wanted.length)}`);
   }
-  for (const found of lost) add(...found);
+  for (const { key, time, message } of sent.filter(entry => !entry.arrived)) {
+    add(key, time, { ...message, from: 'user, queued; nothing shows the agent got it' });
+  }
   if (unread) warn(`${unread} line${unread === 1 ? '' : 's'} of the record of ${chat} could not be read; ${BY_HAND}`);
   if (!messages.size && !unread) warn(`no message was recognised in the record of ${chat}: it can't be opened, or its format has changed; ${BY_HAND}`);
   return [...messages.values()].sort((a, b) => a.time - b.time);

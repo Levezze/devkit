@@ -441,6 +441,23 @@ test('a message that stands alone between others already found is taken there, n
   assert.deepEqual(lostIn(f.run().out), []);
 });
 
+test("a short message is not cut out of a longer one's delivery when it arrived on its own", () => {
+  const f = setup();
+  f.claude([
+    enqueued(1, 'yes\nand no docs'), enqueued(2, 'add a filter'), enqueued(3, 'yes'),
+    said(4, 'yes\nand no docs'), said(5, 'add a filter\nyes'),
+  ]);
+  f.log('thing', header() + TABLE);
+  assert.deepEqual(lostIn(f.run().out), []);
+});
+
+test('messages queued in one moment and lost are shown in the order they were queued', () => {
+  const f = setup();
+  f.claude([enqueued(1, 'the longer of the two'), enqueued(1, 'short')]);
+  f.log('thing', header() + TABLE);
+  assert.deepEqual(lostIn(f.run().out), ['the longer of the two', 'short']);
+});
+
 test('the same words queued twice in one moment are two messages, each with an id that stays', () => {
   const f = setup();
   f.claude([enqueued(1, 'yes'), enqueued(1, 'yes'), enqueued(1, 'yes 1')]);
