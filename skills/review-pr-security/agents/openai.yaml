@@ -1,0 +1,4 @@
+interface:
+  display_name: "Review PR Security"
+  short_description: "A light security check of one pull request, a few minutes long: leaked secrets, exposed data, missing access checks, bad packages, and the project's own security principles."
+  default_prompt: "Use the /review:pr-security skill: A light security check of one pull request, a few minutes long: leaked secrets, exposed data, missing access checks, bad packages, and the project's own security principles."

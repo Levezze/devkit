@@ -20,6 +20,7 @@ const RETIRED = {
   'review-code': 'adversarial-reviewer',
   evaluate: 'implement',
   document: 'implement',
+  'improve-codebase-architecture': 'review:architecture',
 };
 
 for (const [skill, replacement] of Object.entries(RETIRED)) {
@@ -90,7 +91,7 @@ test('no skill, instruction file or README row still sends anyone to a retired s
     if (stub) continue;
     read(file).split('\n').forEach((line, i) => {
       if (/retired/i.test(line)) return;
-      if (/grill-me|ubiquitous-language|review-code|\/evaluate\b|`evaluate`|\/document([^a-z-]|$)|`document`/.test(line)) {
+      if (/grill-me|ubiquitous-language|improve-codebase-architecture|review-code|\/evaluate\b|`evaluate`|\/document([^a-z-]|$)|`document`/.test(line)) {
         offenders.push(`${file}:${i + 1}: ${line.trim()}`);
       }
     });

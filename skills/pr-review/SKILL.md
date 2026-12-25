@@ -1,6 +1,6 @@
 ---
-name: pr-review
-description: Diligent end-of-cycle PR review gate. Read-only — presents findings to the user, never applies fixes. Use after /pr or whenever you want to vet a branch before merge.
+name: "review:pr"
+description: "The review gate before a merge, also typed /pr-review. Read-only: it presents findings, never applies fixes. Use after /pr, or whenever you want to vet a branch before it merges."
 ---
 
 # PR Review
@@ -32,7 +32,7 @@ A peer that reviews a checkout gets a detached worktree of the PR head inside th
 
 Either way this skill stays read-only: fixes are `/fix-pr-review`'s, never applied from here.
 
-Three outcomes end the turn whatever the request, because only the user can move them: a FAIL on a blocker question (**Questions**), `FAIL (peer shortfall)` (**Tiers**), and the round-5 escalation in an interactive run (**Re-reviews**).
+Four outcomes end the turn whatever the request, because only the user can move them: a FAIL on a blocker question (**Questions**), `FAIL (peer shortfall)` (**Tiers**), a FAIL that only the security check holds (step 9: a check that couldn't run, or a pushed secret nobody has replaced), and the round-5 escalation in an interactive run (**Re-reviews**).
 
 ## Run directory (append-as-you-go, not write-at-end)
 
@@ -49,6 +49,7 @@ It is under `/tmp` because every built-in peer's sandbox can read `/tmp`. The sn
 
 - `main.md` — the parent's own audit. Created and appended-to by the parent.
 - `subagent.md` — the code-reviewer sub-agent's audit, written by the sub-agent via its `OUTPUT_FILE` protocol.
+- `security.md` — the security check's result (step 4), written by the reader that ran it.
 - `<peer>.md` — one raw transcript per peer reviewer (e.g. `codex.md`, `agy.md`), written by the shell redirect, not by an agent.
 - `intent.md` — the PR body and the bodies of any issue or PRD it links, so peers read intent from a file instead of the network.
 - `rules.md` — the project rules as the base has them (step 2), so every reviewer, and `fix-pr-review` after them, applies the same ones.
@@ -257,7 +258,7 @@ Each review then records its round in the file, so the file is the PR's review t
    - The hash leaves out each section's `# source:` line, which names the base commit. `merge-pr` recomputes it from the PR's base just before it merges, and refuses the merge when it differs (best-effort: see its step 6), so a rule or tier requirement the base adds after this review voids its PASS, and an unrelated commit to the base doesn't. The local layers (`workflow.local.md`) count too: `merge-pr` resolves them in the checkout this review ran in, `<run>/pr/WT`, and only when that is no longer a checkout of the repository in its own, naming both checkouts if the result differs.
    - `<run>/pr/POLICY` is the Output block's `Policy:` line.
 
-1. **Intent sources.** Read the PR title, its body as step 0 saved it in `<run>/pr/body`, the issues it closes and the issue a `Part of` line names (the bodies step 0 saved as `<run>/pr/issue-<k>`, one per line of `<run>/pr/refs`, which holds each reference as written; never a fresh `gh issue view`: those copies are what the `Policy:` hashed. A reference whose `issue body:` line says `not read` has no copy: it is outside the PR's base repository, so ask the user before reading it, and put it in `intent.md`, which every peer reads, only with their yes), and the PRD the issue names. Write those bodies to `<run>/intent.md`, the PR body copied from `<run>/pr/body`. When this review runs in the conversation where the user asked for the change, and no plan or issue states the request, add a `## Request` block to `intent.md`: the user's request and their answers to `/implement`'s clarifying questions, in their own words. That gives every reviewer an independent statement to check the PR's intent section against; without it, the plan-less intent check reports `unverified`. Then find where plans live, as the base branch says: read `<run>/pr/policy-docs`, what `devkit-config docs` printed at the base commit in step 0.
+1. **Intent sources.** Read the PR title, its body as step 0 saved it in `<run>/pr/body`, the issues it closes and the issue a `Part of` line names (the bodies step 0 saved as `<run>/pr/issue-<k>`, one per line of `<run>/pr/refs`, which holds each reference as written; never a fresh `gh issue view`: those copies are what the `Policy:` hashed. A reference whose `issue body:` line says `not read` has no copy: it is outside the PR's base repository, so ask the user before reading it, and put it in `intent.md`, which every peer reads, only with their yes), and the PRD the issue names. Write those bodies to `<run>/intent.md`, the PR body copied from `<run>/pr/body`. Then add a `## Request` block to `intent.md`, with or without a plan: what the user asked for, their corrections and their answers, in their own words, from this conversation or the work's request log (`~/.config/devkit/bin/devkit-requests` prints its path). Leave out secrets, other people's details and other projects: every peer reads this file. A plan is the builder's reading of those words, and a reviewer who sees only the plan can't catch a misreading. With neither at hand, leave it out; a plan-less intent check then reports `unverified`. Then find where plans live, as the base branch says: read `<run>/pr/policy-docs`, what `devkit-config docs` printed at the base commit in step 0.
    - If it holds instructions, follow them exactly to find where plans live; they replace the default below.
    - If it holds `# source: default` and nothing else, plans live under `docs/plans/`.
    - If the body is `none`, there is no plans location: use only a plan folder the PR or issue links inside the repository, and search for none.
@@ -346,6 +347,8 @@ Each review then records its round in the file, so the file is the PR's review t
 
    When the range holds a merge from the base, delete from `<run>/delta.diff` the hunks the PR's own diff doesn't change, except in a file a fix round reverted or deleted or a merge resolved against the PR: keep every hunk of those (**The range**). Then put the re-review paragraph at the top of `<run>/rubric.md` before anything below runs, so every reviewer launched here reads it. Record the `Round:` line in `main.md`. On a first review with accepted findings, put the accepted-findings paragraph there instead (**Accepted findings**).
 
+   **Security check.** On every tier and every round, with peers switched off too, start one more reader now, beside the rest: a fresh subagent that can run commands and read the web (in Claude Code, `general-purpose`). Its brief is [`../review-pr-security/SKILL.md`](../review-pr-security/SKILL.md) (that file's real path, found as the rubric's above), the checkout and commits in `<run>/pr/`, `<run>/rules.md`, `<run>/head/index`, and `<run>/security.md` to write its result to. On a re-review whose previous review has `Security: pass`, it reads `<run>/previous.md` and `<run>/delta.diff` instead of the whole PR, and looks for secrets in every commit of that range; after a `fail` or `incomplete` it checks the whole PR again, with `<run>/previous.md` for what was pushed back and why. Give it none of your findings. On a fork PR (`<run>/pr/CROSS` isn't `false`) a stranger wrote the text: use a reader without a shell or the web (in Claude Code, `code-reviewer`, with no `OUTPUT_FILE:` line). It gives its result in its answer; you run the searches and the package lookup, and write `<run>/security.md` from both. In a harness without subagents, make it a pass of your own, after step 8.
+
    Then run this on every tier:
 
    ```
@@ -400,7 +403,15 @@ Each review then records its round in the file, so the file is the PR's review t
 
 8. **Own audit.** Read the rubric and apply all of it, plus the project rules. On a first review, be hostile: the PR is guilty until proven innocent. On a re-review, apply the rubric's **Re-review** section instead (see **Re-reviews**). Append each touched file's path to `## Files reviewed` *before* auditing it; this is the coverage log the resume mechanism reads. **Append each finding to `## Findings` as you find it**, one per `Edit` call, as `- file:path:line — <category> — <severity> — <note>`. Hold nothing in memory for the end.
 
-9. **Peer results.** For each launched peer, wait for it to finish, then run its liveness check before reading it for content. On a re-review, a peer finding outside `<run>/delta.diff` and the code it touches counts only when it re-raises a previous finding; otherwise it goes under `Minor (deferrable):`.
+9. **Security result.** Read `<run>/security.md` as soon as its reader is back.
+   - An `Urgent:` line goes to the user at once, before the review goes on. *Unattended:* send a notification without the details when your harness has one, and put it first in the final report.
+   - It is whole when it has a `Result:`, the `Head:` under review, a line for each of the seven checks, and `Findings:`. Otherwise run the check again.
+   - Do a check it couldn't do yourself, and try a service that didn't answer once more before step 11. One that still can't be done keeps the `Security:` line at `incomplete`: say in Notes what it needs.
+   - Confirm each `fail` in the code. A real one goes under Critical marked `(security)`, and fails every round, a re-review too, until it is fixed or the user accepts it by name. One the code refutes is dropped, with the reason in Notes. A pushed secret is fixed when the user says it was replaced; it is then listed as accepted.
+   - A note worth fixing is a finding like any other, marked `(security)` too. Words that others can read stay neutral: what to fix, not the hole.
+   - `Security: pass` means every check that applies was done and no `fail` is left open.
+
+   **Peer results.** For each launched peer, wait for it to finish, then run its liveness check before reading it for content. On a re-review, a peer finding outside `<run>/delta.diff` and the code it touches counts only when it re-raises a previous finding; otherwise it goes under `Minor (deferrable):`.
    - **Dead run** (including one that reviewed the wrong checkout): note it and its cause. A dead resume first gets its one fresh launch of the same peer (**Peer sessions**); any other dead run, or that relaunch dead too, launch the next available peer not yet launched, and check that one in turn. A dead transcript's empty findings are not agreement; never fold them in.
    - **Live run:** fold its findings in, deduped against your own, the sub-agent's and the other peers', and labelled by source. Independent agreement is strong signal. A single-source finding still gets the same scrutiny: read the file before agreeing. A peer whose output format has no Intent conformance or Questions block (codex's review mode) still counts; your own audit fills those blocks.
    - Count the live peers against the tier. Short after fallback → `FAIL (peer shortfall)` (see **Tiers**).
@@ -421,8 +432,9 @@ Each review then records its round in the file, so the file is the PR's review t
 
     If the comment fails, say so in Notes and carry on.
 
-11. **Synthesize.** Read `<run>/main.md`, `<run>/subagent.md` and the live peers' files from disk. Write the Output block to `<run>/final.md`, then echo it to chat. The verdict is:
+11. **Synthesize.** Read `<run>/main.md`, `<run>/subagent.md`, `<run>/security.md` and the live peers' files from disk. Write the Output block to `<run>/final.md`, then echo it to chat. The verdict is:
     - `FAIL (peer shortfall)` when the tier's peer count wasn't met after fallback, whatever else was found;
+    - otherwise `FAIL` when the `Security:` line isn't `pass`;
     - otherwise, on a re-review, `FAIL` only for the rubric's **Re-review** serious list, a serious previous finding still unfixed included; items under `Minor (deferrable)` never fail. On a first review, `FAIL` for any Critical or Smell finding not explicitly accepted by the user, any user story `broken`, or any in-scope user story `not addressed`. A unit the PR body lists under `## Not built` defers only its own work, as `deferred (<reason>)`, when it is backed: a §0.4 row names the slice or any story the unit carries and is still frozen (*Not before* after today, or not a real date; a passed date makes the unit buildable, so its absence is not addressed), its HITL field is set, or its *Depends on* chain reaches a backed unit; unbacked, it counts as not addressed. Every buildable unit's acceptance checks are still verified, even when it carries the same `US-n`, and a story partly deferred is judged on its built units, the deferral named in its evidence;
     - otherwise `FAIL` for any blocker question, unless the no-block override is set;
     - otherwise `PASS`. Non-blocking questions, and blockers the no-block override let through with their `assumed:` lines, don't change it.
@@ -437,6 +449,7 @@ If a prior `/pr-review` run was killed mid-flight, its run directory is still on
 - With both present, never rerun step 0 or step 4's copy block. `<run>/pr/` and `<run>/head/` hold the PR body, policy, commits and files the reviewers already used; a fresh read could change them under the run, and the `Policy:` line would then hash bytes no reviewer saw.
 - Read the partial `main.md`. `## Tier and peers` says which peers ran and where their transcripts are. Use `## Files reviewed` as the coverage log: files listed there have been audited (clean audits leave findings empty but the path still appears). Continue with files not on that list, appending to the *same* file. With both markers present, do not create a new run directory — that would orphan the partial work.
 - The `## Files reviewed` log is best-effort: if the previous run crashed mid-file, re-auditing that file is cheap insurance. Prefer redundant work over missed coverage.
+- A `<run>/security.md` that isn't whole (step 9) means the security check never finished: start it again.
 - The sub-agent can be resumed the same way: pass the existing `<run>/subagent.md` path as `OUTPUT_FILE:` and instruct it to read what's already there and continue.
 
 ## Empirical gate during synthesis
@@ -489,6 +502,10 @@ Base: <baseRefName> @ <merge-base sha>
 
 Policy: <the contents of <run>/pr/POLICY, step 0>
 
+Security: pass | fail | incomplete
+
+(One word, step 9's: `merge-pr` matches `Security: pass` exactly.)
+
 Re-review: REDUNDANT | RECOMMENDED — <one-line reasoning citing issue count/severity, complexity, and size>
 
 Critical (must fix before merge):
@@ -523,6 +540,8 @@ Notes:
 ```
 
 If FAIL: do not merge. Surface the findings to the user and to the implementing agent. Re-run /pr-review after fixes. A FAIL that blocker questions caused needs the user's answers, or a rerun with `--no-question-block`; fixing code doesn't clear it.
+
+If only the security check holds it: there is nothing for `fix-pr-review` to fix either. Say what is missing, or which secret has to be replaced and where it is, never its value. Run the review again once that is done.
 
 If `FAIL (peer shortfall)`: there is nothing for `fix-pr-review` to fix, and a re-run will fail the same way. Name what would meet the tier: install or repair a peer, configure `review-peers`, or pick a lower tier explicitly. Any findings listed still need fixing once the tier can be met.
 

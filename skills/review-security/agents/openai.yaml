@@ -1,0 +1,4 @@
+interface:
+  display_name: "Review Security"
+  short_description: "Reviews a whole repository for ways data, access or money could leak or be misused: who may do what, secrets, sensitive data, dependencies, build and deployment, and files that instruct agents."
+  default_prompt: "Use the /review:security skill: Reviews a whole repository for ways data, access or money could leak or be misused: who may do what, secrets, sensitive data, dependencies, build and deployment, and files that instruct agents."

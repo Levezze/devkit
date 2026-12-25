@@ -1,0 +1,4 @@
+interface:
+  display_name: "Plan Security"
+  short_description: "Plans how to protect a whole project: what is worth protecting, what is under attack right now, who and what has access, and what to do first at the project's real size."
+  default_prompt: "Use the /plan:security skill: Plans how to protect a whole project: what is worth protecting, what is under attack right now, who and what has access, and what to do first at the project's real size."

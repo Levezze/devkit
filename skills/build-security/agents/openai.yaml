@@ -1,0 +1,4 @@
+interface:
+  display_name: "Build Security"
+  short_description: "Carries out one action of a security plan that isn't an ordinary code change: turning on two-step sign-in, replacing a key, removing an old account or app, tightening a role or a setting."
+  default_prompt: "Use the /build:security skill: Carries out one action of a security plan that isn't an ordinary code change: turning on two-step sign-in, replacing a key, removing an old account or app, tightening a role or a setting."

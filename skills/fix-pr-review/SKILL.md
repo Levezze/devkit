@@ -75,7 +75,7 @@ A deferred item gets the verdict `defer` in the findings table, and the report n
 
 ### 1. Read everything before deciding anything
 
-If the review's verdict is `FAIL (peer shortfall)`, report that first: no fix round meets a peer count, so the re-review will fail the same way until a peer is available or the tier changes. Fix the listed findings only if the user asks.
+If the review's verdict is `FAIL (peer shortfall)`, report that first: no fix round meets a peer count, so the re-review will fail the same way until a peer is available or the tier changes. Fix the listed findings only if the user asks. The same goes for a FAIL that only the security check holds: `Security: incomplete`, or a pushed secret nobody has replaced. No commit clears either.
 
 - Re-read the diff of the open PR in full (`gh pr diff <pr>`), not just the files a finding cited. A review — external or your own `/pr-review` — points at specific lines; you see the touched files in full, and that often resolves whether a finding is real.
 - Read every file referenced by any finding in full. Do not act on a finding from a snippet.
@@ -120,7 +120,7 @@ Pushback is NOT warranted for:
 
 - Style, naming, ordering, or formatting nits.
 - Coverage gaps on a first review — add the test.
-- Smells from the `adversarial-reviewer` rubric (patch, wrapper, hand-wave, hidden mock, architecture-conformance, coverage) on a first review. These are fix-targets; that's why they're listed. On a re-review they may be deferred (**Re-reviews**).
+- Smells from the `adversarial-reviewer` rubric (patch, wrapper, duplicate, hand-wave, hidden mock, architecture-conformance, coverage) on a first review. These are fix-targets; that's why they're listed. On a re-review they may be deferred (**Re-reviews**).
 - "Could be cleaner" suggestions that don't change behavior. If the suggestion is reasonable and small, just apply it.
 - Disagreement between two reviewers on a stylistic call. Pick one and move on.
 
@@ -194,7 +194,7 @@ On `ready to commit`, commit through the **`/git-commit` skill**: it dispatches 
 
 A `STOP` → act on it as git-commit says. The plan's questions file (`README.md` or `questions.md`) is included only when you wrote to it (see **Open questions are not findings**). Conventional commit format. No AI watermarks, no `Co-Authored-By: Claude` lines, no bot attributions. Match the branch prefix to the commit prefix (`fix/*` → `fix:`, `feat/*` → `feat:`).
 
-Commit message body should reference the review round and the load-bearing fixes — not enumerate every line touched. Example body line: `Addresses Codex + self-review on PR #N: dedup snapshot lookup, plug missing 404 path, add cascade-cycle test.` Add one line per finding pushed back on, `Pushed back: <file:line> — <finding> — <reason>`: the next re-review reads them from the commits, which survive a `/compact` where this conversation doesn't.
+Commit message body should reference the review round and the load-bearing fixes — not enumerate every line touched. Example body line: `Addresses Codex + self-review on PR #N: dedup snapshot lookup, plug missing 404 path, add cascade-cycle test.` Add one line per finding pushed back on, `Pushed back: <file:line> — <finding> — <reason>`: the next re-review reads them from the commits, which survive a `/compact` where this conversation doesn't. A finding marked `(security)` is described there, and in the PR, in neutral words that don't show the hole.
 
 When this work has a request log, run its check after the commit, `~/.config/devkit/bin/devkit-requests`, and give each message it prints a row or a place on its `Not requests` line: a long review is where a request gets lost. A fixer subagent skips this.
 

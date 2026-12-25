@@ -40,9 +40,9 @@ function fixture(before = () => {}) {
 
 // The review file merge-pr reads, in the review's run directory as pr-review writes it. Each part
 // can be overridden to model a stale or malformed review.
-function writeFinal(f, { verdict = 'Verdict: PASS', url = 'https://example.invalid/acme/web/pull/7', head = f.head, base = `Base: main @ ${f.mb}`, policy = `Policy: ${f.policy}`, questions = '## Questions for the human\n- none\n' } = {}) {
+function writeFinal(f, { verdict = 'Verdict: PASS', url = 'https://example.invalid/acme/web/pull/7', head = f.head, base = `Base: main @ ${f.mb}`, policy = `Policy: ${f.policy}`, security = 'Security: pass', questions = '## Questions for the human\n- none\n' } = {}) {
   const finalMd = path.join(f.run, 'final.md');
-  fs.writeFileSync(finalMd, `PR #7 — Review\n\n${verdict}\n\nPR: ${url}\n\nReviewed head: ${head}\n\n${base}\n\n${policy}\n\nRe-review: REDUNDANT — x\n\nCritical (must fix before merge):\n\n${questions}\nNotes:\n- codex: 0 findings folded\n`);
+  fs.writeFileSync(finalMd, `PR #7 — Review\n\n${verdict}\n\nPR: ${url}\n\nReviewed head: ${head}\n\n${base}\n\n${policy}\n\n${security}\n\nRe-review: REDUNDANT — x\n\nCritical (must fix before merge):\n\n${questions}\nNotes:\n- codex: 0 findings folded\n`);
   return finalMd;
 }
 
@@ -93,6 +93,15 @@ for (const sh of shells) {
     const f = fixture();
     accepted(gate(f, sh, { questions: '## Questions for the human\n- blocker: true — Cap retries at 3 or 5? — options: 3 / 5 (raised by codex)\n  assumed: 3, the PRD default\n' }), f);
   });
+
+  // Every PR gets the security check beside its review, so a review that ran without one, or whose
+  // check failed or was cut short, doesn't cover the merge.
+  for (const [what, security] of [['no security check', ''], ['a failed security check', 'Security: fail'], ['an unfinished security check', 'Security: incomplete'], ['words after the result', 'Security: pass, except for the export route']]) {
+    test(`${sh}: a passing review with ${what} is a hard stop`, () => {
+      const f = fixture();
+      refused(gate(f, sh, { security }), /STOP: the review has no passing security check/);
+    });
+  }
 
   test(`${sh}: a review of another PR is a hard stop`, () => {
     const f = fixture();
