@@ -35,10 +35,11 @@ function repo(branch = 'feat/x') {
   return { d, r };
 }
 
+// `files` is a list of paths, or the list file's whole text.
 function commit(sh, r, d, files, message = 'fix: change a\n', cwd = r, extraEnv = {}, named = []) {
   const list = path.join(d, 'list');
   const msg = path.join(d, 'msg');
-  fs.writeFileSync(list, files.map(f => `${f}\n`).join(''));
+  fs.writeFileSync(list, typeof files === 'string' ? files : files.map(f => `${f}\n`).join(''));
   fs.writeFileSync(msg, message);
   return runSkillScript(sh, COMMIT, [list, msg, ...named], { cwd, env: { ...env, ...extraEnv } });
 }
@@ -202,6 +203,8 @@ for (const sh of shells) {
     let out = commit(sh, r, d, ['a']);
     assert.equal(commits(r), 1, out);
     assert.equal(git(r, 'diff', '--cached', '--name-only'), '', 'the failed attempt left files staged');
+    commit(sh, r, d, 'a');
+    assert.equal(git(r, 'diff', '--cached', '--name-only'), '', 'a list with no newline at its end left its last file staged');
     fs.rmSync(path.join(r, '.git', 'hooks', 'pre-commit'));
     out = commit(sh, r, d, ['a']);
     assert.doesNotMatch(out, /STOP/, out);
@@ -260,9 +263,11 @@ for (const sh of shells) {
     // Adding the new file takes the old one out of the index, and the list doesn't name that one.
     const hook = path.join(r, '.git', 'hooks', 'pre-commit');
     fs.writeFileSync(hook, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
-    const failed = commit(sh, r, d, ['a/index']);
-    assert.match(failed, /^STOP: git add or git commit failed/m, failed);
-    assert.equal(git(r, 'diff', '--cached', '--name-only', '--no-renames'), '', 'the failed attempt left the old file\'s deletion staged');
+    for (const list of ['a/index\n', 'a/index']) {
+      const failed = commit(sh, r, d, list);
+      assert.match(failed, /^STOP: git add or git commit failed; the listed paths are unstaged again/m, failed);
+      assert.equal(git(r, 'diff', '--cached', '--name-only', '--no-renames'), '', 'the failed attempt left the old file\'s deletion staged');
+    }
     fs.rmSync(hook);
     const out = commit(sh, r, d, ['a/index']);
     assert.doesNotMatch(out, /STOP|fatal/, out);

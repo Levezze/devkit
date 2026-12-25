@@ -65,9 +65,11 @@ elif ! tr '\n' '\0' < "$LIST" > "$W/nul"; then echo "STOP: cannot write the NUL-
 elif GIT_LITERAL_PATHSPECS=1 git add --pathspec-from-file="$W/nul" --pathspec-file-nul &&
      GIT_LITERAL_PATHSPECS=1 git commit -q --pathspec-from-file="$W/nul" --pathspec-file-nul -F "$MSG"; then
   git log --oneline -1
-else
-  # Adding a file under a folder that replaced one also takes the old file out of the index.
-  git diff --cached --name-only --no-renames -z >> "$W/nul"
-  GIT_LITERAL_PATHSPECS=1 git reset -q --pathspec-from-file="$W/nul" --pathspec-file-nul
+elif GIT_LITERAL_PATHSPECS=1 git reset -q --pathspec-from-file="$W/nul" --pathspec-file-nul &&
+     # Adding a file under a folder that replaced one also took the old file out of the index.
+     git diff --cached --name-only --no-renames --diff-filter=D -z > "$W/nul" &&
+     { [ ! -s "$W/nul" ] || GIT_LITERAL_PATHSPECS=1 git reset -q --pathspec-from-file="$W/nul" --pathspec-file-nul; }; then
   echo "STOP: git add or git commit failed; the listed paths are unstaged again"
+else
+  echo "STOP: git add or git commit failed, and so did unstaging the listed paths; see git status"
 fi
