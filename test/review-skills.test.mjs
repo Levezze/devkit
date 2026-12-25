@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { isolatedGitEnv } from './helpers/git-env.mjs';
 import { discoverSkillNames, generatedOpenAiYaml, readSkillMetadata } from '../src/skill-sync.js';
@@ -121,8 +121,9 @@ test('the limits on what a run may do, and on what it may repeat, are all still 
 const blocks = file => [...read(file).matchAll(/```bash\n([\s\S]*?)```/g)].map(m => m[1]);
 const accessBlocks = () => blocks('skills/plan-security/ACCESS.md');
 
-// A repository whose second commit adds a key and whose third takes it out again, with a private file, a
-// text with a character nobody sees and a file that isn't text.
+// A branch that adds a key and takes it out again, with a private file, a text with a character nobody sees,
+// a file that isn't text and names a program could take for a command or an option. It then merges a base
+// that has a key of its own, adds another key in the merge itself, and takes that one out again too.
 function leaky(run) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'history-'));
   const { env, cleanup } = isolatedGitEnv();
@@ -131,14 +132,20 @@ function leaky(run) {
     const write = (name, data) => fs.writeFileSync(path.join(dir, name), data);
     const commit = message => { git('add', '.'); git('commit', '-qm', message); };
     const secret = `sk-${'a1B2'.repeat(8)}`;
-    git('init', '-q');
+    git('init', '-q', '-b', 'base');
     write('README.md', 'hello\n'); commit('start');
-    const start = git('rev-parse', 'HEAD');
+    git('checkout', '-qb', 'change');
     write('mcp.json', `{"key": "${secret}"}\n`); commit('add');
     write('mcp.json', '{"key": "${KEY}"}\n'); write('prod.env', 'A=1\n');
     write('AGENTS.md', 'plain\nhid\u200bden\n'); write('café.md', 'é 👍\n');
+    write('.gitattributes', 'AGENTS.md -diff\n'); write('echo ran >marker |', 'x\n'); write('-v', 'x\n');
     write('a logo.png', Buffer.from([0x89, 0x50, 0xff, 0xfe, 0x00, 0x0a])); commit('remove');
-    run({ secret, start, sh: script => execFileSync('sh', ['-c', script], { cwd: dir, encoding: 'utf8', env }) });
+    git('checkout', '-q', 'base'); write('base.json', `{"key": "${secret}"}\n`); commit('base');
+    const base = git('rev-parse', 'HEAD');
+    git('checkout', '-q', 'change'); git('merge', '-q', '--no-commit', 'base');
+    write('merged.json', `{"key": "${secret}"}\n`); commit('merge');
+    write('merged.json', '{}\n'); commit('remove again');
+    run({ dir, secret, base, sh: script => spawnSync('sh', ['-c', script], { cwd: dir, encoding: 'utf8', env }).stdout });
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
     cleanup();
@@ -148,19 +155,25 @@ function leaky(run) {
 test('the history search finds a secret that was removed again, and never prints it', () => leaky(({ secret, sh }) => {
   const out = sh(accessBlocks()[0]);
   assert.equal(out.match(/^mcp\.json$/gm)?.length, 2, `both commits name the file:\n${out}`);
+  assert.equal(out.match(/^merged\.json$/gm)?.length, 2, `a key that only a merge commit adds:\n${out}`);
   assert.match(out, /^prod\.env$/m, 'a file that should not be committed');
   assert.ok(!out.includes(secret.slice(0, 12)), 'the value was printed');
 }));
 
-test('the check of a PR finds the same in its range, and text nobody can see', () => leaky(({ secret, start, sh }) => {
+test('the check of a PR finds the same in its range, and text nobody can see', () => leaky(({ dir, secret, base, sh }) => {
   const block = blocks(PR_SECURITY)[0];
-  assert.match(block, /^A="<first commit of the range>"; B="<head>"$/m);
-  const out = sh(block.replace('<first commit of the range>', start).replace('<head>', 'HEAD'));
-  assert.equal(out.match(/^mcp\.json$/gm)?.length, 2, out);
-  assert.match(out, /^prod\.env$/m);
-  assert.equal(out.match(/^searched$/gm)?.length, 2, 'each search says that it ran');
-  assert.deepEqual(out.match(/^.+:\d+$/gm), ['AGENTS.md:2'], out);
+  assert.match(block, /^A="<commit before the range>"; B="<head>"$/m);
+  const search = A => sh(block.replace('<commit before the range>', A).replace('<head>', 'HEAD'));
+  const out = search(base);
+  const [keys, files, hidden, rest] = out.split(/^searched$/m)
+    .map(part => part.split('\n').filter(line => line && !/^[0-9a-f]{7,}$/.test(line)).sort());
+  assert.deepEqual(keys, ['mcp.json', 'mcp.json', 'merged.json', 'merged.json'], 'not the key the base has');
+  assert.deepEqual(files, ['prod.env']);
+  assert.deepEqual(hidden, ['AGENTS.md']);
+  assert.deepEqual(rest, [], 'each search says that it ran');
   assert.ok(!out.includes(secret.slice(0, 12)), 'the value was printed');
+  assert.ok(!fs.existsSync(path.join(dir, 'marker')), 'a file name was run');
+  assert.doesNotMatch(search('no-such-commit'), /searched/, 'a search that failed never says it ran');
 }));
 
 test('every GitHub check the planner names only reads', () => {
