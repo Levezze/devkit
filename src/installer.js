@@ -470,7 +470,7 @@ function preflightSections(sectionFiles, url) {
 // made them. A kept conflicting file or a failed link does not count.
 // Every section going into a file is written in one pass, with one symlink prompt: the first of
 // its section entries to get here writes them all, and each entry reports its own section.
-async function installSection(file, url, legacyReported, plan = { blocked: new Map(), sections: new Map(), writes: new Map(), passes: new Map() }) {
+async function installSection(file, url, legacyReported, plan) {
   const dest = expandPath(file.dest);
   const unrouted = unroutedSkills(file);
   if (unrouted.length) {
@@ -497,6 +497,7 @@ async function installSection(file, url, legacyReported, plan = { blocked: new M
     return { success: false, skipped: false, file };
   }
   if (!plan.passes.get(dest)?.has(file.section)) {
+    // Not in the plan when its skills were linked after it was made, while a prompt waited.
     const planned = plan.writes.get(dest)?.some(s => s.id === file.section);
     const pass = await applySectionsToFile(dest, {
       sections: planned ? plan.writes.get(dest) : [{ id: file.section, body, url }],

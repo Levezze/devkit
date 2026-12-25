@@ -819,7 +819,8 @@ async function applySections(file, { write, check, confirmSymlink, prefix, roots
   try {
     replaceFile(t.path, after);
   } catch (error) {
-    return only(s => failed(file, t, error, 'paste', s.id));
+    // An edit made during the prompt may have put one of them in place already.
+    return each(s => changed.has(s.id) ? failed(file, t, error, 'paste', s.id) : unchanged);
   }
   return each(s => changed.has(s.id) ? { status: 'updated', path: t.path } : unchanged);
 }

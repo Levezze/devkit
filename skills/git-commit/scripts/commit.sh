@@ -57,7 +57,7 @@ elif ! while IFS= read -r p || [ -n "$p" ]; do
        if [ -d "$p" ] && [ ! -L "$p" ] && ! GIT_LITERAL_PATHSPECS=1 git ls-files -s -- "$p" | awk '$(1) == "160000"' | grep -q .; then printf '%s\n' "$p"; fi
      done < "$LIST" > "$W/dirs"; then echo "STOP: cannot check the listed paths for directories"
 elif [ -s "$W/dirs" ]; then
-  echo "STOP: these listed paths are directories (an untracked nested checkout would be committed as an empty gitlink); list their files instead, or ask the user:"; cat "$W/dirs"
+  echo "STOP: these listed paths are directories (an untracked nested checkout would be committed as an empty gitlink); list their files instead, which for a folder that replaced a file also commits that file's deletion, or ask the user:"; cat "$W/dirs"
 elif [ -z "$ALLOWED" ] && [ -n "$REMOTE" ] && { ! bounded "$W/head" git ls-remote --symref "$REMOTE" HEAD || ADV=$(awk '$(1) == "ref:" && $(3) == "HEAD" { sub("^refs/heads/", "", $(2)); print $(2) }' "$W/head"); [ "$BRANCH" = "$ADV" ]; }; then
   printf 'STOP: %s is protected; switch to a feature branch\n' "$BRANCH"
 elif [ -z "$ALLOWED" ] && [ -n "$REMOTE" ] && [ -z "$ADV" ] && [ -z "$CACHED" ]; then printf "STOP: the remote's default branch is unknown (remote: %s)\n" "$REMOTE"
@@ -65,7 +65,11 @@ elif ! tr '\n' '\0' < "$LIST" > "$W/nul"; then echo "STOP: cannot write the NUL-
 elif GIT_LITERAL_PATHSPECS=1 git add --pathspec-from-file="$W/nul" --pathspec-file-nul &&
      GIT_LITERAL_PATHSPECS=1 git commit -q --pathspec-from-file="$W/nul" --pathspec-file-nul -F "$MSG"; then
   git log --oneline -1
-else
-  GIT_LITERAL_PATHSPECS=1 git reset -q --pathspec-from-file="$W/nul" --pathspec-file-nul
+elif GIT_LITERAL_PATHSPECS=1 git reset -q --pathspec-from-file="$W/nul" --pathspec-file-nul &&
+     # Adding a file under a folder that replaced one also took the old file out of the index.
+     git diff --cached --name-only --no-renames --diff-filter=D -z > "$W/nul" &&
+     { [ ! -s "$W/nul" ] || GIT_LITERAL_PATHSPECS=1 git reset -q --pathspec-from-file="$W/nul" --pathspec-file-nul; }; then
   echo "STOP: git add or git commit failed; the listed paths are unstaged again"
+else
+  echo "STOP: git add or git commit failed, and so did unstaging the listed paths; see git status"
 fi

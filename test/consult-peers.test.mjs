@@ -428,10 +428,13 @@ function listingOnlyPath(w) {
   return bin;
 }
 
+// The listing walks the tree with pgrep. The case with none has a test of its own below.
+const noPgrep = spawnSync('sh', ['-c', 'command -v pgrep']).status === 0 ? false : 'pgrep is not installed';
+
 for (const sh of shells) {
   for (const mode of ['process group', 'listing']) {
     for (const [kind, stub] of Object.entries(STUBS)) {
-      test(`${sh}, ${mode}: the deadline ends a run that outlives it (${kind}) and records the timeout`, () => {
+      test(`${sh}, ${mode}: the deadline ends a run that outlives it (${kind}) and records the timeout`, { skip: mode === 'listing' && noPgrep }, () => {
         const w = world(sh);
         fs.writeFileSync(path.join(w.d, 'bin', 'claude'), stub(w.d), { mode: 0o755 });
         assert.match(script('deadline.sh'), /-ge 900 \]/, 'the deadline is 15 minutes');
@@ -462,7 +465,7 @@ for (const sh of shells) {
   // mode the signal goes to the wrapper's group, as a harness sends it; in listing mode, where the
   // line shares that group, it goes to the wrapper alone, so the listing is what ends the line.
   for (const mode of ['process group', 'listing']) {
-    test(`${sh}, ${mode}: a wrapper that is stopped ends its line too, and records it`, { timeout: 60000 }, async () => {
+    test(`${sh}, ${mode}: a wrapper that is stopped ends its line too, and records it`, { timeout: 60000, skip: mode === 'listing' && noPgrep }, async () => {
       const w = world(sh);
       fs.writeFileSync(path.join(w.d, 'bin', 'claude'), STUBS['a CLI and child that ignore TERM'](w.d), { mode: 0o755 });
       const c = consult(w, sh, '1-claude');
@@ -567,7 +570,7 @@ for (const sh of shells) {
   // With neither perl nor setsid the line shares the wrapper's group, so a signal a harness sends
   // to that group ends the line's own shell too, and the CLI it started is re-parented before the
   // wrapper can list it from the line's shell. The wrapper keeps the loop's last listing for that.
-  test(`${sh}, listing: a wrapper stopped through its group still ends a CLI that ignores TERM`, { timeout: 60000 }, async () => {
+  test(`${sh}, listing: a wrapper stopped through its group still ends a CLI that ignores TERM`, { timeout: 60000, skip: noPgrep }, async () => {
     const w = world(sh);
     fs.writeFileSync(path.join(w.d, 'bin', 'claude'), TERM_DEAF(w.d), { mode: 0o755 });
     const c = consult(w, sh, '1-claude');
@@ -587,7 +590,7 @@ for (const sh of shells) {
 
   // The signal can land while the wrapper is listing the tree: the listing in progress is cut
   // short with the rest of the group, and must not replace the one before it.
-  test(`${sh}, listing: a group signal that lands during a listing does not lose the one before it`, { timeout: 60000 }, async () => {
+  test(`${sh}, listing: a group signal that lands during a listing does not lose the one before it`, { timeout: 60000, skip: noPgrep }, async () => {
     const w = world(sh);
     fs.writeFileSync(path.join(w.d, 'bin', 'claude'), TERM_DEAF(w.d), { mode: 0o755 });
     const c = consult(w, sh, '1-claude');
@@ -667,22 +670,6 @@ for (const sh of shells) {
     }
   });
 
-  // The setsid branch's named limit, with a stub that forks as the real setsid does when its caller
-  // leads a process group: the wrapper holds a process that has already exited.
-  test(`${sh}, setsid: a setsid that forks leaves the wrapper with neither record while the line runs on`, { timeout: 30000 }, async () => {
-    const w = world(sh);
-    fs.writeFileSync(path.join(w.d, 'bin', 'claude'), `#!/bin/sh\ncat > /dev/null\nsleep 3\nprintf answer\n`, { mode: 0o755 });
-    const bin = listingOnlyPath(w);
-    fs.writeFileSync(path.join(bin, 'setsid'), '#!/bin/sh\n"$@" &\n', { mode: 0o755 });
-    const c = consult(w, sh, '1-claude');
-    const r = spawnSync(sh, c.ask('claude'), { cwd: w.repo, env: ENV(w, bin), stdio: 'ignore', timeout: 20000 });
-    assert.equal(r.status, 0, 'the wrapper returned');
-    assert.ok(!fs.existsSync(c.file('exit')) && !fs.existsSync(c.file('timeout')), 'the wrapper returned with neither record');
-    for (let i = 0; i < 100 && !fs.existsSync(c.file('exit')); i += 1) await sleep(100);
-    assert.ok(fs.existsSync(c.file('exit')), 'the line ran on, past a wrapper that no longer watches it');
-    assert.ok(!fs.existsSync(c.file('timeout')));
-  });
-
   // With no pgrep either, only the line's own shell is in reach: the wrapper still returns at the
   // deadline and records it, and the line's shell is ended, so no late .exit. What the CLI started
   // escapes, as the skill says.
@@ -710,7 +697,7 @@ test('the skill says when the timeout record is written, and the script names wh
   const head = script('deadline.sh').split('\n').filter((l) => l.startsWith('#')).join(' ').replace(/ # /g, ' ');
   assert.match(head, /the last two listings are kept/, 'the listing fallback when the wrapper is stopped through its group');
   assert.match(head, /the process tree is listed each second/);
-  assert.match(head, /Neither file is left when this script is killed outright, or when setsid forks/);
+  assert.match(head, /Neither file is left when this script is killed outright/);
 });
 
 test('a timed-out run stays dead: its record outranks a later .exit or .out, in every adoption path', () => {

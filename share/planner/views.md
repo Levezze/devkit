@@ -15,7 +15,7 @@ Run `~/.config/devkit/bin/devkit-config tracking` at each point below:
 - `# source: default`, or a body of `none` → no tracker. README §0.1 is the status; do nothing outside the folder.
 - Exit 2 or any other failure → stop and show the error.
 
-A recorded `tracking declined` in README §0.1 *Views* settles every row of the table below: ask nothing and write no tracker, at a checkpoint, a close, a promotion or a resume, until the user asks for one. It is a no to a tracker kept as a local file, the only kind that is asked about: when the `tracking` instructions name a service, follow them.
+A recorded `tracking declined` in README §0.1 *Views* settles every row of the table below: ask nothing and write no tracker, at a checkpoint, a close, a promotion or a resume, until the user asks for one: then remove the record and follow the table. It is a no to a tracker kept as a local file, the only kind that is asked about: when the `tracking` instructions name a service, follow them.
 
 | When | What |
 |---|---|
