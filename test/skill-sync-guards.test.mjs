@@ -68,17 +68,20 @@ test('a link to a skill devkit no longer has is removed, and only that', (t) => 
   link('unmounted', path.join(path.dirname(rootDir), 'not-there', 'skills', 'unmounted'));
   link('deeper', path.join(rootDir, 'skills', 'alpha', 'deeper'));
   link('detour', `${rootDir}/skills/alpha/../detour`);
+  link('alias', path.join(rootDir, 'skills', 'gone'));
+  for (const name of ['listed', 'listed-here', 'listed-elsewhere']) link(name, path.join(rootDir, 'skills', name));
+  const ignoredSkills = ['listed', 'claude/listed-here', 'codex/listed-elsewhere'];
   const there = () => fs.readdirSync(skills).sort();
   const before = there();
 
-  const dry = syncInstalledSkillLinks({ rootDir, homeDir, environments: ['claude'] });
+  const dry = syncInstalledSkillLinks({ rootDir, homeDir, environments: ['claude'], ignoredSkills });
   assert.ok(dry.fixed.some(f => f.skill === 'gone' && /removed/.test(f.reason)), JSON.stringify(dry.fixed));
   assert.deepEqual(there(), before, 'a dry run changed something');
 
-  const { fixed, bigGaps } = syncInstalledSkillLinks({ rootDir, homeDir, apply: true, environments: ['claude'] });
-  assert.deepEqual(fixed.filter(f => /removed/.test(f.reason)).map(f => f.skill), ['gone']);
-  assert.deepEqual(there(), ['alpha', 'deeper', 'detour', 'elsewhere', 'mine', 'unmounted']);
-  assert.deepEqual(bigGaps.map(g => g.skill).sort(), ['deeper', 'detour', 'elsewhere', 'mine', 'unmounted']);
+  const { fixed, bigGaps } = syncInstalledSkillLinks({ rootDir, homeDir, apply: true, environments: ['claude'], ignoredSkills });
+  assert.deepEqual(fixed.filter(f => /removed/.test(f.reason)).map(f => f.skill).sort(), ['gone', 'listed-elsewhere']);
+  assert.deepEqual(there(), ['alias', 'alpha', 'deeper', 'detour', 'elsewhere', 'listed', 'listed-here', 'mine', 'unmounted']);
+  assert.deepEqual(bigGaps.map(g => g.skill).sort(), ['alias', 'deeper', 'detour', 'elsewhere', 'mine', 'unmounted']);
 });
 
 test('a dead link of a replicated skill is replaced where an owner copy is, and removed where none is', (t) => {
@@ -95,7 +98,9 @@ test('a dead link of a replicated skill is replaced where an owner copy is, and 
   const plan = ({ replicate, links }) => [replicate.fixed, links.fixed].map(l => l.map(f => `${f.environment}/${f.skill}`).sort());
   const planned = plan(syncAllSkills(options));
   assert.deepEqual(planned, [['codex/owned'], ['claude/dropped', 'codex/dropped']]);
-  assert.deepEqual(plan(syncAllSkills({ ...options, apply: true })), planned, 'the dry run promised something else');
+  const applied = syncAllSkills({ ...options, apply: true });
+  assert.deepEqual(plan(applied), planned, 'the dry run promised something else');
+  assert.deepEqual([...applied.replicate.bigGaps, ...applied.links.bigGaps], [], 'it settled the link and still asks the user');
   assert.equal(fs.readlinkSync(dead[0]), owner);
   for (const link of dead.slice(1)) assert.ok(!fs.lstatSync(link, { throwIfNoEntry: false }), link);
   const again = syncAllSkills(options);
@@ -322,6 +327,37 @@ test("an imported skill's own metadata is kept beside the generated one", (t) =>
   const agents = path.join(rootDir, 'skills', 'mine', 'agents');
   assert.match(fs.readFileSync(path.join(agents, 'openai.yaml'), 'utf8'), /display_name/);
   assert.match(fs.readFileSync(path.join(agents, 'openai.yaml.original'), 'utf8'), /mine\.png/);
+});
+
+test('a name that is free where the skill came from and taken in the copy stops the import', (t) => {
+  const { rootDir, homeDir } = sandbox(t);
+  const skill = path.join(homeDir, '.claude', 'skills', 'mine');
+  write(path.join(skill, 'SKILL.md'), skillText('mine'));
+  write(path.join(skill, 'agents', 'openai.yaml'), 'mine\n');
+  const { cpSync } = fs;
+  // Stands in for a volume that ignores case, where a differently spelled `.ORIGINAL` is the same file.
+  t.mock.method(fs, 'cpSync', (from, to, options) => {
+    cpSync(from, to, options);
+    write(path.join(to, 'agents', 'openai.yaml.original'), 'older\n');
+  });
+  const { imports } = syncAllSkills({ rootDir, homeDir, apply: true, environments: ['claude'], forceImports: ['mine'] });
+  assert.match(imports.errors[0]?.message ?? '', /original is already there/);
+  assert.equal(fs.readFileSync(path.join(skill, 'agents', 'openai.yaml'), 'utf8'), 'mine\n');
+  assert.deepEqual(fs.readdirSync(path.join(rootDir, 'skills')), []);
+});
+
+test('an import copies the folder the disk leads to, not the one the link spells', (t) => {
+  const { rootDir, homeDir } = sandbox(t);
+  const [near, far] = ['near', 'far'].map(name => path.join(homeDir, name));
+  write(path.join(near, 'mine', 'SKILL.md'), skillText('mine', 'the wrong one\n'));
+  write(path.join(far, 'mine', 'SKILL.md'), skillText('mine', 'the right one\n'));
+  fs.mkdirSync(path.join(far, 'sub'));
+  fs.symlinkSync(path.join(far, 'sub'), path.join(near, 'hop'));
+  fs.mkdirSync(path.join(homeDir, '.claude', 'skills'), { recursive: true });
+  fs.symlinkSync(`${near}/hop/../mine`, path.join(homeDir, '.claude', 'skills', 'mine'));
+  const { imports } = syncAllSkills({ rootDir, homeDir, apply: true, environments: ['claude'], forceImports: ['mine'] });
+  assert.deepEqual(imports.errors, []);
+  assert.match(fs.readFileSync(path.join(rootDir, 'skills', 'mine', 'SKILL.md'), 'utf8'), /the right one/);
 });
 
 test('an import that has no place to keep the metadata stops, and the skill stays as it was', (t) => {

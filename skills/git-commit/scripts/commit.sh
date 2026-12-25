@@ -34,6 +34,7 @@ OP=""; [ -z "$ROOT" ] || OP=$(in_progress)
 if [ -z "$W" ]; then echo "STOP: cannot make a private scratch directory"
 elif [ -z "$ROOT" ]; then echo "STOP: not inside a git work tree"
 elif [ -z "$BRANCH" ]; then echo "STOP: detached HEAD, not on a branch"
+elif [ -n "$NAMED" ] && [ -z "$ALLOWED" ]; then printf 'STOP: this is %s, not the branch the user named (%s)\n' "$BRANCH" "$NAMED"
 elif [ -z "$ALLOWED" ] && { [ "$BRANCH" = main ] || [ "$BRANCH" = master ] || [ "$BRANCH" = demo ] || [ "$BRANCH" = production ] || [ "$BRANCH" = "$CACHED" ]; }; then
   printf 'STOP: %s is protected; switch to a feature branch\n' "$BRANCH"
 elif [ -z "$ALLOWED" ] && [ -z "$REMOTE" ] && [ -n "$(git remote)" ]; then printf "STOP: the remote's default branch is unknown (remote: %s)\n" "none chosen among several"

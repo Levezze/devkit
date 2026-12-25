@@ -73,14 +73,16 @@ for (const sh of shells) {
       git(r, 'remote', 'add', 'origin', path.join(d, 'missing.git'));
       git(r, 'update-ref', 'refs/remotes/origin/trunk', 'HEAD');
       git(r, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/trunk');
-      for (const other of ['production', '']) {
-        assert.match(commit(sh, r, d, ['a'], undefined, r, {}, [other]), /^STOP: .*protected/m, `${branch}, named: ${other}`);
-      }
+      assert.match(commit(sh, r, d, ['a'], undefined, r, {}, ['']), /^STOP: .*protected/m, branch);
+      assert.match(commit(sh, r, d, ['a'], undefined, r, {}, ['production']), /^STOP: this is .*, not the branch the user named/m, branch);
       assert.equal(commits(r), 1);
       const out = commit(sh, r, d, ['a'], undefined, r, {}, [branch]);
       assert.doesNotMatch(out, /STOP|fatal/, out);
       assert.deepEqual([commits(r), committed(r)], [2, ['a']]);
     }
+    const { d, r } = repo('feat/x');
+    assert.match(commit(sh, r, d, ['a'], undefined, r, {}, ['main']), /^STOP: this is feat\/x, not the branch the user named \(main\)/m);
+    assert.equal(commits(r), 1, 'it went onto a branch the user did not name');
   });
 
   test(`${sh}: on the remote's default branch under another name it stops`, () => {

@@ -45,6 +45,9 @@ for (const sh of shells) {
       stops(clone, 'a clone at an earlier commit, which has never seen the later one');
       f.git(clone, 'checkout', '-q', '--orphan', 'other');
       f.git(clone, 'commit', '-q', '--allow-empty', '-m', 'no commit of the PR');
+      const blind = spawnSync(sh, [repoFile('share/review/own-scripts.sh'), f.wt, f.git(f.wt, 'rev-parse', 'HEAD'), '0'.repeat(40), f.wt], { env: f.env, encoding: 'utf8' });
+      assert.match(blind.stdout, /STOP: cannot tell/, 'the base is not there to ask');
+      assert.notEqual(blind.status, 0);
       for (const other of [f.g, clone]) assert.doesNotMatch(run(other).out, /judged by its own scripts/);
     });
   }

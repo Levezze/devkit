@@ -153,13 +153,14 @@ function readSymlinkTarget(destPath) {
   }
 }
 
-// Devkit's own link whose skill is gone, as devkit writes one: an absolute path straight into this
-// checkout's skills folder, where nothing is any more. Any other link is somebody else's: into another
+// Devkit's own link whose skill is gone, as devkit writes one: an absolute path to the same name in
+// this checkout's skills folder, where nothing is any more. Any other link is somebody else's: into another
 // checkout, onto a missing volume, by way of a `..`, which the disk can resolve to somewhere else, or
 // one that lies in the checkout itself.
 function leadsToRemovedSkill(linkPath, rootDir) {
   const target = readSymlinkTarget(linkPath);
   if (target === null || !path.isAbsolute(target) || path.normalize(target) !== target) return false;
+  if (path.basename(target) !== path.basename(linkPath)) return false;
   const skillsDir = statOrNull(path.join(rootDir, 'skills'));
   if (!sameIdentity(statOrNull(path.dirname(target)), skillsDir) || sameIdentity(statOrNull(path.dirname(linkPath)), skillsDir)) return false;
   try {
@@ -517,14 +518,17 @@ export function importExternalSkills({
         // Whole or not at all: a partial copy would count as present on the next run. A skill that is
         // itself a link is copied from where it leads, since a link in devkit/skills is no skill; that is
         // often a clone, whose .git stays behind. Links inside it keep leading to the copy's own files.
-        const source = fs.realpathSync(candidate.path);
+        const source = fs.realpathSync.native(candidate.path); // the folder whyNotImportable looked at
         replaceAtomically(destPath, staged => {
           fs.cpSync(source, staged, {
             recursive: true, verbatimSymlinks: true, filter: from => from !== path.join(source, '.git'),
           });
           // Its own metadata makes way for the generated one, and can hold more than that does.
           const yamlPath = path.join(staged, 'agents', 'openai.yaml');
-          if (exists(yamlPath)) fs.renameSync(yamlPath, `${yamlPath}.original`);
+          if (!exists(yamlPath)) return;
+          // Asked again here: on this volume two names can be one that were two where the skill came from.
+          if (exists(`${yamlPath}.original`)) throw new Error('its agents/openai.yaml.original is already there');
+          fs.renameSync(yamlPath, `${yamlPath}.original`);
         });
       } catch (error) {
         result.errors.push({
@@ -837,7 +841,8 @@ export function syncReplicatedSkills({
 
     const ownerPath = path.join(homeDir, ...ownerParts, skillName);
     const owner = inspectOwnerCopy(ownerPath);
-    if (owner.state === 'absent') {
+    // A dead link of devkit's own is no owner copy: syncInstalledSkillLinks removes it.
+    if (owner.state === 'absent' || leadsToRemovedSkill(ownerPath, rootDir)) {
       result.current.push({ skill: skillName, reason: 'owner copy not installed; nothing to replicate' });
       continue;
     }

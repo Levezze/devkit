@@ -13,7 +13,7 @@
 # link. Listing a skill here also stops /sync-skills from flagging it as "installed
 # but not present in devkit".
 #
-# If the owner copy isn't installed, the entry is inert — nothing happens. An empty
+# If the owner copy isn't installed, the entry is inert: nothing is linked. An empty
 # or absent list is a complete no-op: devkit has zero dependency on any owning tool.
 # If this file exists but can't be read, /sync-skills stops before changing anything.
 #

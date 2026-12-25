@@ -37,7 +37,7 @@ If browsing is unavailable, stop and tell the user that model-tier sync is block
 
 - The file is **gitignored**; entries are per-user and never reach this public repo. Only `sync-skills.ignore.example` is committed (copy it to start).
 - Format: one entry per line; blank lines and `#` comments (whole-line or trailing) skipped. A bare `<name>` ignores in every environment; `<env>/<name>` (env = `claude`/`codex`/`cursor`/`antigravity`) ignores only there. Entries are matched as exact strings, not validated — a typo is inert, never fatal.
-- The list only suppresses gap *reporting*. It never deletes anything and does not affect linking devkit-managed skills into the environments.
+- The list suppresses gap *reporting*, and a listed name keeps a link whose skill devkit no longer has. It does not affect linking devkit-managed skills into the environments.
 
 ## Replicate list
 
@@ -46,7 +46,7 @@ If browsing is unavailable, stop and tell the user that model-tier sync is block
 - devkit does **not** import or manage these skills — the owning tool installs and updates them. Listing a skill here also suppresses the "installed but not in devkit" gap for it (no need to also add it to the ignore list). That suppression covers only the listed spelling, or an entry the filesystem resolves to the same directory (same device and inode): on a case-sensitive volume, listing `foo` does not hide an unrelated `FOO`.
 - The file is **gitignored**; entries are per-user. Only `sync-skills.replicate.example` is committed (copy it to start).
 - Format: one bare skill name per line; blank lines and `#` comments (whole-line or trailing) skipped. An entry that is not a single name (contains `/` or `\`, or starts with `.`) is reported as an error and never touches the filesystem. Duplicates are collapsed.
-- If the owner copy isn't installed, the entry is **inert** — nothing happens. An empty or absent list is a complete no-op, so devkit has zero dependency on the owning tool.
+- If the owner copy isn't installed, the entry is **inert**: nothing is linked, and only a dead link into this checkout goes, as for any name. An empty or absent list is a complete no-op, so devkit has zero dependency on the owning tool.
 - A `sync-skills.replicate` that exists but can't be read (a directory, a dangling symlink, no permission) stops the whole run with exit 2 before anything changes, because the list is what protects owner directories from `--force-import`.
 - A **real** (non-symlink) directory already at a target path is reported as a big gap, never clobbered. The exception is the owner directory itself: when an environment's skills dir (or a parent) is a symlink to `~/.claude/skills`, the target path *is* the owner copy, so it counts as current and nothing is linked.
 - The owner copy must be a **real directory** (not a symlink) whose `SKILL.md` is a **regular file** (not a symlink). Anything else is reported as a big gap and skipped, never repaired, so a replicate link can never close a symlink cycle.

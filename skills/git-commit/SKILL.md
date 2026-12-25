@@ -18,7 +18,7 @@ By default the commit's type is the branch's (`fix/*` → `fix:`).
 
 ## With git-master
 
-Use the `git-master` agent where you can dispatch it: Claude Code lists it among the Agent tool's types, Cursor has `~/.cursor/agents/git-master.md`. Give it `<list>`'s path, tell it to commit exactly those files, and say why the change was made. It checks the branch, finds the project's convention and commits.
+Use the `git-master` agent where you can dispatch it: Claude Code lists it among the Agent tool's types, Cursor has `~/.cursor/agents/git-master.md`. Give it `<list>`'s path, tell it to commit exactly those files, and say why the change was made. A protected branch the user named for this commit: name it too. It checks the branch, finds the project's convention and commits.
 
 ## Without git-master
 
