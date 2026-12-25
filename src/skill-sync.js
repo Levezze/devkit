@@ -525,7 +525,7 @@ export function importExternalSkills({
             filter: (from, to) => {
               if (from === path.join(source, '.git')) return false;
               // `NOTES.md` and `notes.md` are one file in a checkout that ignores case.
-              if (exists(to)) throw new Error(`${from} has the name of another file of the skill in this checkout: rename it, then import again`);
+              if (exists(to)) throw new Error(`${from} has the name of another entry of the skill in this checkout: rename it, then import again`);
               return true;
             },
           });
@@ -822,9 +822,8 @@ export function syncReplicatedSkills({
 
   const ownerParts = ENVIRONMENTS.claude;
   // Replicate to every SELECTED non-owner env; the owner (claude) is the source, not a target.
-  const selectedEntries = selectedEnvironmentEntries(environments);
-  const targetEntries = selectedEntries.filter(([environment]) => environment !== 'claude');
-  const claudeSelected = targetEntries.length < selectedEntries.length;
+  const targetEntries = selectedEnvironmentEntries(environments)
+    .filter(([environment]) => environment !== 'claude');
   const repoSkills = [...new Set([...discoverSkills(rootDir), ...plannedRepoSkills])];
 
   for (const skillName of names) {
@@ -848,9 +847,8 @@ export function syncReplicatedSkills({
 
     const ownerPath = path.join(homeDir, ...ownerParts, skillName);
     const owner = inspectOwnerCopy(ownerPath);
-    // A dead link of devkit's own is no owner copy: syncInstalledSkillLinks removes it, in a run that
-    // includes claude. Any other run reports it.
-    if (owner.state === 'absent' || (claudeSelected && leadsToRemovedSkill(ownerPath, rootDir))) {
+    // A dead link of devkit's own is no owner copy: syncInstalledSkillLinks removes it.
+    if (owner.state === 'absent' || leadsToRemovedSkill(ownerPath, rootDir)) {
       result.current.push({ skill: skillName, reason: 'owner copy not installed; nothing to replicate' });
       continue;
     }

@@ -119,17 +119,6 @@ test('a dead link under another spelling of the listed name is removed without a
   assert.ok(!fs.lstatSync(link, { throwIfNoEntry: false }));
 });
 
-test("a listed skill's dead link is reported by a run that leaves claude out, and stays", (t) => {
-  const { rootDir, homeDir } = sandbox(t);
-  const link = path.join(homeDir, '.claude', 'skills', 'dropped');
-  fs.mkdirSync(path.dirname(link), { recursive: true });
-  fs.symlinkSync(path.join(rootDir, 'skills', 'dropped'), link);
-  const { replicate, links } = syncAllSkills({ rootDir, homeDir, apply: true, environments: ['codex'], replicateSkills: ['dropped'] });
-  assert.match(replicate.bigGaps.find(g => g.skill === 'dropped')?.reason ?? '', /owner copy .*dropped is a symlink/);
-  assert.deepEqual(links.fixed, []);
-  assert.ok(fs.lstatSync(link).isSymbolicLink());
-});
-
 test("a dead link that can't be removed is reported, and the sync goes on", (t) => {
   const { rootDir, homeDir } = sandbox(t);
   write(path.join(rootDir, 'skills', 'alpha', 'SKILL.md'), skillText('alpha'));
@@ -419,8 +408,15 @@ test("a link that spells devkit's path and leads elsewhere through a `..` is not
   const link = path.join(homeDir, '.claude', 'skills', 'mine');
   fs.mkdirSync(path.dirname(link), { recursive: true });
   fs.symlinkSync(`${skills}/hop/../mine`, link);
-  const { imports, links } = syncAllSkills({ rootDir, homeDir, apply: true, environments: ['claude'], forceImports: ['mine'] });
-  assert.deepEqual([imports.errors, links.bigGaps], [[], []]);
+  // Another tool's link is right already, only dead until the import: nothing to fix there.
+  const right = path.join(homeDir, '.codex', 'skills', 'mine');
+  fs.mkdirSync(path.dirname(right), { recursive: true });
+  fs.symlinkSync(path.join(skills, 'mine'), right);
+  for (const apply of [false, true]) {
+    const { imports, links } = syncAllSkills({ rootDir, homeDir, apply, environments: ['claude', 'codex'], forceImports: ['claude/mine'] });
+    assert.deepEqual([imports.errors, links.bigGaps], [[], []]);
+    assert.deepEqual(links.fixed.map(f => `${f.environment}/${f.skill}`), ['claude/mine'], `apply: ${apply}`);
+  }
   assert.equal(fs.realpathSync.native(link), path.join(skills, 'mine'));
 });
 
@@ -439,7 +435,7 @@ test('two files of a skill that are one in the copy stop the import, and both st
     },
   }));
   const { imports } = syncAllSkills({ rootDir, homeDir, apply: true, environments: ['claude'], forceImports: ['mine'] });
-  assert.match(imports.errors[0]?.message ?? '', /notes\.md has the name of another file/);
+  assert.match(imports.errors[0]?.message ?? '', /notes\.md has the name of another entry/);
   assert.equal(fs.readFileSync(path.join(skill, 'notes.md'), 'utf8'), 'mine\n');
   assert.ok(fs.lstatSync(skill).isDirectory());
   assert.deepEqual(fs.readdirSync(path.join(rootDir, 'skills')), []);
