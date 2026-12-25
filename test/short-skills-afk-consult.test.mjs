@@ -11,14 +11,14 @@ const SKILLS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../sk
 const read = (rel) => fs.readFileSync(path.join(SKILLS, rel), 'utf8');
 const words = (text) => text.split(/\s+/).filter(Boolean).length;
 
-for (const [files, limit] of [[['afk-merge/SKILL.md'], 2500]]) {
+for (const [files, limit] of [[['afk-merge/SKILL.md'], 2500], [['consult-peers/SKILL.md', 'consult-peers/PEERS.md'], 2800]]) {
   test(`${files.join(' with ')} stays within ${limit} words`, () => {
     const n = words(files.map(read).join('\n'));
     assert.ok(n <= limit, `${n} words`);
   });
 }
 
-for (const skill of ['afk-merge']) {
+for (const skill of ['afk-merge', 'consult-peers']) {
   test(`${skill}: every script and file its text names is there, and every one there is named`, () => {
     const dir = path.join(SKILLS, skill);
     const docs = fs.readdirSync(dir).filter((f) => f.endsWith('.md'));
