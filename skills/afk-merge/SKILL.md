@@ -91,7 +91,7 @@ what you ask for during the run, and the merge of the fixer of the review's
 deferred items, a subagent or this session (never with `--production` or a destructive migration). Any other response → stop.
 ```
 
-Wait for explicit authorization. It covers what the briefing shows, plus what the user asks for during the run and the merge of the fixer of this run's deferred items, a subagent or this session, never with `--production` or a destructive migration (invariant 3). Then set `risk-gate: granted`, `destructive-migrations: <filenames, or none>` and `red-checks: <each red check, or none>`.
+Wait for explicit authorization. It covers what the briefing shows, plus what the user asks for during the run and the merge of the fixer of this run's deferred items, a subagent or this session, never with `--production` or a destructive migration (invariant 3). Then set `risk-gate: granted`, `destructive-migrations: <filenames, or none>` and `red-checks: <each red check, "no CI", or none>`.
 
 Either way, set `step: step-1` and `next-action: enter the review loop`. From here you stop only where a step or invariant 3 says so.
 
@@ -156,7 +156,7 @@ On any STOP, read [`STOPS.md`](STOPS.md). CI that a fix commit turned red is a F
 
 Recheck the PR (P1), then run `/merge-pr <N>` with the authorization "go", which clears its step-5 confirmation, except a hold line. Point it at `review-findings-file`. Its gates stand:
 
-- **Red CI:** "go" covers only the failures in `authorizations.red-checks`. Any other stops it: report the run URL.
+- **Red CI:** "go" covers only the failures in `authorizations.red-checks`. Any other stops it: report its URL.
 - **A hold line in the PR body** (its gate prints `HOLD:`): "go" never answers it, so its `<holds>` stays `none`. Stop before its step-4 build, with `next-action: STOPPED — the PR body holds the merge; wait for the user`, and show the user the lines verbatim. The merge waits until their answer is applied and the line removed.
 - **An open `this PR` row in the request log:** it builds what can be built and leaves the merge. The head moved, so go back to the top of Step 2's loop, cap included. A row only the user can finish doesn't hold the merge.
 

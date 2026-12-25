@@ -241,7 +241,7 @@ test("afk-merge's grant names its two extensions, what the user asks for during 
   const step5 = afk.slice(afk.indexOf('- **`/merge-pr` step 5**'), afk.indexOf('\n', afk.indexOf('- **`/merge-pr` step 5**')));
   assert.match(step5, /This run is that authority/);
   assert.match(step5, /fixer[^.]*invariant 3/, "the sub-skill override names the fixer");
-  const gate = afk.slice(afk.indexOf('Wait for explicit authorization.'), afk.indexOf('Once given:', afk.indexOf('Wait for explicit authorization.')));
+  const gate = afk.slice(afk.indexOf('Wait for explicit authorization.'), afk.indexOf('Then set', afk.indexOf('Wait for explicit authorization.')));
   assert.match(gate, /It covers what the briefing shows/);
   assert.match(gate, /fixer[^.]*invariant 3/, "the risk gate's grant names the fixer");
   const briefing = afk.slice(afk.indexOf('AFK Merge — Pre-flight briefing'), afk.indexOf('Wait for explicit authorization.'));

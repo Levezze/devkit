@@ -9,7 +9,7 @@
 #   close-out: <plan folder>       added only when the merge completed a plan
 #   risk-gate: not-needed | granted   added at the risk gate; a file without it holds no grant
 #   destructive-migrations: none | <comma-separated filenames>
-#   red-checks: none | <each check the briefing showed red, one per line: name, what failed, run URL>
+#   red-checks: none | no CI (the user accepted a merge on local checks) | <each check the briefing showed red, one per line: name, what failed, run URL>
 #   question-block: blocking | overridden (--no-question-block)
 #   round-cap: 5 | <n> (the user raised it at an escalation)
 #   accepted-findings: none | <each finding the user accepted by name, one per line: file:line — finding>

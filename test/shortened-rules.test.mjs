@@ -54,7 +54,7 @@ test('fix-pr-review records an assumption before it can return to the loop', () 
 
 test('afk-merge writes down which red checks the user accepted, and merges past no other', () => {
   const text = read('afk-merge/SKILL.md');
-  assert.match(part(text, '## Risk gate', '## End-to-end run'), /`red-checks: <each red check, or none>`/);
+  assert.match(part(text, '## Risk gate', '## End-to-end run'), /`red-checks: <each red check, "no CI", or none>`/);
   assert.match(part(text, '### Step 3', '### Step 4'), /\*\*Red CI:\*\* "go" covers only the failures in `authorizations\.red-checks`/);
   assert.match(read('afk-merge/scripts/new-run.sh'), /name, what failed, run URL/);
 });

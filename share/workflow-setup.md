@@ -96,7 +96,7 @@ A peer whose CLI can resume a session may also get a **resume line**: the launch
 
 Rules for a liveness check:
 
-- It proves the review ran from positive evidence in the output, the way `PEERS.md`'s checks do: a last line `devkit-exit: 0`, a `Reviewed HEAD:` line naming `<head>`, and a `Verdict:` line. It prints nothing for a live run.
+- It proves the review ran from positive evidence in the output, the way `PEERS.md`'s checks do: a last line `devkit-exit: 0`, a `Reviewed HEAD:` line naming `<head>`, and a `Verdict:` line. For a live run it prints nothing and exits 0; a check that couldn't start also prints nothing, so silence alone never counts.
 - It never decides liveness by grepping for an error string: a live review can quote any error message from the diff it read. A dead run often exits 0, so exit 0 alone never counts it.
 
 Example block for a peer `PEERS.md` does not cover (the `acme-review` CLI is illustrative):
@@ -110,7 +110,7 @@ Example block for a peer `PEERS.md` does not cover (the `acme-review` CLI is ill
     --prompt "Review this branch against <base> (git diff <base>...<head>). Apply the rubric in <rubric>; intent sources: <intent>; read touched files from the copies listed in <files>. Begin with a line 'Reviewed HEAD: ' then the output of git rev-parse HEAD. End with a line 'Verdict: PASS' or 'Verdict: FAIL'." \
     > "<output-file>" 2>&1; printf '\ndevkit-exit: %s\n' "$?" >> "<output-file>"
   ```
-- Live when: `PEERS.md`'s `## agy` check prints nothing for `"<output-file>"`. It checks the same three lines.
+- Live when: `PEERS.md`'s `## agy` check prints nothing and exits 0 for `"<output-file>"`. It checks the same three lines.
 ````
 
 ### consult-peers: which agent CLIs a consult asks
