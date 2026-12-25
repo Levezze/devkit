@@ -416,6 +416,31 @@ test('an app command the harness injected is not the delivery of what the user q
   assert.deepEqual(lostIn(g.run().out), ['carry on please'], "the user's own words are not the app's prompt");
 });
 
+test("a prompt of the app and the user's own words are matched apart, whichever came first", () => {
+  const prompt = '<system-reminder>\nREMINDER-TEXT\n</system-reminder>\n\ncarry on please';
+  const own = minute => said(minute, 'carry on please');
+  const injected = minute => said(minute, `[MESSAGE FROM NON-USER SOURCE - NOT USER INPUT]\n${prompt}`, { isMeta: true, origin: { kind: 'carrier-pigeon' } });
+  const queues = [[enqueued(1, prompt), enqueued(2, 'carry on please')], [enqueued(1, 'carry on please'), enqueued(2, prompt)]];
+  for (const queue of queues) {
+    for (const arrivals of [[own(3), injected(4)], [injected(3), own(4)]]) {
+      const f = setup();
+      f.claude([...queue, ...arrivals]);
+      f.log('thing', header() + TABLE);
+      assert.deepEqual(lostIn(f.run().out), []);
+    }
+  }
+});
+
+test('a message that stands alone between others already found is taken there, not inside a longer one', () => {
+  const f = setup();
+  f.claude([
+    enqueued(1, 'yes\nand no docs'), enqueued(2, 'yes'), enqueued(3, 'add a filter'),
+    said(4, 'yes\nadd a filter\nyes\nand no docs'),
+  ]);
+  f.log('thing', header() + TABLE);
+  assert.deepEqual(lostIn(f.run().out), []);
+});
+
 test('the same words queued twice in one moment are two messages, each with an id that stays', () => {
   const f = setup();
   f.claude([enqueued(1, 'yes'), enqueued(1, 'yes'), enqueued(1, 'yes 1')]);

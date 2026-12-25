@@ -287,7 +287,7 @@ function messagesOf(chat) {
     if (tool === 'claude' && message.from !== 'another agent') {
       const sent = textOf(claudeContent(d));
       const injected = (d.isMeta || d.attachment?.isMeta || NOT_TYPED.test(sent)) && message.from !== 'user';
-      note(deliveries, key, place, injected ? { time, left: '', whole: sent.replace(NOT_TYPED, '').trim() } : { time, left: words(sent) });
+      note(deliveries, key, place, injected ? { time, prompt: sent.replace(NOT_TYPED, '').trim(), parts: [] } : { time, parts: [words(sent)] });
     }
     if (message.empty) return;
     if (Number.isNaN(time)) { unread++; return; }
@@ -316,13 +316,22 @@ function messagesOf(chat) {
     const message = read(entry.content);
     if (message?.from !== 'user' || message.empty) continue;
     const wanted = words(entry.content);
-    const after = arrived.filter(d => (d.whole === entry.content.trim() || d.left.includes(wanted)) && reached(d, entry));
-    // The mark keeps what stood on both sides of a message from reading as one.
-    const delivery = after.find(d => d.whole || d.left.split('\0').includes(wanted)) ?? after[0];
-    const start = delivery?.left.lastIndexOf(wanted);
-    if (delivery?.whole) delivery.whole = undefined;
-    else if (delivery) delivery.left = `${delivery.left.slice(0, start)}\n\0\n${delivery.left.slice(start + wanted.length)}`;
-    else lost.unshift([key, entry.time, { ...message, from: 'user, queued; nothing shows the agent got it' }]);
+    const after = arrived.filter(d => reached(d, entry));
+    // An injected prompt can be nothing else's delivery, so it goes first and leaves the user's words
+    // to the user's messages.
+    const injected = after.find(d => d.prompt === entry.content.trim());
+    if (injected) { injected.prompt = undefined; continue; }
+    // Then a part that is this message alone, before one that holds more. What stood on both sides
+    // of a message stays two parts, never read as one.
+    const fit = [part => part === wanted, part => part.includes(wanted)].find(f => after.some(d => d.parts.some(f)));
+    if (!fit) {
+      lost.unshift([key, entry.time, { ...message, from: 'user, queued; nothing shows the agent got it' }]);
+      continue;
+    }
+    const { parts } = after.find(d => d.parts.some(fit));
+    const nth = parts.findLastIndex(fit);
+    const start = parts[nth].lastIndexOf(wanted);
+    parts.splice(nth, 1, `${parts[nth].slice(0, start)}\n`, `\n${parts[nth].slice(start + wanted.length)}`);
   }
   for (const found of lost) add(...found);
   if (unread) warn(`${unread} line${unread === 1 ? '' : 's'} of the record of ${chat} could not be read; ${BY_HAND}`);
