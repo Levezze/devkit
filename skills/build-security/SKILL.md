@@ -1,6 +1,6 @@
 ---
 name: "build:security"
-description: "Carries out one action of a security plan that isn't an ordinary code change: turning on two-step sign-in, replacing a key, removing an old account or app, tightening a role or a setting. Guides the user through it step by step and checks from the outside that it worked. Use with a SEC-n item of the plan from plan:security, or for a single such change."
+description: "Carries out one action of a security plan that isn't an ordinary code change: turning on two-step sign-in, replacing a key, removing an old account or app, tightening a role or a setting. Guides the user through it step by step and checks from the outside that it worked. Use with a SA-n item of the plan from plan:security, or for a single such change."
 ---
 
 # Build: security

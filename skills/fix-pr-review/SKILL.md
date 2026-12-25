@@ -75,7 +75,7 @@ A deferred item gets the verdict `defer` in the findings table, and the report n
 
 ### 1. Read everything before deciding anything
 
-If the review's verdict is `FAIL (peer shortfall)`, report that first: no fix round meets a peer count, so the re-review will fail the same way until a peer is available or the tier changes. Fix the listed findings only if the user asks.
+If the review's verdict is `FAIL (peer shortfall)`, report that first: no fix round meets a peer count, so the re-review will fail the same way until a peer is available or the tier changes. Fix the listed findings only if the user asks. The same goes for a FAIL that only the security check holds: `Security: incomplete`, or a pushed secret nobody has replaced. No commit clears either.
 
 - Re-read the diff of the open PR in full (`gh pr diff <pr>`), not just the files a finding cited. A review — external or your own `/pr-review` — points at specific lines; you see the touched files in full, and that often resolves whether a finding is real.
 - Read every file referenced by any finding in full. Do not act on a finding from a snippet.
@@ -120,7 +120,7 @@ Pushback is NOT warranted for:
 
 - Style, naming, ordering, or formatting nits.
 - Coverage gaps on a first review — add the test.
-- Smells from the `adversarial-reviewer` rubric (patch, wrapper, hand-wave, hidden mock, architecture-conformance, coverage) on a first review. These are fix-targets; that's why they're listed. On a re-review they may be deferred (**Re-reviews**).
+- Smells from the `adversarial-reviewer` rubric (patch, wrapper, duplicate, hand-wave, hidden mock, architecture-conformance, coverage) on a first review. These are fix-targets; that's why they're listed. On a re-review they may be deferred (**Re-reviews**).
 - "Could be cleaner" suggestions that don't change behavior. If the suggestion is reasonable and small, just apply it.
 - Disagreement between two reviewers on a stylistic call. Pick one and move on.
 

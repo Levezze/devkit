@@ -57,7 +57,7 @@ A hole anyone could use now, or signs of a break-in, at any step: stop and do §
 
 ## 5. A second reading
 
-Ask the peers with `/consult-peers`' first-turn lines, but not with its usual brief: a new session that isn't kept, started in an empty folder, with no quotes, paths or transcript, and the answer in the plan instead of a discussion document. Describe the kind of product, its size, the kinds of data and what protects them, in general words: no names, no plan, no logs, no exact weak spots. Ask what is missing, which claim needs better proof, and which cheap protection should come first. With no peer available, a fresh subagent gets the same question.
+Ask the peers with `/consult-peers`, but with a brief of your own: the kind of product, its size, the kinds of data and what protects them, in general words. No quotes or transcript, no names, no logs, no plan and no weak spots. Ask what is missing, which claim needs better proof, and which cheap protection should come first. The answer goes into the plan, not into a discussion document. Outside a repository, or with no peer available, a fresh subagent gets the same question.
 
 When the code itself needs a proper look, run `/review:security` on each repository; its findings feed the ranking.
 
@@ -74,11 +74,11 @@ For each item: what could happen, to whom, how likely it is for a project of thi
 
 A small project doesn't need a large one's protection, but few users can still mean serious harm to each of them. Go through the list with the user, worst first, and change it as you talk: they decide the order and what they accept. *Unattended:* propose the order, accept nothing on their behalf.
 
-**Principles.** Write three to ten short rules with the user that a reviewer can check on every change, such as "health data never goes into a log". They hold no weak spots, so with the user's yes they go into the project's review rules, where every PR review reads them (`~/.config/devkit/bin/devkit-config review-rules` shows where those live). *Unattended:* leave them in the plan as a proposal.
+**Principles.** Write three to ten short rules with the user that a reviewer can check on every change, such as "health data never goes into a log". They hold no weak spots, so with the user's yes they go where every PR review reads them: `/setup-project` adds them to the `review-rules` section of each repository's shared `.devkit/workflow.md`, beside the rules that are there, and that file merges like any other change. Then `~/.config/devkit/bin/devkit-config review-rules` must print them in each repository; a personal section on a machine replaces the shared one there. *Unattended:* leave them in the plan as a proposal.
 
 ## 7. Hand it on
 
-- An account, a setting, a key, a person's access → `/build:security SEC-n`.
+- An account, a setting, a key, a person's access → `/build:security SA-n`.
 - Code → `/plan-implementation`, or `/plan-feature` for several PRs, with a neutral title. A small, clear fix → `/implement`.
 - Work that repeats → a date in the plan and who does it. This check itself repeats too: weekly while something is moving, monthly otherwise.
 

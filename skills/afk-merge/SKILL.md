@@ -23,7 +23,7 @@ This skill is `main`-only. It never passes `--production` to `/merge-pr`. For pr
 
 This skill is an orchestrator, and what it adds to the sub-skills is permission. The agent executing it holds the instructions of this skill and each sub-skill in the same context. The sub-skills already carry a change on from the open PR without ending the turn; this run supplies the one thing they would otherwise ask the user for. Each point is named so there is no ambiguity about which instruction governs:
 
-- **`/pr-review`** ends at its findings only when it was asked for a review alone, and picks the next skill itself only in a run no skill orchestrates. Under `/afk-merge` it returns the verdict to this skill, and this skill's loop decides what runs next (Step 2): the orchestrator reads `Verdict`, `Round` and `Minor (deferrable)` programmatically from the output block and proceeds **without waiting for a human**. The sub-skill stays read-only (it writes nothing to the repo, only its run directory and one PR comment). Two of its outcomes do end this run (Step 2): `FAIL (peer shortfall)`, and a FAIL with a blocker question the no-block override didn't cover.
+- **`/pr-review`** ends at its findings only when it was asked for a review alone, and picks the next skill itself only in a run no skill orchestrates. Under `/afk-merge` it returns the verdict to this skill, and this skill's loop decides what runs next (Step 2): the orchestrator reads `Verdict`, `Round` and `Minor (deferrable)` programmatically from the output block and proceeds **without waiting for a human**. The sub-skill stays read-only (it writes nothing to the repo, only its run directory and one PR comment). Three of its outcomes do end this run (Step 2): `FAIL (peer shortfall)`, a FAIL that only the security check holds, and a FAIL with a blocker question the no-block override didn't cover.
 - **`/fix-pr-review`** records a pushback and goes on; no fix is applied that the sub-skill itself flagged as questionable. It returns to this skill after its push, and when it committed nothing: this skill's loop decides the next step (Step 2), a failing review whose fix round committed nothing included. A blocker question it raises is on its summary's `Blocker questions:` line, plan folder or not: Step 2 reads that line after every fix round and treats a question there as it treats a review's blocker question.
 - **`/merge-pr` step 5** asks "Merge PR #N to main?" where the session has no merge authority. This run is that authority, for non-destructive, non-production steps: it was obtained upfront at the risk gate. It also reaches what the user asks for during the run, and the fixer of this run's deferred items, a subagent or this session, which merges its own PR on it (invariant 3). A PR whose body holds the merge (a `Holds the merge:` line) is the exception: this run is no authority for it (merge-pr step 5, and the hold gate in Step 3 below).
 
@@ -443,14 +443,14 @@ If `/pr` was not yet run (no PR existed at P1): run it now. Capture the `## PR H
 Before each `/pr-review` call, update the run-state file:
 - `step: step-2-cycle-<N>`
 - `review-verdict: pending`
-- `next-action: run /pr-review, then Decide — it runs /fix-pr-review only on a FAIL that is not FAIL (peer shortfall) and has no blocker: true question lacking an assumed: line, or on a PASS that still needs fixing; a first review's findings are fixed, unless the cap stops the loop first, which escalates`
+- `next-action: run /pr-review, then Decide — it runs /fix-pr-review only on a FAIL that is not FAIL (peer shortfall), isn't held by the security check alone, and has no blocker: true question lacking an assumed: line, or on a PASS that still needs fixing; a first review's findings are fixed, unless the cap stops the loop first, which escalates`
 
 ```
 cycle = 0                      # fix rounds run
 CYCLE_CAP = 5                  # review rounds; authorizations.round-cap when the user raised it
 
 loop:
-  Update run-state: step=step-2-cycle-<cycle+1>, review-verdict=pending, next-action=<the line above: run /pr-review, then Decide; /fix-pr-review only on a FAIL that is not FAIL (peer shortfall) and has no blocker: true question lacking an assumed: line, or a PASS that still needs fixing>
+  Update run-state: step=step-2-cycle-<cycle+1>, review-verdict=pending, next-action=<the line above: run /pr-review, then Decide; /fix-pr-review only on a FAIL that is not FAIL (peer shortfall), isn't held by the security check alone, and has no blocker: true question lacking an assumed: line, or a PASS that still needs fixing>
   run P1's block with pr-url and the run-state file's path (any STOP → stop the run), then /pr-review <N>, with --no-question-block when authorizations.question-block is overridden
   — read Verdict (PASS | FAIL | FAIL (peer shortfall)), Round, Minor (deferrable)
     and its ## Questions for the human section
@@ -471,10 +471,9 @@ loop:
         Answer them (they go into the plan's open questions, README §0.6 or questions.md, or here with no plan folder), or rerun
         /afk-merge --no-question-block to let me pick and record my assumptions. Other findings: <summary>."
         A fix round can't answer them. Never pick an option yourself while blocking.
-    Verdict == FAIL, and `Security: incomplete` is all that fails it
-      → No fix round can supply a check that couldn't run. Run /pr-review again once; still incomplete →
-        update run-state: review-verdict=FAIL, review-findings-file=<run>/final.md, next-action=STOPPED — security check incomplete; wait until <the missing check> can run
-      → STOP → hand back: "The security check couldn't finish: <what is missing>. Nothing was merged."
+    Verdict == FAIL, and only the security check holds it: `Security: incomplete`, or a pushed secret nobody has replaced
+      → No fix round clears that. Update run-state: review-verdict=FAIL, review-findings-file=<run>/final.md, next-action=STOPPED — security check; wait until <the missing check can run | the user says the secret was replaced>
+      → STOP → hand back: "The security check holds the merge: <what is missing, or where the secret is>. Nothing was merged."
     These stops hold on a resumed run too: they are not a sub-skill's stop-and-wait. A resumed run
     whose next-action starts STOPPED does nothing until the user says the cause is fixed.
 

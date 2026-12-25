@@ -22,24 +22,25 @@ Set `H` (the host, usually `github.com`), `R` (`owner/name`) and `O` (the organi
 ```bash
 look() { gh api --hostname "$H" --method GET --paginate "$@"; }
 N=$(look "repos/$R" --jq .full_name); [ "$N" = "$R" ] || { echo "STOP: asked for $R, got $N"; exit 1; }
+B=$(look "repos/$R" --jq '.default_branch | @uri')
 look "repos/$R" --jq '{full_name,visibility,default_branch,security_and_analysis}'
 look "repos/$R/collaborators?affiliation=all&per_page=100" --jq '.[] | [.login,.role_name] | @tsv'
 look "repos/$R/keys?per_page=100" --jq '.[] | [.title,.read_only,.created_at,.last_used] | @tsv'
 look "repos/$R/hooks?per_page=100" --jq '.[] | [.id,.active,(.config.url // "" | sub("^[a-z]+://([^/?#]*@)?";"") | split("[/?#]";null)[0]),.created_at] | @tsv'
 look "repos/$R/activity?time_period=month&activity_type=force_push&per_page=100" --jq '.[] | [.timestamp,.actor.login,.ref] | @tsv'
-look "repos/$R/activity?time_period=month&activity_type=push&ref=refs/heads/main&per_page=100" --jq '.[] | [.timestamp,.actor.login] | @tsv'
+look "repos/$R/activity?time_period=month&activity_type=push&ref=refs/heads/$B&per_page=100" --jq '.[] | [.timestamp,.actor.login] | @tsv'
 look "repos/$R/actions/secrets?per_page=100" --jq '.secrets[] | [.name,.updated_at] | @tsv'
 look "repos/$R/actions/permissions" --jq '[.enabled,.allowed_actions]'
 look "repos/$R/actions/permissions/workflow"
 look "repos/$R/actions/runners" --jq '.total_count'
-look "repos/$R/rules/branches/main" --jq '.[].type'
-look "repos/$R/branches/main/protection" --jq 'keys'
+look "repos/$R/rules/branches/$B" --jq '.[].type'
+look "repos/$R/branches/$B/protection" --jq 'keys'
 look "repos/$R/dependabot/alerts?state=open&per_page=100" --jq '.[] | [.security_advisory.severity,.dependency.package.name] | @tsv'
 look "repos/$R/secret-scanning/alerts?state=open&per_page=100" --jq '.[] | [.secret_type,.created_at] | @tsv'
 look "repos/$R/private-vulnerability-reporting"
 ```
 
-Put the default branch's name in place of `main`. For an organisation, too:
+For an organisation, too:
 
 ```bash
 look() { gh api --hostname "$H" --method GET --paginate "$@"; }

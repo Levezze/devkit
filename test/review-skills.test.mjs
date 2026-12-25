@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { isolatedGitEnv } from './helpers/git-env.mjs';
 import { discoverSkillNames, generatedOpenAiYaml, readSkillMetadata } from '../src/skill-sync.js';
 import { getAllItems, getFilesForPackages, withSetupPrerequisites } from '../src/packages.js';
 
@@ -23,7 +24,7 @@ const TEXTS = [PROCEDURE, ...Object.keys(GROUPED).map(s => `skills/${s}/SKILL.md
 
 for (const [folder, display] of Object.entries(GROUPED)) {
   const command = folder.replace('-', ':');
-  test(`${command} is called by its group and name, in every tool`, () => {
+  test(`${command} is called by its group and name, and listed where people and agents look`, () => {
     assert.equal(readSkillMetadata(ROOT, folder).name, command);
     const generated = generatedOpenAiYaml(ROOT, folder);
     assert.match(generated, new RegExp(`display_name: "${display}"`));
@@ -33,8 +34,9 @@ for (const [folder, display] of Object.entries(GROUPED)) {
     assert.match(read('README.md'), new RegExp(`^\\| \`/${command}\` \\|`, 'm'), 'the README lists it');
   });
 
+  // Words, not lines: a line here is a paragraph.
   test(`${folder} stays short enough to read in one go`, () => {
-    assert.ok(read(`skills/${folder}/SKILL.md`).split('\n').length <= 110, `${folder} has grown past 110 lines`);
+    assert.ok(read(`skills/${folder}/SKILL.md`).split(/\s+/).length <= 1500, `${folder} has grown past 1,500 words`);
   });
 }
 
@@ -79,21 +81,6 @@ test('each step that asks the user says what an unattended run does instead', ()
   }
 });
 
-test('being unattended adds no permission', () => {
-  const start = read(PROCEDURE).split('\n## 1.')[0];
-  assert.match(start, /Being unattended adds no permission/);
-  assert.match(start, /permission to merge is not permission to release to production/);
-  assert.match(start, /Asked only for a review, you change nothing/);
-});
-
-test('a private report keeps secrets out of itself, and out of what peers are given', () => {
-  assert.match(read(PROCEDURE), /git common dir>\/devkit\/reviews/);
-  assert.match(read(PROCEDURE), /`chmod 700`/);
-  const security = read('skills/review-security/SKILL.md');
-  assert.match(security, /where a secret is, never its value/);
-  assert.match(security, /They don't get this report, logs, production data or access/);
-});
-
 test('picking either security skill alone brings the other, the review and everything they hand work to', () => {
   for (const env of ['claude', 'codex', 'cursor', 'antigravity']) {
     for (const folder of Object.keys(SECURITY)) {
@@ -119,34 +106,62 @@ test('the security plan stays outside every repository, in one place both skills
   for (const folder of Object.keys(SECURITY)) assert.ok(read(`skills/${folder}/SKILL.md`).includes(home), folder);
 });
 
-test('no access changes without a yes for that change, and never in an unattended run', () => {
-  assert.match(read('skills/plan-security/SKILL.md'), /You only read: no access, setting, key or code changes here/);
-  const build = read('skills/build-security/SKILL.md');
-  assert.match(build, /a yes for one item is not a yes for the next/);
-  assert.match(build, /\*Unattended:\* prepare everything, write the exact steps into the plan, leave the change itself open/);
+// One phrase each, for the limits an agent must meet before it acts. Reword them freely and change the
+// phrase with it; a missing one means the limit itself is gone.
+test('the limits on what a run may do, and on what it may repeat, are all still there', () => {
+  for (const [file, phrases] of Object.entries({
+    [PROCEDURE]: [/Being unattended adds no permission/, /Asked only for a review, you change nothing/, /`chmod 700`/],
+    'skills/review-security/SKILL.md': [/never its value/, /only read/],
+    'skills/plan-security/SKILL.md': [/You only read/],
+    'skills/build-security/SKILL.md': [/a yes for one item is not a yes for the next/, /leave the change itself open/],
+    [PR_SECURITY]: [/runs none of its code/, /never its value/],
+  })) for (const phrase of phrases) assert.match(read(file), phrase, file);
 });
 
-const accessBlocks = () => [...read('skills/plan-security/ACCESS.md').matchAll(/```bash\n([\s\S]*?)```/g)].map(m => m[1]);
+const blocks = file => [...read(file).matchAll(/```bash\n([\s\S]*?)```/g)].map(m => m[1]);
+const accessBlocks = () => blocks('skills/plan-security/ACCESS.md');
 
-test('the history search finds a secret that was removed again, and never prints it', () => {
+// A repository whose second commit adds a key and whose third takes it out again, with a private file, a
+// text with a character nobody sees and a file that isn't text.
+function leaky(run) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'history-'));
+  const { env, cleanup } = isolatedGitEnv();
   try {
-    const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd: dir, encoding: 'utf8' });
-    git('init', '-q');
+    const git = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', env }).trim();
+    const write = (name, data) => fs.writeFileSync(path.join(dir, name), data);
+    const commit = message => { git('add', '.'); git('commit', '-qm', message); };
     const secret = `sk-${'a1B2'.repeat(8)}`;
-    fs.writeFileSync(path.join(dir, 'mcp.json'), `{"key": "${secret}"}\n`);
-    git('add', '.'); git('commit', '-qm', 'add');
-    fs.writeFileSync(path.join(dir, 'mcp.json'), '{"key": "${KEY}"}\n');
-    fs.writeFileSync(path.join(dir, 'prod.env'), 'A=1\n');
-    git('add', '.'); git('commit', '-qm', 'remove');
-    const out = execFileSync('sh', ['-c', accessBlocks()[0]], { cwd: dir, encoding: 'utf8' });
-    assert.equal(out.match(/^mcp\.json$/gm)?.length, 2, `both commits name the file:\n${out}`);
-    assert.match(out, /^prod\.env$/m, 'a file that should not be committed');
-    assert.ok(!out.includes(secret.slice(0, 12)), 'the value was printed');
+    git('init', '-q');
+    write('README.md', 'hello\n'); commit('start');
+    const start = git('rev-parse', 'HEAD');
+    write('mcp.json', `{"key": "${secret}"}\n`); commit('add');
+    write('mcp.json', '{"key": "${KEY}"}\n'); write('prod.env', 'A=1\n');
+    write('AGENTS.md', 'plain\nhid\u200bden\n'); write('café.md', 'é 👍\n');
+    write('a logo.png', Buffer.from([0x89, 0x50, 0xff, 0xfe, 0x00, 0x0a])); commit('remove');
+    run({ secret, start, sh: script => execFileSync('sh', ['-c', script], { cwd: dir, encoding: 'utf8', env }) });
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
+    cleanup();
   }
-});
+}
+
+test('the history search finds a secret that was removed again, and never prints it', () => leaky(({ secret, sh }) => {
+  const out = sh(accessBlocks()[0]);
+  assert.equal(out.match(/^mcp\.json$/gm)?.length, 2, `both commits name the file:\n${out}`);
+  assert.match(out, /^prod\.env$/m, 'a file that should not be committed');
+  assert.ok(!out.includes(secret.slice(0, 12)), 'the value was printed');
+}));
+
+test('the check of a PR finds the same in its range, and text nobody can see', () => leaky(({ secret, start, sh }) => {
+  const block = blocks(PR_SECURITY)[0];
+  assert.match(block, /^A="<first commit of the range>"; B="<head>"$/m);
+  const out = sh(block.replace('<first commit of the range>', start).replace('<head>', 'HEAD'));
+  assert.equal(out.match(/^mcp\.json$/gm)?.length, 2, out);
+  assert.match(out, /^prod\.env$/m);
+  assert.equal(out.match(/^searched$/gm)?.length, 2, 'each search says that it ran');
+  assert.deepEqual(out.match(/^.+:\d+$/gm), ['AGENTS.md:2'], out);
+  assert.ok(!out.includes(secret.slice(0, 12)), 'the value was printed');
+}));
 
 test('every GitHub check the planner names only reads', () => {
   const [, ...github] = accessBlocks();
@@ -155,7 +170,11 @@ test('every GitHub check the planner names only reads', () => {
     const [define, ...checks] = block.trim().split('\n');
     assert.equal(define, 'look() { gh api --hostname "$H" --method GET --paginate "$@"; }', 'each block runs on its own');
     const guard = 'N=$(look "repos/$R" --jq .full_name); [ "$N" = "$R" ] || { echo "STOP: asked for $R, got $N"; exit 1; }';
-    if (block === github[0]) assert.equal(checks.shift(), guard, 'nothing is read before the right repository answered');
+    if (block === github[0]) {
+      assert.equal(checks.shift(), guard, 'nothing is read before the right repository answered');
+      assert.equal(checks.shift(), `B=$(look "repos/$R" --jq '.default_branch | @uri')`, 'a branch name can hold & or #');
+      assert.doesNotMatch(block, /\bmain\b/, 'the default branch is read, not assumed');
+    }
     for (const line of checks) assert.match(line, /^look "(repos\/\$R|orgs\/\$O)/, `not a read-only check: ${line}`);
   }
 });
@@ -180,15 +199,8 @@ test('picking pr-review alone brings the security check', () => {
   }
 });
 
-test('the security check runs nothing from the change and never repeats a secret', () => {
-  const text = read(PR_SECURITY);
-  assert.match(text, /installs nothing and runs none of its code/);
-  assert.match(text, /never its value/);
-  assert.match(text, /every commit/, 'a secret added and removed again is still out');
-});
-
 test('a package name from the change never reaches the shell', () => {
-  const block = read(PR_SECURITY).match(/```bash\n([\s\S]*?)```/)[1];
+  const block = blocks(PR_SECURITY)[1];
   assert.match(block, /--data-binary "@\$\{?\w+\}?"/);
   assert.doesNotMatch(block, /<(name|package|version)>/);
 });

@@ -10,7 +10,7 @@ Settle two things before you start, and write both at the top of the report:
 ## 1. Set the scope
 
 - **What.** The area the user named, else the whole repository.
-- **Which commit.** Fetch, then read the default branch's latest commit in a worktree of your own, where the repository keeps its worktrees, and note its id. Other sessions may be working in the main checkout. Set the worktree up as the repository's guide says, dependencies included, note which tests pass before you touch anything, and remove it when you are done.
+- **Which commit.** Fetch, then read the default branch's latest commit in a worktree of your own, where the repository keeps its worktrees, and note its id. Other sessions may be working in the main checkout. Set the worktree up as the repository's guide says, dependencies included, note which tests pass before you touch anything, and remove it when you are done. For `/review:security`, compare the lockfiles with the known bad releases first (its §2), and install only what is clear: an install runs the packages' own scripts.
 - **The last report**, when there is one (§6): start from its open findings, the areas it left out, and what changed since its commit.
 - **Who else is here.** The open PRs, the other reports in §6's folder, and `git worktree list` with a `git status` in each show what other sessions are working on, a plan nobody has committed yet included. Leave that work to them, and mark a finding in a file they are editing as "after" theirs. You review the commit you noted, not their branches.
 
@@ -61,8 +61,8 @@ Rank by harm, how often it happens, and what the fix costs, for the size the pro
 
 **May fix:** work down the list, the worst first, without asking again for each one.
 
-- **fix** → check that it is still there on the latest default branch and that no open PR or tracker item has it. Then one PR per cause through `/implement`, with a test that fails without it; two causes that need the same change go in one PR. *Unattended:* `/implement --afk`.
-- **plan** → `/plan-implementation`, or `/plan-feature` for several PRs. *Unattended:* plan and build what the evidence settles; what it doesn't settle becomes an **ask**.
+- **fix** → check that it is still there on the latest default branch and that no open PR or tracker item has it. Then one PR per cause through `/implement`, with a test that fails without it; two causes that need the same change go in one PR. *Unattended:* with permission to merge, `/implement --afk`, which merges once the review passes. Without it, build and open the PR as `/implement` says, run `/pr-review` and `/fix-pr-review` until it passes, and leave the merge to the user.
+- **plan** → `/plan-implementation`, or `/plan-feature` for several PRs. *Unattended:* those two wait for the user at several points, so write the plan into the report instead: the parts, their order, what each changes and how it is checked. Then build the parts the evidence settles, each as a **fix**. What it doesn't settle becomes an **ask**.
 - **ask** → goes to the user with the options and your recommendation. *Unattended:* it waits in the report, and the work goes on.
 - A step that needs an approval the user hasn't given (a destructive migration, a release) stops that one PR. Write down exactly what it needs, and go on with the next finding.
 - A finding you don't fix goes to the tracker only where `~/.config/devkit/bin/devkit-config tracking` names one, after a search for the same item. Otherwise the report holds it.

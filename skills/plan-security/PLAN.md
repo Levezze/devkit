@@ -32,7 +32,7 @@ IDs never change and are never reused. A finished one stays, with its date.
 
 | ID | Level | What could happen, to whom | What to do | Owner | How we know it worked | State | Checked |
 |---|---|---|---|---|---|---|---|
-| SEC-1 | now / next / later (<event>) / accepted (<by whom, date>) | | | | | open / doing / done | <date> |
+| SA-1 | now / next / later (<event>) / accepted (<by whom, date>) | | | | | open / doing / done | <date> |
 
 <under the table, for an action that needs it: how likely, what already helps, what it costs, how sure you are>
 
