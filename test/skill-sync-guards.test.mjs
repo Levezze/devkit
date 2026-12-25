@@ -239,18 +239,50 @@ test('a clone that sits in the skills folder itself is not imported: that would 
 });
 
 test('a skill with a link that leads out of it is not imported, and stays as it was', (t) => {
-  for (const relative of [true, false]) {
+  const shapes = {
+    'a path out of the skill': (skill, shared, link) => fs.symlinkSync('../../shared.md', link),
+    'an absolute path': (skill, shared, link) => fs.symlinkSync(shared, link),
+    'a path out through another link': (skill, shared, link) => {
+      fs.symlinkSync('..', path.join(skill, 'docs', 'up'));
+      fs.symlinkSync('up/../shared.md', link);
+    },
+  };
+  for (const [shape, make] of Object.entries(shapes)) {
     const { rootDir, homeDir } = sandbox(t);
     const skill = path.join(homeDir, '.claude', 'skills', 'mine');
     const shared = path.join(homeDir, '.claude', 'skills', 'shared.md');
     write(path.join(skill, 'SKILL.md'), skillText('mine'));
     write(shared, 'shared\n');
     fs.mkdirSync(path.join(skill, 'docs'));
-    fs.symlinkSync(relative ? '../../shared.md' : shared, path.join(skill, 'docs', 'more.md'));
+    const link = path.join(skill, 'docs', 'more.md');
+    make(skill, shared, link);
     const { imports } = syncAllSkills({ rootDir, homeDir, apply: true, environments: ['claude'], forceImports: ['mine'] });
-    assert.match(imports.errors[0]?.message ?? '', /docs\/more\.md is a link that leads out of the skill/);
-    assert.ok(fs.lstatSync(skill).isDirectory());
-    assert.equal(fs.readFileSync(path.join(skill, 'docs', 'more.md'), 'utf8'), 'shared\n');
-    assert.ok(!fs.existsSync(path.join(rootDir, 'skills', 'mine')));
+    assert.match(imports.errors[0]?.message ?? '', /docs\/more\.md is a link that leads out of the skill/, shape);
+    assert.ok(fs.lstatSync(skill).isDirectory(), shape);
+    assert.equal(fs.readFileSync(link, 'utf8'), 'shared\n', shape);
+    assert.ok(!fs.existsSync(path.join(rootDir, 'skills', 'mine')), shape);
   }
+});
+
+test("a link into a clone's .git stops the import, since the copy has none", (t) => {
+  const { rootDir, homeDir } = sandbox(t);
+  const clone = path.join(homeDir, 'src', 'mine');
+  write(path.join(clone, 'SKILL.md'), skillText('mine'));
+  write(path.join(clone, '.git', 'hooks', 'pre-commit'), 'x\n');
+  fs.symlinkSync('.git/hooks', path.join(clone, 'hooks'));
+  fs.mkdirSync(path.join(homeDir, '.claude', 'skills'), { recursive: true });
+  fs.symlinkSync(clone, path.join(homeDir, '.claude', 'skills', 'mine'));
+  const { errors } = importExternalSkills({ rootDir, homeDir, apply: true, environments: ['claude'], forceImports: ['mine'] });
+  assert.match(errors[0]?.message ?? '', /hooks is a link that leads out of the skill/);
+});
+
+test("an imported skill's own metadata is kept beside the generated one", (t) => {
+  const { rootDir, homeDir } = sandbox(t);
+  const skill = path.join(homeDir, '.claude', 'skills', 'mine');
+  write(path.join(skill, 'SKILL.md'), skillText('mine'));
+  write(path.join(skill, 'agents', 'openai.yaml'), 'interface:\n  icon_small: "mine.png"\n');
+  syncAllSkills({ rootDir, homeDir, apply: true, environments: ['claude'], forceImports: ['mine'] });
+  const agents = path.join(rootDir, 'skills', 'mine', 'agents');
+  assert.match(fs.readFileSync(path.join(agents, 'openai.yaml'), 'utf8'), /display_name/);
+  assert.match(fs.readFileSync(path.join(agents, 'openai.yaml.original'), 'utf8'), /mine\.png/);
 });

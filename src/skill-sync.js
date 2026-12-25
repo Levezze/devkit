@@ -375,21 +375,27 @@ function whyNotImportable(skillPath) {
   }
   try {
     const link = linkOutOf(fs.realpathSync(skillPath));
-    return link === null ? null : `${link} is a link that leads out of the skill: put what it leads to in its place, then import again`;
+    return link === null ? null : `${link} is a link that leads out of the skill, or nowhere: put what it leads to in its place, then import again`;
   } catch (error) {
     return `cannot read all of ${skillPath}: ${error.message}`;
   }
 }
 
-// The first link in a skill that is absolute or leads out of it, which a copy would break; null for none.
+// The first link in a skill that a copy would break: absolute, out of the skill, into a `.git` that is
+// not copied, or to nothing. Null for none.
 function linkOutOf(root, dir = root) {
+  const outside = target => {
+    const [first] = path.relative(root, target).split(path.sep);
+    return first === '..' || first === '.git';
+  };
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const here = path.join(dir, entry.name);
     if (here === path.join(root, '.git')) continue;
     if (entry.isSymbolicLink()) {
       const target = fs.readlinkSync(here);
-      const inside = path.relative(root, path.resolve(dir, target));
-      if (path.isAbsolute(target) || inside === '..' || inside.startsWith(`..${path.sep}`)) return here;
+      // As written, and as the disk resolves it, which another link on the way can change (`native`:
+      // the plain call drops a `..` before it looks at that link).
+      if (path.isAbsolute(target) || statOrNull(here) === null || outside(path.resolve(dir, target)) || outside(fs.realpathSync.native(here))) return here;
     } else if (entry.isDirectory()) {
       const found = linkOutOf(root, here);
       if (found !== null) return found;
@@ -500,6 +506,9 @@ export function importExternalSkills({
         replaceAtomically(destPath, staged => fs.cpSync(source, staged, {
           recursive: true, verbatimSymlinks: true, filter: from => from !== path.join(source, '.git'),
         }));
+        // Its own metadata makes way for the generated one, and can hold more than that does.
+        const yamlPath = path.join(destPath, 'agents', 'openai.yaml');
+        if (exists(yamlPath)) fs.renameSync(yamlPath, `${yamlPath}.original`);
       } catch (error) {
         result.errors.push({
           skill: skillName,
