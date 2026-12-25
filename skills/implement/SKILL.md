@@ -1,6 +1,6 @@
 ---
-name: implement
-description: "Build a designed slice of a plan, or a tiny fix with no plan, up to an open PR, then go on to /pr-review: load the slice contract (design doc, US-n, D-n, walkthrough), hand the coding to /tdd or /delegate-build, record blocker questions, and with --afk hand off to /afk-merge. Use when asked to implement, build or ship a planned slice, or a small fix."
+name: "build:implement"
+description: "Build a designed slice of a plan, or a small change with no plan, up to an open PR, then go on to /pr-review: load the slice contract (design doc, US-n, D-n, walkthrough), hand the coding to /tdd or /delegate-build, record blocker questions, and with --afk hand off to /afk-merge. Use when asked to implement, build or ship a planned slice. Also typed /implement."
 ---
 
 # Implement
@@ -10,7 +10,7 @@ The builder at the bottom of the planning ladder. It turns a contract into commi
 Invocations:
 
 - `/implement <plan> S<n>`: build one slice of a plan. `<plan>` is a slug or a plan folder path.
-- `/implement <fix>`: a tiny fix with no plan (the plan-less path).
+- `/implement <change>`: a small change with no plan (the plan-less path). `/build:chore`, `/build:fix` and `/build:refactor` run on this path and bring their own way of working in place of §3: take the one that fits, or stay with §3 when it isn't installed.
 - `--afk` on either: an unattended run. AFK is only ever this argument, never inferred, because it ends in an unattended merge.
 
 Two hard lines, in every mode:
@@ -304,7 +304,7 @@ Questions: do not block merge
 
 The user opts into it per run. An interactive run removes a marked pair from the active slice's `design.md` in its status commit, or in the closing commit on a resume that goes straight to §4, and says so in the close report. An unmarked line is the user's: keep it, and say in the close report that question blocking stays off.
 
-**Plan-less path (tiny fix).** No plan folder is created. Interactive: ask one round of one or two clarifying questions, each with your recommendation, then build. AFK: ask nothing; take the most reversible reading. The fix is one unit; its intent is what the user said. Before §5, run the *Already built* block with an empty first line: it prints only the `remote`, the `push remote`, the `base`, the `base branch`, the `head`, `unshipped` and the `open PR`, with its `PR URL` when there is one. If it outgrows one sitting or changes a contract, recommend `/plan-implementation` (interactive) or record it as a deviation (AFK).
+**Plan-less path (a small change).** No plan folder is created. Interactive: ask one round of one or two clarifying questions, each with your recommendation, then build. AFK: ask nothing; take the most reversible reading. The fix is one unit; its intent is what the user said. Before §5, run the *Already built* block with an empty first line: it prints only the `remote`, the `push remote`, the `base`, the `base branch`, the `head`, `unshipped` and the `open PR`, with its `PR URL` when there is one. If it outgrows one sitting or changes a contract, recommend `/plan-implementation` (interactive) or record it as a deviation (AFK).
 
 ## 2. Questions
 

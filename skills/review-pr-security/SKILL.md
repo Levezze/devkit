@@ -15,7 +15,7 @@ A small check, done every time: about three minutes. Note the time with `date` w
 
 ## Check
 
-1. **Secrets.** Keys, tokens, passwords and private files (`.env`, dumps, exports with real people in them), in every commit of the range and not only the final diff: one that was added and removed again is still out once pushed. Test files count. Run the search below, then read the added lines for what no pattern catches.
+1. **Secrets.** Keys, tokens, passwords and private files (`.env`, dumps, exports with real people in them), in every commit of the range and not only the final diff: one that was added and removed again is still out once pushed. Test files count. Run the search below, then read the added lines for what no pattern catches: a password in plain words, an internal address, and a real person's name, e-mail address or home folder that this repository doesn't already show.
 2. **Data.** Personal or other sensitive data that now reaches a log, an error, a URL, analytics or another company's service, or a response that returns more than its screen needs.
 3. **Access.** For each new or changed way in (route, job, webhook, query, public file, command, release step): who may use it, and is it checked that the thing asked for is theirs? Compare it with its neighbours. Look for a check that was removed, or that now runs after the work.
 4. **Input.** Outside text that now reaches a query, a command, a path, a template, a redirect, a request the server makes, or a model that can use tools.
@@ -59,8 +59,8 @@ Written in one go, when the check is done:
 ```
 Result: pass | fail | incomplete
 Head: <the full commit id>
-1. Secrets: ok | <what> | not checked: <why>
-… one line for each of the seven, "n/a" where the change doesn't touch it
+1. Secrets: ok | note | fail | not checked: <why>
+… one line for each of the seven, "n/a" where the change doesn't touch it; "note" and "fail" have a line below
 
 Findings:
 - fail | note — <file:line> — <who it hurts and how> — <how you know> — <the smallest fix>

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Plan Project"
+  short_description: "Plans a whole project and keeps that plan alive: what it is for, how it gets from idea to real use, what is in and out, its parts and stack, and which features come first."
+  default_prompt: "Use the /plan:project skill: Plans a whole project and keeps that plan alive: what it is for, how it gets from idea to real use, what is in and out, its parts and stack, and which features come first."

@@ -110,14 +110,14 @@ Each component checks whether it is already installed and prompts before reinsta
 | Claude settings | `~/.claude/settings.json`, `~/.mcp.json` (`settings.local.json` is yours; devkit never writes it) |
 | Skills | `~/.claude/skills/<name>`, `~/.codex/skills/<name>`, `~/.cursor/skills/<name>`, `~/.gemini/config/skills/<name>` |
 | Subagents | `~/.claude/agents/<name>.md`, `~/.cursor/agents/<name>.md` |
-| Workflow config resolver | `~/.config/devkit/bin/devkit-config`, plus `~/.config/devkit/share/workflow-setup.md` for the setup skills, `~/.config/devkit/share/planner/` (the planner's shared docs, read by the planners, `/write-a-prd`, `/prd-to-issues`, `/pseudocode`, `/implement`, `/merge-pr`, `/documentation-pass` and `/discussion-doc`; their document format comes from `/discussion-doc`), `~/.config/devkit/share/review/` (the procedure the four repository reviews share), `~/.config/devkit/bin/devkit-requests` for the [request log](#request-log), and `~/.config/devkit/bin/devkit-section` for `/setup-project` (see [Workflow Config](#workflow-config)) |
+| Workflow config resolver | `~/.config/devkit/bin/devkit-config`, plus `~/.config/devkit/share/workflow-setup.md` for the setup skills, `~/.config/devkit/share/planner/` (the planner's shared docs, read by the planners, `/plan:project`, `/plan:status`, `/write-a-prd`, `/prd-to-issues`, `/pseudocode`, `/implement`, `/merge-pr`, `/documentation-pass` and `/discussion-doc`; their document format comes from `/discussion-doc`), `~/.config/devkit/share/review/` (the procedure the four repository reviews share), `~/.config/devkit/bin/devkit-requests` for the [request log](#request-log), and `~/.config/devkit/bin/devkit-section` for `/setup-project` (see [Workflow Config](#workflow-config)) |
 | Optional shell config | `~/.zshrc` |
 
 Settings files that need placeholder substitution are copied. Skills and subagents are symlinked back to this repo. Instruction files get a managed section. T3 Code discovers skills per provider from these same directories (`~/.claude/skills`, `~/.codex/skills`, and `~/.gemini/config/skills`) and automatically links `~/.gemini/config/skills` and `~/.gemini/AGENTS.md` into its isolated Antigravity profile.
 
 ### Instruction Files
 
-Your `CLAUDE.md` and `AGENTS.md` files are yours. The installer adds the devkit workflow section ([`claude/devkit-workflow.md`](claude/devkit-workflow.md)) to them, and never replaces them. The section is part of the **Skills** package, because it routes to `/implement`, `/plan-implementation` and `/plan-feature`: Full mode and Categories with Skills write it, Minimal does not. It is written for an environment only when those skills and the resolver are linked from devkit at their destinations once the run's links are done; a Manual pick without them, a kept file of your own in their place, or a failed link skips the section with a line saying so.
+Your `CLAUDE.md` and `AGENTS.md` files are yours. The installer adds the devkit workflow section ([`claude/devkit-workflow.md`](claude/devkit-workflow.md)) to them, and never replaces them. The section is part of the **Skills** package, because it routes to `/implement`, the four `/build:*` skills beside it, `/plan:implementation`, `/plan:feature` and `/plan:project`: Full mode and Categories with Skills write it, Minimal does not. It is written for an environment only when those skills and the resolver are linked from devkit at their destinations once the run's links are done; a Manual pick without them, a kept file of your own in their place, or a failed link skips the section with a line saying so.
 
 | Environment | File |
 |-------------|------|
@@ -126,7 +126,7 @@ Your `CLAUDE.md` and `AGENTS.md` files are yours. The installer adds the devkit 
 | Cursor | `~/.cursor/AGENTS.md` |
 | Antigravity | `~/.gemini/AGENTS.md` |
 
-The section tells the agent to route every code change through the skills by size: `/implement` for a tiny fix, `/plan-implementation` for one slice, `/plan-feature` for several or a foggy one. It sits between two markers:
+The section tells the agent to route every code change through the skills by where it starts: `/build:chore` for one small thing, `/build:fix` for something broken, `/build:refactor` for a better structure, `/build:prototype` for an open question, `/plan:implementation` for one slice, `/plan:feature` for several or a foggy one, `/plan:project` for a whole project. It sits between two markers:
 
 ```markdown
 <!-- devkit:begin workflow https://github.com/<owner>/devkit -->
@@ -262,7 +262,7 @@ A configured section replaces `PEERS.md` whole, so it has to restate the harness
 
 `/consult-peers` reads its own machine-only section, `consult-peers`: which agents a consult asks. Without it, every installed one of `claude`, `codex` and `agy` except the host's own. A line `Advisor: on` there also asks the host's own advisor (Claude Code's `advisor` tool) beside the peers, or alone when no peer runs; `/consult-peers --with-advisor` asks it for one consult, and the agent may ask it when it judges it warranted, though never under a `none` section, which only the flag or a skill's step opens. Within a consult it counts as one of the readings, like a peer; `/consult-peers` never turns the harness's advisor off, and never changes how or when the harness uses it outside the consult. Reviews and consults are configured apart, so a project on another subscription can set either in its personal file.
 
-`pr-review`, `fix-pr-review` and `adversarial-reviewer` read `docs`, `review-peers` and `review-rules`; `/review:pr-security` reads `review-rules` for the project's security principles, and the four repository reviews read `review-rules` and `tracking`; `/consult-peers` reads `consult-peers`. `/merge-pr` reads `followups`: what happens to the minor items a passing review deferred. It reads the section as the merged PR's base commit has it, so a change to `followups` applies from the next merge. With no `followups` section, they are filed as one issue and fixed right after the merge: by a background subagent while the main work moves on, or by the merging session itself on a harness without subagents. The planning skills read `docs`, `tracking` and `publish`: `/plan-feature` and `/plan-implementation` look up where the plan folder lives and which tracker to update, and `/write-a-prd` and `/prd-to-issues` publish only where `publish` says. With no config, nothing leaves the plan folder. `/implement` reads `docs` to find the slice it builds and `tracking` to update its status. The plan that introduced these sections is archived in [`docs/plans/_archive/skill-workflow/`](docs/plans/_archive/skill-workflow/README.md). A repo can keep finished plans elsewhere with a line `Archive: <path>` in its `docs` section; the default is `_archive/` beside the plans.
+`pr-review`, `fix-pr-review` and `adversarial-reviewer` read `docs`, `review-peers` and `review-rules`; `/review:pr-security` reads `review-rules` for the project's security principles, and the four repository reviews read `review-rules` and `tracking`; `/consult-peers` reads `consult-peers`. `/merge-pr` reads `followups`: what happens to the minor items a passing review deferred. It reads the section as the merged PR's base commit has it, so a change to `followups` applies from the next merge. With no `followups` section, they are filed as one issue and fixed right after the merge: by a background subagent while the main work moves on, or by the merging session itself on a harness without subagents. The planning skills read `docs`, `tracking` and `publish`: `/plan-feature` and `/plan-implementation` look up where the plan folder lives and which tracker to update, and `/write-a-prd` and `/prd-to-issues` publish only where `publish` says. With no config, nothing leaves the plan folder. `/implement` reads `docs` to find the slice it builds and `tracking` to update its status; `/plan:project` and `/plan:status` read both to find the plans and the board. The plan that introduced these sections is archived in [`docs/plans/_archive/skill-workflow/`](docs/plans/_archive/skill-workflow/README.md). A repo can keep finished plans elsewhere with a line `Archive: <path>` in its `docs` section; the default is `_archive/` beside the plans.
 
 Four kinds of file stay out of git: `.devkit/workflow.local.md`, each plan folder's link library `links.local.md`, context maps (`*.map.md`), the code snapshots the planners write for you to read, and standalone discussion docs, which `/discussion-doc` keeps local unless they become a plan. In a linked worktree the doc lives in that worktree, and `/merge-pr` moves it to the main checkout before the worktree goes. A map's first line is the same local marker and its second stamps the commits it describes (maps cover committed code only), and the planner adds `*.map.md` to `.git/info/exclude` before writing the first one. The planner adds the link library to `.git/info/exclude` the same way. Everything else in a plan folder is meant to be committed.
 
@@ -332,33 +332,39 @@ Agents install for Claude Code and Cursor. In Manual mode, every picked skill br
 |-------|--------------|
 | `/adversarial-reviewer` | Hostile review of a diff, PR, plan or idea against its user stories and decisions |
 | `/ask` | Answer questions without writing code |
+| `/build:chore` | Do one small thing now, with two questions at most and a follow-up for any shortcut |
+| `/build:fix` | Find out why something is broken, wrong or slow, then fix the cause behind a failing test |
+| `/build:prototype` | Answer a question with quick, separate experiments, a log and conclusions; nothing is merged |
+| `/build:refactor` | Give code a better structure without changing what it does |
 | `/build:security` | Carry out one action of the security plan on an account, a key, a person's access or a setting, step by step with you |
 | `/consult-peers` | Ask the other agent CLIs (claude, codex, agy) for a second reading; their sessions resume across days; `--with-advisor` asks the host's advisor too, or alone when no peer runs |
-| `/ddd` | Design-Driven Development visual verification for UI work |
 | `/delegate-build` | Plan and review at high effort while a low-effort coder implements (Claude Code only) |
-| `/discussion-doc` | Write a discussion up as a document you read beside the chat, with stable indexes the agent cites and a first `Start here` section listing what is pending; planning, a consult or an answer longer than a screen or holding questions opens one without being asked (so do `/grilling`, `/diagnosing-bugs` and `/pseudocode`). A planner writes its pre-card material there from step 1 and folds it into the plan at approval |
-| `/documentation-pass` | Audit and update docs after meaningful codebase change; with `--close <plan>`, the close-out PR that updates a finished plan's docs and moves the plan to `_archive/` |
+| `/discussion-doc` | Write a discussion up as a document you read beside the chat, with stable indexes the agent cites and a first `Start here` section listing what is pending; planning, a consult or an answer longer than a screen or holding questions opens one without being asked (so do `/grilling` and `/pseudocode`). A planner writes its pre-card material there from step 1 and folds it into the plan at approval |
+| `/documentation-pass` | Audit and update docs after meaningful codebase change; with `--close <plan>`, the close-out PR that updates a finished plan's docs and moves the plan to `_archive/` (tools that show a skill's own name list it as `review:documentation`) |
 | `/domain-modeling` | Build and sharpen a project's glossary and ADRs |
-| `/e2e-playwright-test` | Run an LLM-guided Playwright smoke test |
 | `/fix-pr-review` | Reconcile external PR reviews with your own review and apply warranted fixes |
 | `/git-commit` | Stage and commit changes with conventional commit messages |
 | `/grilling` | Stress-test a plan through a structured interview |
 | `/grill-with-docs` | Grill a plan while recording ADRs and a glossary (runs `grilling` + `domain-modeling`) |
 | `/handoff` | Write a handoff document for another team, repo, or agent |
-| `/implement` | Build a designed slice, or a tiny fix, up to an open PR, then go on to `/pr-review`; with `--afk`, hand it to `/afk-merge` |
+| `/implement` | Build a designed slice, or a small change without a plan, up to an open PR, then go on to `/pr-review`; with `--afk`, hand it to `/afk-merge` (tools that show a skill's own name list it as `build:implement`) |
 | `/merge-pr` | Merge a PR to main behind its checks and post-merge gates, remove its worktree and hand deferred review items to a fixer; the merge that completes a plan starts its close-out PR (`/documentation-pass --close`) |
-| `/plan-feature` | Plan multi-slice work: living PRD with user stories, Now/Next/Later roadmap, slices |
-| `/plan-implementation` | Plan one slice down to the code: context map, code plan, walkthrough, design doc |
+| `/plan:feature` | Plan multi-slice work: living PRD with user stories, Now/Next/Later roadmap, slices (`/plan-feature` works too) |
+| `/plan:implementation` | Plan one slice down to the code: context map, code plan, walkthrough, design doc (`/plan-implementation` works too) |
+| `/plan:project` | Plan a whole project and keep the plan alive: what it is for, the way from idea to real use, its parts, and which features come first |
 | `/plan:security` | Plan how to protect a whole project: what is worth protecting, today's attacks, who has access, what to do first |
+| `/plan:status` | Say where things stand: what waits for you, what is stuck, what shipped, what comes next; changes nothing |
 | `/pr` | Create a clean pull request description and PR |
 | `/pr-review` | Review a PR before it merges, with a security check beside it (tools that show a skill's own name list it as `review:pr`) |
 | `/prd-to-issues` | Break a PRD into vertical-slice issues, published where `publish` says |
 | `/pseudocode` | Walk a planned change as pseudocode per unit, then ask what it exposes |
 | `/review:architecture` | Review a repository's structure: boundaries, coupling, shallow modules; compares better designs |
 | `/review:code-quality` | Find what a repository has twice, no longer uses or replaced but kept, and which version stays |
+| `/review:concept` | Review an idea or a plan before it is built: is it what you said, is it a good idea, who has done it before |
 | `/review:implementation` | Follow a repository's main flows and check they do what they were meant to, failures included |
 | `/review:pr-security` | Check one PR for leaked secrets, exposed data, missing access checks and bad packages, in a few minutes; `/pr-review` starts it on every PR |
 | `/review:security` | Review a repository for ways data, access or money could leak or be misused |
+| `/review:ui` | Open the app and check it as a person would: the stories from start to finish, each screen on phone, tablet and desktop |
 | `/setup-devkit` | Interview you and write your machine-wide workflow config |
 | `/setup-project` | Interview you and write this repo's workflow config, shared or personal |
 | `/sync-skills` | Audit and repair Claude Code, Codex, Cursor, and Antigravity skill synchronization |
@@ -371,7 +377,7 @@ Agents install for Claude Code and Cursor. In Manual mode, every picked skill br
 
 `/ask`, `/teach`, `/to-questionnaire`, `/wait-what` and `/triage` run only when you type them; the agent never picks them on its own.
 
-Retired skills stay as stubs that point to their replacement and never load on their own: `/grill-me` → `/grilling`, `/ubiquitous-language` → `/domain-modeling`, `/review-code` → `/adversarial-reviewer`, `/improve-codebase-architecture` → `/review:architecture`, and `/evaluate` and `/document` → the intent section and the docs step of `/implement`, which `/pr-review` checks.
+Retired skills stay as stubs that point to their replacement and never load on their own: `/grill-me` → `/grilling`, `/ubiquitous-language` → `/domain-modeling`, `/review-code` → `/adversarial-reviewer`, `/improve-codebase-architecture` → `/review:architecture`, `/diagnosing-bugs` → `/build:fix`, `/ddd` and `/e2e-playwright-test` → `/review:ui`, and `/evaluate` and `/document` → the intent section and the docs step of `/implement`, which `/pr-review` checks.
 
 ## Updating
 

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Review Concept"
+  short_description: "Reviews an idea or a plan before it is built: does it say what the user actually said, is it the right thing to do, and who has done it before with what result."
+  default_prompt: "Use the /review:concept skill: Reviews an idea or a plan before it is built: does it say what the user actually said, is it the right thing to do, and who has done it before with what result."

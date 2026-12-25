@@ -19,8 +19,10 @@ const PROCEDURE = 'share/review/repo-review.md';
 const REVIEWS = { 'review-architecture': 'Review Architecture', 'review-code-quality': 'Review Code Quality', 'review-implementation': 'Review Implementation', 'review-security': 'Review Security' };
 const SECURITY = { 'plan-security': 'Plan Security', 'build-security': 'Build Security' };
 const PR_SECURITY = 'skills/review-pr-security/SKILL.md';
-const GROUPED = { ...REVIEWS, ...SECURITY, 'review-pr-security': 'Review PR Security' };
-const TEXTS = [PROCEDURE, ...Object.keys(GROUPED).map(s => `skills/${s}/SKILL.md`), 'skills/review-architecture/REFERENCE.md', 'skills/plan-security/ACCESS.md', 'skills/plan-security/PLAN.md'];
+const BUILD = { 'build-chore': 'Build Chore', 'build-fix': 'Build Fix', 'build-prototype': 'Build Prototype', 'build-refactor': 'Build Refactor' };
+const PLAN = { 'plan-project': 'Plan Project', 'plan-status': 'Plan Status' };
+const GROUPED = { ...REVIEWS, ...SECURITY, ...BUILD, ...PLAN, 'review-pr-security': 'Review PR Security', 'review-concept': 'Review Concept', 'review-ui': 'Review UI' };
+const TEXTS = [PROCEDURE, ...Object.keys(GROUPED).map(s => `skills/${s}/SKILL.md`), 'skills/review-architecture/REFERENCE.md', 'skills/plan-security/ACCESS.md', 'skills/plan-security/PLAN.md', 'skills/plan-project/PROJECT.md'];
 
 for (const [folder, display] of Object.entries(GROUPED)) {
   const command = folder.replace('-', ':');
@@ -75,7 +77,7 @@ test('every command and file the reviews name exists', () => {
 test('each step that asks the user says what an unattended run does instead', () => {
   for (const file of TEXTS) {
     const steps = read(file).split(/\n(?=- |\d+\. )|\n\n/);
-    for (const step of steps.filter(s => /\bask (which|whether|the user)|\bthe user chooses\b|goes to the user/i.test(s) && !s.startsWith('---'))) {
+    for (const step of steps.filter(s => /\bask (which|whether|the user)|\bthe user chooses\b|goes to the user|with the user's yes|go through it with the user/i.test(s) && !s.startsWith('---'))) {
       assert.match(step, /unattended/i, `${file} waits for an answer with nobody there:\n${step}`);
     }
   }
@@ -221,4 +223,41 @@ test('a package name from the change never reaches the shell', () => {
   const block = blocks(PR_SECURITY)[1];
   assert.match(block, /--data-binary "@\$\{?\w+\}?"/);
   assert.doesNotMatch(block, /<(name|package|version)>/);
+});
+
+test('the build skills leave everything around the change to the parts of implement they name', () => {
+  const implement = read('skills/implement/SKILL.md');
+  for (const heading of ['## 0. Start', '## 1. Load the contract', '## 2. Questions', '## 3. Build each unit', '## 4. Docs impact', '## 5. Open the PR', '## 6. Go on, or hand off']) assert.ok(implement.includes(`\n${heading}\n`), heading);
+  assert.match(implement, /^\*\*Plan-less path/m);
+  for (const folder of ['build-chore', 'build-fix', 'build-refactor']) {
+    assert.match(read(`skills/${folder}/SKILL.md`), /\]\(\.\.\/implement\/SKILL\.md\)'s: its §0, the \*Plan-less path\* in §1, §2, and §4 to §6\..*takes the place of §3's coding; its commits and checks stay/, folder);
+    for (const env of ['claude', 'codex', 'cursor', 'antigravity']) {
+      const srcs = withSetupPrerequisites(getAllItems([env]).filter(i => i.src === `skills/${folder}`)).map(f => f.src);
+      for (const src of ['skills/implement', 'skills/tdd', 'skills/plan-implementation', 'skills/pr-review', ...(folder === 'build-fix' ? [] : ['skills/plan-feature'])]) assert.equal(srcs.filter(s => s === src).length, 1, `${folder} alone does not bring ${src} for ${env}`);
+    }
+  }
+});
+
+// A skill picked on its own in Manual mode still has every skill it sends the agent to.
+test('each build, plan and review skill comes with the skills it hands work to', () => {
+  const folderOf = new Map(discoverSkillNames(ROOT).flatMap(s => [[s, s], [readSkillMetadata(ROOT, s).name, s]]));
+  for (const folder of ['build-chore', 'build-fix', 'build-prototype', 'build-refactor', 'plan-project', 'plan-status', 'review-concept', 'review-ui']) {
+    const srcs = withSetupPrerequisites(getAllItems(['claude']).filter(i => i.src === `skills/${folder}`)).map(f => f.src);
+    for (const [, name] of read(`skills/${folder}/SKILL.md`).matchAll(/`\/([a-z][a-z0-9:-]*)/g)) {
+      assert.ok(srcs.includes(`skills/${folderOf.get(name)}`), `${folder} alone does not bring /${name}`);
+    }
+  }
+});
+
+test('the status skill collects with commands that only read', () => {
+  const block = read('skills/plan-status/SKILL.md').match(/```bash\n([\s\S]*?)```/)[1];
+  const commands = block.trim().split('\n').flatMap(line => line.split('; ')).map(c => c.trim());
+  const reads = /^(git fetch -q --all$|git worktree list$|git for-each-ref |git log --branches --not --remotes |gh (pr|issue) list |[DG]=\$\(git (symbolic-ref --quiet --short|rev-parse) |T="\/tmp\/|find [^;]* -name '\*\.md'( -exec grep -l '\^status: ACTIVE' \{\} \+)? 2>\/dev\/null$)/;
+  for (const command of commands) assert.match(command, reads, `not a known read-only command: ${command}`);
+});
+
+test('a UI review needs a yes for production, and an unattended one never goes there', () => {
+  const step = read('skills/review-ui/SKILL.md').split('\n').find(l => l.startsWith('- **Which app:**'));
+  assert.match(step, /\*\*Production\*\* only with a yes for this run, and then only looking/);
+  assert.match(step, /\*Unattended:\* never production/);
 });

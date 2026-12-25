@@ -1,0 +1,4 @@
+interface:
+  display_name: "Build Chore"
+  short_description: "Does one small thing now, without a plan: a text, a setting, a rename, a small addition."
+  default_prompt: "Use the /build:chore skill: Does one small thing now, without a plan: a text, a setting, a rename, a small addition."

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Review UI"
+  short_description: "Opens the app and checks it as a person would: walks the user stories from start to finish and looks at each screen on a phone, a tablet and a desktop, in its empty, loading, error and full states."
+  default_prompt: "Use the /review:ui skill: Opens the app and checks it as a person would: walks the user stories from start to finish and looks at each screen on a phone, a tablet and a desktop, in its empty, loading, error and full states."

@@ -1,5 +1,5 @@
 ---
-name: documentation-pass
+name: "review:documentation"
 description: Holistic documentation audit. Runs documentation-scholar over CLAUDE.md, docs/, README, and ADRs against the current codebase and the invoking chat's context. Returns findings + a plan; waits for approval before applying. With --close <plan>, runs a finished plan's close-out PR instead, without waiting. Use after major refactors, architecture decisions, when CLAUDE.md feels cluttered/stale, or when /merge-pr closes a plan.
 disable-model-invocation: false
 ---

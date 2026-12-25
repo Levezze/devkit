@@ -132,8 +132,8 @@ export const packages = {
       // /implement, /fix-pr-review and /merge-pr check the request log
       // (share/planner/request-log.md) against the chat's own record with this. It only reads.
       { src: 'bin/devkit-requests.mjs', dest: '~/.config/devkit/bin/devkit-requests', name: 'devkit-requests checker' },
-      // The section routes every code change to /implement, /plan-implementation and
-      // /plan-feature, so it ships with them (see ROUTING_SKILL_SRCS).
+      // The section routes every code change to a build or plan skill, so it ships with them
+      // (see ROUTING_SKILL_SRCS).
       ...sectionFiles('claude/devkit-workflow.md', 'workflow', 'devkit workflow section'),
     ]
   },
@@ -178,13 +178,15 @@ export const packages = {
 //   read them without bringing the planner. Those docs run the resolver, so share/planner brings
 //   it, and write-a-prd runs it itself; prd-to-issues also finds its plan folder as write-a-prd
 //   does. The planners and pseudocode write their documents through discussion-doc, so it comes
-//   with them; grilling and diagnosing-bugs only name it, for when one is already open, so they don't bring it.
+//   with them; grilling only names it, for when one is already open, so it doesn't bring it.
 //   The walk adds each file once, so a cycle ends it;
 // - the repository-wide reviews follow one procedure, share/review, which gets a second reading from
 //   consult-peers and sends what it finds to implement and the planners; review-architecture also
 //   reads domain-modeling's ADR-FORMAT.md. plan-security does two of review-security's steps and
 //   hands its account work to build-security, which reads the plan's rules back from it, and the
 //   principles to setup-project;
+// - plan-project doubts its idea through review-concept, looks at where things stand through
+//   plan-status, and hands each feature to the planners;
 // - a retired skill's stub names its replacements, so picking the stub brings them, and
 //   grill-with-docs reads grilling and domain-modeling;
 // - consult-peers runs the resolver for its own section and carries its own launch lines, so it
@@ -201,7 +203,9 @@ export const packages = {
 export const SETUP_PREREQUISITE_SRCS = ['bin/devkit-config.mjs', 'share/workflow-setup.md'];
 // What share/review sends an agent to. The skills are listed here and not under share/review, which
 // is one file for every environment and would bring them for all of them.
-const REVIEW_NEEDS = ['share/review', 'skills/consult-peers', 'skills/implement', 'skills/plan-implementation', 'skills/plan-feature'];
+const REVIEW_NEEDS = ['share/review', 'skills/consult-peers', 'skills/implement', 'skills/build-fix', 'skills/build-refactor', 'skills/plan-implementation', 'skills/plan-feature'];
+// The build skills replace /implement's coding step and leave everything around it to /implement.
+const BUILD_NEEDS = ['skills/implement', 'skills/tdd', 'skills/plan-implementation'];
 const PREREQUISITES = {
   'skills/setup-devkit': SETUP_PREREQUISITE_SRCS,
   'skills/setup-project': [...SETUP_PREREQUISITE_SRCS, 'bin/devkit-section.mjs'],
@@ -223,6 +227,14 @@ const PREREQUISITES = {
   'skills/review-security': REVIEW_NEEDS,
   'skills/plan-security': ['bin/devkit-config.mjs', 'skills/setup-project', 'skills/review-security', 'skills/build-security', 'skills/consult-peers', 'skills/implement', 'skills/plan-implementation', 'skills/plan-feature'],
   'skills/build-security': ['skills/plan-security', 'skills/wizard'],
+  'skills/build-fix': BUILD_NEEDS,
+  'skills/build-chore': [...BUILD_NEEDS, 'skills/build-fix', 'skills/build-refactor'],
+  'skills/build-refactor': [...BUILD_NEEDS, 'skills/build-fix', 'skills/plan-feature'],
+  'skills/build-prototype': ['skills/discussion-doc', 'skills/plan-feature', 'skills/plan-implementation'],
+  'skills/plan-project': ['bin/devkit-config.mjs', 'share/planner', 'skills/plan-status', 'skills/review-concept', 'skills/plan-feature', 'skills/plan-implementation', 'skills/plan-security', 'skills/build-prototype', 'skills/discussion-doc', 'skills/domain-modeling'],
+  'skills/plan-status': ['bin/devkit-config.mjs', 'share/planner'],
+  'skills/review-concept': ['skills/consult-peers', 'skills/discussion-doc', 'skills/build-prototype'],
+  'skills/review-ui': ['skills/build-fix', 'skills/plan-implementation'],
   'skills/prd-to-issues': ['share/planner', 'skills/write-a-prd'],
   'skills/plan-feature': ['skills/plan-implementation', 'skills/grilling', 'skills/write-a-prd', 'skills/prd-to-issues', 'skills/discussion-doc'],
   'skills/pseudocode': ['share/planner', 'skills/discussion-doc'],
@@ -231,6 +243,9 @@ const PREREQUISITES = {
   'skills/ubiquitous-language': ['skills/domain-modeling'],
   'skills/review-code': ['skills/adversarial-reviewer'],
   'skills/improve-codebase-architecture': ['skills/review-architecture'],
+  'skills/diagnosing-bugs': ['skills/build-fix'],
+  'skills/ddd': ['skills/review-ui'],
+  'skills/e2e-playwright-test': ['skills/review-ui'],
   'skills/evaluate': ['skills/implement', 'skills/pr-review'],
   'skills/delegate-build': ['claude/agents/low-effort-coder.md', 'skills/git-commit'],
   'skills/documentation-pass': ['claude/agents/documentation-scholar.md', 'skills/domain-modeling', 'share/planner', 'skills/git-commit', 'skills/pr'],
@@ -270,7 +285,7 @@ export function withSetupPrerequisites(items) {
 
 // What the workflow section routes to. An install writes the section for an environment only
 // when these come with it; otherwise the section would name commands the agent cannot run.
-export const ROUTING_SKILL_SRCS = ['skills/implement', 'skills/plan-implementation', 'skills/plan-feature', 'bin/devkit-config.mjs'];
+export const ROUTING_SKILL_SRCS = ['skills/implement', 'skills/build-chore', 'skills/build-fix', 'skills/build-refactor', 'skills/build-prototype', 'skills/plan-implementation', 'skills/plan-feature', 'skills/plan-project', 'bin/devkit-config.mjs'];
 
 // The routing prerequisites of a workflow section file that `files` lacks for its environment.
 // `isAvailable` narrows `files` to the entries actually in place; by default, every entry counts.
