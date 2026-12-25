@@ -310,6 +310,8 @@ function messagesOf(chat) {
   // message, and the same words sent twice are two messages. The longest entry picks first, since it
   // fits in the fewest places and a shorter one could take words out of its delivery; among equals
   // the latest, since the fewest deliveries came after it.
+  // The record doesn't say where one message of a delivery ends. So lines of two messages that together
+  // read like a third can be taken for it, and what they belong to is then shown as lost.
   const byTime = map => [...map].sort(([, a], [, b]) => a.time - b.time);
   const arrived = byTime(deliveries).map(([, d]) => d);
   const sent = byTime(queue)

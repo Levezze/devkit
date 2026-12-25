@@ -431,7 +431,7 @@ test("a prompt of the app and the user's own words are matched apart, whichever 
   }
 });
 
-test('a message that stands alone between others already found is taken there, not inside a longer one', () => {
+test('the same words twice in one delivery, alone and inside a longer message, are two messages', () => {
   const f = setup();
   f.claude([
     enqueued(1, 'yes\nand no docs'), enqueued(2, 'yes'), enqueued(3, 'add a filter'),
