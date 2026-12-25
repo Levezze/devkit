@@ -32,7 +32,7 @@ Run `active-runs.sh` first. It prints a line for each active run-state file. Wit
 
 ## Preconditions
 
-Run `git branch --show-current`, `git status` and `git log --oneline -5`, and read them: memory of the branch doesn't count. On `main`, `production` or the default branch → stop, and ask for the feature branch. Dirty tree → stop, and say what is uncommitted; never commit it.
+Run `git branch --show-current`, `git status` and `git log --oneline -5`, and read them: memory of the branch doesn't count. On `main`, `production` or the default branch → stop and ask for the feature branch. Dirty tree → stop, say what is uncommitted, never commit it.
 
 ## Pre-flight (changes nothing in the repository)
 
@@ -218,7 +218,7 @@ Open questions in the plan (<questions-file>, read as /merge-pr step 11 does; om
 - <assumed blockers first, then other blockers, then non-blockers>
 ```
 
-A step that didn't run gets its specific reason.
+A step that didn't run gets its reason.
 
 ## Safety invariants
 
