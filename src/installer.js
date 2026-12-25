@@ -3,7 +3,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import chalk from 'chalk';
 import { syncSkillMetadata } from './skill-sync.js';
-import { exists, isCorrectSymlink, replaceDirectoryWithSymlink, replaceFileAtomically, replaceSymlinkAtomically } from './replace.js';
+import { exists, isCorrectSymlink, lstatOrNull, replaceDirectoryWithSymlink, replaceFileAtomically, replaceSymlinkAtomically, sameIdentity, statOrNull } from './replace.js';
 import { ask } from './prompt.js';
 import { OLD_INSTRUCTION_LINKS, missingRoutingSkills, getFilesForPackages } from './packages.js';
 import {
@@ -70,8 +70,8 @@ function saveEnv(vars) {
     if (at === -1) lines.push(`${key}=${value}`);
     else lines[at] = `${key}=${value}`;
   }
-  // The mode is for a new file; resolveApiKeys has already tightened an existing one.
-  fs.writeFileSync(envPath, lines.join('\n') + '\n', { encoding: 'utf-8', mode: PRIVATE });
+  // Through a link, so the link stays.
+  replaceFileAtomically(exists(envPath) ? fs.realpathSync(envPath) : envPath, lines.join('\n') + '\n', PRIVATE);
 }
 
 // A file that can hold an API key is for its owner only.
@@ -79,22 +79,37 @@ const PRIVATE = 0o600;
 
 // Takes everyone else's access off such a file when it is already there. Its content is not touched,
 // so this also goes for one the user keeps. A link is not followed: the file it points at may be
-// shared on purpose, so the user is told instead.
+// shared on purpose, so the user is told instead. Returns whether a key may be written there: no
+// file yet, or a regular file that only its owner can open.
 function tighten(filePath) {
+  if (!exists(filePath)) return true;
+  const stat = statOrNull(filePath);
+  if (stat === null || !stat.isFile()) return false;
+  const mode = Number(stat.mode) & 0o777;
+  if ((mode & 0o077) === 0) return true;
   try {
-    if (!exists(filePath)) return;
-    const mode = fs.statSync(filePath).mode & 0o777;
-    if ((mode & 0o077) === 0) return;
     if (fs.lstatSync(filePath).isSymbolicLink()) {
       const real = fs.realpathSync(filePath);
       console.log(chalk.yellow(`  ! ${filePath} can hold an API key, and other users of this machine can open the file it links to. To stop that: chmod 600 ${real}`));
-      return;
+      return false;
     }
     fs.chmodSync(filePath, mode & 0o700);
     console.log(chalk.gray(`  ${filePath} can hold an API key: only you can read it now`));
+    return true;
   } catch (error) {
     console.log(chalk.yellow(`  ! Could not make ${filePath} readable only by you: ${error.message}`));
+    return false;
   }
+}
+
+// A ~/.mcp.json the user keeps from an older install can still pass its key as an argument.
+function warnKeyOnCommandLine(filePath) {
+  try {
+    if (!fs.readFileSync(filePath, 'utf-8').includes('"--api-key"')) return;
+  } catch {
+    return;
+  }
+  console.log(chalk.yellow(`  ! ${filePath} passes an API key on the command line, where other users of this machine can see it. Move it to that server's "env", or run this again and overwrite the file`));
 }
 
 // A token in a source file that stands for an API key.
@@ -118,7 +133,7 @@ function findPlaceholders(files) {
 
 // Prompt user for any missing API keys before installation
 async function resolveApiKeys(files) {
-  tighten(envFilePath());
+  const mayHoldKey = tighten(envFilePath());
   const envVars = loadEnv();
   // Without a terminal an existing destination is always kept, so only a file about to be
   // copied fresh can carry a placeholder, and only those count.
@@ -152,8 +167,13 @@ async function resolveApiKeys(files) {
   }
 
   if (Object.keys(typed).length > 0) {
-    saveEnv(typed);
-    console.log(chalk.gray('  Saved to .env for future runs'));
+    try {
+      if (!mayHoldKey) throw new Error('it is not a file that only you can open');
+      saveEnv(typed);
+      console.log(chalk.gray('  Saved to .env for future runs'));
+    } catch (error) {
+      console.log(chalk.yellow(`  ! Not saved for future runs in ${envFilePath()}: ${error.message}`));
+    }
   }
 
   return envVars;
@@ -177,14 +197,22 @@ function expandPath(filePath) {
 // Overwrite strategy state
 let overwriteStrategy = null; // null, 'all', 'none'
 
-// Is this item's destination a symlink back into devkit? After an install, that is the test
-// for "this skill is usable": a kept conflicting destination is not.
+// Whether two paths are one entry on disk: a folder above the destination links into the checkout,
+// say `~/.claude/skills`. Replacing it would replace the checkout's own copy.
+function isSourceItself(destPath, srcPath) {
+  return sameIdentity(lstatOrNull(destPath), lstatOrNull(srcPath));
+}
+
+// Is this item's destination devkit's own: a symlink back into it, or the source itself? After an
+// install, that is the test for "this skill is usable": a kept conflicting destination is not.
 export function isLinkedFromDevkit(file) {
-  return isCorrectSymlink(expandPath(file.dest), path.join(ROOT_DIR, file.src));
+  const destPath = expandPath(file.dest);
+  const srcPath = path.join(ROOT_DIR, file.src);
+  return isCorrectSymlink(destPath, srcPath) || isSourceItself(destPath, srcPath);
 }
 
 // Prompt for overwrite handling
-async function handleExistingFile(destPath, fileName) {
+async function handleExistingFile(destPath) {
   // If we have a global strategy, use it
   if (overwriteStrategy === 'all') return true;
   if (overwriteStrategy === 'none') return false;
@@ -234,12 +262,20 @@ async function copyFile(file, envVars) {
     return { success: false, skipped: false, file };
   }
 
+  if (isSourceItself(destPath, srcPath)) {
+    console.log(chalk.gray(`  ○ Already in place ${file.name}`));
+    return { success: true, skipped: true, file };
+  }
+
   // Check if destination exists
   if (exists(destPath)) {
-    const shouldOverwrite = await handleExistingFile(destPath, file.name);
+    const shouldOverwrite = await handleExistingFile(destPath);
     if (!shouldOverwrite) {
       console.log(chalk.gray(`  ○ Skipped ${file.name}`));
-      if (findPlaceholders([file]).size > 0) tighten(destPath);
+      if (findPlaceholders([file]).size > 0) {
+        tighten(destPath);
+        warnKeyOnCommandLine(destPath);
+      }
       return { success: true, skipped: true, file };
     }
   }
@@ -248,9 +284,9 @@ async function copyFile(file, envVars) {
   // this destination and the run goes on to the next.
   try {
     // The source is read before anything at the destination changes.
-    const content = substituteEnvVars(fs.readFileSync(srcPath, 'utf-8'), envVars);
+    const source = fs.readFileSync(srcPath, 'utf-8');
     ensureDir(destDir);
-    replaceFileAtomically(destPath, content, findPlaceholders([file]).size > 0 ? PRIVATE : undefined);
+    replaceFileAtomically(destPath, substituteEnvVars(source, envVars), source.search(PLACEHOLDER) === -1 ? undefined : PRIVATE);
     console.log(chalk.green(`  ✓ Copied ${file.name}`));
     return { success: true, skipped: false, file };
   } catch (error) {
@@ -270,13 +306,14 @@ async function linkFile(file) {
     return { success: false, skipped: false, file };
   }
 
-  // Already a correct symlink → silent no-op
-  if (isCorrectSymlink(destPath, srcPath)) {
+  // Already there → silent no-op
+  if (isLinkedFromDevkit(file)) {
     return { success: true, skipped: true, file };
   }
 
-  if (exists(destPath)) {
-    const shouldOverwrite = await handleExistingFile(destPath, file.name);
+  const replace = exists(destPath);
+  if (replace) {
+    const shouldOverwrite = await handleExistingFile(destPath);
     if (!shouldOverwrite) {
       console.log(chalk.gray(`  ○ Skipped ${file.name}`));
       return { success: true, skipped: true, file };
@@ -286,10 +323,13 @@ async function linkFile(file) {
   // As in copyFile, a failure is reported for this destination and the run goes on.
   try {
     ensureDir(destDir);
-    if (!exists(destPath)) fs.symlinkSync(srcPath, destPath);
-    else if (fs.lstatSync(destPath).isDirectory()) replaceDirectoryWithSymlink(srcPath, destPath);
+    let left = null;
+    // Something that appeared after the question makes this fail: nobody agreed to replace it.
+    if (!replace) fs.symlinkSync(srcPath, destPath);
+    else if (fs.lstatSync(destPath).isDirectory()) left = replaceDirectoryWithSymlink(srcPath, destPath);
     else replaceSymlinkAtomically(srcPath, destPath);
     console.log(chalk.green(`  ✓ Linked ${file.name}`));
+    if (left) console.log(chalk.yellow(`  ! The folder that was there could not be deleted; it is in ${left}`));
     return { success: true, skipped: false, file };
   } catch (error) {
     console.log(chalk.red(`  ✗ Failed to link ${file.name}: ${error.message}`));

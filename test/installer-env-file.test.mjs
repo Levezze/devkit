@@ -52,3 +52,17 @@ test('a key typed on a second run is not asked for or written again', (t) => {
   assert.doesNotMatch(r.out, /Enter your/, r.out);
   assert.equal(fs.readFileSync(path.join(home, 'devkit.env'), 'utf8'), 'CONTEXT7_API_KEY=first\n');
 });
+
+test('a write that fails half-way keeps every line of the file', (t) => {
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'devkit-env-')));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const envFile = path.join(home, 'devkit.env');
+  fs.writeFileSync(envFile, '# mine\nOTHER=1\n');
+  installFilesInTerminal(home, [MCP], {
+    key: 'typed-key',
+    before: `const real = fs.writeFileSync;
+      fs.writeFileSync = (file, data, ...rest) => { real(file, String(data).slice(0, 5), ...rest); throw new Error('injected full disk'); };`,
+  });
+  assert.equal(fs.readFileSync(envFile, 'utf8'), '# mine\nOTHER=1\n');
+  assert.deepEqual(fs.readdirSync(home), ['devkit.env']);
+});

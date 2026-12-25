@@ -84,3 +84,22 @@ test('a force-import of a folder with no SKILL.md is refused, and the folder sta
   assert.equal(fs.existsSync(path.join(rootDir, 'skills', 'folder')), false, 'the folder was imported');
   assert.equal(fs.readFileSync(notes, 'utf8'), 'not a skill\n');
 });
+
+test('an import that fails half-way leaves no partial skill, and the next run finishes it', (t) => {
+  const { rootDir, homeDir } = sandbox(t);
+  write(path.join(homeDir, '.claude', 'skills', 'mine', 'SKILL.md'), skillText('mine'));
+  write(path.join(homeDir, '.claude', 'skills', 'mine', 'notes.md'), 'notes\n');
+  const options = { rootDir, homeDir, apply: true, environments: ['claude'], forceImports: ['mine'] };
+  const real = fs.cpSync;
+  t.mock.method(fs, 'cpSync', (from, to, ...rest) => {
+    real(from, to, ...rest);
+    fs.rmSync(path.join(to, 'notes.md'));
+    throw new Error('injected full disk');
+  });
+  const failed = importExternalSkills(options);
+  assert.match(failed.errors[0]?.message ?? '', /injected full disk/);
+  assert.deepEqual(fs.readdirSync(path.join(rootDir, 'skills')), []);
+  t.mock.restoreAll();
+  assert.deepEqual(importExternalSkills(options).imported.map(i => i.skill), ['mine']);
+  assert.equal(fs.readFileSync(path.join(rootDir, 'skills', 'mine', 'notes.md'), 'utf8'), 'notes\n');
+});

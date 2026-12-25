@@ -159,6 +159,10 @@ select_ai_environments() {
         INSTALL_CURSOR=1
         INSTALL_ANTIGRAVITY=1
         ;;
+      *)
+        print_error "The list names $choice, which devkit does not know. Use a comma-separated list of claude, codex, cursor, antigravity (or 1-4, or all). Nothing was changed."
+        exit 2
+        ;;
     esac
   done
 

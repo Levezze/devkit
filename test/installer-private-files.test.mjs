@@ -97,3 +97,52 @@ test('the key is in the server environment and in no command line', (t) => {
     assert.doesNotMatch([command, ...args].join(' '), /typed-key|api-key|__[A-Z0-9_]+__/, id);
   }
 });
+
+test('a typed key is not saved where others could read it, and the run says so', (t) => {
+  const { home, mcp, env } = freshHome(t);
+  const real = path.join(home, 'shared.env');
+  writeMode(real, 'OTHER=1\n', 0o644);
+  fs.symlinkSync(real, env);
+  const r = installFilesInTerminal(home, [MCP], { key: 'typed-key' });
+  assert.equal(r.results?.copied, 1, r.out);
+  assert.match(fs.readFileSync(mcp, 'utf8'), /typed-key/);
+  assert.equal(fs.readFileSync(real, 'utf8'), 'OTHER=1\n');
+  assert.match(r.out, /Not saved for future runs/, r.out);
+  assert.doesNotMatch(r.out, /Saved to \.env/, r.out);
+
+  fs.chmodSync(real, 0o600);
+  installFilesInTerminal(home, [MCP], { key: 'typed-key' });
+  assert.equal(fs.readFileSync(real, 'utf8'), 'OTHER=1\nCONTEXT7_API_KEY=typed-key\n', 'a link to a private file was not saved to');
+  assert.ok(fs.lstatSync(env).isSymbolicLink(), 'the link was replaced');
+  assert.equal(modeOf(real), '600');
+});
+
+test('only a regular file is tightened, and a link that leads nowhere is not reported', (t) => {
+  const { home, mcp, env } = freshHome(t);
+  fs.mkdirSync(env);
+  fs.chmodSync(env, 0o755);
+  fs.symlinkSync(path.join(home, 'gone.json'), mcp);
+  const r = installFilesInTerminal(home, [MCP], { overwrite: 'skip' });
+  assert.equal(modeOf(env), '755', r.out);
+  assert.doesNotMatch(r.out, /ENOENT|Could not make/, r.out);
+});
+
+test('overwriting a file only its owner could read keeps it that way', (t) => {
+  const { home } = freshHome(t);
+  const settings = path.join(home, '.claude', 'settings.json');
+  fs.mkdirSync(path.dirname(settings));
+  writeMode(settings, '{}\n', 0o600);
+  const r = installFilesInTerminal(home, [SETTINGS]);
+  assert.equal(r.results?.copied, 1, r.out);
+  assert.equal(modeOf(settings), '600');
+});
+
+test('a kept file from an older install that passes its key on the command line is named', (t) => {
+  for (const [text, said] of [['{"args": ["--api-key", "old-key"]}\n', true], ['{"env": {"KEY": "old-key"}}\n', false]]) {
+    const { home, mcp } = freshHome(t);
+    writeMode(mcp, text, 0o600);
+    const r = installFilesInTerminal(home, [MCP], { overwrite: 'skip' });
+    assert.equal(/command line/.test(r.out), said, r.out);
+    assert.doesNotMatch(r.out, /old-key/);
+  }
+});

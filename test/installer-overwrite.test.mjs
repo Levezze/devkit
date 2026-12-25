@@ -128,3 +128,42 @@ test("when the user's folder can't be put back either, the report says where it 
   assert.ok(kept, r.out);
   assert.equal(fs.readFileSync(path.join(kept, 'mine.md'), 'utf8'), 'mine\n');
 });
+
+test("a skills folder that links into the checkout is already in place: the checkout's own skill stays", (t) => {
+  const home = freshHome(t);
+  // A stand-in for the checkout: only the folder above the destination is a link.
+  const source = path.join(home, 'checkout', 'skills', 'mine');
+  write(path.join(source, 'SKILL.md'), 'uncommitted\n');
+  fs.mkdirSync(path.join(home, '.claude'));
+  fs.symlinkSync(path.join(home, 'checkout', 'skills'), path.join(home, '.claude', 'skills'));
+  const r = installFilesInTerminal(home, [{ src: path.relative(ROOT, source), dest: '~/.claude/skills/mine', name: 'mine', mode: 'link' }]);
+  assert.doesNotMatch(r.out, /PROMPT/, r.out);
+  assert.equal(r.results?.failed, 0, r.out);
+  assert.equal(fs.readFileSync(path.join(source, 'SKILL.md'), 'utf8'), 'uncommitted\n');
+  assert.ok(fs.lstatSync(source).isDirectory());
+});
+
+test('something that appears after the check is not replaced: nobody was asked about it', (t) => {
+  const home = freshHome(t);
+  const dest = at(home, LINK);
+  const r = installFilesInTerminal(home, [LINK], {
+    before: `const real = fs.mkdirSync;
+      fs.mkdirSync = (dir, ...rest) => {
+        real(dir, ...rest);
+        if (dir === ${JSON.stringify(path.dirname(dest))}) { real(${JSON.stringify(dest)}); fs.writeFileSync(${JSON.stringify(path.join(dest, 'mine.md'))}, 'mine\\n'); }
+      };`,
+  });
+  assert.equal(r.results?.failed, 1, r.out);
+  assert.equal(fs.readFileSync(path.join(dest, 'mine.md'), 'utf8'), 'mine\n');
+});
+
+test('a folder that was replaced but could not be deleted is not a failed link', (t) => {
+  const home = freshHome(t);
+  const dest = at(home, LINK);
+  write(path.join(dest, 'mine.md'), 'mine\n');
+  const r = installFilesInTerminal(home, [LINK], { before: "fs.rmSync = () => { throw new Error('injected rm failure'); };" });
+  assert.deepEqual(r.results, { copied: 1, skipped: 0, failed: 0 }, r.out);
+  assert.equal(fs.readlinkSync(dest), path.join(ROOT, 'skills', 'tdd'));
+  const left = r.out.match(/could not be deleted; it is in (\S+)/)?.[1];
+  assert.ok(left && fs.existsSync(path.join(left, 'mine.md')), r.out);
+});

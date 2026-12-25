@@ -78,3 +78,22 @@ test('syncAllSkills itself refuses an unknown name before it writes anything', (
   assert.deepEqual(fs.readdirSync(skill), ['SKILL.md']);
   assert.equal(fs.existsSync(path.join(base, 'home')), false);
 });
+
+// The whole-machine setup reads the list first, and hands install.js a cleaned one. Only its
+// selection runs here, never `main`: that would install things on this machine.
+test('bootstrap.sh stops at an unknown name, before it installs anything', () => {
+  const script = fs.readFileSync(path.join(ROOT, 'bootstrap.sh'), 'utf8');
+  const main = script.slice(script.indexOf('\nmain() {'));
+  assert.ok(main.indexOf('select_ai_environments') < main.search(/^ *install_/m), 'the list is read after something was installed');
+  const functions = script.replace(/^main "\$@"$/m, '');
+  assert.notEqual(functions, script);
+  const select = value => spawnSync('bash', ['-c', `${functions}\nselect_ai_environments\necho "chosen: $(selected_ai_envs_csv)"`], {
+    env: { PATH: process.env.PATH, HOME: os.tmpdir(), DEVKIT_AI_ENVS: value }, input: '', encoding: 'utf8', timeout: 30000,
+  });
+  for (const value of ['claud', 'codex,claud']) {
+    const r = select(value);
+    assert.equal(r.status, 2, r.stdout + r.stderr);
+    assert.match(r.stdout + r.stderr, /claud\b.*devkit does not know.*claude, codex, cursor, antigravity.*Nothing was changed/);
+  }
+  assert.match(select('codex, agy').stdout, /chosen: codex,antigravity/);
+});

@@ -14,5 +14,5 @@ The user wants one small thing now. Do it, say what you skipped, and be done.
 1. **Look first.** Is it there already, or half there? Use that instead of adding a second one.
 2. **Ask at most two questions**, each with your recommendation, and none when the request says it all. *Unattended:* take the reading that is easiest to undo and note it as `assumed:`.
 3. **Do it.** Behaviour that changes gets its test first, as `/tdd` does it; the request stands in for the approvals it asks for. A mechanical change gets checked by running it.
-4. **Review.** `/pr-review --light`, unless the project's rules ask for more on these files. A file that tells agents, hooks, builds or releases what to do gets the usual tier. The security check runs in every case. *Unattended:* `/afk-merge` picks the usual tier.
+4. **Review.** `/pr-review --light`, unless the project's rules ask for more on these files. For a file that tells agents, hooks, builds or releases what to do, leave `--light` out. The security check runs in every case. *Unattended:* `/afk-merge` picks the usual tier.
 5. **Any shortcut gets a follow-up.** Say in the PR what you skipped of what was asked and what that can cause, and log it as `must do` with the words it completes: the merge hands it on, so it gets done and doesn't stay a note. An idea of your own is a suggestion in the report, not a follow-up.

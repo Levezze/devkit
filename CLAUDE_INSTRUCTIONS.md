@@ -83,7 +83,7 @@ Name an exact version, never `@latest` or none: npx runs whatever the name point
 
 1. Check if the server is configured in `~/.mcp.json`
 2. Verify the npm package exists: `npm info <package-name>`
-3. Try running manually: `npx <package-name>`
+3. Try running it by hand, with the version in the config: `npx <package-name>@<version>`
 4. Check Claude Code logs for errors
 
 ### Settings Not Applied

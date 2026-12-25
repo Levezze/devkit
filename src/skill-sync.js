@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { exists, isCorrectSymlink, replaceDirectoryWithSymlink, replaceSymlinkAtomically } from './replace.js';
+import { exists, isCorrectSymlink, lstatOrNull, replaceAtomically, replaceDirectoryWithSymlink, replaceSymlinkAtomically, sameIdentity, statOrNull } from './replace.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -48,29 +48,6 @@ export function isBareSkillName(name) {
 // skills differing only by case are reported as a conflict instead of being linked.
 function foldSkillName(name) {
   return String(name).normalize('NFC').toLowerCase();
-}
-
-// Identity checks read dev and ino as BigInt: a Number cannot hold every 64-bit inode exactly,
-// so two distinct entries could otherwise compare equal.
-function lstatOrNull(filePath) {
-  try {
-    return fs.lstatSync(filePath, { bigint: true });
-  } catch {
-    return null;
-  }
-}
-
-function statOrNull(filePath) {
-  try {
-    return fs.statSync(filePath, { bigint: true });
-  } catch {
-    return null;
-  }
-}
-
-// Whether two (BigInt) stats describe the same filesystem entry.
-function sameIdentity(statA, statB) {
-  return statA !== null && statB !== null && statA.dev === statB.dev && statA.ino === statB.ino;
 }
 
 // Whether two skill names denote the same skill. Folding alone cannot model a case-insensitive
@@ -454,7 +431,8 @@ export function importExternalSkills({
     if (apply) {
       try {
         fs.mkdirSync(path.dirname(destPath), { recursive: true });
-        fs.cpSync(candidate.path, destPath, { recursive: true });
+        // Whole or not at all: a partial copy would count as present on the next run.
+        replaceAtomically(destPath, staged => fs.cpSync(candidate.path, staged, { recursive: true }));
       } catch (error) {
         result.errors.push({
           skill: skillName,
@@ -547,9 +525,10 @@ export function syncInstalledSkillLinks({
           result.fixed.push({ environment, skill: skillName, reason: 'relinked stale symlink' });
         } else {
           if (forceRelinkTargetSet.has(`${environment}/${skillName}`)) {
+            let left = null;
             if (apply) {
               try {
-                replaceDirectoryWithSymlink(srcPath, destPath);
+                left = replaceDirectoryWithSymlink(srcPath, destPath);
               } catch (error) {
                 result.bigGaps.push({
                   environment,
@@ -562,7 +541,7 @@ export function syncInstalledSkillLinks({
             result.fixed.push({
               environment,
               skill: skillName,
-              reason: 'force relinked existing skill directory',
+              reason: `force relinked existing skill directory${left ? `; the old one could not be deleted; it is in ${left}` : ''}`,
             });
             continue;
           }
