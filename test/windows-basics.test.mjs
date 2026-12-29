@@ -184,11 +184,11 @@ test('a delegated run gets its own folder, for its owner only, without mkdir -m'
     const r = spawnSync('git', args, { cwd: dir, env, encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr);
   }
-  // A stand-in for one command, found before the real one.
+  // A stand-in for one command, found before the real one. It leaves a file that says it ran.
   const bin = tempDir(t, 'bin');
   const standIn = (command, text) => {
     fs.mkdirSync(path.join(bin, command));
-    fs.writeFileSync(path.join(bin, command, command), `#!/bin/sh\n${text}\n`, { mode: 0o755 });
+    fs.writeFileSync(path.join(bin, command, command), `#!/bin/sh\n: > "$0.ran"\n${text}\n`, { mode: 0o755 });
     return path.join(bin, command);
   };
   const reserve = (slug, first = '') => {
@@ -210,8 +210,11 @@ test('a delegated run gets its own folder, for its owner only, without mkdir -m'
   assert.equal(mode(slug), 0o700);
   // Each of umask and chmod hides the loss of the other, so each is seen to hold alone. Where /tmp has
   // a default ACL, mkdir takes no notice of the umask.
-  assert.equal(mode(reserved(standIn('mkdir', 'umask 022; command -p mkdir "$@"'))), 0o700, 'open where mkdir ignores the umask');
-  assert.equal(mode(reserved(standIn('chmod', 'exit 1'))), 0o700, 'open where chmod fails');
+  for (const [command, text] of [['mkdir', 'umask 022; command -p mkdir "$@"'], ['chmod', 'exit 1']]) {
+    const first = standIn(command, text);
+    assert.equal(mode(reserved(first)), 0o700, `open with the stand-in for ${command}`);
+    assert.ok(fs.existsSync(path.join(first, `${command}.ran`)), `the script never called the stand-in for ${command}`);
+  }
 });
 
 test('where a file cannot be made private, the installer never says it is', (t) => {
