@@ -16,22 +16,26 @@ const ACCOUNT_SKILLS = 'synced';
 // link to anywhere but our skills, always stays. It is reported only when it has the name of a skill
 // this pass would link. A link is replaced or removed only when it is dead and led to one of ours.
 //
-// `sourceDir` is ~/.claude/skills and `repoDir` this checkout's skills folder. `plannedSkills` are the
-// links into `sourceDir` that this run makes, so that a dry run, which has not made them, plans the same
-// as the real one. A `<folder as listed>/<name>` in `ignoredSkills` leaves that name alone there: not
-// linked, not removed, not reported.
+// `sourceDir` is ~/.claude/skills and `repoDir` this checkout's skills folder. `plannedLinks` are the
+// links to this checkout's skills that this run makes, in ~/.claude/skills and in the other tools' folders,
+// so that a dry run, which has not made them, plans the same as the real one. A `<folder as listed>/<name>`
+// in `ignoredSkills` leaves that name alone there: not linked, not removed, not reported.
 export function syncExtraClaudeDirs({
   repoDir,
   sourceDir,
   homeDir,
   apply = false,
   claudeDirs = [],
-  plannedSkills = [],
+  plannedLinks = [],
   ignoredSkills = [],
 }) {
   const result = { fixed: [], current: [], bigGaps: [], errors: [] };
   if (claudeDirs.length === 0) return result;
 
+  const plannedSkills = plannedLinks.filter(link => path.dirname(link) === sourceDir).map(link => path.basename(link));
+  // In a dry run ~/.claude/skills may still have to be made. Until then there is no folder to compare a
+  // link with, so its path decides.
+  const toBeMade = !apply && !exists(sourceDir) && plannedSkills.length > 0;
   const isSkill = name => isUserSkillName(name) && statOrNull(path.join(sourceDir, name, 'SKILL.md'))?.isFile() === true;
   const skills = [...new Set([
     ...(exists(sourceDir) ? fs.readdirSync(sourceDir).filter(isSkill) : []),
@@ -46,7 +50,13 @@ export function syncExtraClaudeDirs({
       result.errors.push({ entry, message: 'not a full path: write it as ~/<folder> or /<folder>' });
       continue;
     }
+    if (path.basename(path.resolve(configDir)) === 'skills') {
+      result.errors.push({ entry, message: 'this is a skills folder; list the config folder it is in' });
+      continue;
+    }
     const skillsDir = path.join(configDir, 'skills');
+    // ~/.claude itself, or a folder that shares its skills: asked again below, by identity.
+    if (toBeMade && path.resolve(configDir, readSymlinkTarget(skillsDir) ?? 'skills') === sourceDir) continue;
     const config = statOrNull(configDir);
     if (config === null || !config.isDirectory()) {
       result.errors.push({ entry, message: `no folder at ${configDir}; sign in with that account once, or correct the entry` });
@@ -66,15 +76,20 @@ export function syncExtraClaudeDirs({
       result.errors.push({ entry, message: 'this is the devkit checkout, not a Claude config folder; nothing was linked there' });
       continue;
     }
-    let installed;
+    let installed = [];
     try {
-      installed = exists(skillsDir) ? fs.readdirSync(skillsDir).filter(isUserSkillName).sort() : [];
+      // In a folder that can't be entered, everything looks as if it were not there.
+      fs.accessSync(configDir, fs.constants.X_OK);
+      if (exists(skillsDir)) {
+        fs.accessSync(skillsDir, fs.constants.X_OK);
+        installed = fs.readdirSync(skillsDir).filter(isUserSkillName).sort();
+      }
     } catch (error) {
       result.errors.push({ entry, message: `cannot read ${skillsDir}: ${error.message}` });
       continue;
     }
 
-    const folder = entry.replace(/\/+$/, '');
+    const folder = entry.replace(/(?<=.)\/+$/, '');
     // Not a bare name: that marks a skill in ~/.claude/skills as another tool's, and those belong here.
     const isIgnored = name => ignored.has(`${folder}/${name}`);
     const report = (list, skill, reason) => result[list].push({ environment: folder, skill, reason });
@@ -90,7 +105,8 @@ export function syncExtraClaudeDirs({
     // removes is still there, so it is looked through.
     const isDeadLinkOfOurs = (link) => {
       const source = path.join(sourceDir, path.basename(link));
-      return leadsToRemovedSkill(link, sourceDir) || leadsToRemovedSkill(link, repoDir)
+      return (toBeMade && readSymlinkTarget(link) === source)
+        || leadsToRemovedSkill(link, sourceDir) || leadsToRemovedSkill(link, repoDir)
         || (isCorrectSymlink(link, source) && leadsToRemovedSkill(source, repoDir));
     };
 
@@ -99,7 +115,14 @@ export function syncExtraClaudeDirs({
       const source = path.join(sourceDir, skill);
       const dest = path.join(skillsDir, skill);
       const found = statOrNull(dest);
-      if (isCorrectSymlink(dest, source) || [source, path.join(repoDir, skill)].some(p => sameIdentity(found, statOrNull(p)))) {
+      const target = path.resolve(skillsDir, readSymlinkTarget(dest) ?? '');
+      // It leads to an entry that this run makes a link to our skill. What a dry run still finds
+      // behind such an entry says nothing, so the one in ~/.claude/skills is not looked through either.
+      const leadsToPlanned = plannedLinks.some(link => path.basename(link) === skill
+        && (target === link || sameIdentity(lstatOrNull(target), lstatOrNull(link))));
+      if (isCorrectSymlink(dest, source) || leadsToPlanned
+        || sameIdentity(found, statOrNull(path.join(repoDir, skill)))
+        || (!plannedSkills.includes(skill) && sameIdentity(found, statOrNull(source)))) {
         result.current.push({ environment: folder, skill });
       } else if (!exists(dest)) {
         change(skill, 'linked missing skill', () => {

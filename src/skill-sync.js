@@ -93,8 +93,9 @@ function readOptionalListFile(rootDir, fileName, { strict = false } = {}) {
 // Personal, per-user list of installed skills sync should NOT flag as "not present in
 // devkit/skills" (e.g. a separately-installed skill you don't want devkit to manage). Each
 // surviving entry is matched as an exact string in syncInstalledSkillLinks — a bare skill
-// name (ignored in every env) or `env/name` (ignored only in that env). Entries are NOT
-// validated: a malformed line that matches nothing is simply inert, so a typo never crashes
+// name (ignored in every env) or `env/name` (ignored only in that env). syncExtraClaudeDirs reads
+// the third form, `<folder>/<name>`, which leaves that name alone in an extra Claude folder. Entries
+// are NOT validated: a malformed line that matches nothing is simply inert, so a typo never crashes
 // sync. Only sync-skills.ignore.example is committed.
 export function readIgnoreList(rootDir = ROOT_DIR) {
   return readOptionalListFile(rootDir, IGNORE_FILE);
@@ -949,7 +950,8 @@ export function syncAllSkills(options = {}) {
     homeDir,
     apply: options.apply,
     claudeDirs: forClaude ? options.claudeDirs : [],
-    plannedSkills: links.fixed.filter(item => item.environment === 'claude' && repoSkills.has(item.skill)).map(item => item.skill),
+    plannedLinks: links.fixed.filter(item => repoSkills.has(item.skill))
+      .map(item => path.join(homeDir, ...ENVIRONMENTS[item.environment], item.skill)),
     ignoredSkills: options.ignoredSkills,
   });
   return { imports, metadata, replicate, links, claudeDirs };
