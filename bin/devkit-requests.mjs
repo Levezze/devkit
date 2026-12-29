@@ -209,11 +209,14 @@ function walk(dir, match, depth = 4) {
   });
 }
 
+// HOME first, as the shells and the installer do; Windows alone would ignore it.
+const userHome = () => process.env.HOME || os.homedir();
+
 function recordFiles(tool, session) {
   if (tool === 'claude') {
-    return walk(path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects'), n => n === `${session}.jsonl`, 1);
+    return walk(path.join(process.env.CLAUDE_CONFIG_DIR || path.join(userHome(), '.claude'), 'projects'), n => n === `${session}.jsonl`, 1);
   }
-  const home = process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
+  const home = process.env.CODEX_HOME || path.join(userHome(), '.codex');
   return ['sessions', 'archived_sessions'].flatMap(d => walk(path.join(home, d), n => n.startsWith('rollout-') && n.endsWith(`-${session}.jsonl`)));
 }
 

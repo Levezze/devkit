@@ -49,7 +49,7 @@ const SHARED = new Map([['review-peers', 'peers'], ['consult-peers', 'peers']]);
 
 function configHome() {
   if (process.env.DEVKIT_CONFIG_HOME) return process.env.DEVKIT_CONFIG_HOME;
-  const xdg = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config');
+  const xdg = process.env.XDG_CONFIG_HOME || path.join(process.env.HOME || os.homedir(), '.config');
   return path.join(xdg, 'devkit');
 }
 
