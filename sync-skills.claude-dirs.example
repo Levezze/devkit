@@ -1,0 +1,19 @@
+# sync-skills extra Claude folders (example)
+#
+# Copy this file to `sync-skills.claude-dirs` (same directory) when you use Claude
+# Code with a second account in a config folder of its own (CLAUDE_CONFIG_DIR), and
+# list that folder. /sync-skills then links every skill in ~/.claude/skills into its
+# `skills/`, whoever installed the skill. The one left out is `synced`, which holds
+# the skills of the claude.ai account signed in under ~/.claude.
+#
+# Only `skills/` is touched. A real folder there, or a link devkit did not make,
+# stays as it is.
+#
+# `sync-skills.claude-dirs` is gitignored: a folder's name can say whose account it
+# is, and must never reach this public repo. Only this .example file is committed.
+#
+# Format: one folder per line, as ~/<folder> or a full path. Blank lines and `#`
+# comments are ignored. The folder must exist already.
+#
+# Example:
+# ~/.claude_work
