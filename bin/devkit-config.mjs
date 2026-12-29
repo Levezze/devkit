@@ -42,7 +42,7 @@ export const MACHINE_ONLY = new Set(['links', 'review-peers', 'consult-peers']);
 
 function configHome() {
   if (process.env.DEVKIT_CONFIG_HOME) return process.env.DEVKIT_CONFIG_HOME;
-  const xdg = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config');
+  const xdg = process.env.XDG_CONFIG_HOME || path.join(process.env.HOME || os.homedir(), '.config');
   return path.join(xdg, 'devkit');
 }
 

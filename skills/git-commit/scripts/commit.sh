@@ -12,7 +12,7 @@ LIB=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)/../../../share/shell/git.sh
 . "$LIB"
 LIST=${1}; MSG=${2}; NAMED=${3}
 W=$(mktemp -d) && trap 'rm -rf "$W"' EXIT || W=""
-[ -z "$W" ] || ( umask 077; for f in staged changed nl known unknown dirs head nul; do : > "$W/$f" || exit 1; done ) || { rm -rf "$W"; W=""; }
+[ -z "$W" ] || ( umask 077; for f in staged changed nl known unknown dirs head paths0; do : > "$W/$f" || exit 1; done ) || { rm -rf "$W"; W=""; }
 AI='claude|anthropic|codex|openai|chatgpt|gemini|antigravity|copilot|cursor|\[bot\]'
 ROOT=$(git rev-parse --show-toplevel 2>/dev/null) && cd "$ROOT" || ROOT=""
 BRANCH=$(git symbolic-ref --quiet HEAD 2>/dev/null) || BRANCH=""
@@ -61,14 +61,14 @@ elif [ -s "$W/dirs" ]; then
 elif [ -z "$ALLOWED" ] && [ -n "$REMOTE" ] && { ! bounded "$W/head" git ls-remote --symref "$REMOTE" HEAD || ADV=$(awk '$(1) == "ref:" && $(3) == "HEAD" { sub("^refs/heads/", "", $(2)); print $(2) }' "$W/head"); [ "$BRANCH" = "$ADV" ]; }; then
   printf 'STOP: %s is protected; switch to a feature branch\n' "$BRANCH"
 elif [ -z "$ALLOWED" ] && [ -n "$REMOTE" ] && [ -z "$ADV" ] && [ -z "$CACHED" ]; then printf "STOP: the remote's default branch is unknown (remote: %s)\n" "$REMOTE"
-elif ! tr '\n' '\0' < "$LIST" > "$W/nul"; then echo "STOP: cannot write the NUL-separated list"
-elif GIT_LITERAL_PATHSPECS=1 git add --pathspec-from-file="$W/nul" --pathspec-file-nul &&
-     GIT_LITERAL_PATHSPECS=1 git commit -q --pathspec-from-file="$W/nul" --pathspec-file-nul -F "$MSG"; then
+elif ! tr '\n' '\0' < "$LIST" > "$W/paths0"; then echo "STOP: cannot write the NUL-separated list"
+elif GIT_LITERAL_PATHSPECS=1 git add --pathspec-from-file="$W/paths0" --pathspec-file-nul &&
+     GIT_LITERAL_PATHSPECS=1 git commit -q --pathspec-from-file="$W/paths0" --pathspec-file-nul -F "$MSG"; then
   git log --oneline -1
-elif GIT_LITERAL_PATHSPECS=1 git reset -q --pathspec-from-file="$W/nul" --pathspec-file-nul &&
+elif GIT_LITERAL_PATHSPECS=1 git reset -q --pathspec-from-file="$W/paths0" --pathspec-file-nul &&
      # Adding a file under a folder that replaced one also took the old file out of the index.
-     git diff --cached --name-only --no-renames --diff-filter=D -z > "$W/nul" &&
-     { [ ! -s "$W/nul" ] || GIT_LITERAL_PATHSPECS=1 git reset -q --pathspec-from-file="$W/nul" --pathspec-file-nul; }; then
+     git diff --cached --name-only --no-renames --diff-filter=D -z > "$W/paths0" &&
+     { [ ! -s "$W/paths0" ] || GIT_LITERAL_PATHSPECS=1 git reset -q --pathspec-from-file="$W/paths0" --pathspec-file-nul; }; then
   echo "STOP: git add or git commit failed; the listed paths are unstaged again"
 else
   echo "STOP: git add or git commit failed, and so did unstaging the listed paths; see git status"
