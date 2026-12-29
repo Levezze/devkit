@@ -950,7 +950,8 @@ export function syncAllSkills(options = {}) {
     homeDir,
     apply: options.apply,
     claudeDirs: forClaude ? options.claudeDirs : [],
-    plannedSkills: links.fixed.filter(item => item.environment === 'claude' && repoSkills.has(item.skill)).map(item => item.skill),
+    plannedLinks: links.fixed.filter(item => repoSkills.has(item.skill))
+      .map(item => path.join(homeDir, ...ENVIRONMENTS[item.environment], item.skill)),
     ignoredSkills: options.ignoredSkills,
   });
   return { imports, metadata, replicate, links, claudeDirs };

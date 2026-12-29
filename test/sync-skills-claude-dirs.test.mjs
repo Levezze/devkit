@@ -105,6 +105,36 @@ test('a dry run reports a link to the older place that this run moves ~/.claude 
   assert.equal(fs.readlinkSync(path.join(work, 'alpha')), older);
 });
 
+test('a dry run sees where a link leads once this run has moved what it leads through', (t) => {
+  // An older checkout's alpha, still linked in ~/.claude and ~/.codex, and by way of ~/.codex in the folder.
+  const { base, homeDir, claude, work, sync } = sandbox(t);
+  const older = path.join(base, 'older', 'alpha');
+  const codex = path.join(homeDir, '.codex', 'skills');
+  writeSkill(older);
+  for (const dir of [work, codex]) fs.mkdirSync(dir, { recursive: true });
+  for (const dir of [claude, codex]) fs.symlinkSync(older, path.join(dir, 'alpha'));
+  fs.symlinkSync(path.join(codex, 'alpha'), path.join(work, 'alpha'));
+  const plan = sync({ apply: false }).claudeDirs;
+  assert.deepEqual(plan.current.map(i => i.skill), ['alpha']);
+  assert.deepEqual(sync().claudeDirs, plan, 'the run did something else than the dry run said');
+});
+
+test('a dry run says the same as the import of a skill that a folder has a link to', (t) => {
+  // Imported from ~/.claude, where it is a link to the folder itself or the folder.
+  for (const linked of [true, false]) {
+    const { base, claude, work, sync } = sandbox(t);
+    const clone = path.join(base, 'clone');
+    writeSkill(linked ? clone : path.join(claude, 'tool'), 'tool');
+    if (linked) fs.symlinkSync(clone, path.join(claude, 'tool'));
+    fs.mkdirSync(work);
+    fs.symlinkSync(linked ? clone : path.join(claude, 'tool'), path.join(work, 'tool'));
+    const forceImports = ['claude/tool'];
+    const plan = sync({ apply: false, forceImports }).claudeDirs;
+    assert.deepEqual(plan.bigGaps.map(i => i.skill), linked ? ['tool'] : []);
+    assert.deepEqual(sync({ forceImports }).claudeDirs, plan, 'the run did something else than the dry run said');
+  }
+});
+
 test('with no folder listed nothing outside the four known folders changes', (t) => {
   const { homeDir, sync } = sandbox(t);
   const extra = path.join(homeDir, '.claude_work');
@@ -246,7 +276,7 @@ test('a skills folder, listed instead of the config folder it is in, gets no lin
   const { homeDir, rootDir, claude, work, sync } = sandbox(t);
   sync({ claudeDirs: [] });
   fs.mkdirSync(work);
-  const claudeDirs = [`${WORK}/skills`, '~/.claude/skills/', path.join(rootDir, 'skills')];
+  const claudeDirs = [`${WORK}/skills`, '~/.claude/skills/', `${path.join(rootDir, 'skills')}/.`];
   const before = [snapshot(homeDir), snapshot(rootDir)];
   const r = sync({ claudeDirs }).claudeDirs;
   assert.deepEqual([snapshot(homeDir), snapshot(rootDir)], before);
@@ -292,6 +322,16 @@ test('~/.claude, or a folder that shares its skills, needs nothing while ~/.clau
     assert.deepEqual(plan, { fixed: [], current: [], bigGaps: [], errors: [] });
     assert.deepEqual(sync({ claudeDirs: ['~/.claude', WORK] }).claudeDirs, plan);
   }
+});
+
+test('the links of an earlier run are still ours in a dry run after ~/.claude was removed', (t) => {
+  const { homeDir, claude, work, sync } = sandbox(t);
+  sync();
+  fs.rmSync(path.join(homeDir, '.claude'), { recursive: true });
+  const plan = sync({ apply: false }).claudeDirs;
+  assert.deepEqual([plan.current.map(i => i.skill), plan.fixed.map(i => i.skill), plan.bigGaps], [['alpha'], ['other'], []]);
+  assert.deepEqual(sync().claudeDirs, plan, 'the run did something else than the dry run said');
+  assert.equal(fs.readlinkSync(path.join(work, 'alpha')), path.join(claude, 'alpha'));
 });
 
 test('an entry that names no folder, or whose skills folder leads elsewhere, is an error and the rest goes on', (t) => {
