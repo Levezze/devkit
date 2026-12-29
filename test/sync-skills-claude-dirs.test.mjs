@@ -93,6 +93,18 @@ test('a dry run names the links it would make, those for skills new to ~/.claude
   assert.deepEqual(names(work), ['alpha', 'other']);
 });
 
+test('a dry run reports a link to the older place that this run moves ~/.claude away from', (t) => {
+  const { base, claude, work, sync } = sandbox(t);
+  const older = path.join(base, 'older', 'alpha');
+  writeSkill(older);
+  fs.mkdirSync(work);
+  for (const dir of [claude, work]) fs.symlinkSync(older, path.join(dir, 'alpha'));
+  const plan = sync({ apply: false }).claudeDirs;
+  assert.deepEqual(plan.bigGaps.map(i => i.skill), ['alpha']);
+  assert.deepEqual(sync().claudeDirs, plan, 'the run did something else than the dry run said');
+  assert.equal(fs.readlinkSync(path.join(work, 'alpha')), older);
+});
+
 test('with no folder listed nothing outside the four known folders changes', (t) => {
   const { homeDir, sync } = sandbox(t);
   const extra = path.join(homeDir, '.claude_work');
@@ -164,6 +176,21 @@ test('`<folder>/<name>` in the ignore list keeps that name out of the folder, an
   assert.deepEqual([r.fixed, r.bigGaps, r.errors], [[], [], []]);
 });
 
+test('a folder listed by its full path is linked, and named that way in the report and the ignore list', (t) => {
+  const { homeDir, work, sync } = sandbox(t);
+  const full = path.join(homeDir, '.claude_work');
+  const r = sync({ claudeDirs: [full], ignoredSkills: ['other', `${full}/other`] }).claudeDirs;
+  assert.deepEqual(r.fixed.map(i => `${i.environment}/${i.skill}`), [`${full}/alpha`]);
+  assert.deepEqual(names(work), ['alpha']);
+});
+
+test('the root folder is named in the report as it is listed', (t) => {
+  const { sync } = sandbox(t);
+  const { fixed, current, bigGaps } = sync({ apply: false, claudeDirs: ['/'] }).claudeDirs;
+  const shown = [...fixed, ...current, ...bigGaps].map(i => i.environment);
+  assert.deepEqual([...new Set(shown)], ['/']);
+});
+
 test('a listed folder whose skills cannot be read is an error, and the rest goes on', (t) => {
   const { homeDir, work, sync } = sandbox(t);
   const locked = path.join(homeDir, '.claude_locked', 'skills');
@@ -182,11 +209,49 @@ test('a listed folder whose skills cannot be read is an error, and the rest goes
   assert.deepEqual(names(work), ['alpha', 'other']);
 });
 
+// Modes a folder can have in which its entries cannot be looked up, though the folder itself is seen.
+for (const [what, locked, mode] of [
+  ['a config folder that cannot be entered', '.claude_locked', 0o000],
+  ['a skills folder that can be listed but not entered', '.claude_locked/skills', 0o444],
+]) {
+  test(`${what} is an error in the dry run and with --apply`, { skip: process.platform === 'win32' || process.getuid?.() === 0 }, (t) => {
+    const { homeDir, work, sync } = sandbox(t);
+    const dir = path.join(homeDir, locked);
+    fs.mkdirSync(path.join(homeDir, '.claude_locked', 'skills'), { recursive: true });
+    const claudeDirs = ['~/.claude_locked', WORK];
+    fs.chmodSync(dir, mode);
+    let plan, run;
+    try {
+      plan = sync({ apply: false, claudeDirs }).claudeDirs;
+      run = sync({ claudeDirs }).claudeDirs;
+    } finally {
+      fs.chmodSync(dir, 0o755); // before any assertion, so the cleanup can run
+    }
+    assert.deepEqual(plan.errors.map(e => e.entry), ['~/.claude_locked']);
+    assert.match(plan.errors[0].message, /permission denied/);
+    assert.deepEqual(plan.fixed.map(i => i.environment), [WORK, WORK]);
+    assert.deepEqual(run, plan, 'the run did something else than the dry run said');
+    assert.deepEqual(names(work), ['alpha', 'other']);
+  });
+}
+
 test('the checkout itself, listed by mistake, gets no links', (t) => {
   const { rootDir, sync } = sandbox(t);
   const r = sync({ claudeDirs: [rootDir] }).claudeDirs;
   assert.deepEqual(r.errors.map(e => e.entry), [rootDir]);
   assert.deepEqual(names(path.join(rootDir, 'skills')), ['alpha']);
+});
+
+test('a skills folder, listed instead of the config folder it is in, gets no links', (t) => {
+  const { homeDir, rootDir, claude, work, sync } = sandbox(t);
+  sync({ claudeDirs: [] });
+  fs.mkdirSync(work);
+  const claudeDirs = [`${WORK}/skills`, '~/.claude/skills/', path.join(rootDir, 'skills')];
+  const before = [snapshot(homeDir), snapshot(rootDir)];
+  const r = sync({ claudeDirs }).claudeDirs;
+  assert.deepEqual([snapshot(homeDir), snapshot(rootDir)], before);
+  assert.deepEqual(r.errors.map(e => e.entry), claudeDirs);
+  assert.deepEqual([names(work), names(claude)], [[], ['alpha', 'other']]);
 });
 
 test('only skills/ is touched in a listed folder', (t) => {
@@ -216,6 +281,17 @@ test('~/.claude, listed while it has no skills folder yet, needs nothing in a dr
   assert.deepEqual(plan, { fixed: [], current: [], bigGaps: [], errors: [] });
   assert.deepEqual(names(path.join(homeDir, '.claude')), []);
   assert.deepEqual(sync({ claudeDirs: ['~/.claude'] }).claudeDirs, plan);
+});
+
+test('~/.claude, or a folder that shares its skills, needs nothing while ~/.claude is not there yet', (t) => {
+  const { homeDir, claude, work, sync } = sandbox(t);
+  fs.symlinkSync(claude, work);
+  for (const missing of [claude, path.join(homeDir, '.claude')]) {
+    fs.rmSync(missing, { recursive: true });
+    const plan = sync({ apply: false, claudeDirs: ['~/.claude', WORK] }).claudeDirs;
+    assert.deepEqual(plan, { fixed: [], current: [], bigGaps: [], errors: [] });
+    assert.deepEqual(sync({ claudeDirs: ['~/.claude', WORK] }).claudeDirs, plan);
+  }
 });
 
 test('an entry that names no folder, or whose skills folder leads elsewhere, is an error and the rest goes on', (t) => {
