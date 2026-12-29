@@ -9,7 +9,7 @@ devkit works on native Windows as it does on macOS, Linux and WSL2, from one rep
 *updated 2026-12-29*
 
 - **Step:** build in progress, updated 2026-12-29
-- **Next action:** review and merge S1, then design S2 with `/plan-implementation native-windows S2`.
+- **Next action:** review and merge S1, then design S2 with `/plan:implementation native-windows S2`.
 - **Waiting on:** Q-1, before S5 only
 - **Slices still needing a design:** S2, S3, S4, S5, S6, S7
 - **Views:** none
@@ -79,7 +79,7 @@ S1 to S4 run in order and are the first usable release (Milestone A). S5 (Milest
 
 | ID | Decision | Argued in | Date | ADR |
 |---|---|---|---|---|
-| D-1 | The design and its recommendations are approved, and the agent on the Mac leads: it reviews and merges, and its word counts as the user's. | R-2, R-3 | 2026-12-29 | |
+| D-1 | The design and its recommendations are approved, and the agent on the Mac leads: it reviews and merges, and its word counts as the user's for this plan's design, reviews and merges. Deleting the user's files, secrets, permissions and new software still need the user. | R-2, R-3 | 2026-12-29 | |
 | D-2 | Windows folders are junctions, whether or not Developer Mode is on. Nothing new is copied. | §1.7 | 2026-12-29 | [`0004`](../../adr/0004-windows-uses-the-same-skills-through-junctions-and-git-bash.md) |
 | D-3 | Git Bash is required for the skills' scripts and is found by full path. No devkit command starts WSL, and devkit leaves `PATH` alone. | §1.7 | 2026-12-29 | [`0004`](../../adr/0004-windows-uses-the-same-skills-through-junctions-and-git-bash.md) |
 | D-4 | Rollback stays small: git versions devkit, and devkit keeps backups only of the user's files it replaces. | §1.7 | 2026-12-29 | |

@@ -76,28 +76,112 @@ test('with no HOME the home folder is the one the system names', (t) => {
   assert.equal(run(rootDir)[0], rootDir, 'HOME no longer wins where it is set');
 });
 
-const RESERVED = /(^|\/)(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.[^/]*)?$/i;
+// Windows gives its own home folder whatever HOME says. A stand-in for os.homedir() does the same here,
+// so each command is seen to read HOME first, and the system's folder only without it, on every system.
+function runCommand(name, args, { home, system, cwd, env = {} }) {
+  const inherited = { ...process.env };
+  for (const key of ['HOME', 'XDG_CONFIG_HOME', 'DEVKIT_CONFIG_HOME', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'CLAUDE_CODE_SESSION_ID', 'CODEX_THREAD_ID', 'PWD']) delete inherited[key];
+  const standIn = `data:text/javascript,${encodeURIComponent(`import os from 'node:os'; os.homedir = () => ${JSON.stringify(system)};`)}`;
+  const r = spawnSync(process.execPath, ['--import', standIn, path.join(ROOT, 'bin', `${name}.mjs`), ...args], {
+    cwd, env: { ...inherited, ...env, ...(home && { HOME: home }) }, encoding: 'utf8',
+  });
+  return { code: r.status, out: r.stdout + r.stderr };
+}
+function twoHomes(t) {
+  const dir = tempDir(t, 'homes');
+  const made = name => { const d = path.join(dir, name); fs.mkdirSync(d); return d; };
+  return { home: made('home'), system: made('system'), cwd: made('work') };
+}
+
+test('devkit-config reads the user layer under HOME, else under the home folder the system names', (t) => {
+  const { home, system, cwd } = twoHomes(t);
+  const layer = dir => path.join(dir, '.config', 'devkit', 'workflow.md');
+  const set = runCommand('devkit-config', ['--doctor'], { home, system, cwd });
+  assert.ok(set.out.includes(layer(home)), set.out);
+  const unset = runCommand('devkit-config', ['--doctor'], { system, cwd });
+  assert.ok(unset.out.includes(layer(system)), unset.out);
+});
+
+test('devkit-requests reads both tools\' records under HOME, else under the home folder the system names', (t) => {
+  const { home, system, cwd } = twoHomes(t);
+  const { env, cleanup } = isolatedGitEnv();
+  t.after(cleanup);
+  assert.equal(spawnSync('git', ['init', '-q'], { cwd, env }).status, 0);
+  const id = '11111111-1111-4111-8111-111111111111';
+  const timestamp = '2026-01-05T20:00:00.000Z';
+  for (const [dir, name] of [[home, 'HOME'], [system, 'the system']]) {
+    const files = {
+      [`.claude/projects/-p/${id}.jsonl`]: [
+        { type: 'user', uuid: id, timestamp, isSidechain: false, promptSource: 'sdk', message: { role: 'user', content: `claude under ${name}` } },
+      ],
+      [`.codex/sessions/2026/01/05/rollout-2026-01-05T15-00-00-${id}.jsonl`]: [
+        { type: 'session_meta', timestamp, payload: { id, source: 'vscode' } },
+        { type: 'response_item', timestamp, payload: { type: 'message', role: 'user', id: 'msg_1', content: [{ type: 'input_text', text: `codex under ${name}` }], internal_chat_message_metadata_passthrough: { content_item_kinds: ['prompt'] } } },
+      ],
+    };
+    for (const [file, records] of Object.entries(files)) {
+      fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+      fs.writeFileSync(path.join(dir, file), records.map(r => JSON.stringify(r)).join('\n') + '\n');
+    }
+  }
+  for (const [tool, variable] of [['claude', 'CLAUDE_CODE_SESSION_ID'], ['codex', 'CODEX_THREAD_ID']]) {
+    const set = runCommand('devkit-requests', [], { home, system, cwd, env: { [variable]: id } });
+    assert.ok(set.out.includes(`${tool} under HOME`), set.out);
+    const unset = runCommand('devkit-requests', [], { system, cwd, env: { [variable]: id } });
+    assert.ok(unset.out.includes(`${tool} under the system`), unset.out);
+  }
+});
+
+test('devkit-section asks about a linked folder below the home folder, with HOME and without it', (t) => {
+  const { home, system, cwd } = twoHomes(t);
+  for (const [dir, options] of [[home, { home, system }], [system, { system }]]) {
+    fs.mkdirSync(path.join(dir, 'real'));
+    fs.symlinkSync(path.join(dir, 'real'), path.join(dir, 'linked'), 'junction');
+    const r = runCommand('devkit-section', ['apply', 'workflow', path.join(dir, 'linked', 'CLAUDE.md')], { ...options, cwd });
+    assert.equal(r.code, 3, r.out);
+    assert.deepEqual(fs.readdirSync(path.join(dir, 'real')), [], 'it wrote through the link unasked');
+  }
+  // A link above the home folder is the machine's own, and not asked about.
+  const above = `${path.dirname(system)}-above`;
+  fs.symlinkSync(path.dirname(system), above, 'junction');
+  t.after(() => fs.rmSync(above, { force: true }));
+  const r = runCommand('devkit-section', ['apply', 'workflow', path.join(above, 'system', 'CLAUDE.md')], { system: path.join(above, 'system'), cwd });
+  assert.equal(r.code, 0, r.out);
+});
+
+const RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
+// Windows refuses such a name for a folder as well as for a file.
+const refused = file => file.split('/').some(part => RESERVED.test(part) || /[<>:"|?*\\]|[. ]$/.test(part));
 
 test('no tracked file, and no scratch file a script writes, has a name Windows reserves', () => {
   const files = tracked();
   assert.ok(files.length > 100, 'git listed no files');
-  assert.deepEqual(files.filter(f => RESERVED.test(f) || /[<>:"|?*\\]|[. ]$/.test(f)), []);
+  for (const bad of ['nul', 'skills/nul/SKILL.md', 'a/Con.txt', 'dir./file.txt', 'a/b ', 'a:b']) assert.ok(refused(bad), bad);
+  for (const good of ['.gitignore', 'a/null.md', 'console/x.txt']) assert.ok(!refused(good), good);
+  assert.deepEqual(files.filter(refused), []);
   for (const file of files.filter(f => f.endsWith('.sh') && !f.startsWith('test/'))) {
-    const paths = read(file).match(/\/[\w.-]+/g) ?? [];
-    assert.deepEqual(paths.filter(p => RESERVED.test(p)), [], file);
+    const names = [...read(file).matchAll(/\/([\w.-]+)/g)].map(m => m[1]);
+    assert.deepEqual(names.filter(n => RESERVED.test(n)), [], file);
   }
 });
 
+const MKDIR_MODE = /\bmkdir\s+(-\S+\s+)*(-[a-z]*m|--mode\b)/;
+
 // Git Bash makes the folder and then fails on its mode, so `mkdir -m` reads as "already there".
 test('a delegated run gets its own folder, for its owner only, without mkdir -m', (t) => {
-  for (const file of tracked().filter(f => /^(skills|share)\/.*\.(sh|md)$/.test(f))) assert.doesNotMatch(read(file), /mkdir\s+(-p\s+)?-m\b/, file);
+  for (const file of tracked().filter(f => /^(skills|share)\/.*\.(sh|md)$/.test(f))) assert.doesNotMatch(read(file), MKDIR_MODE, file);
+  for (const bad of ['mkdir -m 700 x', 'mkdir -m700 x', 'mkdir -pm 700 x', 'mkdir -p -m 700 x', 'mkdir --mode=700 x']) assert.match(bad, MKDIR_MODE);
+  assert.doesNotMatch('mkdir -p x-m', MKDIR_MODE);
 
   const { env, cleanup } = isolatedGitEnv();
   t.after(cleanup);
   const dir = tempDir(t, 'reserve');
-  for (const args of [['init', '-q'], ['commit', '-q', '--allow-empty', '-m', 'a'], ['checkout', '-q', '-b', 'feat/x']]) spawnSync('git', args, { cwd: dir, env });
+  for (const args of [['init', '-q'], ['commit', '-q', '--allow-empty', '-m', 'a'], ['checkout', '-q', '-b', 'feat/x']]) {
+    const r = spawnSync('git', args, { cwd: dir, env, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+  }
   const slug = `t${crypto.randomBytes(5).toString('hex')}`;
-  const reserve = () => spawnSync('sh', [path.join(ROOT, 'skills/implement/scripts/delegate/reserve.sh'), slug], { cwd: dir, env, encoding: 'utf8' }).stdout;
+  const reserve = () => spawnSync('sh', ['-c', 'umask 022; exec sh "$1" "$2"', 'sh', path.join(ROOT, 'skills/implement/scripts/delegate/reserve.sh'), slug], { cwd: dir, env, encoding: 'utf8' }).stdout;
   t.after(() => spawnSync('sh', ['-c', 'rm -rf "/tmp/delegate-$1"', 'sh', slug]));
   assert.equal(reserve(), `RUN=/tmp/delegate-${slug}\n`);
   assert.match(reserve(), /^STOP: .* exists/, 'one slug was reserved twice');
@@ -115,4 +199,23 @@ test('where a file cannot be made private, the installer never says it is', (t) 
   assert.equal(r.results?.failed, 0, r.out);
   assert.doesNotMatch(r.out, /only you can read it now/, r.out);
   assert.match(r.out, /devkit\.env can hold an API key, and devkit could not limit who can open it/, r.out);
+});
+
+// Windows still saves it, as it always has: its modes say nothing, and S3 brings the real check.
+test('a typed key is not saved to a file others may still open, except on Windows', (t) => {
+  const home = tempDir(t, 'typed');
+  const env = path.join(home, 'devkit.env');
+  fs.writeFileSync(env, 'OTHER=kept\n');
+  fs.chmodSync(env, 0o644);
+  const mcp = { src: 'claude/mcp.json', dest: '~/.mcp.json', name: 'Claude mcp.json', mode: 'copy' };
+  const r = installFilesInTerminal(home, [mcp], { key: 'typed-key', before: 'fs.chmodSync = () => {};' });
+  assert.equal(r.results?.failed, 0, r.out);
+  assert.match(r.out, /devkit could not limit who can open it/, r.out);
+  const saved = fs.readFileSync(env, 'utf8');
+  if (process.platform === 'win32') {
+    assert.match(saved, /^CONTEXT7_API_KEY=typed-key$/m);
+  } else {
+    assert.match(r.out, /Not saved for future runs/, r.out);
+    assert.equal(saved, 'OTHER=kept\n');
+  }
 });

@@ -82,7 +82,8 @@ const PRIVATE = 0o600;
 // Takes everyone else's access off such a file when it is already there. Its content is not touched,
 // so this also goes for one the user keeps. A link is not followed: the file it points at may be
 // shared on purpose, so the user is told instead. Returns whether a key may be written there: no
-// file yet, or a regular file that only its owner can open.
+// file yet, or a regular file that only its owner can open. Windows is the exception: its modes say
+// nothing about who can open a file, so there the user is warned and the key may still be written.
 function tighten(filePath) {
   if (!exists(filePath)) return true;
   const stat = statOrNull(filePath);
