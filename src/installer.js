@@ -7,7 +7,7 @@ import { exists, isInPlace, lstatOrNull, replaceDirectoryWithSymlink, replaceFil
 import { ask } from './prompt.js';
 import { OLD_INSTRUCTION_LINKS, missingRoutingSkills, getFilesForPackages } from './packages.js';
 import {
-  applySectionsToFile, removeSectionFromFile, inspectSection, upsertSection, previewSections, targetOf, isLegacyDevkitLink, repoUrlFor,
+  applySectionsToFile, removeSectionFromFile, inspectSection, upsertSection, previewSections, targetOf, isLegacyDevkitLink, repoUrlFor, homeDir,
 } from './managed-section.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -96,6 +96,11 @@ function tighten(filePath) {
       return false;
     }
     fs.chmodSync(filePath, mode & 0o700);
+    // Windows, and some mounted disks, take the call and change nothing. Never say it is private then.
+    if ((fs.statSync(filePath).mode & 0o077) !== 0) {
+      console.log(chalk.yellow(`  ! ${filePath} can hold an API key, and devkit could not limit who can open it. Check its permissions`));
+      return process.platform === 'win32';
+    }
     console.log(chalk.gray(`  ${filePath} can hold an API key: only you can read it now`));
     return true;
   } catch (error) {
@@ -191,7 +196,7 @@ function substituteEnvVars(content, envVars) {
 // Expand ~ to home directory
 function expandPath(filePath) {
   if (filePath.startsWith('~')) {
-    return path.join(process.env.HOME, filePath.slice(1));
+    return path.join(homeDir(), filePath.slice(1));
   }
   return filePath;
 }

@@ -16,7 +16,7 @@ else
   DIRTY=$(printf '%s\n' "$ST" | while IFS= read -r l; do [ -n "$l" ] || continue
     p=${l#???}; case $l in ("?? "*/) git worktree list --porcelain | grep -Fxq "worktree $TOP/${p%/}" && continue ;; esac; printf '%s\n' "$l"; done)
   if [ -n "$DIRTY" ]; then printf 'STOP: the checkout is not clean:\n%s\n' "$DIRTY"
-  elif ! mkdir -m 700 "$RUN" 2>/dev/null; then echo "STOP: $RUN exists: another run holds this slug"
+  elif ! ( umask 077; mkdir "$RUN" ) 2>/dev/null; then echo "STOP: $RUN exists: another run holds this slug"
   elif [ -n "$(git for-each-ref --format=x "refs/heads/delegate/$SLUG")" ]; then rmdir "$RUN"; echo "STOP: branches under delegate/$SLUG exist"
   else printf 'manager-branch %s\nmanager-toplevel %s\n' "$BR" "$TOP" > "$RUN/ledger" && : > "$RUN/frozen" && echo "RUN=$RUN"; fi
 fi

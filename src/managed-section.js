@@ -19,6 +19,10 @@ import { spawnSync } from 'child_process';
 import crypto from 'crypto';
 import os from 'os';
 
+// The home folder everything devkit installs goes under. HOME wins where it is set, which is what the
+// shells and a sandboxed test use; PowerShell and cmd leave it unset, and there the system says.
+export const homeDir = () => process.env.HOME || os.homedir();
+
 // The block devkit would write is itself invalid: a fault in devkit's source, not in the file.
 export class MarkerError extends Error {}
 // A file devkit leaves for the user to edit by hand. `doubt`: devkit cannot be sure which lines,
@@ -381,7 +385,7 @@ export function isLegacyDevkitLink(file) {
 const isAbsent = error => error.code === 'ENOENT' || error.code === 'ENOTDIR';
 const lookupFailed = (file, error) => ({ stop: { status: 'failed', path: file, message: `${file}: ${error.message}` } });
 
-const homeRoot = () => path.resolve(process.env.HOME || os.homedir());
+const homeRoot = () => path.resolve(homeDir());
 
 // The first directory on the way to `file` that is a symlink, or null. Only the part below the
 // deepest root holding the file is looked at, so a system alias above HOME (macOS /var →
