@@ -1,14 +1,14 @@
 # Built-in consult peers
 
-What a configured `consult-peers` section leaves unsaid comes from here, the host rule under *Peers* included.
+What a configured section leaves unsaid comes from here, the host rule under *Peers* included. Ignore tier counts and review blocks.
 
 ## Peers
 
 Every one of `claude`, `codex` and `agy` whose CLI is on PATH, minus the host's own: the CLI of the harness running this consult.
 
-The host's own CLI is skipped from a configured list too, unless the section says to run it anyway.
+The host's own CLI is skipped from a configured list too, unless it says to run it anyway.
 
-With none left, name the fix (a `consult-peers` section that names the host's own CLI and says to run it anyway, installing another CLI, or an `Advisor: on` line for the host's advisor, on a host that has one), and stop, unless SKILL.md §1 *Advisor alone* applies (the advisor is on and the host has one).
+With none left, name the fix (a section that names the host's own CLI and says to run it anyway, installing another CLI, or an `Advisor: on` line for the host's advisor, on a host that has one), and stop, unless SKILL.md §1 *Advisor alone* applies (the advisor is on and the host has one).
 
 ## Running a peer
 

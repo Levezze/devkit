@@ -51,7 +51,7 @@ To pick up an interrupted review, follow [`resume.md`](resume.md).
 | standard | 1 |
 | deep | 2 |
 
-A configured `review-peers` section can change the counts. `--light`, `--standard` or `--deep` sets the tier alone. Otherwise it is the deepest of:
+Configuration can change the counts. `--light`, `--standard` or `--deep` sets the tier alone. Otherwise it is the deepest of:
 
 - a path override in the project rules; without one, **standard**, or **light** when every changed file is docs or copy. Instruction files an agent follows (`SKILL.md`, `CLAUDE.md`, `AGENTS.md`, prompts) are behaviour, not docs;
 - the PR body's `Tier:` values in `<run>/pr/tiers`, and a `Tier:` line in the active slice's design doc. These can raise the tier, never lower it.
@@ -128,7 +128,7 @@ Any `STOP` line a script prints → stop and show it. Names in a PR (branches, p
    ```bash
    cd "$(cat "<run>/pr/WT")" && ~/.config/devkit/bin/devkit-config review-peers
    ```
-   - Instructions → follow them exactly: they name the peers, their order, their command lines and the count per tier.
+   - Instructions → follow them exactly. A source ending in `peers)` is shared with consults: what it leaves unsaid comes from `PEERS.md`.
    - `# source: default` and nothing else → follow [`PEERS.md`](PEERS.md).
    - `none` → launch no peers; the tier's count is 0. Say so in Notes.
    - It fails (exit 2) → stop and show the error.
@@ -242,4 +242,4 @@ Notes:
 
 Every launched peer gets its status line. The `Re-review:` line gates nothing: on a first review, `RECOMMENDED` when the findings, the risk or the size of the diff mean one pass isn't enough to trust, else `REDUNDANT`; on a re-review, `REDUNDANT — re-review round <n>`.
 
-What clears a FAIL: fixes and a new review. For a blocker question, the user's answer or `--no-question-block`. For a peer shortfall, a working peer, another `review-peers` setting or a lower tier chosen explicitly. When only the security check holds it, `/fix-pr-review` has nothing to fix: say what is missing, or which secret has to be replaced and where it is, never its value, and review again once that is done.
+What clears a FAIL: fixes and a new review. For a blocker question, the user's answer or `--no-question-block`. For a peer shortfall, a working peer, another peers setting or a lower tier chosen explicitly. When only the security check holds it, `/fix-pr-review` has nothing to fix: say what is missing, or which secret has to be replaced and where it is, never its value, and review again once that is done.

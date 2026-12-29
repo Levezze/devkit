@@ -13,10 +13,14 @@
 //   4. $DEVKIT_CONFIG_HOME/workflow.md             (user; default ~/.config/devkit)
 //   5. nothing → "# source: default": the skill uses its own default
 //
+// `peers` sets `review-peers` and `consult-peers` together: in each layer, the section asked for is
+// looked up first, then `peers`, before the next layer is tried. So a project's `peers` wins over
+// the user's own `review-peers`.
+//
 // A section whose body is `none` stops the fall-through (opt out of a lower layer).
 // The branch under review must not steer its own review, so two layers are skipped before
 // they are read:
-//   - a machine-only section (`review-peers`, `consult-peers`, `links`) is never taken from the project layer;
+//   - a machine-only section (`peers`, `review-peers`, `consult-peers`, `links`) is never taken from the project layer;
 //   - inside git, a local file is trusted only when it belongs to this repository (not a
 //     submodule), neither the index nor HEAD has it under any case variant, `.devkit` is not a
 //     symlink, and its real path is its literal path. Anything else is skipped with a warning,
@@ -32,13 +36,16 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-export const SECTIONS = ['docs', 'tracking', 'publish', 'links', 'review-peers', 'review-rules', 'consult-peers', 'followups'];
+export const SECTIONS = ['docs', 'tracking', 'publish', 'links', 'peers', 'review-peers', 'review-rules', 'consult-peers', 'followups'];
 export const LOCAL_MARKER = 'devkit:local';
 const MARKER_LINE = /^\s*<!--\s*devkit:local\b.*-->\s*$/;
 const LOCAL_FILE = 'workflow.local.md';
 const PROJECT_FILE = 'workflow.md';
 // Sections only a person's own files may set: never the project layer a branch carries.
-export const MACHINE_ONLY = new Set(['links', 'review-peers', 'consult-peers']);
+export const MACHINE_ONLY = new Set(['links', 'peers', 'review-peers', 'consult-peers']);
+// The section that sets several others together, by the name of each one it sets. It has to be
+// machine-only when one of those is, or a branch could set that one through it.
+const SHARED = new Map([['review-peers', 'peers'], ['consult-peers', 'peers']]);
 
 function configHome() {
   if (process.env.DEVKIT_CONFIG_HOME) return process.env.DEVKIT_CONFIG_HOME;
@@ -327,11 +334,21 @@ export function loadLayers(cwd) {
   return { project, loaded, skipped };
 }
 
+// What one read layer says for a section: its own body, else the shared section's. `from` is the
+// layer's label, naming the shared section when the body is its.
+function lookup(layer, name) {
+  for (const key of [name, SHARED.get(name)]) {
+    const content = key && layer.sections.get(key);
+    if (content) return { layer, content, from: key === name ? layer.label : `${layer.label}, ${key}` };
+  }
+  return null;
+}
+
 export function resolve(loaded, name) {
   for (const layer of loaded) {
     if (skipReason(layer, name)) continue;
-    const content = layer.sections.get(name);
-    if (content) return { layer, content };
+    const hit = lookup(layer, name);
+    if (hit) return hit;
   }
   return null;
 }
@@ -348,9 +365,9 @@ function printSection(cwd, name, opts) {
     const read = readLayer(layer);
     if (!read) continue;
     for (const w of read.warnings) process.stderr.write(`devkit-config: ${read.file}: ${w}\n`);
-    const content = read.sections.get(name);
-    if (content) {
-      process.stdout.write(`# source: ${read.file} (${read.label})\n${content}\n`);
+    const hit = lookup(read, name);
+    if (hit) {
+      process.stdout.write(`# source: ${read.file} (${hit.from})\n${hit.content}\n`);
       return 0;
     }
   }
@@ -449,6 +466,14 @@ function doctor(cwd) {
       if (layer.skipMachineOnly && layer.sections.has(name)) notes.push(`${layer.file}: "## ${name}" ignored: ${layer.skip}`);
     }
   }
+  for (const layer of loaded) {
+    for (const shared of new Set(SHARED.values())) {
+      if (skipReason(layer, shared)) continue;
+      const own = [...SHARED.keys()].filter(name => SHARED.get(name) === shared);
+      if (!layer.sections.get(shared) || !own.every(name => layer.sections.get(name))) continue;
+      notes.push(`${layer.file}: "## ${shared}" is never used: ${own.map(name => `"## ${name}"`).join(' and ')} in the same file win over it`);
+    }
+  }
   if (project.mainUnknown) notes.push(MAIN_UNKNOWN);
 
   if (project.isGit) {
@@ -482,7 +507,7 @@ function doctor(cwd) {
   for (const name of SECTIONS) {
     const hit = resolve(loaded, name);
     const off = hit && hit.content.toLowerCase() === 'none' ? '  (switched off)' : '';
-    console.log(`  ${name.padEnd(14)} ${hit ? `${hit.layer.label}  ${hit.layer.file}${off}` : 'default'}`);
+    console.log(`  ${name.padEnd(14)} ${hit ? `${hit.from}  ${hit.layer.file}${off}` : 'default'}`);
   }
 
   if (notes.length) {
