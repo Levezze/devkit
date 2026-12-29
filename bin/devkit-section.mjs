@@ -23,7 +23,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import {
-  applySectionToFile, removeSectionFromFile, upsertSection, repoUrlFor, approvalMoved,
+  applySectionToFile, removeSectionFromFile, upsertSection, repoUrlFor, approvalMoved, homeDir,
 } from '../src/managed-section.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -84,7 +84,7 @@ const confirmSymlink = async () => approved !== null || flags.has('--through-sym
 const approvedPath = approved ?? undefined;
 // A linked directory counts only below the project (the working directory) or HOME, so an alias
 // above them, such as macOS /var → /private/var, is not asked about.
-const roots = [process.env.HOME, process.env.PWD, process.cwd()].filter(Boolean);
+const roots = [homeDir(), process.env.PWD, process.cwd()].filter(Boolean);
 
 // --local writes the marker and the section in one go, so a failure leaves no file behind. An
 // approval is checked first: a file that now resolves elsewhere is a new question for the user,

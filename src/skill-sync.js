@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { syncExtraClaudeDirs } from './extra-claude-dirs.js';
+import { homeDir as userHome } from './managed-section.js';
 import { exists, isCorrectSymlink, isInPlace, lstatOrNull, replaceAtomically, replaceDirectoryWithSymlink, replaceFileAtomically, replaceSymlinkAtomically, sameIdentity, statOrNull } from './replace.js';
 import { isUserSkillName, leadsToRemovedSkill, readSymlinkTarget, sameDirEntry } from './skill-links.js';
 
@@ -215,7 +216,9 @@ function parseScalar(raw) {
   return value;
 }
 
-function parseFrontmatter(content) {
+function parseFrontmatter(text) {
+  // A skill written or checked out on Windows can have CRLF line ends.
+  const content = text.replaceAll('\r\n', '\n');
   if (!content.startsWith('---\n')) {
     throw new Error('SKILL.md is missing YAML frontmatter');
   }
@@ -398,7 +401,7 @@ function linkOutOf(root, dir = root) {
 // divergent real copy in both devkit and the source env.
 export function importExternalSkills({
   rootDir = ROOT_DIR,
-  homeDir = process.env.HOME,
+  homeDir = userHome(),
   apply = false,
   environments = Object.keys(ENVIRONMENTS),
   forceImports = [],
@@ -529,7 +532,7 @@ export function importExternalSkills({
 
 export function syncInstalledSkillLinks({
   rootDir = ROOT_DIR,
-  homeDir = process.env.HOME,
+  homeDir = userHome(),
   apply = false,
   environments = Object.keys(ENVIRONMENTS),
   forceRelinkTargets = [],
@@ -775,7 +778,7 @@ function inspectOwnerCopy(ownerPath) {
 // Codex `interface:` metadata devkit-owned skills carry is absent for replicated ones.
 export function syncReplicatedSkills({
   rootDir = ROOT_DIR,
-  homeDir = process.env.HOME,
+  homeDir = userHome(),
   apply = false,
   environments = Object.keys(ENVIRONMENTS),
   replicateSkills = [],
@@ -892,7 +895,8 @@ export function syncReplicatedSkills({
 
 export function syncAllSkills(options = {}) {
   const replicateSkills = options.replicateSkills ?? [];
-  const nameDirs = skillNameDirs(options.rootDir ?? ROOT_DIR, options.homeDir ?? process.env.HOME);
+  const homeDir = options.homeDir ?? userHome();
+  const nameDirs = skillNameDirs(options.rootDir ?? ROOT_DIR, homeDir);
   const { names: replicateNames } = partitionReplicateList(replicateSkills, nameDirs);
 
   // A force-import of a replicate-listed skill is an ownership conflict. Catch it BEFORE the
@@ -939,7 +943,6 @@ export function syncAllSkills(options = {}) {
   // The extra folders are Claude Code's, so a run for other tools leaves them alone.
   const forClaude = selectedEnvironmentEntries(options.environments).some(([environment]) => environment === 'claude');
   const repoSkills = new Set([...discoverSkills(options.rootDir ?? ROOT_DIR), ...importedSkillNames]);
-  const homeDir = options.homeDir ?? process.env.HOME;
   const claudeDirs = syncExtraClaudeDirs({
     repoDir: path.join(options.rootDir ?? ROOT_DIR, 'skills'),
     sourceDir: path.join(homeDir, ...ENVIRONMENTS.claude),
