@@ -794,6 +794,45 @@ test('every site that tells a Claude-only machine how to get a peer says to run 
   assert.match(consult.slice(consult.indexOf('Claude-only')), /run it anyway/);
 });
 
+// A peer devkit doesn't know is written from the reference's example, so the example has to hold what *Live when* asks for.
+for (const sh of shells) {
+  test(`${sh}: the reference's consult block for a peer of the user's own gives a live run, first turn and resume`, () => {
+    const setup = read('share/workflow-setup.md');
+    const block = setup.slice(setup.indexOf('### acme-review, for consults')).split('\n````')[0];
+    const first = block.match(/```bash\n([^]*?)\n *```/)[1].trim();
+    const [, flag, afterFlag] = block.match(/Resume: the same line with `([^`]+)` after `([^`]+)`/);
+    const [, idKey] = block.match(/Session id: `(\w+)` in the JSON in `<run>\.out`/);
+    const [, answerKey] = block.match(/Answer: `(\w+)` in the same JSON/);
+    const w = world(sh);
+    fs.writeFileSync(path.join(w.d, 'bin', 'acme-review'),
+      `#!/bin/sh\nprintf '%s\\n' "$@" > "${w.d}/acme.args"\ncat > "${w.d}/acme.stdin"\nprintf '%s\\n' '${JSON.stringify({ [idKey]: ID, [answerKey]: 'acme answer' })}'\n`, { mode: 0o755 });
+    for (const [run, line] of [['1-acme-review', first], ['2-acme-review', first.replace(afterFlag, `${afterFlag} ${flag}`)]]) {
+      const c = consult(w, sh, run);
+      const r = go(w, sh, c.wrap, { input: `${line.replaceAll('<run>', run).replaceAll('<id>', ID)}\n` });
+      assert.equal(r.status, 0, r.stderr);
+      assert.equal(fs.readFileSync(c.file('exit'), 'utf8').trim(), '0');
+      assert.deepEqual(JSON.parse(fs.readFileSync(c.file('out'), 'utf8')), { [idKey]: ID, [answerKey]: 'acme answer' });
+      assert.equal(fs.readFileSync(path.join(w.d, 'acme.stdin'), 'utf8'), PROMPT);
+      assert.equal(fs.readFileSync(path.join(w.d, 'acme.args'), 'utf8').includes(ID), run.startsWith('2'), 'only a resume names the session');
+    }
+    assert.ok(!w.pwned());
+  });
+
+  test(`${sh}: the reference's line for another account names a folder the shell finds`, () => {
+    const [, line] = read('share/workflow-setup.md').match(/run (export CODEX_HOME="[^`]*") in the same shell call\.`/);
+    const r = spawnSync(sh, ['-c', `${line.replace(/<[^>]*>/, '.codex_work')}; printf '%s' "$CODEX_HOME"`], { env: { ...process.env, HOME: tmp }, encoding: 'utf8' });
+    assert.equal(r.stdout, path.join(tmp, '.codex_work'));
+  });
+}
+
+test('setup-devkit asks the advisor question only where a none section leaves room for its line', () => {
+  const setupSkill = read('skills/setup-devkit/SKILL.md');
+  const one = setupSkill.slice(setupSkill.indexOf('**With one `peers` section**')).split('\n\n')[0];
+  assert.match(one, /After `none`, skip the advisor question/);
+  const two = setupSkill.slice(setupSkill.indexOf('Then ask the same of **`consult-peers`**')).split('\n\n')[0];
+  assert.match(two, /\*\*The advisor question\*\*[^:]*unless the section[^:]* is `none`:/);
+});
+
 // US-7, D-9: planning and grilling never assume the user has seen a concept, file, rule or decision.
 for (const rel of ['share/planner/rounds.md', 'skills/grilling/SKILL.md']) {
   test(`${rel} gives a background line for anything the user hasn't seen`, () => {
