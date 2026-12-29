@@ -116,11 +116,11 @@ export function syncExtraClaudeDirs({
       const dest = path.join(skillsDir, skill);
       const found = statOrNull(dest);
       const target = path.resolve(skillsDir, readSymlinkTarget(dest) ?? '');
-      // It leads to an entry that this run turns into a link to our skill. What a dry run still finds
+      // It leads to an entry that this run makes a link to our skill. What a dry run still finds
       // behind such an entry says nothing, so the one in ~/.claude/skills is not looked through either.
       const leadsToPlanned = plannedLinks.some(link => path.basename(link) === skill
-        && sameIdentity(lstatOrNull(target), lstatOrNull(link)));
-      if (isCorrectSymlink(dest, source) || (toBeMade && target === source) || leadsToPlanned
+        && (target === link || sameIdentity(lstatOrNull(target), lstatOrNull(link))));
+      if (isCorrectSymlink(dest, source) || leadsToPlanned
         || sameIdentity(found, statOrNull(path.join(repoDir, skill)))
         || (!plannedSkills.includes(skill) && sameIdentity(found, statOrNull(source)))) {
         result.current.push({ environment: folder, skill });

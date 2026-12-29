@@ -105,18 +105,20 @@ test('a dry run reports a link to the older place that this run moves ~/.claude 
   assert.equal(fs.readlinkSync(path.join(work, 'alpha')), older);
 });
 
-test('a dry run sees where a link leads once this run has moved what it leads through', (t) => {
-  // An older checkout's alpha, still linked in ~/.claude and ~/.codex, and by way of ~/.codex in the folder.
-  const { base, homeDir, claude, work, sync } = sandbox(t);
-  const older = path.join(base, 'older', 'alpha');
-  const codex = path.join(homeDir, '.codex', 'skills');
-  writeSkill(older);
-  for (const dir of [work, codex]) fs.mkdirSync(dir, { recursive: true });
-  for (const dir of [claude, codex]) fs.symlinkSync(older, path.join(dir, 'alpha'));
-  fs.symlinkSync(path.join(codex, 'alpha'), path.join(work, 'alpha'));
-  const plan = sync({ apply: false }).claudeDirs;
-  assert.deepEqual(plan.current.map(i => i.skill), ['alpha']);
-  assert.deepEqual(sync().claudeDirs, plan, 'the run did something else than the dry run said');
+test('a dry run sees where a link leads once this run has moved or made what it leads through', (t) => {
+  // By way of ~/.codex, whose alpha is still the older checkout's, or is not there yet.
+  for (const there of [true, false]) {
+    const { base, homeDir, claude, work, sync } = sandbox(t);
+    const older = path.join(base, 'older', 'alpha');
+    const codex = path.join(homeDir, '.codex', 'skills');
+    writeSkill(older);
+    for (const dir of [work, codex]) fs.mkdirSync(dir, { recursive: true });
+    for (const dir of there ? [claude, codex] : [claude]) fs.symlinkSync(older, path.join(dir, 'alpha'));
+    fs.symlinkSync(path.join(codex, 'alpha'), path.join(work, 'alpha'));
+    const plan = sync({ apply: false }).claudeDirs;
+    assert.deepEqual(plan.current.map(i => i.skill), ['alpha']);
+    assert.deepEqual(sync().claudeDirs, plan, 'the run did something else than the dry run said');
+  }
 });
 
 test('a dry run says the same as the import of a skill that a folder has a link to', (t) => {
