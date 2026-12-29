@@ -71,6 +71,12 @@ test('the claude.ai skills, dot folders and folders that are no skill are left o
   fs.writeFileSync(path.join(claude, 'README.md'), 'x');
   sync({ ignoredSkills: ['other', 'synced', 'notes'] });
   assert.deepEqual(names(work), ['alpha', 'other']);
+
+  // The name is kept back whoever has a skill of it.
+  const own = sandbox(t);
+  writeSkill(path.join(own.rootDir, 'skills', 'synced'));
+  own.sync();
+  assert.deepEqual(names(own.work), ['alpha', 'other']);
 });
 
 test('a dry run names the links it would make, those for skills new to ~/.claude included, and writes nothing', (t) => {
@@ -143,6 +149,46 @@ test('a link straight into the checkout is right while it works, and is repointe
   assert.deepEqual(r.fixed.map(i => i.skill), ['other']);
 });
 
+test('`<folder>/<name>` in the ignore list keeps that name out of the folder, and keeps what is there', (t) => {
+  const { rootDir, claude, work, sync } = sandbox(t);
+  const ignoredSkills = ['other', `${WORK}/other`, `${WORK}/gone`, `${WORK}/stale`];
+  writeSkill(path.join(claude, 'stale'));
+  const first = sync({ ignoredSkills, claudeDirs: [`${WORK}/`] }).claudeDirs;
+  assert.deepEqual(first.fixed.map(i => i.environment), [WORK]);
+  assert.deepEqual(names(work), ['alpha'], 'a slash at the end of the listed folder changed what the entry means');
+  // Dead links of ours: one to a skill that is gone, one that a run without the entry would repoint.
+  for (const name of ['gone', 'stale']) fs.symlinkSync(path.join(rootDir, 'skills', name), path.join(work, name));
+  const before = snapshot(work);
+  const r = sync({ ignoredSkills }).claudeDirs;
+  assert.deepEqual(snapshot(work), before);
+  assert.deepEqual([r.fixed, r.bigGaps, r.errors], [[], [], []]);
+});
+
+test('a listed folder whose skills cannot be read is an error, and the rest goes on', (t) => {
+  const { homeDir, work, sync } = sandbox(t);
+  const locked = path.join(homeDir, '.claude_locked', 'skills');
+  fs.mkdirSync(locked, { recursive: true });
+  const { readdirSync } = fs;
+  t.after(() => { fs.readdirSync = readdirSync; });
+  fs.readdirSync = (dir, ...rest) => {
+    if (dir === locked) throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+    return readdirSync(dir, ...rest);
+  };
+  const r = sync({ claudeDirs: ['~/.claude_locked', WORK] }).claudeDirs;
+  fs.readdirSync = readdirSync;
+  assert.deepEqual(r.errors.map(e => e.entry), ['~/.claude_locked']);
+  assert.match(r.errors[0].message, /permission denied/);
+  assert.deepEqual(names(locked), []);
+  assert.deepEqual(names(work), ['alpha', 'other']);
+});
+
+test('the checkout itself, listed by mistake, gets no links', (t) => {
+  const { rootDir, sync } = sandbox(t);
+  const r = sync({ claudeDirs: [rootDir] }).claudeDirs;
+  assert.deepEqual(r.errors.map(e => e.entry), [rootDir]);
+  assert.deepEqual(names(path.join(rootDir, 'skills')), ['alpha']);
+});
+
 test('only skills/ is touched in a listed folder', (t) => {
   const { homeDir, work, sync } = sandbox(t);
   const config = path.dirname(work);
@@ -161,6 +207,15 @@ test('a folder that shares ~/.claude/skills, or is ~/.claude, needs nothing', (t
   const r = sync({ claudeDirs: [WORK, '~/.claude'] }).claudeDirs;
   assert.deepEqual(snapshot(homeDir), before);
   assert.deepEqual([r.fixed, r.bigGaps, r.errors], [[], [], []]);
+});
+
+test('~/.claude, listed while it has no skills folder yet, needs nothing in a dry run either', (t) => {
+  const { homeDir, claude, sync } = sandbox(t);
+  fs.rmSync(claude, { recursive: true });
+  const plan = sync({ apply: false, claudeDirs: ['~/.claude'] }).claudeDirs;
+  assert.deepEqual(plan, { fixed: [], current: [], bigGaps: [], errors: [] });
+  assert.deepEqual(names(path.join(homeDir, '.claude')), []);
+  assert.deepEqual(sync({ claudeDirs: ['~/.claude'] }).claudeDirs, plan);
 });
 
 test('an entry that names no folder, or whose skills folder leads elsewhere, is an error and the rest goes on', (t) => {

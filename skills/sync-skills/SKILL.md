@@ -59,8 +59,8 @@ If browsing is unavailable, stop and tell the user that model-tier sync is block
 `sync-skills.claude-dirs` at the repo root lists the config folders of other Claude Code accounts on this machine (`CLAUDE_CONFIG_DIR`), such as `~/.claude_work`. Sync links every skill in `~/.claude/skills` into each folder's `skills/`, whoever installed the skill, except `synced`, which holds the skills of the claude.ai account signed in under `~/.claude`.
 
 - The file is **gitignored**, and a folder's name can say whose account it is: never write a real one into this repo, a commit or a PR. Only `sync-skills.claude-dirs.example` is committed (copy it to start).
-- Format: one folder per line, as `~/<folder>` or a full path; blank lines and `#` comments skipped. A folder that doesn't exist, or whose `skills` is a link to somewhere other than `~/.claude/skills`, is an error and nothing is linked there. A list that can't be read stops the run with exit 2 before anything changes. No list, no change.
-- Only `skills/` is touched. A dead link to one of our skills is repointed or removed. A real folder, or any other link, stays; it is reported when it has the name of a skill that would be linked there. `<folder as listed>/<name>` in `sync-skills.ignore` leaves that name alone; a bare name there has no effect on these folders.
+- Format: one folder per line, as `~/<folder>` or a full path; blank lines and `#` comments skipped. A folder that doesn't exist, can't be read or is this checkout, or whose `skills` is a link to somewhere other than `~/.claude/skills`, is an error and nothing is linked there. A list that can't be read stops the run with exit 2 before anything changes. No list, no change.
+- Only `skills/` is touched. A dead link to one of our skills is repointed or removed. A real folder, or any other link, stays; it is reported when it has the name of a skill that would be linked there. `<folder as listed>/<name>` in `sync-skills.ignore` leaves that name alone there: not linked, removed or reported. A bare name has no effect on these folders.
 - `--envs` / `DEVKIT_AI_ENVS` without `claude` skips these folders.
 
 ## Policy
