@@ -145,8 +145,12 @@ test('devkit-section asks about a linked folder below the home folder, with HOME
   const above = `${path.dirname(system)}-above`;
   fs.symlinkSync(path.dirname(system), above, 'junction');
   t.after(() => fs.rmSync(above, { force: true }));
-  const r = runCommand('devkit-section', ['apply', 'workflow', path.join(above, 'system', 'CLAUDE.md')], { system: path.join(above, 'system'), cwd });
-  assert.equal(r.code, 0, r.out);
+  const at = name => path.join(above, name);
+  // With HOME set, the system's folder is another one: only HOME can put the link above the home folder.
+  for (const [name, options] of [['home', { home: at('home'), system }], ['system', { system: at('system') }]]) {
+    const r = runCommand('devkit-section', ['apply', 'workflow', path.join(at(name), 'CLAUDE.md')], { ...options, cwd });
+    assert.equal(r.code, 0, r.out);
+  }
 });
 
 const RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
@@ -180,12 +184,34 @@ test('a delegated run gets its own folder, for its owner only, without mkdir -m'
     const r = spawnSync('git', args, { cwd: dir, env, encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr);
   }
-  const slug = `t${crypto.randomBytes(5).toString('hex')}`;
-  const reserve = () => spawnSync('sh', ['-c', 'umask 022; exec sh "$1" "$2"', 'sh', path.join(ROOT, 'skills/implement/scripts/delegate/reserve.sh'), slug], { cwd: dir, env, encoding: 'utf8' }).stdout;
-  t.after(() => spawnSync('sh', ['-c', 'rm -rf "/tmp/delegate-$1"', 'sh', slug]));
-  assert.equal(reserve(), `RUN=/tmp/delegate-${slug}\n`);
-  assert.match(reserve(), /^STOP: .* exists/, 'one slug was reserved twice');
-  if (process.platform !== 'win32') assert.equal(fs.statSync(`/tmp/delegate-${slug}`).mode & 0o777, 0o700);
+  // A stand-in for one command, found before the real one.
+  const bin = tempDir(t, 'bin');
+  const standIn = (command, text) => {
+    fs.mkdirSync(path.join(bin, command));
+    fs.writeFileSync(path.join(bin, command, command), `#!/bin/sh\n${text}\n`, { mode: 0o755 });
+    return path.join(bin, command);
+  };
+  const reserve = (slug, first = '') => {
+    const r = spawnSync('sh', ['-c', 'umask 022; PATH=${3:+$3:}$PATH; exec sh "$1" "$2"', 'sh', path.join(ROOT, 'skills/implement/scripts/delegate/reserve.sh'), slug, first], { cwd: dir, env, encoding: 'utf8' });
+    assert.ifError(r.error);
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout;
+  };
+  const reserved = first => {
+    const slug = `t${crypto.randomBytes(5).toString('hex')}`;
+    t.after(() => spawnSync('sh', ['-c', 'rm -rf "/tmp/delegate-$1"', 'sh', slug]));
+    assert.equal(reserve(slug, first), `RUN=/tmp/delegate-${slug}\n`);
+    return slug;
+  };
+  const slug = reserved();
+  assert.match(reserve(slug), /^STOP: .* exists/, 'one slug was reserved twice');
+  if (process.platform === 'win32') return;
+  const mode = name => fs.statSync(`/tmp/delegate-${name}`).mode & 0o777;
+  assert.equal(mode(slug), 0o700);
+  // Each of umask and chmod hides the loss of the other, so each is seen to hold alone. Where /tmp has
+  // a default ACL, mkdir takes no notice of the umask.
+  assert.equal(mode(reserved(standIn('mkdir', 'umask 022; command -p mkdir "$@"'))), 0o700, 'open where mkdir ignores the umask');
+  assert.equal(mode(reserved(standIn('chmod', 'exit 1'))), 0o700, 'open where chmod fails');
 });
 
 test('where a file cannot be made private, the installer never says it is', (t) => {
