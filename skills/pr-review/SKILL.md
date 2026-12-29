@@ -51,7 +51,7 @@ To pick up an interrupted review, follow [`resume.md`](resume.md).
 | standard | 1 |
 | deep | 2 |
 
-A configured `review-peers` section can change the counts. `--light`, `--standard` or `--deep` sets the tier alone. Otherwise it is the deepest of:
+Configuration can change the counts. `--light`, `--standard` or `--deep` sets the tier alone. Otherwise it is the deepest of:
 
 - a path override in the project rules; without one, **standard**, or **light** when every changed file is docs or copy. Instruction files an agent follows (`SKILL.md`, `CLAUDE.md`, `AGENTS.md`, prompts) are behaviour, not docs;
 - the PR body's `Tier:` values in `<run>/pr/tiers`, and a `Tier:` line in the active slice's design doc. These can raise the tier, never lower it.
@@ -128,7 +128,7 @@ Any `STOP` line a script prints → stop and show it. Names in a PR (branches, p
    ```bash
    cd "$(cat "<run>/pr/WT")" && ~/.config/devkit/bin/devkit-config review-peers
    ```
-   - Instructions → follow them exactly: they name the peers, their order, their command lines and the count per tier.
+   - Instructions → follow them exactly. A source ending in `peers)` is shared with consults: what it leaves unsaid comes from `PEERS.md`.
    - `# source: default` and nothing else → follow [`PEERS.md`](PEERS.md).
    - `none` → launch no peers; the tier's count is 0. Say so in Notes.
    - It fails (exit 2) → stop and show the error.

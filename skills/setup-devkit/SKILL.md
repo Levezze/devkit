@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 Writes the **user layer** of the devkit workflow config: the file every project falls back to when it sets nothing itself. Per-project settings belong to `/setup-project`; this skill never writes inside a repo.
 
-Read `~/.config/devkit/share/workflow-setup.md` before step 1; if it is missing, stop and ask the user to re-run devkit's installer (`node install.js` in the devkit checkout, choosing Full, or Categories with Skills selected), since it installs that file. It is the reference for the file format, the shape of each section, editing an existing file, and the write-and-verify finish. The steps below say which sections to cover and how to fill `review-peers` and `consult-peers`.
+Read `~/.config/devkit/share/workflow-setup.md` before step 1; if it is missing, stop and ask the user to re-run devkit's installer (`node install.js` in the devkit checkout, choosing Full, or Categories with Skills selected), since it installs that file. It is the reference for the file format, the shape of each section, editing an existing file, and the write-and-verify finish. The steps below say which sections to cover and how to fill `peers`, `review-peers` and `consult-peers`.
 
 ## 1. Find the file
 
@@ -21,9 +21,11 @@ Run `cd "$HOME" && ~/.config/devkit/bin/devkit-config --doctor`. From `$HOME`, a
 
 Done when you hold the path and, if the file exists, its full text.
 
-## 2. `review-peers`
+## 2. `peers`
 
-The section this skill exists for: which external reviewer CLIs review a PR on this machine. A configured section replaces `pr-review`'s built-in `PEERS.md` as a whole, so write it complete, in the reference's shape.
+The section this skill exists for: which agent CLIs review PRs and answer consults on this machine. Ask whether both should use the same peers, and recommend yes. Yes → write one `peers` section in the reference's shape: the peers in order, and the tier counts when they differ from the default. No → write `review-peers` and `consult-peers`. Either way go through the steps below; a file that already sets the two apart keeps them unless the user wants them joined.
+
+A configured `review-peers` section replaces `pr-review`'s built-in `PEERS.md` as a whole, so write it complete, in the reference's shape.
 
 1. **Detect.** Run `for c in codex agy claude gemini cursor-agent opencode; do command -v "$c"; done || true`. An agent shell often has a shorter PATH than the user's terminal, so show what was found and ask which CLIs to add or leave out.
 2. **No peers.** If none is found, or the user keeps none, skip the rest of this step and ask which they want:
@@ -35,9 +37,9 @@ The section this skill exists for: which external reviewer CLIs review a PR on t
 4. **Fallback order.** Ask which peer goes first; the rest follow in the order given.
 5. **Tiers.** Default light 0, standard 1, deep 2. Ask whether standard should be 2. With one peer, deep 2 can never be met, so say so and ask whether to lower deep to 1.
 
-Write the section in the reference's shape: the pointer sentence names only the kept covered peers, and any peer with its own block is said to be defined below. Done when the section is `none`, deliberately left out, or names every kept peer in order with tier counts, the harness skip rule and the fallback policy, and each peer either points at its `PEERS.md` section or has a model, launch line and liveness check.
+Write `review-peers` in the reference's shape: the pointer sentence names only the kept covered peers, and any peer with its own block is said to be defined below. Done when the section is `none`, deliberately left out, or names every kept peer in order with tier counts, the harness skip rule and the fallback policy, and each peer either points at its `PEERS.md` section or has a model, launch line and liveness check.
 
-Then ask the same of **`consult-peers`**, the agents `/consult-peers` asks for a second reading. Without the section it asks every installed one of `claude`, `codex` and `agy` except the host's own CLI. Ask whether that default fits, or which peers to name; take `none` to switch the peers off (`--with-advisor` still asks the host's advisor alone). Ask too whether to turn on the host's advisor for every consult (an `Advisor: on` line); without it, `/consult-peers --with-advisor` asks it for one consult, and the agent may ask it when it judges it warranted, though never under a `none` section, which only the flag or a skill's step opens. Either way it counts as one of the readings, like a peer, and `/consult-peers` never turns the harness's advisor off, and never changes how or when the harness uses it outside the consult. Write it in the reference's `consult-peers` shape.
+Then ask the same of **`consult-peers`**, the agents `/consult-peers` asks for a second reading; with one `peers` section, only the advisor question below is left, and its line goes there. Without either section it asks every installed one of `claude`, `codex` and `agy` except the host's own CLI. Ask whether that default fits, or which peers to name; take `none` to switch the peers off (`--with-advisor` still asks the host's advisor alone). Ask too whether to turn on the host's advisor for every consult (an `Advisor: on` line); without it, `/consult-peers --with-advisor` asks it for one consult, and the agent may ask it when it judges it warranted, though never under a `none` section, which only the flag or a skill's step opens. Either way it counts as one of the readings, like a peer, and `/consult-peers` never turns the harness's advisor off, and never changes how or when the harness uses it outside the consult. Write it in the reference's `consult-peers` shape.
 
 ## 3. Other machine-wide defaults
 

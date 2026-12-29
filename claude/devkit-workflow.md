@@ -18,7 +18,7 @@ These skills come from devkit. Use them for every code change without waiting to
 
 **Request log.** While you build, everything the user asks for goes into the work's log before you reply or act, in their words; it is how a request survives a compaction. After a compaction, or in a new session on the same work, run `~/.config/devkit/bin/devkit-requests` first: it prints each message the log is missing, then what is still open. The rules are in `~/.config/devkit/share/planner/request-log.md`.
 
-**Config:** skills read `~/.config/devkit/bin/devkit-config <section>` (docs, tracking, publish, links, review-peers, review-rules, consult-peers, followups) at the step that needs it. The plan folder is the source of truth; trackers and published issues are views of it.
+**Config:** skills read `~/.config/devkit/bin/devkit-config <section>` (docs, tracking, publish, links, peers, review-peers, review-rules, consult-peers, followups) at the step that needs it. The plan folder is the source of truth; trackers and published issues are views of it.
 
 **Reading docs.** Code, tests, guides and ADRs are current truth. A live plan records intent, and its README §0.1 and §0.3 say what is built. Anything under an `_archive/` folder is history: leave it out of searches for current behavior, and check it against the code before taking it as fact.
 

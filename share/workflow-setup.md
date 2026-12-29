@@ -6,11 +6,11 @@ Shared reference for `/setup-devkit` and `/setup-project`. Both write a workflow
 
 The resolver's parser is strict, and a file that breaks these rules is read wrong without failing:
 
-- A section is a `## <name>` heading. Only eight names exist: `docs`, `tracking`, `publish`, `links`, `review-peers`, `review-rules`, `consult-peers`, `followups`. `links`, `review-peers` and `consult-peers` are machine-only: the resolver ignores them in the committed project file, so write them only to the user or personal file. Any other `##` heading is ignored with a warning.
+- A section is a `## <name>` heading. Only nine names exist: `docs`, `tracking`, `publish`, `links`, `peers`, `review-peers`, `review-rules`, `consult-peers`, `followups`. `links`, `peers`, `review-peers` and `consult-peers` are machine-only: the resolver ignores them in the committed project file, so write them only to the user or personal file. Any other `##` heading is ignored with a warning.
 - Inside a section, structure with `###` subheads, lists and fenced code. A `##` line outside a code fence ends the section.
 - A section is replaced whole, never merged with a lower layer. Write each one complete.
 - To switch a section off, write `none` as its whole body. That stops the fall-through to lower layers, and the skills reading it skip that step. An empty body is ignored, so it falls through instead.
-- Leave a section out to fall through to the next layer that sets it, in the resolver's order: this checkout's personal file, the main checkout's personal file (from a linked worktree), the committed project file, the user file, then the skill's built-in default.
+- Leave a section out to fall through to the next layer that sets it, in the resolver's order: this checkout's personal file, the main checkout's personal file (from a linked worktree), the committed project file, the user file, then the skill's built-in default. `peers` sets `review-peers` and `consult-peers` together: each file is asked for the one a skill needs first, then for `peers`, before the next file.
 - Anything before the first `##` heading is a preamble the resolver ignores. Keep the one that is there.
 - A personal, never-committed file has this exact first line, em dash included:
 
@@ -51,9 +51,30 @@ Tracking is where work items are managed; it is separate from publishing.
 
 Machine-only: write it to the user or personal file, never the committed one, which the resolver ignores for it. One rule per line, `share: <url prefix>` or `private: <url prefix>`, longest prefix wins, and an equal-length `share:`/`private:` pair resolves to `private:`, e.g. `share: https://docs.example/<team-wiki>/`. A link no rule matches stays in the plan's `links.local.md`, and the planner asks.
 
+### peers: which agent CLIs review PRs and answer consults
+
+One setting for both, in the user file for every project, or in a project's personal file for that project. Start here, and add `review-peers` or `consult-peers` only where the two should differ:
+
+| The user wants | Write |
+|---|---|
+| the same peers for reviews and consults | `peers` |
+| other peers in one project, for both | `peers` in that project's personal file |
+| other peers in one project, for one of the two | only `review-peers` or `consult-peers` in that project's personal file; the other keeps the general setting |
+| the general setting in a project | nothing in that project |
+
+A project's `peers` wins over the user file's `review-peers` and `consult-peers`. What the section leaves unsaid comes from each skill's own `PEERS.md`, so naming the peers in order is enough:
+
+````markdown
+## peers
+
+Peers, in order: `codex`, then `agy`. Never `claude`.
+````
+
+It may also set the tier counts, which only reviews use, and `Advisor: on`, which only consults use (both below). A line or a block meant for one of the two says which. Both skills skip the host's own CLI unless the section says to run it anyway. A project on another account says so for each peer, for example: `Run codex with CODEX_HOME=<that account's folder> in front of every launch and resume line.` `none` switches the peers off for both.
+
 ### review-peers: which external reviewer CLIs review a PR
 
-Usually machine-wide, since it depends on what this machine has installed. Without this section, `pr-review` follows its built-in `PEERS.md`, in the `pr-review` skill's folder. **A configured `review-peers` section replaces that whole file**: `pr-review` then follows the section alone, so the section must say everything it needs. Those are the tier counts, the fallback order, the rule that skips the running harness's own CLI, the fallback policy, and, for each peer, its launch line and liveness check.
+For reviews alone, when they should differ from `peers`. Without either section, `pr-review` follows its built-in `PEERS.md`, in the `pr-review` skill's folder. **A configured `review-peers` section replaces that whole file**: `pr-review` then follows the section alone, so the section must say everything it needs. Those are the tier counts, the fallback order, the rule that skips the running harness's own CLI, the fallback policy, and, for each peer, its launch line and liveness check.
 
 For peers `PEERS.md` covers (it has a `## <cli>` section for them; `codex`, `agy` and `claude` in the current release), point at those sections instead of copying them, so a fix there reaches this machine. First confirm the installed `pr-review` folder has a `PEERS.md` with that section; an older `pr-review` has none, and then the peer needs a full block. With only covered peers, the section sets just the counts and the order:
 
@@ -115,7 +136,7 @@ Example block for a peer `PEERS.md` does not cover (the `acme-review` CLI is ill
 
 ### consult-peers: which agent CLIs a consult asks
 
-Usually machine-wide, or per project in the personal file when a project runs on a different subscription. Without this section, `consult-peers` follows its built-in `PEERS.md`, in the `consult-peers` skill's folder: every one of `claude`, `codex` and `agy` that is installed, minus the CLI of the harness running the consult. A configured section names the peers; it may also replace a peer's lines, and whatever it leaves unsaid comes from `PEERS.md`. `none` switches the peers off; `/consult-peers --with-advisor` still asks the advisor alone. It is separate from `review-peers`, so reviews and consults can use different peers.
+For consults alone, when they should differ from `peers`. Without either section, `consult-peers` follows its built-in `PEERS.md`, in the `consult-peers` skill's folder: every one of `claude`, `codex` and `agy` that is installed, minus the CLI of the harness running the consult. A configured section names the peers; it may also replace a peer's lines, and whatever it leaves unsaid comes from `PEERS.md`. `none` switches the peers off; `/consult-peers --with-advisor` still asks the advisor alone. It never changes who reviews.
 
 ````markdown
 ## consult-peers

@@ -59,8 +59,8 @@ test('followups is listed wherever the sections are named', () => {
   }
   assert.match(read('claude/devkit-workflow.md'), /\(docs, [^)]*\bfollowups\b[^)]*\)/, 'the workflow section lists it among the sections');
   assert.match(read('workflow.example.md'), /^## followups$/m);
-  assert.match(read('workflow.example.md'), /Only the eight `##` headings/);
-  assert.match(read('share/workflow-setup.md'), /Only eight names exist/);
+  assert.match(read('workflow.example.md'), /Only the nine `##` headings/);
+  assert.match(read('share/workflow-setup.md'), /Only nine names exist/);
   assert.match(read('share/workflow-setup.md'), /^### followups: /m);
 });
 

@@ -1,6 +1,6 @@
 # Built-in review peers
 
-`pr-review` follows this file when `~/.config/devkit/bin/devkit-config review-peers` prints `# source: default`. A configured `review-peers` section replaces the whole file.
+`pr-review` follows this file when `~/.config/devkit/bin/devkit-config review-peers` prints `# source: default`. A configured `review-peers` section replaces the whole file. A `peers` section (its `# source:` line ends in `peers)`) sets reviews and consults together and replaces only what it says: the tier counts, the order, the rule that skips the running harness's own CLI, the launch lines and the liveness checks it doesn't mention come from here. What it says about consults alone, an `Advisor:` line included, is not for a review.
 
 ## Peers and tiers
 
