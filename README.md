@@ -256,18 +256,16 @@ Both finish by running `~/.config/devkit/bin/devkit-config --doctor`. The instal
 | `consult-peers` only | your general setting | the project's |
 | `peers` and `review-peers` | the project's `review-peers` | the project's `peers` |
 
-`pr-review`'s built-in peers are `codex`, then `agy`, then `claude`, each if installed and not the harness running the review: one peer on a standard review, two on deep. To run both on every standard review, put this in `~/.config/devkit/workflow.md`. It points at [`skills/pr-review/PEERS.md`](skills/pr-review/PEERS.md) for the launch lines and liveness checks rather than copying them, so a fix there reaches you:
+`pr-review`'s built-in peers are `codex`, then `agy`, then `claude`, each if installed and not the harness running the review: one peer on a standard review, two on deep. To run both on every standard review, put this in `~/.config/devkit/workflow.md`:
 
 ```markdown
-## review-peers
+## peers
 
+Peers, in order: `codex`, then `agy`. Never `claude`.
 Peers per tier: light 0, standard 2, deep 2.
-Peers in fallback order: `codex`, then `agy`. A peer is available when its CLI is on PATH and it is not the harness running this review: skip `codex` under Codex and `agy` under Antigravity.
-A dead peer is replaced by the next available peer not yet launched, in this order, and the verdict names the swap. The review fails with a peer shortfall only when the tier's count cannot be met after fallback.
-For each peer's launch and resume lines, placeholders, traps and liveness check, follow the `## codex` and `## agy` sections of `pr-review`'s built-in `PEERS.md`.
 ```
 
-A configured `review-peers` section replaces `PEERS.md` whole, so it has to restate the harness skip and the fallback policy, as above. Add `claude` to the order (skipped under Claude Code) to review with a separate Claude session; leaving it out means it never runs.
+What a `peers` section leaves unsaid, such as the launch lines and the liveness checks, comes from [`skills/pr-review/PEERS.md`](skills/pr-review/PEERS.md) and its counterpart for consults. A `review-peers` section replaces that file whole, so it has to say everything: [`workflow.example.md`](workflow.example.md) has one.
 
 `/consult-peers` reads its own machine-only section, `consult-peers`, else `peers`: which agents a consult asks. Without either, every installed one of `claude`, `codex` and `agy` except the host's own. A line `Advisor: on` there also asks the host's own advisor (Claude Code's `advisor` tool) beside the peers, or alone when no peer runs; `/consult-peers --with-advisor` asks it for one consult, and the agent may ask it when it judges it warranted, though never under a `none` section, which only the flag or a skill's step opens. Within a consult it counts as one of the readings, like a peer; `/consult-peers` never turns the harness's advisor off, and never changes how or when the harness uses it outside the consult. A project on another subscription sets `peers` in its personal file.
 

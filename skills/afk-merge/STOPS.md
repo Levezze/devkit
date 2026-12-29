@@ -4,9 +4,9 @@ Read this when Step 2's loop stops. Each stop ends the turn with one message to 
 
 ## Peer shortfall
 
-`FAIL (peer shortfall)`: too few reviewers ran, and a fix round can't change that. Set `review-verdict: FAIL (peer shortfall)` and `next-action: STOPPED — peer shortfall; do not run /fix-pr-review; wait for the user to repair a peer, configure review-peers or pick a tier, then re-run /pr-review`. Leave `review-findings-file` on the previous review: a shortfall judged nothing, and the next review rounds from that one.
+`FAIL (peer shortfall)`: too few reviewers ran, and a fix round can't change that. Set `review-verdict: FAIL (peer shortfall)` and `next-action: STOPPED — peer shortfall; do not run /fix-pr-review; wait for the user to repair a peer, configure peers or review-peers or pick a tier, then re-run /pr-review`. Leave `review-findings-file` on the previous review: a shortfall judged nothing, and the next review rounds from that one.
 
-> Review needs <required> peers, got <live>: <peer status lines>. Install or repair a peer, configure review-peers, or rerun at a lower tier. Findings so far: <summary>.
+> Review needs <required> peers, got <live>: <peer status lines>. Install or repair a peer, configure peers or review-peers, or rerun at a lower tier. Findings so far: <summary>.
 
 ## Blocker questions
 

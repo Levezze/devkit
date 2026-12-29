@@ -43,7 +43,8 @@ const LOCAL_FILE = 'workflow.local.md';
 const PROJECT_FILE = 'workflow.md';
 // Sections only a person's own files may set: never the project layer a branch carries.
 export const MACHINE_ONLY = new Set(['links', 'peers', 'review-peers', 'consult-peers']);
-// The section that sets several others together, by the name of each one it sets.
+// The section that sets several others together, by the name of each one it sets. It has to be
+// machine-only when one of those is, or a branch could set that one through it.
 const SHARED = new Map([['review-peers', 'peers'], ['consult-peers', 'peers']]);
 
 function configHome() {
@@ -463,6 +464,14 @@ function doctor(cwd) {
   for (const layer of loaded) {
     for (const name of MACHINE_ONLY) {
       if (layer.skipMachineOnly && layer.sections.has(name)) notes.push(`${layer.file}: "## ${name}" ignored: ${layer.skip}`);
+    }
+  }
+  for (const layer of loaded) {
+    for (const shared of new Set(SHARED.values())) {
+      if (skipReason(layer, shared)) continue;
+      const own = [...SHARED.keys()].filter(name => SHARED.get(name) === shared);
+      if (!layer.sections.get(shared) || !own.every(name => layer.sections.get(name))) continue;
+      notes.push(`${layer.file}: "## ${shared}" is never used: ${own.map(name => `"## ${name}"`).join(' and ')} in the same file win over it`);
     }
   }
   if (project.mainUnknown) notes.push(MAIN_UNKNOWN);

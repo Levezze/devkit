@@ -242,4 +242,4 @@ Notes:
 
 Every launched peer gets its status line. The `Re-review:` line gates nothing: on a first review, `RECOMMENDED` when the findings, the risk or the size of the diff mean one pass isn't enough to trust, else `REDUNDANT`; on a re-review, `REDUNDANT — re-review round <n>`.
 
-What clears a FAIL: fixes and a new review. For a blocker question, the user's answer or `--no-question-block`. For a peer shortfall, a working peer, another `review-peers` setting or a lower tier chosen explicitly. When only the security check holds it, `/fix-pr-review` has nothing to fix: say what is missing, or which secret has to be replaced and where it is, never its value, and review again once that is done.
+What clears a FAIL: fixes and a new review. For a blocker question, the user's answer or `--no-question-block`. For a peer shortfall, a working peer, another peers setting or a lower tier chosen explicitly. When only the security check holds it, `/fix-pr-review` has nothing to fix: say what is missing, or which secret has to be replaced and where it is, never its value, and review again once that is done.

@@ -8,11 +8,11 @@
 - **Peers in fallback order:** `codex`, then `agy`, then `claude`. A peer is available when its CLI is on PATH and it is not the harness running this review: skip `codex` under Codex, `agy` under Antigravity and `claude` under Claude Code.
 - Launch each peer in the background: `Bash(run_in_background: true)` in Claude Code, or your harness's background shell. With neither, run it in the foreground. Use the raw CLIs, not slash commands.
 
-A configured section that lists only some of these never runs the others. To run two peers on a standard review, put a `## review-peers` section in `~/.config/devkit/workflow.md` that says `Peers per tier: light 0, standard 2, deep 2.` and lists them.
+A configured section that lists only some of these never runs the others. To run two peers on a standard review, put a `## peers` section in `~/.config/devkit/workflow.md` that lists them and says `Peers per tier: light 0, standard 2, deep 2.`
 
 ## Placeholders
 
-A configured `review-peers` section uses the same names. Run each launch line and each liveness check as one call, after this preamble. It loads the checkout's path as data, since a directory name can hold shell syntax:
+A configured section uses the same names. Run each launch line and each liveness check as one call, after this preamble. It loads the checkout's path as data, since a directory name can hold shell syntax:
 
 ```bash
 L() { cat "<run>/pr/$1"; }; WT=$(L WT); BASE_OID=$(L BASE_OID); HEAD_OID=$(L HEAD_OID);

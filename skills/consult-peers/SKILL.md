@@ -21,7 +21,7 @@ Run: ~/.config/devkit/bin/devkit-config consult-peers
 
 The section is machine-only, never read from a committed file: it decides who reads the user's words. [`PEERS.md`](PEERS.md) says how to run each peer.
 
-No peer left → unless the advisor answers alone (*Advisor alone*), say which CLIs are missing or excluded and how to add one (PEERS.md *Peers*), and stop. When your judgment opened *Advisor alone*, still name the missing CLIs and how to add one, in one line. Another agent channel can stand in when the user asks.
+No peer left → unless the advisor answers alone (*Advisor alone*), say which CLIs are missing or excluded and how to add one (PEERS.md *Peers*), and stop. When your judgment opened *Advisor alone*, still name the missing CLIs and how to add one, in one line. Another agent channel can stand in on request.
 
 **Advisor alone.** When no peer runs (a `none` body, or none left) and the advisor is on for this consult (*Advisor*) and the host has one, the advisor answers alone: there is no session directory, so it runs outside a git repository too, and no prompt file; the status line (§4) names `advisor` alone; and the answer (§5) has no session-file line. With the advisor on (the setting, `--with-advisor` or a skill's step that asks for it) and the host has no advisor, say the host has no advisor and no peer runs, and stop. With it off after a `none` body, say consulting is off and stop.
 
@@ -29,7 +29,7 @@ No peer left → unless the advisor answers alone (*Advisor alone*), say which C
 
 Some harnesses let the agent consult a stronger model: Claude Code's `advisor` tool is one. When it is on for a consult, it is asked too: one more reading beside the peers, or the only reading when no peer runs (§1). Within the consult it counts as one of the readings, like a peer, so with only one CLI installed it can stand beside the `claude` CLI (when a section runs the host's own CLI, PEERS.md *Peers*) as a second adversarial reading. It is on for a consult in three ways:
 
-- **On for every consult:** an `Advisor: on` line in the `consult-peers` section (§1). A section holding only `Advisor: on` keeps the built-in peers.
+- **On for every consult:** an `Advisor: on` line in the `consult-peers` section or `peers` (§1). A section holding only `Advisor: on` keeps the built-in peers.
 - **On for this consult only:** `/consult-peers --with-advisor`, or a skill's step that asks for it. When the setting is already on, the flag is a no-op and the advisor runs as usual. The next consult goes back to the setting.
 - **On by your judgment:** you may ask it for this consult when you judge it warranted, for example when no peer or only one peer is launched and the host has an advisor. Judge it once, at launch, from the peers launched; the call follows §4's timing, never after you have read any of this consult's peer answers. The status line (§4) names it as usual, so the user sees it ran. Judgment never opens a `none` body: only the flag or a skill's step does, and with neither, consulting stays off (§1).
 

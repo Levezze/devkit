@@ -62,7 +62,7 @@ One setting for both, in the user file for every project, or in a project's pers
 | other peers in one project, for one of the two | only `review-peers` or `consult-peers` in that project's personal file; the other keeps the general setting |
 | the general setting in a project | nothing in that project |
 
-A project's `peers` wins over the user file's `review-peers` and `consult-peers`. What the section leaves unsaid comes from each skill's own `PEERS.md`, so naming the peers in order is enough:
+A project's `peers` wins over the user file's `review-peers` and `consult-peers`. Within one file it is the other way round: they win over `peers`, so remove them from a file that moves to `peers` (`--doctor` warns when both are left). What the section leaves unsaid comes from each skill's own `PEERS.md`, so naming the peers in order is enough:
 
 ````markdown
 ## peers
@@ -70,7 +70,12 @@ A project's `peers` wins over the user file's `review-peers` and `consult-peers`
 Peers, in order: `codex`, then `agy`. Never `claude`.
 ````
 
-It may also set the tier counts, which only reviews use, and `Advisor: on`, which only consults use (both below). A line or a block meant for one of the two says which. Both skills skip the host's own CLI unless the section says to run it anyway. A project on another account says so for each peer, for example: `Run codex with CODEX_HOME=<that account's folder> in front of every launch and resume line.` `none` switches the peers off for both.
+It may also set the tier counts, which only reviews use, and `Advisor: on`, which only consults use (both below). Both skills skip the host's own CLI unless the section says to run it anyway. `none` switches the peers off for both.
+
+- **Another model:** `Run codex with <model>.` holds for both.
+- **Another account:** say to export the variable first, in the same shell call: `Before every codex launch or resume line, run export CODEX_HOME="<that account's folder>" in the same shell call.` Put in front of a line that starts with `cd … &&`, it would reach only the `cd`, and the peer would run on the default account.
+- **Something for one of the two** says which, such as `For reviews only:`.
+- **A peer the built-in files don't cover** needs a review block (`review-peers` below) and, for consults, a line of its own, as `consult-peers`' `PEERS.md` *Deadline* describes. With only the review block, say that consults skip it.
 
 ### review-peers: which external reviewer CLIs review a PR
 

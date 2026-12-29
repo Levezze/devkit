@@ -31,9 +31,9 @@ If the chosen file exists, read it whole: this run is an edit pass, per the refe
 
 ## 3. Interview
 
-Go section by section: `docs`, `tracking`, `publish`, `review-rules`, `followups`, `links` for the personal file only (never offer it for the committed file, which the resolver ignores for it), then `peers` only when this project needs different peers from the machine's (another subscription, say), with `review-peers` or `consult-peers` for one of the two alone, and only in the personal file: the resolver never reads any of the three from the committed one. For each:
+Go section by section: `docs`, `tracking`, `publish`, `review-rules`, `followups`, `links` for the personal file only (never offer it for the committed file, which the resolver ignores for it), then `peers` only when this project needs different peers from the machine's (another subscription, say), with `review-peers` or `consult-peers` for one of the two alone, and only in the personal file: the resolver never reads any of the three from the committed one. In one file those two win over `peers`, so when the user moves a file to `peers`, remove them from it. For each:
 
-1. Run `~/.config/devkit/bin/devkit-config <section>` and tell the user what it resolves to today and from which file.
+1. Run `~/.config/devkit/bin/devkit-config <section>` and tell the user what it resolves to today and from which file. For `peers`, run it for `review-peers` and `consult-peers` instead: those say who reviews and who is consulted today.
 2. Offer the shapes from the reference, then take the user's own words.
 3. The answer is one of: a value; `none`, switching the section off for this project even when a lower layer sets it; or left out, falling through to the next layer that sets it. For a left-out section, tell the user the reference's layer order rather than naming a file: the resolver shows only the current winner, so it cannot say what is underneath a section this file already sets. Step 5's doctor run shows where the section resolves once the file is written.
 

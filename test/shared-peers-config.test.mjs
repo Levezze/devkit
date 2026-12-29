@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { MARKER, devkitConfigFixtures, write, body, source } from './helpers/devkit-config-fixtures.mjs';
 
-const { sandbox, repo, run } = devkitConfigFixtures();
+const { sandbox, git, repo, run } = devkitConfigFixtures();
 const BOTH = ['review-peers', 'consult-peers'];
 
 function setup({ user, local, project } = {}) {
@@ -82,6 +82,77 @@ test('doctor shows which settings come from peers', () => {
   const out = setup({ user: '## peers\nnone\n\n## consult-peers\nPeers: codex.\n' })('--doctor').out;
   assert.match(out, /^ {2}review-peers +user, peers {2}.*\(switched off\)$/m);
   assert.match(out, /^ {2}consult-peers +user {2}/m);
+});
+
+test('a project that sets only reviews leaves its consults on the general setting', () => {
+  const cli = setup({ user: '## peers\nPeers: agy.\n', local: '## review-peers\nPeers: codex.\n' });
+  assert.equal(body(cli('review-peers').out), 'Peers: codex.');
+  assert.equal(body(cli('consult-peers').out), 'Peers: agy.');
+  assert.match(source(cli('consult-peers').out), /\(user, peers\)$/);
+});
+
+test("a linked worktree uses the main checkout's peers, and its own file wins section by section", () => {
+  const { root, home } = sandbox();
+  const main = repo(path.join(root, 'proj'));
+  write(path.join(home, 'workflow.md'), '## review-peers\nPeers: claude.\n');
+  write(path.join(main, '.devkit', 'workflow.local.md'), `${MARKER}\n## peers\nPeers: codex.\n`);
+  const wt = path.join(root, 'proj-wt');
+  git(main, 'worktree', 'add', '-q', '-b', 'feature', wt);
+  for (const name of BOTH) {
+    const r = run(wt, home, name);
+    assert.equal(body(r.out), 'Peers: codex.');
+    assert.match(source(r.out), /\(local, main checkout, peers\)$/);
+  }
+  const own = path.join(wt, '.devkit', 'workflow.local.md');
+  write(own, `${MARKER}\n## consult-peers\nPeers: agy.\n`);
+  assert.equal(body(run(wt, home, 'consult-peers').out), 'Peers: agy.');
+  assert.equal(body(run(wt, home, 'review-peers').out), 'Peers: codex.');
+  write(path.join(main, '.devkit', 'workflow.local.md'), `${MARKER}\n## review-peers\nPeers: codex.\n`);
+  write(own, `${MARKER}\n## peers\nPeers: agy.\n`);
+  assert.equal(body(run(wt, home, 'review-peers').out), 'Peers: agy.');
+});
+
+test('peers is not read from a project file at --project-ref, a tracked local file or a folder outside git', () => {
+  const { root, home } = sandbox();
+  write(path.join(home, 'workflow.md'), '## peers\nPeers: codex.\n');
+  const dir = repo(path.join(root, 'proj'));
+  write(path.join(dir, '.devkit', 'workflow.md'), '## peers\nnone\n');
+  git(dir, 'add', '.');
+  git(dir, 'commit', '-q', '-m', 'peers off');
+  for (const name of BOTH) {
+    const r = run(dir, home, name, '--project-ref', 'main');
+    assert.equal(r.code, 0, r.err);
+    assert.equal(body(r.out), 'Peers: codex.');
+  }
+  write(path.join(dir, '.devkit', 'workflow.local.md'), `${MARKER}\n## peers\nnone\n`);
+  git(dir, 'add', '-f', '.devkit/workflow.local.md');
+  const plain = path.join(root, 'plain');
+  write(path.join(plain, '.devkit', 'workflow.local.md'), `${MARKER}\n## peers\nnone\n`);
+  for (const [where, why] of [[dir, /tracked by git.*skipped/i], [plain, /not in a git repository.*skipped/i]]) {
+    for (const name of BOTH) {
+      const r = run(where, home, name);
+      assert.equal(body(r.out), 'Peers: codex.');
+      assert.match(r.err, why);
+    }
+  }
+});
+
+test('an empty peers section falls through to the next file, with a warning', () => {
+  const cli = setup({ user: '## peers\nPeers: codex.\n', local: '## peers\n\n' });
+  for (const name of BOTH) {
+    const r = cli(name);
+    assert.equal(body(r.out), 'Peers: codex.');
+    assert.match(r.err, /empty section "## peers"/);
+  }
+});
+
+test('doctor warns about a peers section that both others in the same file replace', () => {
+  const three = '## peers\nPeers: codex.\n\n## review-peers\nPeers: agy.\n\n## consult-peers\nPeers: agy.\n';
+  const unused = /"## peers" is never used: "## review-peers" and "## consult-peers" in the same file win over it/;
+  assert.match(setup({ user: three })('--doctor').out, unused);
+  const used = '## peers\nPeers: codex.\n\n## review-peers\nPeers: agy.\n';
+  assert.doesNotMatch(setup({ user: used, local: '## consult-peers\nPeers: agy.\n' })('--doctor').out, /never used/);
+  assert.doesNotMatch(setup({ user: '## peers\nPeers: codex.\n', project: three })('--doctor').out, /never used/);
 });
 
 test('peers is named wherever the sections are listed, and both skills say what it leaves to PEERS.md', () => {
