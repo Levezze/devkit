@@ -429,6 +429,8 @@ node --test --test-concurrency=2 test/*.test.mjs scripts/test-skill-sync-replica
 
 `node scripts/sync-skills.js` without `--apply` is a dry run. Use `--envs=claude,codex,cursor,antigravity` or `DEVKIT_AI_ENVS` to limit link repair to a selected environment subset; a name devkit does not know stops it with exit 2 before anything changes.
 
+To give a second Claude Code account (a config folder of its own, set with `CLAUDE_CONFIG_DIR`) the same skills, list its folder in `sync-skills.claude-dirs`, a local file git ignores; [`sync-skills.claude-dirs.example`](sync-skills.claude-dirs.example) says how.
+
 If a tool installer puts a new skill directly into Claude, Codex, Cursor, or Antigravity, import it intentionally:
 
 ```bash

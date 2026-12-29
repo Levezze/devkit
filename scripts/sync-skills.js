@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { syncAllSkills, ROOT_DIR, parseEnvironmentList, readIgnoreList, readReplicateList } from '../src/skill-sync.js';
+import { syncAllSkills, ROOT_DIR, parseEnvironmentList, readClaudeDirsList, readIgnoreList, readReplicateList } from '../src/skill-sync.js';
 
 const apply = process.argv.includes('--apply');
 const envsArg = process.argv.find(arg => arg.startsWith('--envs='));
@@ -29,6 +29,14 @@ try {
   console.error('Nothing was changed. Fix or remove sync-skills.replicate and rerun.');
   process.exit(2);
 }
+let claudeDirs;
+try {
+  claudeDirs = readClaudeDirsList(ROOT_DIR);
+} catch (error) {
+  console.error(`Extra Claude folders error: ${error.message}`);
+  console.error('Nothing was changed. Fix or remove sync-skills.claude-dirs and rerun.');
+  process.exit(2);
+}
 
 const result = syncAllSkills({
   rootDir: ROOT_DIR,
@@ -37,6 +45,7 @@ const result = syncAllSkills({
   forceImports,
   ignoredSkills: readIgnoreList(ROOT_DIR),
   replicateSkills,
+  claudeDirs,
 });
 
 const importCount = result.imports.imported.length;
@@ -44,7 +53,8 @@ const metadataCount = result.metadata.updated.length;
 const replicateCount = result.replicate.fixed.length;
 const linkCount = result.links.fixed.length;
 const gapCount = result.links.bigGaps.length + result.replicate.bigGaps.length + result.replicate.errors.length
-  + result.metadata.errors.length + result.imports.errors.length;
+  + result.metadata.errors.length + result.imports.errors.length
+  + result.claudeDirs.bigGaps.length + result.claudeDirs.errors.length;
 
 if (importCount > 0) {
   const verb = apply ? 'Imported' : 'Would import';
@@ -85,6 +95,14 @@ if (linkCount > 0) {
   console.log('Skill symlinks are current.');
 }
 
+if (result.claudeDirs.fixed.length > 0) {
+  const verb = apply ? 'Fixed' : 'Would fix';
+  console.log(`${verb} ${result.claudeDirs.fixed.length} skill link(s) in extra Claude folders:`);
+  for (const item of result.claudeDirs.fixed) {
+    console.log(`- ${item.environment}/${item.skill}: ${item.reason}`);
+  }
+}
+
 if (result.imports.errors.length > 0) {
   console.log('');
   console.log('Import errors:');
@@ -101,6 +119,14 @@ if (result.replicate.errors.length > 0) {
   }
 }
 
+if (result.claudeDirs.errors.length > 0) {
+  console.log('');
+  console.log('Extra Claude folder errors (sync-skills.claude-dirs):');
+  for (const item of result.claudeDirs.errors) {
+    console.log(`- ${JSON.stringify(item.entry)}: ${item.message}`);
+  }
+}
+
 if (result.metadata.errors.length > 0) {
   console.log('');
   console.log('Metadata errors:');
@@ -109,7 +135,7 @@ if (result.metadata.errors.length > 0) {
   }
 }
 
-const allBigGaps = [...result.replicate.bigGaps, ...result.links.bigGaps];
+const allBigGaps = [...result.replicate.bigGaps, ...result.links.bigGaps, ...result.claudeDirs.bigGaps];
 if (allBigGaps.length > 0) {
   console.log('');
   console.log('Needs user decision:');

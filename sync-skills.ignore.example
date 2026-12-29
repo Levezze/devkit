@@ -12,6 +12,7 @@
 # entry starts a trailing comment (stripped).
 #   <name>        ignore a skill by name in every environment
 #   <env>/<name>  ignore only in that environment (env = claude | codex | cursor | antigravity)
+#   ~/<folder>/<name>  leave this name alone in a folder listed in sync-skills.claude-dirs
 #
 # Examples:
 # notebooklm

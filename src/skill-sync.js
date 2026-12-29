@@ -124,6 +124,16 @@ export function readReplicateList(rootDir = ROOT_DIR) {
   return readOptionalListFile(rootDir, REPLICATE_FILE, { strict: true });
 }
 
+const CLAUDE_DIRS_FILE = 'sync-skills.claude-dirs';
+
+// Personal, per-user list of extra Claude config folders (a second account's CLAUDE_CONFIG_DIR), one
+// per line, such as `~/.claude_work`. See syncExtraClaudeDirs. Only sync-skills.claude-dirs.example
+// is committed: a folder's name can say whose account it is. Throws when the file exists but cannot
+// be read, so a broken list never passes for "all links are current".
+export function readClaudeDirsList(rootDir = ROOT_DIR) {
+  return readOptionalListFile(rootDir, CLAUDE_DIRS_FILE, { strict: true });
+}
+
 export class UnknownEnvironmentError extends Error {}
 
 // The names in a comma-separated list of environments; `source` is where it came from, for the
@@ -154,14 +164,14 @@ function readSymlinkTarget(destPath) {
 }
 
 // Devkit's own link whose skill is gone, as devkit writes one: an absolute path to the same name in
-// this checkout's skills folder, where nothing is any more. Any other link is somebody else's: into another
-// checkout, onto a missing volume, by way of a `..`, which the disk can resolve to somewhere else, or
-// one that lies in the checkout itself.
-function leadsToRemovedSkill(linkPath, rootDir) {
+// `skillsPath` (this checkout's skills folder, or ~/.claude/skills for an extra Claude folder), where
+// nothing is any more. Any other link is somebody else's: into another checkout, onto a missing volume,
+// by way of a `..`, which the disk can resolve to somewhere else, or one that lies in `skillsPath` itself.
+function leadsToRemovedSkill(linkPath, skillsPath) {
   const target = readSymlinkTarget(linkPath);
   if (target === null || !path.isAbsolute(target) || path.normalize(target) !== target) return false;
   if (!sameDirEntry(path.dirname(linkPath), path.basename(target), path.basename(linkPath))) return false;
-  const skillsDir = statOrNull(path.join(rootDir, 'skills'));
+  const skillsDir = statOrNull(skillsPath);
   if (!sameIdentity(statOrNull(path.dirname(target)), skillsDir) || sameIdentity(statOrNull(path.dirname(linkPath)), skillsDir)) return false;
   try {
     fs.lstatSync(target);
@@ -685,7 +695,7 @@ export function syncInstalledSkillLinks({
       // With an owner copy in place, the replicate pass has already dealt with this link.
       if (replicated && inspectOwnerCopy(path.join(homeDir, ...ENVIRONMENTS.claude, skillName)).state === 'ok') continue;
       const linkPath = path.join(envSkillsDir, skillName);
-      if (leadsToRemovedSkill(linkPath, rootDir)) {
+      if (leadsToRemovedSkill(linkPath, path.join(rootDir, 'skills'))) {
         try {
           if (apply) fs.unlinkSync(linkPath);
           result.fixed.push({ environment, skill: skillName, reason: 'removed the link to a skill devkit no longer has' });
@@ -848,7 +858,7 @@ export function syncReplicatedSkills({
     const ownerPath = path.join(homeDir, ...ownerParts, skillName);
     const owner = inspectOwnerCopy(ownerPath);
     // A dead link of devkit's own is no owner copy: syncInstalledSkillLinks removes it.
-    if (owner.state === 'absent' || leadsToRemovedSkill(ownerPath, rootDir)) {
+    if (owner.state === 'absent' || leadsToRemovedSkill(ownerPath, path.join(rootDir, 'skills'))) {
       result.current.push({ skill: skillName, reason: 'owner copy not installed; nothing to replicate' });
       continue;
     }
@@ -919,6 +929,112 @@ export function syncReplicatedSkills({
   return result;
 }
 
+// The folder ~/.claude/skills holds the skills of the personal claude.ai account here; Claude Code fills
+// it at sign-in, so another account must not get it.
+const ACCOUNT_SKILLS = 'synced';
+
+// Links every skill in ~/.claude/skills, whoever installed it, into the skills folder of each extra
+// Claude config folder in `claudeDirs` (`~/…` or an absolute path). Nothing else in such a folder is
+// read or written: the rest is another account's sign-in and settings.
+//
+// Narrower than the other passes, since that account can have skills of its own: a real folder, or a
+// link to anywhere but our skills, always stays. It is reported only when it has the name of a skill
+// this pass would link. A link is replaced or removed only when it is dead and led to one of ours.
+//
+// `plannedSkills` are the links into ~/.claude/skills that this run makes, so that a dry run, which
+// has not made them, plans the same as the real one.
+export function syncExtraClaudeDirs({
+  rootDir = ROOT_DIR,
+  homeDir = process.env.HOME,
+  apply = false,
+  claudeDirs = [],
+  plannedSkills = [],
+  ignoredSkills = [],
+} = {}) {
+  const result = { fixed: [], current: [], bigGaps: [], errors: [] };
+  if (claudeDirs.length === 0) return result;
+
+  const repoDir = path.join(rootDir, 'skills');
+  const sourceDir = path.join(homeDir, ...ENVIRONMENTS.claude);
+  const isSkill = name => isUserSkillName(name) && name !== ACCOUNT_SKILLS
+    && statOrNull(path.join(sourceDir, name, 'SKILL.md'))?.isFile() === true;
+  const skills = [...new Set([
+    ...(exists(sourceDir) ? fs.readdirSync(sourceDir).filter(isSkill) : []),
+    ...plannedSkills,
+  ])].sort();
+  const ignored = new Set(ignoredSkills);
+  const seen = [];
+
+  for (const entry of claudeDirs) {
+    const configDir = entry.startsWith('~/') ? path.join(homeDir, entry.slice(2)) : entry;
+    if (!path.isAbsolute(configDir)) {
+      result.errors.push({ entry, message: 'not a full path: write it as ~/<folder> or /<folder>' });
+      continue;
+    }
+    const skillsDir = path.join(configDir, 'skills');
+    const config = statOrNull(configDir);
+    if (config === null || !config.isDirectory()) {
+      result.errors.push({ entry, message: `no folder at ${configDir}; sign in with that account once, or correct the entry` });
+      continue;
+    }
+    if (seen.some(stat => sameIdentity(stat, config))) continue;
+    seen.push(config);
+
+    // ~/.claude itself, or a folder that shares its skills.
+    if (sameIdentity(statOrNull(skillsDir), statOrNull(sourceDir))) continue;
+    // Links made through one could land in the checkout, or in another tool's folder.
+    if (exists(skillsDir) && !lstatOrNull(skillsDir).isDirectory()) {
+      result.errors.push({ entry, message: `${skillsDir} is not a folder of its own; nothing was linked there` });
+      continue;
+    }
+
+    // Not a bare name: that marks a skill in ~/.claude/skills as another tool's, and those belong here.
+    const isIgnored = name => ignored.has(`${entry}/${name}`);
+    const report = (list, skill, reason) => result[list].push({ environment: entry, skill, reason });
+    const change = (skill, reason, run) => {
+      try {
+        if (apply) run();
+        report('fixed', skill, reason);
+      } catch (error) {
+        report('bigGaps', skill, `failed: ${reason}: ${error.message}`);
+      }
+    };
+    // Dead, and it led to one of our skills. In a dry run the link in ~/.claude/skills that this run
+    // removes is still there, so it is looked through.
+    const isDeadLinkOfOurs = (link) => {
+      const source = path.join(sourceDir, path.basename(link));
+      return leadsToRemovedSkill(link, sourceDir) || leadsToRemovedSkill(link, repoDir)
+        || (isCorrectSymlink(link, source) && leadsToRemovedSkill(source, repoDir));
+    };
+
+    for (const skill of skills) {
+      const source = path.join(sourceDir, skill);
+      const dest = path.join(skillsDir, skill);
+      const found = statOrNull(dest);
+      if (isCorrectSymlink(dest, source) || [source, path.join(repoDir, skill)].some(p => sameIdentity(found, statOrNull(p)))) {
+        result.current.push({ environment: entry, skill });
+      } else if (!exists(dest)) {
+        change(skill, 'linked missing skill', () => {
+          fs.mkdirSync(skillsDir, { recursive: true });
+          fs.symlinkSync(source, dest);
+        });
+      } else if (isDeadLinkOfOurs(dest)) {
+        change(skill, 'relinked stale symlink', () => replaceSymlinkAtomically(source, dest));
+      } else if (!isIgnored(skill)) {
+        report('bigGaps', skill, `${dest} is a ${readSymlinkTarget(dest) === null ? 'folder or file' : 'link'} devkit did not put there; it stays`);
+      }
+    }
+
+    for (const skill of exists(skillsDir) ? fs.readdirSync(skillsDir).filter(isUserSkillName).sort() : []) {
+      const link = path.join(skillsDir, skill);
+      if (skills.includes(skill) || isIgnored(skill) || !isDeadLinkOfOurs(link)) continue;
+      change(skill, 'removed the link to a skill that is gone', () => fs.unlinkSync(link));
+    }
+  }
+
+  return result;
+}
+
 export function syncAllSkills(options = {}) {
   const replicateSkills = options.replicateSkills ?? [];
   const nameDirs = skillNameDirs(options.rootDir ?? ROOT_DIR, options.homeDir ?? process.env.HOME);
@@ -965,5 +1081,13 @@ export function syncAllSkills(options = {}) {
     // `codex/foo` must not act as a scoped ignore and silently hide a real gap.
     replicatedSkills: replicateNames,
   });
-  return { imports, metadata, replicate, links };
+  // The extra folders are Claude Code's, so a run for other tools leaves them alone.
+  const forClaude = selectedEnvironmentEntries(options.environments).some(([environment]) => environment === 'claude');
+  const repoSkills = new Set([...discoverSkills(options.rootDir ?? ROOT_DIR), ...importedSkillNames]);
+  const claudeDirs = syncExtraClaudeDirs({
+    ...options,
+    claudeDirs: forClaude ? options.claudeDirs : [],
+    plannedSkills: links.fixed.filter(item => item.environment === 'claude' && repoSkills.has(item.skill)).map(item => item.skill),
+  });
+  return { imports, metadata, replicate, links, claudeDirs };
 }
