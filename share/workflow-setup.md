@@ -73,9 +73,9 @@ Peers, in order: `codex`, then `agy`. Never `claude`.
 It may also set the tier counts, which only reviews use, and `Advisor: on`, which only consults use (both below). Both skills skip the host's own CLI unless the section says to run it anyway. `none` switches the peers off for both.
 
 - **Another model:** `Run codex with <model>.` holds for both.
-- **Another account:** say to export the variable first, in the same shell call: `Before every codex launch or resume line, run export CODEX_HOME="<that account's folder>" in the same shell call.` Put in front of a line that starts with `cd … &&`, it would reach only the `cd`, and the peer would run on the default account.
+- **Another account:** say to export the variable first, in the same shell call: `Before every codex launch or resume line, run export CODEX_HOME="$HOME/<that account's folder>" in the same shell call.` Put in front of a line that starts with `cd … &&`, it would reach only the `cd`, and the peer would run on the default account. Write the folder as a full path or `$HOME/…`, never with `~`, which stays a plain character inside the quotes.
 - **Something for one of the two** says which, such as `For reviews only:`.
-- **A peer the built-in files don't cover** needs a review block (`review-peers` below) and, for consults, a line of its own, as `consult-peers`' `PEERS.md` *Deadline* describes. With only the review block, say that consults skip it.
+- **A peer the built-in files don't cover** needs a review block (`review-peers` below) and, for consults, a consult block (the `acme-review` example under `consult-peers` below). With only the review block, say that consults skip it.
 
 ### review-peers: which external reviewer CLIs review a PR
 
@@ -149,6 +149,25 @@ For consults alone, when they should differ from `peers`. Without either section
 Peers: `codex` and `agy`, each when installed. Never `claude`: the host is a Claude session.
 For each peer's lines, follow its section of `consult-peers`' built-in `PEERS.md`.
 ````
+
+A peer `PEERS.md` does not cover needs a block with its own line, here or in `peers`. `consult-peers` runs the line under `deadline.sh`, as `PEERS.md` *Deadline* says, and a consult counts only when its answer, and its session id when it has one, are where the block says. So the block says where. Example (the `acme-review` CLI is illustrative):
+
+````markdown
+### acme-review, for consults
+- Model: `acme-large`
+- First turn:
+  ```bash
+  { acme-review --model acme-large --read-only --json < "$D/<run>.md" > "$D/<run>.out" 2> "$D/<run>.err"; printf '%s\n' "$?" > "$D/<run>.exit"; }
+  ```
+- Resume: the same line with `--resume "<id>"` after `--read-only`; `<id>` is the peer's `session` in `sessions.json`.
+- Session id: `session_id` in the JSON in `<run>.out`.
+- Answer: `answer` in the same JSON.
+````
+
+- The prompt is the file `$D/<run>.md`, which `consult-peers` has written. Hand it to the CLI on stdin, or by its path when the CLI reads no stdin; never paste it into the line.
+- Keep it one `{ …; }` group with those four file names, whose last command writes the CLI's status to `.exit`.
+- Use the CLI's read-only mode. When it has none, say so in the block, and ask for reading only in the prompt.
+- For a CLI that keeps no sessions, leave out the resume line and write this in place of the session id: `Session id: none, and a run counts without one. Every consult starts fresh.`
 
 On a Claude-only machine, name `claude` and say to run it anyway, which gets a separate Claude session as the peer: the host's own CLI is skipped from a configured list unless the section says so.
 
