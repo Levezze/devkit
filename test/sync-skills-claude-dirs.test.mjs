@@ -184,11 +184,11 @@ test('a folder listed by its full path is linked, and named that way in the repo
   assert.deepEqual(names(work), ['alpha']);
 });
 
-test('the root folder is named in the report as it is listed', (t) => {
+test('the root folder is named in the report and the ignore list as it is listed', (t) => {
   const { sync } = sandbox(t);
-  const { fixed, current, bigGaps } = sync({ apply: false, claudeDirs: ['/'] }).claudeDirs;
-  const shown = [...fixed, ...current, ...bigGaps].map(i => i.environment);
-  assert.deepEqual([...new Set(shown)], ['/']);
+  // A dry run: it only looks at the machine's own /skills, which is hardly ever there.
+  const { fixed, current, bigGaps } = sync({ apply: false, claudeDirs: ['/'], ignoredSkills: ['other', '//other'] }).claudeDirs;
+  assert.deepEqual([...fixed, ...current, ...bigGaps].map(i => `${i.environment}/${i.skill}`), ['//alpha']);
 });
 
 test('a listed folder whose skills cannot be read is an error, and the rest goes on', (t) => {
